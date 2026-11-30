@@ -220,17 +220,22 @@ static int decode_vertex(fzgx_gp *gp, const vtx_fmt *f, const uint8_t **cur, fzg
         for (unsigned i = 0; i < f->pos.count; i++) v->pos[i] = component(p + i * cs, f->pos.fmt, f->pos.frac);
     }
     if (f->nrm.type) {
+        /* N, or N, B, T (NBT); with three indices (NBT3) vector i is read from its own entry,
+         * i * 3 components in, as if each index addressed a whole NBT entry */
         unsigned cs = comp_size(f->nrm.fmt);
-        if (f->nrm.count == 9 && f->nrm_index3 && f->nrm.type != ATTR_DIRECT) {
-            /* Three indices: normal, binormal, tangent. Only the normal is kept. */
-            const uint8_t *p = attr_data(gp, &f->nrm, 1, cur, 0);
-            if (!p) return -1;
-            for (int i = 0; i < 3; i++) v->nrm[i] = component(p + i * cs, f->nrm.fmt, f->nrm.frac);
-            *cur += 2 * (f->nrm.type == ATTR_INDEX8 ? 1 : 2);
+        float *dst[3] = {v->nrm, v->bnm, v->tan};
+        unsigned vecs = f->nrm.count / 3;
+        if (vecs == 3 && f->nrm_index3 && f->nrm.type != ATTR_DIRECT) {
+            for (unsigned i = 0; i < 3; i++) {
+                const uint8_t *p = attr_data(gp, &f->nrm, 1, cur, 0);
+                if (!p) return -1;
+                for (unsigned k = 0; k < 3; k++) dst[i][k] = component(p + (i * 3 + k) * cs, f->nrm.fmt, f->nrm.frac);
+            }
         } else {
             const uint8_t *p = attr_data(gp, &f->nrm, 1, cur, f->nrm.count * cs);
             if (!p) return -1;
-            for (int i = 0; i < 3; i++) v->nrm[i] = component(p + i * cs, f->nrm.fmt, f->nrm.frac);
+            for (unsigned i = 0; i < vecs; i++)
+                for (unsigned k = 0; k < 3; k++) dst[i][k] = component(p + (i * 3 + k) * cs, f->nrm.fmt, f->nrm.frac);
         }
     }
     for (int c = 0; c < 2; c++) {

@@ -26,7 +26,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : le reste de GX (texgens bump, formats
+Prévu, dans cet ordre : le reste de GX (formats
 des copies vers texture et copies de profondeur, les fonctions GX du port qui prennent des
 pointeurs), puis `src/platform/{pad,ax}` (étape 4).
 
@@ -199,7 +199,8 @@ draws décodés.
 - `gx_gp.c` : le décodeur de commandes. Écritures BP (avec le registre de masque `0xFE`), CP, XF
   et les quatre chargements XF indexés, appels de display lists, primitives (quads, triangles,
   strips, fans, lignes, points). Les sommets sont décodés d'après le VCD et les huit formats VAT :
-  position, normale (N, NBT, NBT à trois index), deux couleurs (565, 888, 888x, 4444, 6666, 8888),
+  position, normale (N, NBT, NBT à trois index : la binormale et la tangente sont gardées, le
+  vecteur i d'une normale NBT3 lu i * 3 composantes plus loin dans sa propre entrée), deux couleurs (565, 888, 888x, 4444, 6666, 8888),
   huit coordonnées de texture, index de matrices (depuis CP MATINDEX_A/B quand le sommet n'en
   envoie pas) ; en direct ou indexés (8 ou 16 bits) ; formats
   entiers mis à l'échelle par leurs bits de fraction. Les bases de tableaux sont des pointeurs host
@@ -300,9 +301,15 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   texgens (ST ou STQ, AB11 ou ABC1, sources position, normale, coordonnées de texture 0-7,
   texgens de couleur) avec la double transformation de texture (normalisation, matrices post à
   XF 0x500).
-- Pas encore : le décalage de lumière des texgens bump (emboss) (leurs coordonnées source sont
-  copiées) et les sources binormales (0) ; `fzgx_xf_unsupported` les signale. L'éclairage est
-  calculé en flottants, pas dans la virgule fixe de la console.
+- Texgens bump (emboss) : S, T, Q de la texgen source (calculée avant dans le même sommet), plus
+  la direction du sommet vers la position de la lumière (espace vue, normalisée) projetée sur la
+  tangente pour S et sur la binormale pour T. La binormale et la tangente passent par la matrice
+  de normales et sont normalisées, comme la normale. Quel vecteur décale quelle coordonnée, et le
+  format NBT3, sont des choix du modèle à vérifier sur des captures console. Le jeu utilise une
+  texgen bump (`GX_TG_BUMP0` dans `avdisp_mat.c`). Les encodages ont été vérifiés dans
+  `GXSetTexCoordGen2` de la décomp ; les sources de texgen comprennent aussi la binormale et la
+  tangente.
+- L'éclairage est calculé en flottants, pas dans la virgule fixe de la console.
 - Choix du modèle, à vérifier contre des captures sur console : une couleur que le sommet ne
   porte pas se lit en blanc ; la normale est normalisée après la matrice de normales.
 - Un index de matrice que le sommet n'envoie pas vient de CP MATINDEX_A/B (`gx_gp.c` le
@@ -311,10 +318,11 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   de la mémoire XF, les registres, le VCD bas du CP, le nombre de lumières, puis deux mots que le
   renderer remplace : 826 l'échelle horizontale des projections perspective et 827 la taille des
   points en pixels). `fzgx_xf_vertex`
-  (108 octets) est le format de sommet que lit le shader.
+  (132 octets : position, normale, binormale, tangente, couleurs, coordonnées de texture, index de
+  matrices) est le format de sommet que lit le shader.
 - Les boucles de lumières et de texgens prennent leurs bornes dans l'uniform block : avec des
   bornes constantes, le compilateur de shaders les déroulait et le vertex shader atteignait 200 Ko
-  de code ; il fait 63 Ko, 52 registres, sans mémoire scratch.
+  de code ; il fait 67 Ko, 62 registres, sans mémoire scratch.
 - Le fragment shader TEV reçoit maintenant S, T et Q et divise par Q avant d'échantillonner.
 - `romfs:/shaders/xf_vsh.dksh` et `tev_fsh.dksh` sont livrés dans le NRO (`*_vsh` sommets,
   `*_fsh` fragments), avec les shaders de diagnostic `dbg_*`.
@@ -378,7 +386,8 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   konstante, un blend à 50 %, élimination des faces arrière, une copie vers texture du triangle
   coloré redessinée en vignette, un quad dans le brouillard, un line strip, des points, un carré
   sous une projection perspective, le damier décalé par bandes par un étage indirect, un quad dont
-  la profondeur vient d'une texture z devant un autre) pendant 90 frames et écrit des captures `gx_selftest*.ppm` :
+  la profondeur vient d'une texture z devant un autre, le damier décalé d'une case par une texgen
+  bump avec des sommets NBT) pendant 90 frames et écrit des captures `gx_selftest*.ppm` :
   la frame normale, la même frame en 16:9 et des frames avec shaders de diagnostic
   (`fzgx_dk_debug` : texture seule, rouge constant, position tirée de l'attribut, et un dump des
   deux uniform blocks tels que le GPU les lit, 16 bits par case de 8x8). Le log donne la
@@ -386,7 +395,8 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   normale montre chaque forme comme attendu, la frame 16:9 garde la largeur du carré en
   perspective pendant que les formes orthographiques s'élargissent, les bandes indirectes sont là
   où le modèle C les place, le quad en z texturing apparaît dans les rayures que sa texture met
-  devant, et le dump correspond sur les 924 mots.
+  devant, le quad bump commence par la case que le décalage prédit, et le dump correspond sur les
+  924 mots.
 
 ## Flux de données à l'exécution
 

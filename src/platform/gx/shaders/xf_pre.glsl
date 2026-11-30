@@ -20,6 +20,8 @@ layout(location = 9) in vec2 a_tex5;
 layout(location = 10) in vec2 a_tex6;
 layout(location = 11) in vec2 a_tex7;
 layout(location = 12) in uvec3 a_idx;
+layout(location = 13) in vec3 a_bnm;
+layout(location = 14) in vec3 a_tan;
 
 layout(location = 0) out vec4 v_color0;
 layout(location = 1) out vec4 v_color1;
@@ -42,6 +44,8 @@ uint xf_word(int i)
 
 float xv_pos(int i);
 float xv_nrm(int i);
+float xv_bnm(int i);
+float xv_tan(int i);
 float xv_clr(int c, int i);
 float xv_tex(int t, int i);
 int xv_idx(int n);

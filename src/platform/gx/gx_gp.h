@@ -24,6 +24,7 @@ enum { FZGX_GP_ARRAYS = 16 };
 typedef struct fzgx_gp_vertex {
     float pos[3];
     float nrm[3];
+    float bnm[3], tan[3];     /* binormal and tangent of an NBT normal, else 0 */
     uint8_t clr[2][4];        /* RGBA */
     float tex[8][2];
     uint8_t pnmtx;            /* position/normal matrix index, if sent */

@@ -69,7 +69,7 @@ static struct {
     unsigned ntex;
     char capture_path[256];
     volatile unsigned frames;
-    unsigned logged_unsupported, logged_debug;
+    unsigned logged_debug;
     uint32_t logged_copy_controls[8];
     unsigned nlogged_copy_controls;
 } g;
@@ -477,7 +477,7 @@ static void bind_shaders(DkCmdBuf cmd, unsigned debug, int ztex)
 static void bind_fixed(DkCmdBuf cmd, unsigned debug)
 {
     bind_shaders(cmd, debug, 0);
-    static DkVtxAttribState attribs[13];
+    static DkVtxAttribState attribs[15];
     attribs[0] = (DkVtxAttribState){0, 0, offsetof(fzgx_xf_vertex, pos), DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0};
     attribs[1] = (DkVtxAttribState){0, 0, offsetof(fzgx_xf_vertex, nrm), DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0};
     attribs[2] = (DkVtxAttribState){0, 0, offsetof(fzgx_xf_vertex, clr), DkVtxAttribSize_4x8, DkVtxAttribType_Unorm, 0};
@@ -486,7 +486,9 @@ static void bind_fixed(DkCmdBuf cmd, unsigned debug)
         attribs[4 + t] = (DkVtxAttribState){0, 0, (uint32_t)(offsetof(fzgx_xf_vertex, tex) + 8 * t),
                                             DkVtxAttribSize_2x32, DkVtxAttribType_Float, 0};
     attribs[12] = (DkVtxAttribState){0, 0, offsetof(fzgx_xf_vertex, idx), DkVtxAttribSize_3x32, DkVtxAttribType_Uint, 0};
-    dkCmdBufBindVtxAttribState(cmd, attribs, 13);
+    attribs[13] = (DkVtxAttribState){0, 0, offsetof(fzgx_xf_vertex, bnm), DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0};
+    attribs[14] = (DkVtxAttribState){0, 0, offsetof(fzgx_xf_vertex, tan), DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0};
+    dkCmdBufBindVtxAttribState(cmd, attribs, 15);
     DkVtxBufferState vb = {sizeof(fzgx_xf_vertex), 0};
     dkCmdBufBindVtxBufferState(cmd, &vb, 1);
     DkGpuAddr desc = dkMemBlockGetGpuAddr(g.data_mem) + g.desc_off;
@@ -625,15 +627,9 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     }
     unsigned *tex_ids = calloc(states ? states : 1, 8 * sizeof(unsigned));
     if (!tex_ids) return;
-    unsigned unsupported = 0;
     for (size_t i = 0; i < states; i++) {
-        unsupported |= f->s[i].unsupported;
         for (unsigned m = 0; m < 8; m++)
             if (f->s[i].tex_used & (1u << m)) tex_ids[i * 8 + m] = texture_id(cmd, s, &f->s[i].tex[m]);
-    }
-    if (unsupported && !(g.logged_unsupported & unsupported)) {
-        logf_("gx_dk: unsupported GX features in use: 0x%x (FZGX_XF_UNSUP_*)", unsupported);
-        g.logged_unsupported |= unsupported;
     }
     dkCmdBufBarrier(cmd, DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors);
 

@@ -129,7 +129,6 @@ static void state_from(fzgx_recorder *r, fzgx_fr_state *s)
     for (unsigned n = 0; n < ind && n < 4; n++) s->tex_used |= 1u << bits(gp->bp[0x27], n * 6, 3);
     for (unsigned n = 0; n < 8; n++)
         if (s->tex_used & (1u << n)) texture_from(r, n, &s->tex[n]);
-    s->unsupported = fzgx_xf_unsupported(gp->xf);
 }
 
 /* Vertex indices of the triangle, line or point list for a primitive of count vertices; returns

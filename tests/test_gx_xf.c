@@ -94,9 +94,10 @@ static void run(void)
 static void test_layout(void)
 {
     CHECK(sizeof(fzgx_xf_uniforms) == 207 * 16);
-    CHECK(sizeof(fzgx_xf_vertex) == 108);
-    CHECK(offsetof(fzgx_xf_vertex, clr) == 24 && offsetof(fzgx_xf_vertex, tex) == 32 &&
-          offsetof(fzgx_xf_vertex, idx) == 96);
+    CHECK(sizeof(fzgx_xf_vertex) == 132);
+    CHECK(offsetof(fzgx_xf_vertex, bnm) == 24 && offsetof(fzgx_xf_vertex, tan) == 36);
+    CHECK(offsetof(fzgx_xf_vertex, clr) == 48 && offsetof(fzgx_xf_vertex, tex) == 56 &&
+          offsetof(fzgx_xf_vertex, idx) == 120);
 
     for (unsigned i = 0; i < 0x1058; i++) xf[i] = 0x10000000u | i;
     fzgx_xf_uniforms u;
@@ -362,12 +363,50 @@ static void test_texgen(void)
     NEAR(out.tex[1][2], 1.0f);
     NEAR(out.tex[2][0], 1.5f);
     NEAR(out.tex[2][1], 3.25f);
+}
 
-    CHECK(fzgx_xf_unsupported(xf) == FZGX_XF_UNSUP_BUMP);
-    xf[0x1042] = texgen(0, 0, 0, 3, 0);
-    CHECK(fzgx_xf_unsupported(xf) == FZGX_XF_UNSUP_BINORMAL);
-    xf[0x103F] = 2;
-    CHECK(fzgx_xf_unsupported(xf) == 0);
+/* Binormal (row 3) and tangent (row 4) sources, and a bump texgen: the source texgen plus the
+ * vertex-to-light direction projected on the tangent (S) and binormal (T), both through the
+ * normal matrix. Here the normal matrix maps a model vector (x, y, z) to (z, x, y). */
+static void test_bump(void)
+{
+    reset();
+    for (unsigned i = 0; i < 9; i++) setf(0x400 + i, 0.0f);
+    setf(0x400 + 2, 1.0f);           /* row 0: (0, 0, 1) */
+    setf(0x400 + 3, 1.0f);           /* row 1: (1, 0, 0) */
+    setf(0x400 + 7, 1.0f);           /* row 2: (0, 1, 0) */
+    vtx.pos[0] = 1;
+    vtx.pos[1] = 2;
+    vtx.bnm[0] = 3;                  /* (3, 0, 0) -> view (0, 3, 0) -> (0, 1, 0) */
+    vtx.tan[2] = 2;                  /* (0, 0, 2) -> view (2, 0, 0) -> (1, 0, 0) */
+    vtx.tex[0][0] = 0.5f;
+    vtx.tex[0][1] = 0.25f;
+    vtx.texmtx[0] = 30;
+    vtx.texmtx[2] = 33;
+    vtx.texmtx[3] = 33;
+    row4(0, 30, 1, 0, 0, 0);
+    row4(0, 31, 0, 1, 0, 0);
+    identity_pos(33);
+    const float zero[3] = {0, 0, 0};
+    const float lpos[3] = {4, 6, 12}; /* from (1, 2, 0): (3, 4, 12) / 13 */
+    light(1, 0xFFFFFFFFu, zero, zero, lpos, zero);
+
+    xf[0x103F] = 4;
+    xf[0x1040] = texgen(0, 0, 0, 5, 0);                /* ST from texture coordinate 0 */
+    xf[0x1041] = texgen(0, 0, 1, 5, 0) | 1u << 15;     /* bump of texgen 0, light 1 */
+    xf[0x1042] = texgen(1, 1, 0, 3, 0);                /* STQ from the binormal, as sent */
+    xf[0x1043] = texgen(1, 1, 0, 4, 0);                /* STQ from the tangent, as sent */
+    run();
+    NEAR(out.tex[1][0], 0.5f + 3.0f / 13.0f);
+    NEAR(out.tex[1][1], 0.25f + 4.0f / 13.0f);
+    NEAR(out.tex[1][2], 1.0f);
+    NEAR(out.tex[2][0], 3); NEAR(out.tex[2][1], 0); NEAR(out.tex[2][2], 0);
+    NEAR(out.tex[3][0], 0); NEAR(out.tex[3][1], 0); NEAR(out.tex[3][2], 2);
+
+    /* the vertex packing carries both vectors */
+    fzgx_xf_vertex xv;
+    fzgx_xf_vertex_pack(&xv, &vtx);
+    CHECK(xv.bnm[0] == 3 && xv.tan[2] == 2 && xv.bnm[1] == 0 && xv.tan[1] == 0);
 }
 
 int main(void)
@@ -376,6 +415,7 @@ int main(void)
     test_position();
     test_channels();
     test_texgen();
+    test_bump();
     if (g_fail) return 1;
     puts("test_gx_xf: OK");
     return 0;

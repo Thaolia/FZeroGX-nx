@@ -26,7 +26,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: the rest of GX (bump texgens, texture
+Planned, in this order: the rest of GX (texture
 copy formats and depth copies, the port's GX functions that take pointers), then
 `src/platform/{pad,ax}` (step 4).
 
@@ -183,7 +183,8 @@ through; the renderer (TEV shaders, deko3d, its own thread) will consume the dec
 - `gx_gp.c`: the command decoder. BP writes (with the `0xFE` mask register), CP writes, XF writes
   and the four indexed XF loads, display list calls, primitives (quads, triangles, strips, fans,
   lines, points). Vertices are decoded from the VCD and the eight VAT formats: position, normal
-  (N, NBT, NBT with three indices), two colours (565, 888, 888x, 4444, 6666, 8888), eight texture
+  (N, NBT, NBT with three indices: the binormal and tangent are kept, vector i of an NBT3 normal
+  read i * 3 components into its own entry), two colours (565, 888, 888x, 4444, 6666, 8888), eight texture
   coordinates, matrix indices (from CP MATINDEX_A/B when the vertex sends none); direct or indexed (8 or 16 bits); integer formats scaled by their
   fraction bits. Array bases are host pointers set by the port, never the console's 32-bit
   addresses. An incomplete command at the end of the data is left for the next call, since the
@@ -270,21 +271,27 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   0x1020-0x1026; the output is GX clip space, perspective w = -z), both colour channels with
   separate colour and alpha controls (material and ambient from registers or the vertex, eight
   lights with diffuse none/sign/clamp, spot and specular attenuation), the eight texgens (ST or
-  STQ, AB11 or ABC1, sources position, normal, texture coordinates 0-7, colour texgens) with the
-  dual texture transform (normalise, post matrices at XF 0x500).
-- Not yet: the light offset of bump (emboss) texgens (their source coordinates are copied) and
-  binormal sources (0); `fzgx_xf_unsupported` reports them. Lighting is computed in floats, not
-  in the console's fixed point.
+  STQ, AB11 or ABC1, sources position, normal, binormal, tangent, texture coordinates 0-7,
+  colour texgens) with the dual texture transform (normalise, post matrices at XF 0x500), and
+  bump (emboss) texgens. Encodings were checked against the decomp's `GXSetTexCoordGen2`.
+- Bump texgens: the source texgen's S, T, Q (computed earlier in the same vertex) plus the
+  direction from the vertex to the light's position (view space, normalised) projected on the
+  tangent for S and on the binormal for T. The binormal and tangent go through the normal matrix
+  and are normalised, like the normal. Which vector offsets which coordinate, and the NBT3
+  layout, are model choices to check against console captures. The game uses a bump texgen
+  (`GX_TG_BUMP0` in `avdisp_mat.c`).
+- Lighting is computed in floats, not in the console's fixed point.
 - Choices of the model, to check against console captures: a vertex colour the vertex does not
   carry reads as white; the normal is normalised after the normal matrix.
 - A matrix index the vertex does not send comes from CP MATINDEX_A/B (`gx_gp.c` fills it in), so
   the shader always reads per-vertex indices (`fzgx_xf_vertex.idx`).
 - `fzgx_xf_pack` builds the uniform block (`fzgx_xf_uniforms`, 3,312 bytes: the four XF memory
   ranges, the registers, CP VCD low, the light count, then two words the renderer overwrites: 826
-  the horizontal scale of perspective projections and 827 the point size in pixels). `fzgx_xf_vertex` (108 bytes) is the
-  vertex layout the shader reads.
+  the horizontal scale of perspective projections and 827 the point size in pixels). `fzgx_xf_vertex` (132 bytes: position, normal,
+  binormal, tangent, colours, texture coordinates, matrix indices) is the vertex layout the
+  shader reads.
 - The light and texgen loops take their bounds from the uniform block: with constant bounds the
-  shader compiler unrolled them and the vertex shader reached 200 KB of code; it is 63 KB, 52
+  shader compiler unrolled them and the vertex shader reached 200 KB of code; it is 67 KB, 62
   registers, no scratch memory.
 - The TEV fragment shader now receives S, T and Q and divides by Q before sampling.
 - `romfs:/shaders/xf_vsh.dksh` and `tev_fsh.dksh` ship in the NRO (`*_vsh` vertex, `*_fsh`
@@ -340,7 +347,8 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   whole path (vertex colours, an RGB565 texture times vertex colour, a konstant colour, 50 % blending,
   back-face culling, a texture copy of the coloured triangle drawn back as a thumbnail, a fogged
   quad, a line strip, points, a square under a perspective projection, the checkerboard shifted
-  by an indirect stage in bands, a quad whose depth comes from a z texture in front of another)
+  by an indirect stage in bands, a quad whose depth comes from a z texture in front of another,
+  the checkerboard shifted by one square by a bump texgen with NBT vertices)
   for 90 frames and writes
   captures to `gx_selftest*.ppm`: the normal frame, the same frame in 16:9 and
   frames with diagnostic shaders (`fzgx_dk_debug`: texture alone, constant red, position from the
@@ -348,7 +356,8 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   log carries the C reference of the first vertex and the words the dump must show. On Ryujinx
   the normal frame shows every shape as expected, the 16:9 frame keeps the perspective square's
   width while the orthographic shapes widen, the indirect bands are where the C model puts them,
-  the z-textured quad shows in the stripes its texture puts in front, and the dump matches all
+  the z-textured quad shows in the stripes its texture puts in front, the bump quad starts with
+  the square the offset predicts, and the dump matches all
   924 words.
 
 ## Run-time data flow

@@ -31,19 +31,14 @@ void fzgx_xf_pack(fzgx_xf_uniforms *u, const uint32_t xf[0x1058], uint32_t cp_vc
 typedef struct fzgx_xf_vertex {
     float pos[3];
     float nrm[3];
+    float bnm[3];
+    float tan[3];
     uint8_t clr[2][4];
     float tex[8][2];
     uint32_t idx[3];
 } fzgx_xf_vertex;
 
 void fzgx_xf_vertex_pack(fzgx_xf_vertex *out, const fzgx_gp_vertex *v);
-
-/* Features the ubershader does not implement yet, for the renderer to log once per state. */
-enum {
-    FZGX_XF_UNSUP_BUMP = 1,     /* an active bump (emboss) texgen: coordinates copied, no offset */
-    FZGX_XF_UNSUP_BINORMAL = 2  /* an active texgen reads a binormal (0 here) */
-};
-unsigned fzgx_xf_unsupported(const uint32_t xf[0x1058]);
 
 /* Reference evaluation of one vertex: clip position (GX clip space, perspective w = -z),
  * colour channels 0 and 1 (RGBA 0-1), texture coordinates (S, T, Q). Not thread-safe (the

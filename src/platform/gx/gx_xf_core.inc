@@ -6,16 +6,16 @@
  *
  * The includer defines XF_GLOBAL and XF_FN (storage qualifiers), XF_W(i) and XF_F(i) (word i of
  * the uniform block as int bits and as float, see fzgx_xf_uniforms), XF_SQRT(x), XF_TOF(i) (int
- * to float), and the vertex hooks xv_pos(i), xv_nrm(i), xv_clr(c, i) (0-1), xv_tex(t, i) and
- * xv_idx(n) (0: position/normal matrix row, 1-8: texture matrix rows of texgens 0-7).
+ * to float), and the vertex hooks xv_pos(i), xv_nrm(i), xv_bnm(i) and xv_tan(i) (binormal and
+ * tangent, 0 without NBT), xv_clr(c, i) (0-1), xv_tex(t, i) and xv_idx(n) (0: position/normal
+ * matrix row, 1-8: texture matrix rows of texgens 0-7).
  *
  * Model: position matrix rows from XF 0x000-0x0FF, normal matrix rows from 0x400 (3 words a row),
  * projection from registers 0x1020-0x1026, colour channels 0x1009-0x1011 with the lights at
  * 0x600, texgens 0x103F-0x1047 with dual texture transform 0x1012 and 0x1050-0x1057. The output
  * position is GX clip space (perspective w = -z); converting it to the renderer's clip space is
  * the shader entry point's job. Lighting is computed in floats; the console's fixed-point
- * rounding is not modelled. Bump (emboss) texgens copy their source coordinates without the
- * light offset. A missing vertex colour reads as white.
+ * rounding is not modelled. A missing vertex colour reads as white.
  */
 
 /* Outputs: clip position, colour channels 0 and 1 (RGBA, 0-1), texture coordinates S, T, Q. */
@@ -24,8 +24,9 @@ XF_GLOBAL float xo_c0r, xo_c0g, xo_c0b, xo_c0a, xo_c1r, xo_c1g, xo_c1b, xo_c1a;
 XF_GLOBAL float xo_s0, xo_t0, xo_q0, xo_s1, xo_t1, xo_q1, xo_s2, xo_t2, xo_q2, xo_s3, xo_t3, xo_q3;
 XF_GLOBAL float xo_s4, xo_t4, xo_q4, xo_s5, xo_t5, xo_q5, xo_s6, xo_t6, xo_q6, xo_s7, xo_t7, xo_q7;
 
-/* View-space position and normal. */
+/* View-space position, normal, binormal and tangent (the three vectors normalised). */
 XF_GLOBAL float xf_vx, xf_vy, xf_vz, xf_nx, xf_ny, xf_nz;
+XF_GLOBAL float xf_bx, xf_by, xf_bz, xf_tx, xf_ty, xf_tz;
 
 XF_FN int xf_bits(int w, int shift, int mask)
 {
@@ -270,7 +271,13 @@ XF_FN float xf_tex_out(int t, int comp)
 
 /* Texgen register 0x1040 + i: bit 1 STQ (3 rows) or ST (2 rows), bit 2 input ABC1 or AB11,
  * bits 4-6 type (0 matrix, 1 bump, 2-3 colour channel 0-1), bits 7-11 source row (0 position,
- * 1 normal, 3-4 binormals, 5-12 texture coordinates 0-7), bits 12-14 bump source texgen. */
+ * 1 normal, 3 binormal, 4 tangent, 5-12 texture coordinates 0-7), bits 12-14 bump source texgen,
+ * bits 15-17 bump light (encodings from the decomp's GXSetTexCoordGen2).
+ *
+ * Bump (emboss): the source texgen's S, T, Q (computed before this one) plus the direction from
+ * the vertex to the light's position (view space, normalised) projected on the tangent for S and
+ * on the binormal for T. Which vector offsets which coordinate is a model to be checked against
+ * console captures. */
 XF_FN void xf_texgen(int i)
 {
     int g = xf_reg(0x40 + i);
@@ -293,6 +300,14 @@ XF_FN void xf_texgen(int i)
         a = xv_nrm(0);
         b = xv_nrm(1);
         c = xv_nrm(2);
+    } else if (row == 3) {
+        a = xv_bnm(0);
+        b = xv_bnm(1);
+        c = xv_bnm(2);
+    } else if (row == 4) {
+        a = xv_tan(0);
+        b = xv_tan(1);
+        c = xv_tan(2);
     } else if (row >= 5 && row <= 12) {
         a = xv_tex(row - 5, 0);
         b = xv_tex(row - 5, 1);
@@ -323,8 +338,18 @@ XF_FN void xf_texgen(int i)
         }
     } else if (type == 1) {
         int src = xf_bits(g, 12, 7);
-        s = xf_tex_out(src, 0);
-        t = xf_tex_out(src, 1);
+        int lb = 0x600 + xf_bits(g, 15, 7) * 16;
+        float lx = xf_memf(lb + 10) - xf_vx;
+        float ly = xf_memf(lb + 11) - xf_vy;
+        float lz = xf_memf(lb + 12) - xf_vz;
+        float ld = XF_SQRT(lx * lx + ly * ly + lz * lz);
+        if (ld > 0.0f) {
+            lx = lx / ld;
+            ly = ly / ld;
+            lz = lz / ld;
+        }
+        s = xf_tex_out(src, 0) + lx * xf_tx + ly * xf_ty + lz * xf_tz;
+        t = xf_tex_out(src, 1) + lx * xf_bx + ly * xf_by + lz * xf_bz;
         q = xf_tex_out(src, 2);
     } else if (type <= 3) {
         s = xf_color(type - 2, 0);
@@ -355,6 +380,30 @@ XF_FN void xf_run(void)
         xf_nx = xf_nx / nlen;
         xf_ny = xf_ny / nlen;
         xf_nz = xf_nz / nlen;
+    }
+    float bx = xv_bnm(0);
+    float by = xv_bnm(1);
+    float bz = xv_bnm(2);
+    xf_bx = xf_row3(nm, bx, by, bz);
+    xf_by = xf_row3(nm + 3, bx, by, bz);
+    xf_bz = xf_row3(nm + 6, bx, by, bz);
+    float blen = XF_SQRT(xf_bx * xf_bx + xf_by * xf_by + xf_bz * xf_bz);
+    if (blen > 0.0f) {
+        xf_bx = xf_bx / blen;
+        xf_by = xf_by / blen;
+        xf_bz = xf_bz / blen;
+    }
+    float tx = xv_tan(0);
+    float ty = xv_tan(1);
+    float tz = xv_tan(2);
+    xf_tx = xf_row3(nm, tx, ty, tz);
+    xf_ty = xf_row3(nm + 3, tx, ty, tz);
+    xf_tz = xf_row3(nm + 6, tx, ty, tz);
+    float tlen = XF_SQRT(xf_tx * xf_tx + xf_ty * xf_ty + xf_tz * xf_tz);
+    if (tlen > 0.0f) {
+        xf_tx = xf_tx / tlen;
+        xf_ty = xf_ty / tlen;
+        xf_tz = xf_tz / tlen;
     }
 
     float p0 = xf_regf(0x20);

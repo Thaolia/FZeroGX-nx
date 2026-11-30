@@ -17,6 +17,16 @@ float xv_nrm(int i)
     return pick4(vec4(a_nrm, 0.0), i);
 }
 
+float xv_bnm(int i)
+{
+    return pick4(vec4(a_bnm, 0.0), i);
+}
+
+float xv_tan(int i)
+{
+    return pick4(vec4(a_tan, 0.0), i);
+}
+
 float xv_clr(int c, int i)
 {
     return pick4(c == 0 ? a_clr0 : a_clr1, i);

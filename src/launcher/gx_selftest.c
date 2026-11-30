@@ -25,7 +25,11 @@
  *   - top strip right (x 370-600, y 6-34): a red quad written to the depth buffer, then a green
  *     one at the same depth with z texturing (8 bits, add, bias -128) from an 8x8 I8 texture of
  *     vertical stripes 0 and 255, depth test less or equal: green where the texel is 0 (depth
- *     - 128), red where it is 255 (depth + 127): green, red, green, red from the left.
+ *     - 128), red where it is 255 (depth + 127): green, red, green, red from the left;
+ *   - left edge (x 10-50, y 60-200): the checkerboard at texture coordinate 1, a bump texgen of
+ *     coordinate 0 with NBT normals (tangent X, binormal Y) and light 0 far along
+ *     (0.25, 0, 0.968): S moves by 0.25 (8 texels, one square), so the top-left square is
+ *     yellow where the plain checkerboard has red.
  * In 16:9 (one capture) everything orthographic is stretched to the whole width while the
  * perspective square keeps its width.
  */
@@ -71,6 +75,8 @@ static void log_reference(const fzgx_frame *f)
     memset(&v, 0, sizeof v);
     memcpy(v.pos, xv->pos, sizeof v.pos);
     memcpy(v.nrm, xv->nrm, sizeof v.nrm);
+    memcpy(v.bnm, xv->bnm, sizeof v.bnm);
+    memcpy(v.tan, xv->tan, sizeof v.tan);
     memcpy(v.clr, xv->clr, sizeof v.clr);
     memcpy(v.tex, xv->tex, sizeof v.tex);
     v.pnmtx = (uint8_t)xv->idx[0];
@@ -159,6 +165,19 @@ static void vtx(float x, float y, uint32_t rgba, float s, float t)
     fzgx_platform_gx_write_f32(t);
 }
 
+/* A vertex of the NBT format (VAT 1): position, normal (0, 0, 1), binormal Y, tangent X. */
+static void vtx_nbt(float x, float y, float s, float t)
+{
+    static const float nbt[9] = {0, 0, 1, 0, 1, 0, 1, 0, 0};
+    fzgx_platform_gx_write_f32(x);
+    fzgx_platform_gx_write_f32(y);
+    fzgx_platform_gx_write_f32(0.0f);
+    for (int i = 0; i < 9; i++) fzgx_platform_gx_write_f32(nbt[i]);
+    fzgx_platform_gx_write_u32(0xFFFFFFFFu);
+    fzgx_platform_gx_write_f32(s);
+    fzgx_platform_gx_write_f32(t);
+}
+
 static void begin(unsigned prim, unsigned n)
 {
     fzgx_platform_gx_write_u8((uint8_t)prim);
@@ -198,12 +217,18 @@ static void setup(void)
     cp(0x60, 1u);
     cp(0x70, 1u | 4u << 1 | 1u << 13 | 5u << 14 | 1u << 21 | 4u << 22);
     cp(0x30, 30u << 6); /* position matrix row 0, texgen 0 matrix rows 30-31 */
+    /* VAT 1: the same with an NBT normal, f32 */
+    cp(0x71, 1u | 4u << 1 | 1u << 9 | 4u << 10 | 1u << 13 | 5u << 14 | 1u << 21 | 4u << 22);
 
     /* XF: identity position matrix, texture matrix, orthographic 640x480 (y down), viewport */
     static const float pos[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
     xf_floats(0x000, 12, pos);
     static const float texm[8] = {1, 0, 0, 0, 0, 1, 0, 0};
     xf_floats(30 * 4, 8, texm);
+    static const float nrm[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    xf_floats(0x400, 9, nrm); /* identity normal matrix 0 */
+    static const float lpos[3] = {250000.0f, 130.0f, 968000.0f};
+    xf_floats(0x600 + 10, 3, lpos); /* light 0, far along (0.25, 0, 0.968) from the quad */
     projection(0);
     const float vp[6] = {320.0f, -240.0f, 16777215.0f, 342.0f + 320.0f, 342.0f + 240.0f, 16777215.0f};
     xf_floats(0x101A, 6, vp);
@@ -320,6 +345,26 @@ static void scene(int dump)
     bp(0xF5, 0);
     bp(0xF4, 0);
     bp(0x40, 0);
+
+    /* bump: texgen 1 = texgen 0 plus the light direction on the tangent (S) and binormal (T);
+     * stage 0 samples the checkerboard at coordinate 1 */
+    {
+        const uint32_t two = 2, bump = 1u << 4 | 5u << 7 | 0u << 12 | 0u << 15, one = 1;
+        cp(0x50, 1u << 9 | 1u << 11 | 1u << 13);
+        xf_words(0x103F, 1, &two);
+        xf_words(0x1041, 1, &bump);
+        bp(0x00, 2u | 1u << 4 | 1u << 14);
+        tev_map(ZERO, TEXC, RASC, ZERO, AZERO, AZERO, AZERO, ATEX, 1, 0);
+        bp(0x28, 0u | 1u << 3 | 1u << 6);
+        begin(0x80 | 1, 4);
+        vtx_nbt(10, 60, 0, 0);
+        vtx_nbt(50, 60, 0.5f, 0);
+        vtx_nbt(50, 200, 0.5f, 1.75f);
+        vtx_nbt(10, 200, 0, 1.75f);
+        bp(0x00, 1u | 1u << 4 | 1u << 14);
+        xf_words(0x103F, 1, &one);
+        cp(0x50, 1u << 9 | 1u << 13);
+    }
 
     /* the copied triangle, drawn back small */
     tev_map(ZERO, TEXC, RASC, ZERO, AZERO, AZERO, AZERO, ARAS, 1, 1);

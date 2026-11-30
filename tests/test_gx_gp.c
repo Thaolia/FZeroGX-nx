@@ -232,6 +232,50 @@ static void test_display_list(fzgx_gp *gp)
     CHECK(gp->error);
 }
 
+/* NBT normals: N, B, T read from one direct entry, or from three indexed entries (NBT3), vector
+ * i at component i * 3 of its own entry. */
+static void test_nbt(fzgx_gp *gp)
+{
+    /* VCD: position direct, normal direct. VAT 2: xyz f32, NBT f32. */
+    cp(0x50, (1u << 9) | (1u << 11));
+    cp(0x60, 0);
+    cp(0x72, 1u | (4u << 1) | (1u << 9) | (4u << 10));
+    run_fifo(gp);
+    CHECK(fzgx_gp_vertex_size(gp, 2) == 12 + 36);
+    fzgx_platform_gx_write_u8(0xB8 | 2);          /* points, VAT 2 */
+    fzgx_platform_gx_write_u16(1);
+    for (int i = 0; i < 3; i++) fzgx_platform_gx_write_f32(0.0f);
+    for (int i = 0; i < 9; i++) fzgx_platform_gx_write_f32((float)(i + 1));
+    g_draws = 0;
+    run_fifo(gp);
+    CHECK(g_draws == 1 && !gp->error);
+    NEAR(g_v[0].nrm[0], 1); NEAR(g_v[0].nrm[2], 3);
+    NEAR(g_v[0].bnm[0], 4); NEAR(g_v[0].bnm[1], 5); NEAR(g_v[0].bnm[2], 6);
+    NEAR(g_v[0].tan[0], 7); NEAR(g_v[0].tan[1], 8); NEAR(g_v[0].tan[2], 9);
+
+    /* NBT3, index8, s8 (6 fraction bits): entries of 9 components, component j of entry k = 9k + j */
+    static uint8_t nbt[3 * 9];
+    for (int k = 0; k < 27; k++) nbt[k] = (uint8_t)k;
+    fzgx_gp_set_array(gp, 1, nbt, 9);
+    cp(0x50, (1u << 9) | (2u << 11));
+    cp(0x72, 1u | (4u << 1) | (1u << 9) | (1u << 10) | (1u << 31));
+    run_fifo(gp);
+    CHECK(fzgx_gp_vertex_size(gp, 2) == 12 + 3);
+    fzgx_platform_gx_write_u8(0xB8 | 2);
+    fzgx_platform_gx_write_u16(1);
+    for (int i = 0; i < 3; i++) fzgx_platform_gx_write_f32(0.0f);
+    fzgx_platform_gx_write_u8(0);                 /* normal from entry 0 */
+    fzgx_platform_gx_write_u8(2);                 /* binormal from entry 2 */
+    fzgx_platform_gx_write_u8(1);                 /* tangent from entry 1 */
+    g_draws = 0;
+    run_fifo(gp);
+    CHECK(g_draws == 1 && !gp->error);
+    NEAR(g_v[0].nrm[0], 0 / 64.0f); NEAR(g_v[0].nrm[2], 2 / 64.0f);
+    NEAR(g_v[0].bnm[0], 21 / 64.0f); NEAR(g_v[0].bnm[2], 23 / 64.0f);
+    NEAR(g_v[0].tan[0], 15 / 64.0f); NEAR(g_v[0].tan[2], 17 / 64.0f);
+    fzgx_gp_set_array(gp, 1, NULL, 0);
+}
+
 int main(void)
 {
     fzgx_gp gp;
@@ -242,6 +286,7 @@ int main(void)
     test_direct_draw(&gp);
     test_split_stream(&gp);
     test_indexed_and_formats(&gp);
+    test_nbt(&gp);
     test_matrix_indices_and_xf_index(&gp);
     test_display_list(&gp);
     CHECK(!fzgx_gx_fifo_overflowed());

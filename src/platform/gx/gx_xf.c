@@ -21,6 +21,8 @@ void fzgx_xf_vertex_pack(fzgx_xf_vertex *out, const fzgx_gp_vertex *v)
 {
     memcpy(out->pos, v->pos, sizeof out->pos);
     memcpy(out->nrm, v->nrm, sizeof out->nrm);
+    memcpy(out->bnm, v->bnm, sizeof out->bnm);
+    memcpy(out->tan, v->tan, sizeof out->tan);
     memcpy(out->clr, v->clr, sizeof out->clr);
     memcpy(out->tex, v->tex, sizeof out->tex);
     out->idx[0] = (uint32_t)v->pnmtx | (uint32_t)v->texmtx[0] << 8 | (uint32_t)v->texmtx[1] << 16 |
@@ -28,20 +30,6 @@ void fzgx_xf_vertex_pack(fzgx_xf_vertex *out, const fzgx_gp_vertex *v)
     out->idx[1] = (uint32_t)v->texmtx[3] | (uint32_t)v->texmtx[4] << 8 |
                   (uint32_t)v->texmtx[5] << 16 | (uint32_t)v->texmtx[6] << 24;
     out->idx[2] = v->texmtx[7];
-}
-
-unsigned fzgx_xf_unsupported(const uint32_t xf[0x1058])
-{
-    unsigned flags = 0;
-    unsigned n = xf[0x103F] & 15;
-    for (unsigned i = 0; i < n && i < 8; i++) {
-        uint32_t g = xf[0x1040 + i];
-        unsigned type = (g >> 4) & 7;
-        unsigned row = (g >> 7) & 31;
-        if (type == 1) flags |= FZGX_XF_UNSUP_BUMP;
-        if (type == 0 && (row == 3 || row == 4)) flags |= FZGX_XF_UNSUP_BINORMAL;
-    }
-    return flags;
 }
 
 /* --- reference evaluation: the shared core, with C definitions of its hooks --- */
@@ -65,6 +53,8 @@ static float word_float(uint32_t w)
 
 static float xv_pos(int i) { return g_v->pos[i]; }
 static float xv_nrm(int i) { return g_v->nrm[i]; }
+static float xv_bnm(int i) { return g_v->bnm[i]; }
+static float xv_tan(int i) { return g_v->tan[i]; }
 static float xv_clr(int c, int i) { return (float)g_v->clr[c][i] / 255.0f; }
 static float xv_tex(int t, int i) { return g_v->tex[t][i]; }
 static int xv_idx(int n) { return n == 0 ? g_v->pnmtx : g_v->texmtx[n - 1]; }
