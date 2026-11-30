@@ -220,6 +220,7 @@ BOOL OSCreateThread(OSThread *thread, void *(*func)(void *), void *param, void *
                     OSPriority priority, u16 attr)
 {
     (void)stack; /* the host thread has its own stack: 64-bit code needs more than the game gave */
+    FZGX_TRACE("OSCreateThread(priority %d, stack 0x%x)", (int)priority, stackSize);
     if (!thread || !func || priority < 0 || priority > 31) return FALSE;
     pthread_mutex_lock(&g_lock);
     if (find_locked(thread)) {

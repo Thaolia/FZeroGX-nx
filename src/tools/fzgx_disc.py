@@ -178,7 +178,43 @@ def decompress(image: Path, work: Path) -> Path:
     return out
 
 
+CISO_HEADER = 0x8000                 # "CISO", block size (LE), then a 0x7FF8-byte block map
+GAMECUBE_DISC_SIZE = 0x57058000
+
+
+def expand_ciso(image: Path, work: Path) -> Path:
+    """A CISO image to a plain ISO: blocks marked 1 in the map are stored in order after the
+    header, blocks marked 0 are zeros. DolphinTool cannot convert a CISO, whose disc size is not
+    recorded."""
+    size = image.stat().st_size
+    with image.open("rb") as f:
+        head = f.read(CISO_HEADER)
+        if len(head) != CISO_HEADER or head[:4] != b"CISO":
+            raise DiscError(f"{image.name}: not a CISO image")
+        block = int.from_bytes(head[4:8], "little")
+        if block == 0 or block & (block - 1) or block > 64 << 20:
+            raise DiscError(f"{image.name}: implausible CISO block size {block:#x}")
+        bmap = head[8:]
+        if any(b > 1 for b in bmap):
+            raise DiscError(f"{image.name}: corrupt CISO block map")
+        present = bmap.count(1)
+        if CISO_HEADER + present * block > size:
+            raise DiscError(f"{image.name}: {present} blocks mapped but the file is too short")
+        last = max((i for i, b in enumerate(bmap) if b), default=-1)
+        out = work / (image.stem + ".iso")
+        print(f"expanding CISO: {present} blocks of {block:#x} bytes", file=sys.stderr)
+        zero = bytes(block)
+        with out.open("wb") as o:
+            for i in range(last + 1):
+                o.write(f.read(block) if bmap[i] else zero)
+            if o.tell() < GAMECUBE_DISC_SIZE:
+                o.truncate(GAMECUBE_DISC_SIZE)
+    return out
+
+
 def open_image(image: Path, work: Path) -> Path:
+    if image.suffix.lower() == ".ciso":
+        return expand_ciso(image, work)
     if image.suffix.lower() in COMPRESSED:
         return decompress(image, work)
     return image

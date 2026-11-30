@@ -141,6 +141,45 @@ class DiscTests(unittest.TestCase):
         with self.assertRaises(disc.DiscError):
             disc.parse_fst(bytes(data[fst_off:fst_off + fst_size]), len(data))
 
+    def make_ciso(self, image: bytes, block: int) -> Path:
+        """CISO of image: all-zero blocks left out of the map, the rest stored in order."""
+        blocks = [image[i:i + block].ljust(block, b"\0") for i in range(0, len(image), block)]
+        bmap = bytearray(disc.CISO_HEADER - 8)
+        data = bytearray()
+        for i, blk in enumerate(blocks):
+            if any(blk):
+                bmap[i] = 1
+                data += blk
+        p = self.dir / "disc.ciso"
+        p.write_bytes(b"CISO" + block.to_bytes(4, "little") + bmap + data)
+        return p
+
+    def test_ciso_matches_iso(self):
+        tree = {"a.bin": b"A" * 70000, "sub": {"b.bin": b"B" * 3}}
+        image = build_disc(tree)
+        ciso = self.make_ciso(image, 0x8000)
+        out_iso, out_ciso = self.dir / "iso", self.dir / "ciso"
+        self.assertEqual(disc.main(["extract", str(self.write(image)), str(out_iso)]), 0)
+        self.assertEqual(disc.main(["extract", str(ciso), str(out_ciso), "--work", str(self.dir)]), 0)
+        for rel in ("files/a.bin", "files/sub/b.bin", "sys/main.dol", "sys/boot.bin", "sys/fst.bin"):
+            self.assertEqual((out_iso / rel).read_bytes(), (out_ciso / rel).read_bytes(), rel)
+
+    def test_ciso_rejects_corrupt(self):
+        bad = self.dir / "bad.ciso"
+        bad.write_bytes(b"CISO" + (3).to_bytes(4, "little") + bytes(disc.CISO_HEADER - 8))
+        with self.assertRaises(disc.DiscError):
+            disc.expand_ciso(bad, self.dir)                       # block size not a power of two
+        short = self.dir / "short.ciso"
+        bmap = bytearray(disc.CISO_HEADER - 8)
+        bmap[0] = 1
+        short.write_bytes(b"CISO" + (0x8000).to_bytes(4, "little") + bmap + b"x" * 10)
+        with self.assertRaises(disc.DiscError):
+            disc.expand_ciso(short, self.dir)                     # mapped block missing
+        bmap[1] = 2
+        short.write_bytes(b"CISO" + (0x8000).to_bytes(4, "little") + bmap + bytes(0x10000))
+        with self.assertRaises(disc.DiscError):
+            disc.expand_ciso(short, self.dir)                     # map values are 0 or 1
+
     def test_rvz_without_tool(self):
         p = self.dir / "x.rvz"
         p.write_bytes(b"RVZ\x01")

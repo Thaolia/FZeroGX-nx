@@ -501,6 +501,8 @@ static void test_platform_hooks(void)
     CHECK(fzgx_platform_gx_address(g_arena + 0x1240) == 0x1240); /* the arena is physical 0 */
     CHECK(fzgx_platform_gx_address(g_arena + 0x1240) == fzgx_gx_addr(g_arena + 0x1240, 1));
     CHECK(fzgx_platform_gx_address(NULL) == 0);
+    CHECK(fzgx_platform_gx_pointer(0x1240) == g_arena + 0x1240); /* and back */
+    CHECK(fzgx_platform_gx_pointer(fzgx_platform_gx_address(g_arena + 0x77)) == g_arena + 0x77);
 
     fzgx_platform_gx_map_registers();
     uptr bases[4] = { __cpReg, __peReg, __piReg, __memReg };

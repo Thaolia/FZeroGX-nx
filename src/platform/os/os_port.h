@@ -18,6 +18,18 @@ void fzgx_os_set_report(void (*report)(const char *text));
  * and exit for a reset). */
 void fzgx_os_set_exit(void (*panic)(void), void (*reset)(int reset, unsigned int code));
 
+/* Boot trace, for bring-up: when on, the platform layer reports through OSReport ("trace: ...")
+ * the first call of its SDK entry points and every file the game opens, so the last line before a
+ * crash says how far the game got. Off by default. */
+void fzgx_os_set_trace(int on);
+void fzgx_os_trace(int *seen, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+#define FZGX_TRACE(...) fzgx_os_trace(NULL, __VA_ARGS__)
+#define FZGX_TRACE_ONCE(...)                       \
+    do {                                           \
+        static int fzgx_seen_;                     \
+        fzgx_os_trace(&fzgx_seen_, __VA_ARGS__);   \
+    } while (0)
+
 /* Video mode the launcher chose, read back through OSGetProgressiveMode (1 = progressive). */
 void fzgx_os_set_progressive(unsigned int mode);
 
@@ -29,6 +41,10 @@ void fzgx_os_thread_init(void);
  * ready game thread meanwhile, and comes back by priority once the wait is over. */
 void fzgx_os_block_begin(void);
 void fzgx_os_block_end(void);
+
+/* Fills the OS low memory (os_sdk.c) as the console's IPL did before the game: disk_id is the
+ * disc's first 0x20 bytes, tv_mode the VI_* format the game sees as __OSTVMode. */
+void fzgx_os_init_low_memory(const void *disk_id, unsigned int tv_mode);
 
 /* Around a game callback the platform layer runs on another host thread as the console ran it
  * from an interrupt (the audio frame callback): waits until no game thread has interrupts

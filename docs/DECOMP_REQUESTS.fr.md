@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `a1779196a`
+- HEAD de la décomp : `dbd185ab7`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -637,7 +637,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-030 · Adresses fixes de matériel et de mémoire basse que le jeu déréférence à l'exécution
 
-- HEAD de la décomp : `a1779196a` · Statut : ouverte
+- HEAD de la décomp : `a1779196a` · Statut : **corrigée dans `5bf1d64bf`**
 - Catégorie : exécution (trouvée sur Ryujinx : premier lancement du jeu lié)
 - Symptôme : `src/dol/av/game_main.c:158-170`, les premières lignes de `main`, écrivent `0x4C000064`
   en 0x80000200 ... 0x80001300 (les vecteurs d'exception PowerPC,
@@ -656,7 +656,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-031 · `memcard.c` déclare `__div2i` avec un diviseur 64 bits coupé en deux
 
-- HEAD de la décomp : `a1779196a` · Statut : ouverte
+- HEAD de la décomp : `a1779196a` · Statut : **corrigée dans `5bf1d64bf`**
 - Catégorie : `type_mismatch` (trouvée quand le port a fourni les helpers du runtime CodeWarrior)
 - Symptôme : `rel/main_rel/memcard.c:2918` déclare `extern u64 __div2i(u64, u32, u32);` et
   l'appelle en `__div2i(time, 0, bus_clock >> 2)` (`:14546`) : les paires de registres PowerPC d'un
@@ -670,7 +670,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-032 · `memcard.c` appelle `CARDSetAttributesAsync` (`fn_80030754`) avec un prototype faux
 
-- HEAD de la décomp : `a1779196a` · Statut : ouverte
+- HEAD de la décomp : `a1779196a` · Statut : **corrigée dans `5bf1d64bf`**
 - Catégorie : `type_mismatch` (trouvée quand le port a fourni les appels CARD que le jeu lie)
 - Symptôme : `rel/main_rel/memcard.c` (et `memcard_regional.c`) déclarent
   `extern void fn_80030754(u8 value, void *data, int size, int mode);` et appellent
@@ -681,6 +681,48 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Correction proposée : la déclarer avec le prototype du SDK (`dolphin/card.h` pourrait le porter)
   et typer `field14` comme le numéro de fichier qu'il contient.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+### M-033 · Bornes de l'arène gardées dans des mots de 32 bits : l'arène du jeu lié est coupée à 32 bits au démarrage
+
+- HEAD de la décomp : `dbd185ab7` · Statut : ouverte
+- Catégorie : `type_mismatch` (trouvée sur Ryujinx avec la trace de démarrage du port)
+- Symptôme : des prototypes locaux que contredit `dolphin/os/OSArena.h` de la décomp :
+  `dol/av/avsystem.c:151-153` (`u32 OSGetArenaHi(void)`, `void OSSetArenaLo(u32)`,
+  `void OSSetArenaHi(u32)`), `dol/av/game_main.c:95` (`void OSSetArenaLo(u32)`),
+  `dol/runtime/GCN_Mem_Alloc.c:8-11`, et des adresses d'arène gardées en `u32` (`var_r29` de
+  `fn_80070538`, `lbl_801A6CF8`/`lbl_801A6CFC`, que `dol/data/lbl_801A6CF8.c` définit en `u32`).
+  `fn_80070538` (`avsystem.c:462-494`) rend l'arène coupée à 32 bits : la trace montre
+  `OSSetArenaLo(0xdc0)` et `OSSetArenaHi(0x2000dc0)` juste après `VIInit`, et chaque allocation
+  suivante tombe dans de la mémoire non mappée (le jeu s'arrête en 0xFFFFF000 pendant `GXInit`).
+- Correction proposée : remplacer les prototypes locaux par `dolphin/os/OSArena.h`, garder les
+  adresses d'arène en `void *`/`uptr` (`var_r29`, `lbl_801A6CF8`, `lbl_801A6CFC` et leur unité de
+  données).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur Ryujinx
+  la trace montre les bornes de l'arène inchangées après `fn_80070538`.
+
+### M-034 · `game_main.c` appelle le point d'entrée REL lu dans l'image comme un pointeur host
+
+- HEAD de la décomp : `dbd185ab7` · Statut : ouverte
+- Catégorie : `ptr_width` (trouvée en suivant le chemin de démarrage)
+- Symptôme : `dol/av/game_main.c:13-16` pose `struct Module { u8 pad[0x34]; void *(*entry)(void); }`
+  sur l'image REL et `fn_8000591C` appelle `((Module *)module)->entry()` (`:307`). Le mot en 0x34 est
+  un champ 32 bits de l'en-tête REL : en LP64 l'appel lit 8 octets, dont la moitié est le champ
+  suivant, et saute à une adresse sans signification. Le port résout les points d'entrée avec
+  `fzgx_platform_module_entry`.
+- Correction proposée : le lire via `FZGX_MODULE_ENTRY` (`rel_module.h`, M-008), comme le fait le
+  chargeur de modules.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+
+### M-035 · `mpv_lib.c` copie une table 32 bits qui contient un pointeur de fonction dans un tableau `uptr`
+
+- HEAD de la décomp : `dbd185ab7` · Statut : ouverte
+- Catégorie : `ptr_width` (trouvée à la lecture ; le module vidéo n'est pas encore atteint)
+- Symptôme : `rel/movie_module/mpv_lib.c:140` copie 16 mots `u32` de `lbl_12_rodata_8E4` (qui
+  contient un pointeur de fonction, `at_20`) dans `uptr lbl_12_bss_528C[25]` via des casts `u32 *` :
+  en LP64 chaque case `uptr` reçoit deux mots de 32 bits, donc les cases lues ensuite
+  (`[17]`-`[23]`) et le pointeur de fonction sont faux.
+- Correction proposée : copier champ par champ (ou donner à la table rodata les mêmes cases `uptr`).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+
 <!-- manual:end -->
 
 ## Entrées automatiques

@@ -69,8 +69,17 @@ static uintptr_t round_down(uintptr_t v, u32 align) { return align > 1 ? v & ~(u
 
 void *OSGetArenaLo(void) { return g_arena_lo; }
 void *OSGetArenaHi(void) { return g_arena_hi; }
-void OSSetArenaLo(void *addr) { g_arena_lo = addr; }
-void OSSetArenaHi(void *addr) { g_arena_hi = addr; }
+void OSSetArenaLo(void *addr)
+{
+    FZGX_TRACE("OSSetArenaLo(%p)", addr);
+    g_arena_lo = addr;
+}
+
+void OSSetArenaHi(void *addr)
+{
+    FZGX_TRACE("OSSetArenaHi(%p)", addr);
+    g_arena_hi = addr;
+}
 
 /* Both ends move by whole multiples of the alignment, as in the SDK. Running past the other end
  * is the game's bug, as on the console: it is reported, and the panic hook stops the game. */
@@ -80,6 +89,7 @@ void *OSAllocFromArenaLo(u32 size, u32 align)
     uintptr_t end = round_up(p + size, align);
     if (end > (uintptr_t)g_arena_hi) OSPanic(__FILE__, __LINE__, "OSAllocFromArenaLo: %u bytes do not fit", size);
     g_arena_lo = (unsigned char *)end;
+    FZGX_TRACE("OSAllocFromArenaLo(0x%x, %u) = %p", size, align, (void *)p);
     return (void *)p;
 }
 
@@ -89,6 +99,7 @@ void *OSAllocFromArenaHi(u32 size, u32 align)
     uintptr_t p = top - round_up(size, align);
     if (p < (uintptr_t)g_arena_lo || p > top) OSPanic(__FILE__, __LINE__, "OSAllocFromArenaHi: %u bytes do not fit", size);
     g_arena_hi = (unsigned char *)p;
+    FZGX_TRACE("OSAllocFromArenaHi(0x%x, %u) = %p", size, align, (void *)p);
     return (void *)p;
 }
 
@@ -148,6 +159,26 @@ void OSTicksToCalendarTime(OSTime ticks, OSCalendarTime *td)
 }
 
 /* --- reports, panics, modes, reset ----------------------------------------------------------- */
+
+static int g_trace;
+
+void fzgx_os_set_trace(int on)
+{
+    __atomic_store_n(&g_trace, on != 0, __ATOMIC_RELAXED);
+}
+
+void fzgx_os_trace(int *seen, const char *fmt, ...)
+{
+    if (!__atomic_load_n(&g_trace, __ATOMIC_RELAXED)) return;
+    if (seen && __atomic_exchange_n(seen, 1, __ATOMIC_RELAXED)) return;
+    char buf[512];
+    int n = snprintf(buf, sizeof buf, "trace: ");
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf + n, sizeof buf - (size_t)n, fmt, ap);
+    va_end(ap);
+    g_report(buf);
+}
 
 void OSReport(const char *msg, ...)
 {

@@ -115,6 +115,7 @@ static OSInterruptMask g_mask = 0xFFFFFFFFu;
 __OSInterruptHandler __OSSetInterruptHandler(__OSInterrupt interrupt, __OSInterruptHandler handler)
 {
     if (interrupt < 0 || interrupt >= 32) return NULL;
+    FZGX_TRACE("__OSSetInterruptHandler(%d)", interrupt);
     __OSInterruptHandler old = g_handlers[interrupt];
     g_handlers[interrupt] = handler;
     return old;
@@ -246,6 +247,7 @@ u32 PPCMfpmc4(void) { return 0; }
 /* The launcher's glue (fzgx_game_run) did what OSInit does before the game's main ran. */
 void OSInit(void)
 {
+    FZGX_TRACE_ONCE("OSInit");
 }
 
 void OSRegisterVersion(const char *id)
@@ -308,6 +310,28 @@ char *fn_8000D1F0(char *string, void *image, s32 pos, s32 stride, s32 *width)
 s32 fn_8000F5F0(void)
 {
     return 0;
+}
+
+/* The OS low memory, 0x80000000-0x800030FF on the console (the decomp's OS_LOWMEM, hw_regs.h):
+ * the IPL's boot information. fzgx_os_init_low_memory fills what the IPL wrote; the words are
+ * host-endian, as the game reads them as u32. */
+u8 fzgx_platform_os_low_memory[0x3100] __attribute__((aligned(32)));
+
+static void low_word(u32 offset, u32 value)
+{
+    memcpy(fzgx_platform_os_low_memory + offset, &value, sizeof value);
+}
+
+void fzgx_os_init_low_memory(const void *disk_id, u32 tv_mode)
+{
+    memset(fzgx_platform_os_low_memory, 0, sizeof fzgx_platform_os_low_memory);
+    memcpy(fzgx_platform_os_low_memory, disk_id, 0x20); /* 0x00: the disc ID (boot.bin's first bytes) */
+    low_word(0x20, 0x0D15EA5Eu);                         /* boot magic: booted from a disc */
+    low_word(0x28, MEM1_SIZE);                           /* physical memory size */
+    low_word(0xCC, tv_mode);
+    low_word(0xF0, MEM1_SIZE);                           /* simulated memory size */
+    low_word(0xF8, 162000000u);                          /* bus clock */
+    low_word(0xFC, 486000000u);                          /* core clock */
 }
 
 /* A 0x8C000-byte buffer of the console's main .data (the decomp's dol/data/lbl_80095EC0.c,

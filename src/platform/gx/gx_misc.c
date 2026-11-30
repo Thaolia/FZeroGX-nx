@@ -20,6 +20,7 @@
 
 #include "gx_fifo.h"
 #include "gx_game.h"
+#include "os_port.h"
 
 typedef void (*GXDrawSyncCallback)(u16 token);
 typedef void (*GXDrawDoneCallback)(void);
@@ -88,6 +89,7 @@ void GXSetMisc(u32 op, u32 val)
 
 void GXFlush(void)
 {
+    FZGX_TRACE_ONCE("GXFlush (first)");
     if (gx->dirtyState) fn_8003458C();
     fzgx_gx_game_flush();
 }
@@ -119,6 +121,7 @@ void fn_8003401C(u16 token)
 
 void GXSetDrawDone(void)
 {
+    FZGX_TRACE_ONCE("GXSetDrawDone (first)");
     BOOL enabled = OSDisableInterrupts();
     bp_write(0x45000002u);
     GXFlush();

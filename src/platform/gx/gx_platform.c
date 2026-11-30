@@ -4,6 +4,8 @@
  * - fzgx_platform_gx_address: the GX (physical) address of host memory, from the port's address
  *   map (gx_addr.c). The decomp's GX library calls it where retail masked a pointer
  *   (GXSetArray, GXCopyTex, GXCopyDisp, GXCallDisplayList).
+ * - fzgx_platform_gx_pointer: the reverse, the host memory behind a GX address the game read back
+ *   from a register (GXGetFifoPtrs reads the FIFO's write and read pointers); NULL outside the map.
  * - fzgx_platform_gx_map_registers: GXInit points the CP, PE, PI and memory-interface register
  *   bases at the console's 0xCC00xxxx blocks; here they point at plain memory. The decoder reads
  *   the command stream, not these registers, so what GX writes there only has to land somewhere,
@@ -32,6 +34,11 @@ static struct {
 u32 fzgx_platform_gx_address(const void *p)
 {
     return fzgx_gx_addr(p, 1);
+}
+
+void *fzgx_platform_gx_pointer(u32 phys)
+{
+    return fzgx_gx_addr_host(phys, 0);
 }
 
 void fzgx_platform_gx_map_registers(void)

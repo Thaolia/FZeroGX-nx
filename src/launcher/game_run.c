@@ -10,7 +10,9 @@
  */
 #include <pthread.h>
 #include <setjmp.h>
+#include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -70,8 +72,10 @@ static const fzgx_module MODULES[] = {
  * dol/data/lbl_80095EC0.c, whose bytes are a disc asset). os_sdk.c defines the buffer; its bytes
  * come from the user's own main.dol at start, for the version the code was built from. */
 extern unsigned char lbl_80095EC0[0x8C000];
+extern unsigned int __OSTVMode; /* vi.c: the TV format fzgx_vi_init chose */
 #define DOL_IMAGE_ADDR 0x80095EC0u
 #define BUILT_GAME_ID "GFZE01"
+#define TRACE_PATH "sdmc:/switch/fzerogx/trace_boot"
 
 static uint32_t be32(const uint8_t *p)
 {
@@ -166,6 +170,12 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_os_set_exit(on_panic, on_reset);
     fzgx_os_thread_init();
     g_main = pthread_self();
+    FILE *trace = fopen(TRACE_PATH, "rb");
+    if (trace) {
+        fclose(trace);
+        fzgx_os_set_trace(1);
+        fzgx_log("game: %s present: boot trace on", TRACE_PATH);
+    }
 
     if (fzgx_dvd_mount(d->path) != 0) {
         fzgx_log("game: cannot mount %s", d->path);
@@ -173,7 +183,19 @@ int fzgx_game_run(const fzgx_launch *launch)
     }
     fzgx_log("game: %s mounted, %d little-endian files", d->game_id, fzgx_dvd_le_count());
     load_dol_image(d->game_id);
-    fzgx_vi_init(d->game_id[3] == 'P', launch->refresh_hz);
+    /* The video modes the game accepts are those of the version its code was built from (the
+     * USA code panics on EURGB60), whatever the disc's region. */
+    bool pal_code = BUILT_GAME_ID[3] == 'P';
+    if ((d->game_id[3] == 'P') != pal_code)
+        fzgx_log("game: %s disc run by %s code: %s video", d->game_id, BUILT_GAME_ID, pal_code ? "PAL" : "NTSC");
+    fzgx_vi_init(pal_code, pal_code ? launch->refresh_hz : 60);
+    uint8_t disk_id[0x20];
+    if (dvdfs_read(0, disk_id, sizeof disk_id) != 0) {
+        fzgx_log("game: cannot read the disc ID");
+        fzgx_dvd_unmount();
+        return -1;
+    }
+    fzgx_os_init_low_memory(disk_id, __OSTVMode);
     fzgx_card_configure(0, launch->memcard_a, d->game_id, d->game_id + 4, d->game_id[3] == 'J' ? 1 : 0);
 
     for (size_t i = 0; i < sizeof MODULES / sizeof MODULES[0]; i++)

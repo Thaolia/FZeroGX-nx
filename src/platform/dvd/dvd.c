@@ -232,7 +232,7 @@ void fzgx_dvd_pump(void)
 
 /* --- files and paths ------------------------------------------------------------------------ */
 
-void DVDInit(void) {}
+void DVDInit(void) { FZGX_TRACE_ONCE("DVDInit"); }
 
 BOOL DVDCheckDisk(void) { return g_mounted; }
 
@@ -251,6 +251,7 @@ BOOL DVDFastOpen(s32 entrynum, DVDFileInfo *fileInfo)
 
 BOOL DVDOpen(const char *fileName, DVDFileInfo *fileInfo)
 {
+    FZGX_TRACE("DVDOpen(%s)", fileName ? fileName : "(null)");
     s32 e = DVDConvertPathToEntrynum(fileName);
     if (e < 0) {
         OSReport("DVDOpen: no file '%s' on the disc\n", fileName ? fileName : "(null)");

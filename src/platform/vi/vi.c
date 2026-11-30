@@ -68,6 +68,7 @@ void fzgx_vi_set_retrace_hook(void (*hook)(void)) { g_hook = hook; }
 
 void VIInit(void)
 {
+    FZGX_TRACE_ONCE("VIInit");
     g_epoch = fzgx_platform_get_time_base();
     g_retraces = 0;
     g_next_fb = g_pending_fb = g_current_fb = NULL;
@@ -77,6 +78,7 @@ void VIInit(void)
 
 void VIConfigure(const GXRenderModeObj *rm)
 {
+    FZGX_TRACE_ONCE("VIConfigure");
     if (!rm) return;
     g_fb_width = rm->fbWidth;
     g_xfb_height = rm->xfbHeight;
@@ -88,6 +90,7 @@ void VISetNextFrameBuffer(void *fb) { g_next_fb = fb; }
 /* The frame buffer set since the last flush is shown from the next retrace. */
 void VIFlush(void)
 {
+    FZGX_TRACE_ONCE("VIFlush");
     g_pending_fb = g_next_fb;
     g_pending = true;
 }
@@ -101,6 +104,7 @@ static void sleep_ticks(long long ticks)
 
 void VIWaitForRetrace(void)
 {
+    FZGX_TRACE_ONCE("VIWaitForRetrace (first)");
     fzgx_os_block_begin();
     u32 before = g_retraces;
     if (g_waiter) {

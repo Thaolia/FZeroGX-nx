@@ -681,11 +681,20 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   ferme l'app (vu à un retrace), sur `OSPanic` et sur `OSResetSystem`. Ses threads restent garés,
   donc un process lance le jeu une fois et le launcher quitte ensuite. Chaque boucle appelle
   `fzgx_applet_running()`, qui n'appelle plus `appletMainLoop()` après son premier false.
-- Le code est compilé pour GFZE01. Le disque d'une autre version exécute le même code (l'image de
-  main.dol reste alors vide).
-- Sur Ryujinx avec un disque GFZP01 (`a1779196a`) : le disque est monté, l'audio et le renderer
-  démarrent et le jeu entre dans `main`, qui s'arrête 0,36 s plus tard en écrivant les vecteurs
-  d'exception PowerPC en 0x80000200 (demande M-030).
+- Avant `main`, la mémoire basse de l'OS que la décomp lit via `OS_LOWMEM`
+  (`fzgx_platform_os_low_memory`, 0x3100 octets) est remplie comme l'IPL la laissait : l'ID du
+  disque, le magic de boot, les tailles mémoire, le mode TV, les horloges du bus et du cœur.
+  `fzgx_platform_gx_pointer` rend la mémoire host d'une adresse GX (`GXGetFifoPtrs`).
+- Le code est compilé pour GFZE01. Le mode vidéo suit le code, pas le disque : le disque d'une autre
+  version tourne dans les modes de cette version (le code USA refuse EURGB60), et son image de
+  main.dol reste vide.
+- `nx_abort.c` installe aussi le handler d'exception CPU de libnx : sur la console, un data abort
+  logue la cause, l'adresse fautive, PC, LR, les registres et la chaîne de frames en offsets ELF.
+  Ryujinx 1.1.1375 ne lui transmet pas les exceptions de l'invité (il signale
+  `InvalidAccessHandler` et s'arrête) : là, la trace de démarrage (`trace_boot`) localise un crash.
+- Sur Ryujinx avec le disque USA (`dbd185ab7`) : `main` passe sa mise en place (M-030 corrigée),
+  exécute `OSInit`, `DVDInit`, `VIInit` et `VIConfigure`, puis l'arène revient coupée à 32 bits
+  (`OSSetArenaLo(0xdc0)`, demande M-033) et le jeu s'arrête en 0xFFFFF000 pendant `GXInit`.
 
 ## Flux de données à l'exécution
 
@@ -710,6 +719,7 @@ les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
 | `fzerogx.log` | le log (envoyé aussi à `svcOutputDebugString`) ; sa première ligne donne le commit et l'heure de link tirés de `romfs:/build.txt` |
 | `skip_menu` | s'il existe, le launcher démarre tout de suite le disque configuré (runs Ryujinx scriptés) |
 | `gx_selftest` | s'il existe, le launcher lance d'abord l'auto-test GX ; les captures vont dans `gx_selftest*.ppm` |
+| `trace_boot` | s'il existe, la trace de démarrage du jeu est active : le premier appel de chaque point d'entrée SDK des couches OS, DVD et VI, chaque changement d'arène et chaque fichier ouvert, en lignes `trace:` |
 
 - Écran : la console libnx (stdio et séquences ANSI) dessinée par `ui.c`, qui écrit les glyphes
   dans un buffer RGBA8 linéaire et le copie dans l'image du swapchain (1280×720, intervalle de swap
@@ -776,7 +786,9 @@ numéro, renommage.
 
 ## Outil disque (`src/tools/fzgx_disc.py`)
 
-- `info` / `extract` lisent ISO et GCM directement. RVZ, WIA et GCZ passent par
+- `info` / `extract` lisent ISO et GCM directement, et CISO aussi (sa carte de blocs dépliée en ISO
+  dans `--work` : DolphinTool refuse de convertir un CISO, dont il ne connaît pas la taille de
+  disque). RVZ, WIA et GCZ passent par
   `DolphinTool convert` (programme externe, trouvé dans le `PATH` ou via `FZGX_DOLPHINTOOL` ;
   jamais lié ni copié).
 - L'image n'est pas fiable : magic `0xC2339F3D`, chaque offset et taille contre la taille de
