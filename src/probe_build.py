@@ -106,7 +106,40 @@ def write_sdk_addresses(decomp: Path, out_include: Path) -> None:
         header.write_text(content)
 
 
+QUOTED_TYPE = re.compile(r"'([^']*)'(?: \(aka '([^']*)'\))?")
+_LONG = re.compile(r"\b(unsigned |signed )?long( int)?\b")
+_INT = re.compile(r"\b(unsigned |signed )?int\b")
+
+
+def _decayed(t: str) -> str:
+    """Arrays and functions decay to pointers; a pointer's own qualifiers do not matter."""
+    t = re.sub(r"\(\*\)\s*\[\d*\]", "*", t)
+    t = re.sub(r"\s*\[\d*\]$", " *", t)
+    t = t.replace("(*)(", "(")
+    t = re.sub(r"\*\s*(const|volatile)\b", "*", t)
+    return re.sub(r"\s+", " ", t).replace(" *", "*").strip()
+
+
+def _width_free(t: str) -> str:
+    t = re.sub(r"\blong long\b", "LL", t)
+    t = _LONG.sub(lambda m: f"{m[1] or ''}W", t)
+    return _INT.sub(lambda m: f"{m[1] or ''}W", t)
+
+
+def is_ptr_width(msg: str) -> bool:
+    """An incompatible-pointer diagnostic whose two types differ only by `long` against `int`:
+    a 64-bit pointee (uptr/sptr) over 32-bit data, or the reverse, under LP64."""
+    if "incompatible" not in msg or "pointer types" not in msg:
+        return False
+    types = [_decayed(m[2] or m[1]) for m in QUOTED_TYPE.finditer(msg)][:2]
+    if len(types) != 2 or types[0] == types[1]:
+        return False
+    return _width_free(types[0]) == _width_free(types[1])
+
+
 def classify(msg: str) -> str:
+    if is_ptr_width(msg):
+        return "ptr_width"
     for name, rx in CATEGORIES:
         if rx.search(msg):
             return name
@@ -121,7 +154,7 @@ def compile_one(clang: str, triple: str, decomp: Path, out_include: Path, rel: s
         "-fno-builtin", "-ferror-limit=0", "-fno-caret-diagnostics", "-fno-color-diagnostics",
         "-fdeclspec",
         "-Wno-everything", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast", "-Wint-conversion",
-        "-Wunknown-pragmas",
+        "-Wincompatible-pointer-types", "-Wincompatible-function-pointer-types", "-Wunknown-pragmas",
         "-I", str(decomp / "include"), "-I", str(out_include),
         f"-DBUILD_VERSION={VERSIONS.index('GFZE01')}", "-DVERSION_GFZE01", "-DNDEBUG=1",
         *extra,
@@ -280,12 +313,13 @@ def summarize(report: dict) -> str:
 
 # --- docs/DECOMP_REQUESTS.md ---------------------------------------------------------------
 # Hand-off to the decomp project: sources that are not yet portable to LP64, one entry per file.
-# Only AArch64 errors that the PPC32 run does not have, plus pointer/integer cast warnings, are
-# listed automatically: those are what the data model change breaks, i.e. what the
-# port/portable-types work has still to convert. CodeWarrior dialect and TU-collapse errors
-# (common to both targets) are tracked by the decomp's own R1 work and summarised only.
+# Only AArch64 errors that the PPC32 run does not have, plus pointer/integer cast warnings and
+# pointers mixing 64-bit and 32-bit pointees, are listed automatically: those are what the data
+# model change breaks, i.e. what the port/portable-types work has still to convert. CodeWarrior
+# dialect and TU-collapse errors (common to both targets) are tracked by the decomp's own R1 work
+# and summarised only.
 
-REQUEST_CATEGORIES = ("ptr_int_cast", "layout_check", "negative_array", "type_mismatch",
+REQUEST_CATEGORIES = ("ptr_int_cast", "ptr_width", "layout_check", "negative_array", "type_mismatch",
                       "conflicting_decl", "inline_asm", "mwcc_intrinsic", "other")
 MAX_SITES = 12
 
@@ -293,6 +327,10 @@ FIX_EN = {
     "ptr_int_cast": "an integer holds an address: retype it `uptr`/`sptr` (`tools/portable/ptrcast.py`, "
                     "`ptrbases.py`, `ptrfields.py`, `ptrglobals.py` or `ptrreturns.py` depending on the site; "
                     "`i2p_census.py` tells which)",
+    "ptr_width": "a pointer's pointee is 64-bit (`uptr`/`sptr`) on one side and 32-bit (`u32`/`s32`) on "
+                 "the other: under LP64 the accesses read or write 8-byte words over 4-byte data (or the "
+                 "reverse); give the pointer the width of the data it walks, `u32 *` over 32-bit words and "
+                 "`uptr *` only over real address slots",
     "layout_check": "a struct changes size under LP64: a field is `long`, a pointer, or an integer that holds "
                     "an address; give the field a fixed-width type, or a `uptr` and a port-only layout check",
     "negative_array": "a compile-time size assertion fails under LP64 only: same cause as a layout check",
@@ -308,6 +346,10 @@ FIX_FR = {
     "ptr_int_cast": "un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, "
                     "`ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; "
                     "`i2p_census.py` indique lequel)",
+    "ptr_width": "la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) "
+                 "de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 "
+                 "(ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des "
+                 "mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse",
     "layout_check": "une struct change de taille en LP64 : un champ est `long`, un pointeur, ou un entier qui "
                     "porte une adresse ; lui donner un type à taille fixe, ou un `uptr` et un contrôle de layout "
                     "propre au port",
@@ -335,7 +377,8 @@ TEXT = {
             "(see `docs/PORTABLE_TYPES.md` in the decomp).",
             "",
             "Generated by `python3 src/probe_build.py --requests` from the last probe. The automatic list "
-            "holds AArch64 errors the PPC32 run does not have, and pointer/integer cast warnings: what the "
+            "holds AArch64 errors the PPC32 run does not have, pointer/integer cast warnings and pointers whose "
+            "pointee is 64-bit on one side and 32-bit on the other (`ptr_width`): what the "
             "LP64 data model breaks. Manual entries (run-time bugs, endianness) go between the `manual` "
             "markers and survive regeneration. Sources the port replaces (`PORT_REPLACED` in "
             "`src/probe_build.py`, e.g. `src/dol/os/OSLink.c`) are not probed.",
@@ -370,7 +413,8 @@ TEXT = {
             "différent (voir `docs/PORTABLE_TYPES.md` dans la décomp).",
             "",
             "Généré par `python3 src/probe_build.py --requests` à partir du dernier probe. La liste automatique "
-            "contient les erreurs AArch64 absentes du run PPC32, et les warnings de cast pointeur/entier : ce que "
+            "contient les erreurs AArch64 absentes du run PPC32, les warnings de cast pointeur/entier et les "
+            "pointeurs dont la cible fait 64 bits d'un côté et 32 de l'autre (`ptr_width`) : ce que "
             "le modèle de données LP64 casse. Les entrées manuelles (bugs à l'exécution, endianness) vont entre "
             "les marqueurs `manual` et survivent à la régénération. Les sources que le port remplace "
             "(`PORT_REPLACED` dans `src/probe_build.py`, par exemple `src/dol/os/OSLink.c`) ne sont pas sondées.",
@@ -397,7 +441,7 @@ MARK = "<!-- {}:{} -->"
 
 
 def request_sites(report: dict) -> dict[str, list[dict]]:
-    """AArch64-only errors and cast warnings, grouped by the file they point at."""
+    """AArch64-only errors, cast and pointer-width warnings, grouped by the file they point at."""
     targets = report["targets"]
     if "a64" not in targets:
         raise SystemExit("error: the probe has no a64 results; run it with --targets ppc32 a64")
@@ -414,7 +458,7 @@ def request_sites(report: dict) -> dict[str, list[dict]]:
             if d["severity"] == "error":
                 if not have_ppc or key in ppc:
                     continue
-            elif d["category"] != "ptr_int_cast":
+            elif d["category"] not in ("ptr_int_cast", "ptr_width"):
                 continue
             cat = d["category"] if d["category"] in REQUEST_CATEGORIES else "other"
             sites.setdefault(key, {"file": d["file"], "line": d["line"], "category": cat,

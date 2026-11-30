@@ -6,12 +6,13 @@ Transmission du port Switch vers [fzero-gx-decomp](https://github.com/Thaolia/fz
 
 Chaque changement doit garder le build matching : `python3 configure.py --version GFZE01 && ninja` affiche `16 files OK`, et `tools/portable/mwcc_objs.py compare AVANT APRES` rapporte 0 objet différent (voir `docs/PORTABLE_TYPES.md` dans la décomp).
 
-Généré par `python3 src/probe_build.py --requests` à partir du dernier probe. La liste automatique contient les erreurs AArch64 absentes du run PPC32, et les warnings de cast pointeur/entier : ce que le modèle de données LP64 casse. Les entrées manuelles (bugs à l'exécution, endianness) vont entre les marqueurs `manual` et survivent à la régénération. Les sources que le port remplace (`PORT_REPLACED` dans `src/probe_build.py`, par exemple `src/dol/os/OSLink.c`) ne sont pas sondées.
+Généré par `python3 src/probe_build.py --requests` à partir du dernier probe. La liste automatique contient les erreurs AArch64 absentes du run PPC32, les warnings de cast pointeur/entier et les pointeurs dont la cible fait 64 bits d'un côté et 32 de l'autre (`ptr_width`) : ce que le modèle de données LP64 casse. Les entrées manuelles (bugs à l'exécution, endianness) vont entre les marqueurs `manual` et survivent à la régénération. Les sources que le port remplace (`PORT_REPLACED` dans `src/probe_build.py`, par exemple `src/dol/os/OSLink.c`) ne sont pas sondées.
 
 ## Résumé
 
 - HEAD de la décomp: `e0b5ac7bf`
-- fichiers concernés: 0, sites: 0
+- fichiers concernés: 26, sites: 60
+  - `ptr_width`: 60
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici): 973
 
 ## Entrées manuelles
@@ -297,12 +298,269 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   hors de la disposition de 0xB4 octets.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; plus aucun
   membre pointeur dans une structure posée sur les descripteurs.
+
+### M-015 · `src/rel/movie_module/mwsfdset.c:153` : `return;` dans une fonction qui renvoie `s32`
+
+- HEAD décomp : `e0b5ac7bf` · Statut : ouvert
+- Catégorie : `other` (GCC seulement : le probe clang ne le signale pas, GCC 16 de devkitA64 le
+  rejette, `-Wreturn-mismatch` est une erreur depuis GCC 14)
+- Symptôme : `fn_12_39CF8` renvoie `s32` ; sa branche d'erreur (`state == 0`) se termine par un
+  `return;` nu après `MWSFSVM_Error`. GCC refuse de compiler le fichier. Sous MWCC l'appelant
+  reçoit ce que contient `r3` après l'appel d'erreur ; avec tout autre compilateur la
+  valeur est indéfinie.
+- Correction proposée : renvoyer la valeur que le retail laisse dans `r3` sur ce chemin, écrite
+  de façon que MWCC produise le même objet (par exemple le résultat de l'appel d'erreur, ou `0` si
+  l'objet reste identique) ; si aucune écriture ne garde l'objet, une branche hors MWCC avec une
+  valeur explicite.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; le fichier
+  compile avec `aarch64-none-elf-gcc -c` (`make compile-game` dans le port).
 <!-- manual:end -->
 
 ## Entrées automatiques
 
 <!-- auto:begin -->
-Aucune.
+
+### P-6d9b88 · `src/dol/fn_8002123C.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×12
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/dol/fn_8002123C.c:154` `ptr_width` (warning): incompatible pointer types passing 'unsigned long *' to parameter of type 'u32 *' (aka 'unsigned int *')
+  - `src/dol/fn_8002123C.c:159` `ptr_width` (warning): incompatible pointer types passing 'unsigned long *' to parameter of type 'u32 *' (aka 'unsigned int *')
+  - `src/dol/fn_8002123C.c:162` `ptr_width` (warning): incompatible pointer types passing 'unsigned long *' to parameter of type 'u32 *' (aka 'unsigned int *')
+  - `src/dol/fn_8002123C.c:165` `ptr_width` (warning): incompatible pointer types passing 'unsigned long *' to parameter of type 'u32 *' (aka 'unsigned int *')
+  - `src/dol/fn_8002123C.c:168` `ptr_width` (warning): incompatible pointer types passing 'unsigned long *' to parameter of type 'u32 *' (aka 'unsigned int *')
+  - `src/dol/fn_8002123C.c:171` `ptr_width` (warning): incompatible pointer types passing 'unsigned long *' to parameter of type 'u32 *' (aka 'unsigned int *')
+  - `src/dol/fn_8002123C.c:177` `ptr_width` (warning): incompatible pointer types passing 'unsigned long *' to parameter of type 'u32 *' (aka 'unsigned int *')
+  - `src/dol/fn_8002123C.c:180` `ptr_width` (warning): incompatible pointer types passing 'unsigned long *' to parameter of type 'u32 *' (aka 'unsigned int *')
+  - `src/dol/fn_8002123C.c:185` `ptr_width` (warning): incompatible pointer types passing 'unsigned long *' to parameter of type 'u32 *' (aka 'unsigned int *')
+  - `src/dol/fn_8002123C.c:190` `ptr_width` (warning): incompatible pointer types passing 'unsigned long *' to parameter of type 'u32 *' (aka 'unsigned int *')
+  - `src/dol/fn_8002123C.c:195` `ptr_width` (warning): incompatible pointer types passing 'unsigned long *' to parameter of type 'u32 *' (aka 'unsigned int *')
+  - `src/dol/fn_8002123C.c:201` `ptr_width` (warning): incompatible pointer types passing 'unsigned long *' to parameter of type 'u32 *' (aka 'unsigned int *')
+
+### P-6cbfde · `src/rel/customize/toolkit_b.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×7
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/customize/toolkit_b.c:3523` `ptr_width` (warning): incompatible pointer types assigning to 'const unsigned long *volatile' from 'const u32[1]' (aka 'const unsigned int[1]')
+  - `src/rel/customize/toolkit_b.c:3524` `ptr_width` (warning): incompatible pointer types assigning to 'const unsigned long *volatile' from 'const u32[1]' (aka 'const unsigned int[1]')
+  - `src/rel/customize/toolkit_b.c:3525` `ptr_width` (warning): incompatible pointer types assigning to 'const unsigned long *volatile' from 'const u32[1]' (aka 'const unsigned int[1]')
+  - `src/rel/customize/toolkit_b.c:3526` `ptr_width` (warning): incompatible pointer types assigning to 'const unsigned long *volatile' from 'const u32[1]' (aka 'const unsigned int[1]')
+  - `src/rel/customize/toolkit_b.c:3527` `ptr_width` (warning): incompatible pointer types assigning to 'const unsigned long *volatile' from 'const u32[1]' (aka 'const unsigned int[1]')
+  - `src/rel/customize/toolkit_b.c:3528` `ptr_width` (warning): incompatible pointer types assigning to 'const unsigned long *volatile' from 'const u32[1]' (aka 'const unsigned int[1]')
+  - `src/rel/customize/toolkit_b.c:3529` `ptr_width` (warning): incompatible pointer types assigning to 'const unsigned long *volatile' from 'const u32[1]' (aka 'const unsigned int[1]')
+
+### P-d00b54 · `src/rel/customize/emblem.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×5
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/customize/emblem.c:179` `ptr_width` (warning): incompatible pointer types assigning to 'uptr *' (aka 'unsigned long *') from 'u32 *' (aka 'unsigned int *')
+  - `src/rel/customize/emblem.c:211` `ptr_width` (warning): incompatible pointer types assigning to 'u32 *' (aka 'unsigned int *') from 'uptr *' (aka 'unsigned long *')
+  - `src/rel/customize/emblem.c:229` `ptr_width` (warning): incompatible pointer types passing 'uptr *' (aka 'unsigned long *') to parameter of type 'u32 *' (aka 'unsigned int *')
+  - `src/rel/customize/emblem.c:230` `ptr_width` (warning): incompatible pointer types passing 'uptr *' (aka 'unsigned long *') to parameter of type 'u32 *' (aka 'unsigned int *')
+  - `src/rel/customize/emblem.c:529` `ptr_width` (warning): incompatible pointer types assigning to 'uptr *' (aka 'unsigned long *') from 'u32 *' (aka 'unsigned int *')
+
+### P-34f8be · `src/dol/runtime/ansi_files.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×3
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/dol/runtime/ansi_files.c:56` `ptr_width` (warning): incompatible function pointer types initializing 'IOProc' (aka 'int (*)(unsigned int, unsigned char *, unsigned long *, void (*)(void))') with an expression of type 'int (uptr, u8 *, size_t *, void (*)(void))' (aka 'int (unsigned long, unsigned char *, unsigned long *, void (*)(void))')
+  - `src/dol/runtime/ansi_files.c:59` `ptr_width` (warning): incompatible function pointer types initializing 'IOProc' (aka 'int (*)(unsigned int, unsigned char *, unsigned long *, void (*)(void))') with an expression of type 'int (uptr, u8 *, size_t *, void (*)(void))' (aka 'int (unsigned long, unsigned char *, unsigned long *, void (*)(void))')
+  - `src/dol/runtime/ansi_files.c:62` `ptr_width` (warning): incompatible function pointer types initializing 'IOProc' (aka 'int (*)(unsigned int, unsigned char *, unsigned long *, void (*)(void))') with an expression of type 'int (uptr, u8 *, size_t *, void (*)(void))' (aka 'int (unsigned long, unsigned char *, unsigned long *, void (*)(void))')
+
+### P-ea2c68 · `src/dol/sasnd/sasnd_core.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×3
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/dol/sasnd/sasnd_core.c:451` `ptr_width` (warning): incompatible function pointer types passing 'void (uptr)' (aka 'void (unsigned long)') to parameter of type 'ARQCallback' (aka 'void (*)(unsigned int)')
+  - `src/dol/sasnd/sasnd_core.c:490` `ptr_width` (warning): incompatible function pointer types passing 'void (uptr)' (aka 'void (unsigned long)') to parameter of type 'ARQCallback' (aka 'void (*)(unsigned int)')
+  - `src/dol/sasnd/sasnd_core.c:1200` `ptr_width` (warning): incompatible function pointer types passing 'void (uptr)' (aka 'void (unsigned long)') to parameter of type 'ARQCallback' (aka 'void (*)(unsigned int)')
+
+### P-70ab08 · `src/rel/movie_module/sfd_mps.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×3
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/movie_module/sfd_mps.c:662` `ptr_width` (warning): incompatible pointer types assigning to 'sptr *' (aka 'long *') from 's32 *' (aka 'int *')
+  - `src/rel/movie_module/sfd_mps.c:696` `ptr_width` (warning): incompatible pointer types assigning to 'sptr *' (aka 'long *') from 's32 *' (aka 'int *')
+  - `src/rel/movie_module/sfd_mps.c:1389` `ptr_width` (warning): incompatible pointer types passing 'uptr *' (aka 'unsigned long *') to parameter of type 'u32 *' (aka 'unsigned int *')
+
+### P-62fbb8 · `src/rel/movie_module/sfd_ply.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×3
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/movie_module/sfd_ply.c:469` `ptr_width` (warning): incompatible pointer types assigning to 'u32 *' (aka 'unsigned int *') from 'uptr[137]' (aka 'unsigned long[137]')
+  - `src/rel/movie_module/sfd_ply.c:578` `ptr_width` (warning): incompatible pointer types assigning to 'u32 *' (aka 'unsigned int *') from 'uptr[137]' (aka 'unsigned long[137]')
+  - `src/rel/movie_module/sfd_ply.c:625` `ptr_width` (warning): incompatible pointer types assigning to 'u32 *' (aka 'unsigned int *') from 'uptr *' (aka 'unsigned long *')
+
+### P-833cda · `src/dol/runtime/buffer_io.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×2
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/dol/runtime/buffer_io.c:88` `ptr_width` (warning): incompatible pointer types passing 'u32 *' (aka 'unsigned int *') to parameter of type 'size_t *' (aka 'unsigned long *')
+  - `src/dol/runtime/buffer_io.c:109` `ptr_width` (warning): incompatible pointer types passing 'u32 *' (aka 'unsigned int *') to parameter of type 'size_t *' (aka 'unsigned long *')
+
+### P-55b446 · `src/rel/customize/emb_memcard.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×2
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/customize/emb_memcard.c:268` `ptr_width` (warning): incompatible pointer types assigning to 'uptr *' (aka 'unsigned long *') from 'u32 *' (aka 'unsigned int *')
+  - `src/rel/customize/emb_memcard.c:280` `ptr_width` (warning): incompatible pointer types assigning to 'uptr *' (aka 'unsigned long *') from 'u32 *' (aka 'unsigned int *')
+
+### P-33aade · `src/rel/main_rel/_prolog_b.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×2
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/main_rel/_prolog_b.c:386` `ptr_width` (warning): incompatible pointer types passing 'uptr *' (aka 'unsigned long *') to parameter of type 'u32 *' (aka 'unsigned int *')
+  - `src/rel/main_rel/_prolog_b.c:2045` `ptr_width` (warning): incompatible pointer types assigning to 'u32 *' (aka 'unsigned int *') from 'uptr *' (aka 'unsigned long *')
+
+### P-024381 · `src/rel/main_rel/screen_effect_b.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×2
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/main_rel/screen_effect_b.c:1182` `ptr_width` (warning): incompatible pointer types passing 'uptr *' (aka 'unsigned long *') to parameter of type 'u32 *' (aka 'unsigned int *')
+  - `src/rel/main_rel/screen_effect_b.c:1196` `ptr_width` (warning): incompatible pointer types passing 'uptr *' (aka 'unsigned long *') to parameter of type 'u32 *' (aka 'unsigned int *')
+
+### P-54178f · `src/rel/movie_module/sfd_lib.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×2
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/movie_module/sfd_lib.c:184` `ptr_width` (warning): incompatible pointer types assigning to 'u32 *' (aka 'unsigned int *') from 'uptr *' (aka 'unsigned long *')
+  - `src/rel/movie_module/sfd_lib.c:305` `ptr_width` (warning): incompatible pointer types passing 'uptr (*)[137]' (aka 'unsigned long (*)[137]') to parameter of type 'u32 *' (aka 'unsigned int *')
+
+### P-176ea7 · `src/dol/adx/lsc_err.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×1
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/dol/adx/lsc_err.c:17` `ptr_width` (warning): incompatible pointer types initializing 'uptr *' (aka 'unsigned long *') with an expression of type 'u32[]' (aka 'unsigned int[]')
+
+### P-9acfcf · `src/dol/av/avsystem.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×1
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/dol/av/avsystem.c:402` `ptr_width` (warning): incompatible pointer types assigning to 'uptr *' (aka 'unsigned long *') from 'u32 *' (aka 'unsigned int *')
+
+### P-25c1bd · `src/dol/fn_8008580C.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×1
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/dol/fn_8008580C.c:39` `ptr_width` (warning): incompatible pointer types passing 'size_t *' (aka 'unsigned long *') to parameter of type 'u32 *' (aka 'unsigned int *')
+
+### P-b4d14a · `src/dol/trk/serpoll.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×1
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/dol/trk/serpoll.c:147` `ptr_width` (warning): incompatible pointer types passing 'uptr *' (aka 'unsigned long *') to parameter of type 'u32 *' (aka 'unsigned int *')
+
+### P-3f1fbf · `src/rel/customize/editor.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×1
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/customize/editor.c:530` `ptr_width` (warning): incompatible pointer types assigning to 'u32 *' (aka 'unsigned int *') from 'uptr *' (aka 'unsigned long *')
+
+### P-50d0e7 · `src/rel/main_rel/bg_common.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×1
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/main_rel/bg_common.c:2311` `ptr_width` (warning): incompatible pointer types assigning to 'uptr *' (aka 'unsigned long *') from 'u32 *' (aka 'unsigned int *')
+
+### P-b5c559 · `src/rel/main_rel/bg_for.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×1
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/main_rel/bg_for.c:1364` `ptr_width` (warning): incompatible pointer types initializing 'uptr *' (aka 'unsigned long *') with an expression of type 'u32 *' (aka 'unsigned int *')
+
+### P-080bd3 · `src/rel/main_rel/car.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×1
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/main_rel/car.c:6263` `ptr_width` (warning): incompatible pointer types assigning to 'uptr *' (aka 'unsigned long *') from 'u32 *' (aka 'unsigned int *')
+
+### P-250bcf · `src/rel/main_rel/driver.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×1
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/main_rel/driver.c:1035` `ptr_width` (warning): incompatible pointer types initializing 'uptr *' (aka 'unsigned long *') with an expression of type 'u32 *' (aka 'unsigned int *')
+
+### P-a76ad2 · `src/rel/main_rel/sel_static_disp.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×1
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/main_rel/sel_static_disp.c:5888` `ptr_width` (warning): incompatible pointer types initializing 'uptr *' (aka 'unsigned long *') with an expression of type 'u32 *' (aka 'unsigned int *')
+
+### P-8a8328 · `src/rel/main_rel/sound.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×1
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/main_rel/sound.c:2678` `ptr_width` (warning): incompatible pointer types assigning to 'u32 *' (aka 'unsigned int *') from 'uptr *' (aka 'unsigned long *')
+
+### P-d1584b · `src/rel/movie_module/mpv_cdec.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×1
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/movie_module/mpv_cdec.c:702` `ptr_width` (warning): incompatible pointer types assigning to 'uptr *' (aka 'unsigned long *') from 'u32 *' (aka 'unsigned int *')
+
+### P-708467 · `src/rel/movie_module/mpv_umc.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×1
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/movie_module/mpv_umc.c:655` `ptr_width` (warning): incompatible pointer types assigning to 'uptr *' (aka 'unsigned long *') from 'u32 *' (aka 'unsigned int *')
+
+### P-00e4f4 · `src/rel/movie_module/mwsfdfrm.c`
+
+- HEAD de la décomp: `e0b5ac7bf` · Statut: ouverte
+- Catégorie: `ptr_width` ×1
+- Correction proposée (`ptr_width`): la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
+
+  - `src/rel/movie_module/mwsfdfrm.c:543` `ptr_width` (warning): incompatible pointer types passing 'uptr *' (aka 'unsigned long *') to parameter of type 'u32 *' (aka 'unsigned int *')
 <!-- auto:end -->
 
 ## Corrigées (plus signalées par le probe)

@@ -32,6 +32,13 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
   L'endianness n'apparaît qu'à l'exécution, quand les données du disque sont lues.
 - Depuis `f7b3333`, le probe classe `cast to 'T *' from smaller integer type` en `ptr_int_cast`
   (c'était `other`) : les comptes de casts de 143202a ne sont pas comparables.
+- Depuis ce run (`e0b5ac7bf`, second probe), clang signale aussi les types pointeur incompatibles
+  (`-Wincompatible-pointer-types`), et le probe classe en `ptr_width` ceux dont les deux types,
+  tableaux et fonctions ramenés à des pointeurs, ne diffèrent que par `long` contre `int`. PPC32
+  donne les mêmes messages, mais les deux largeurs y font 32 bits : seuls les sites AArch64 sont
+  des demandes.
+- `make compile-game` (`src/tools/compile_game.py`) compile chacun de ces fichiers en objet avec le
+  GCC de devkitA64 et les options du port, qui voit ce dont clang ne fait qu'avertir.
 
 ## Constats
 
@@ -90,13 +97,33 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
    prototypes VM (M-013) sont corrigés dans `e0b5ac7bf`. Encore ouverte : les descripteurs de
    voiture sont lus par des structures dont le mot 0 est un pointeur, ce qui décale tous les
    champs suivants en LP64 (M-014).
+10. **Pointeurs qui mélangent cibles de 64 et de 32 bits : 60 sites dans 26 fichiers**
+    (`ptr_width`, entrées automatiques de `DECOMP_REQUESTS.fr.md`). Un `uptr *` qui parcourt des
+    données `u32` (ou l'inverse) lit et écrit des mots de 8 octets sur des mots de 4 en LP64 :
+    `driver.c:1035`, `car.c:6263`, `emblem.c`, `emb_memcard.c`, `sfd_ply.c`, `sfd_mps.c`... Les
+    pointeurs de fonction comptent aussi : `sasnd_core.c` passe des callbacks `void (uptr)` comme
+    `ARQCallback` (`void (*)(u32)`), si bien que l'appelé lit un registre de 64 bits que l'appelant
+    n'a rempli que sur 32. Les puits d'amorce de pool de `toolkit_b.c:3523-3529` ne déréférencent
+    jamais et sont sans danger, mais restent listés tant qu'ils ne sont pas retypés.
+11. **Compilation totale avec le GCC de devkitA64 : 3 760 fichiers sur 3 898** (138 échouent : 96
+    dans `main.dol`, 18 `main_rel`, 16 `movie_module`, 6 `customize`, 1 `interview`, 1 `option`).
+    Par première erreur : déclarations MWCC à adresse fixe `T x : ADDR;` (36, toutes dans
+    `src/dol/`, dont deux hors du SDK que le port remplace : `__OSBusClock` dans
+    `av/avsystem.c:71` et `adx/gcci.c:13`), fonctions et blocs `asm` de MWCC (26), types pointeur incompatibles, une erreur
+    depuis GCC 14 (26 : les sites `ptr_width`, et des types de structure dupliqués par le collapse
+    des TU), déclarations contradictoires (22), déclarations implicites dans le code SDK (19), casts
+    en lvalue (5), le `.inc` d'asset extrait (1), et trois autres : `EXIUart.c` et `bg_san.c`, déjà
+    comptés par le probe, et la seule erreur que GCC est seul à signaler, `return;` dans une
+    fonction `s32` (M-015). Tout le reste était déjà compté par le probe.
 
 ## Conséquence pour le port Switch
 
 1. La décomp corrige M-014 (`DECOMP_REQUESTS.fr.md`) : le port ne peut pas contourner une
    structure disposée autrement en LP64, qui lit chaque champ après son pointeur 4 octets trop loin.
-2. R1 (TU collapse) continue dans la décomp pour les 973 sites communs.
-3. Le port fournit `src/compat/` (fait : intrinsics et hooks `fzgx_platform_*` de la décomp) ; la
+2. La décomp corrige les 60 sites `ptr_width` et M-015 : GCC refuse la plupart de ces fichiers, et
+   les autres liraient ou écriraient la mauvaise largeur à l'exécution.
+3. R1 (TU collapse) continue dans la décomp pour les 973 sites communs.
+4. Le port fournit `src/compat/` (fait : intrinsics et hooks `fzgx_platform_*` de la décomp) ; la
    décomp fournit du C pour les blocs asm du code de jeu.
-4. Couche plateforme : GX → deko3d, OS/DVD/CARD/PAD/AX → libnx. La carte mémoire est écrite
+5. Couche plateforme : GX → deko3d, OS/DVD/CARD/PAD/AX → libnx. La carte mémoire est écrite
    (`src/platform/card/`, voir [ARCHITECTURE.fr.md](ARCHITECTURE.fr.md)).

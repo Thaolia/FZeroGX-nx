@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Compile every decomp C source the probe lists with devkitA64 GCC (-c), with the flags the
+Switch build uses for game code, and sort the failures by their first error.
+
+Unlike probe_build.py (clang -fsyntax-only), this produces objects and sees what GCC rejects and
+clang only warns about (GCC 14+ makes incompatible pointer types an error). Warnings are off
+(-w) except implicit declarations, an error as in the port's build: an implicit int truncates a
+returned pointer on LP64.
+
+    python3 src/tools/compile_game.py --decomp DIR --out DIR [--json FILE]
+"""
+import argparse
+import collections
+import concurrent.futures
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(HERE / "src"))
+import probe_build  # noqa: E402
+
+DEVKITPRO = Path(os.environ.get("DEVKITPRO", "/opt/devkitpro"))
+GCC = DEVKITPRO / "devkitA64/bin/aarch64-none-elf-gcc"
+
+# Ordered: the first match wins. Matched against the first error of a file.
+CAUSES = [
+    ("missing_file", re.compile(r"No such file or directory")),
+    ("mwcc_absolute_address", re.compile(r"expected [^\n]*before ':' token|bit-field [^\n]* has invalid type")),
+    ("inline_asm", re.compile(r"\basm\b|unknown register|impossible constraint|"
+                              r"expected '\(' before ")),  # MWCC `asm void f()` and `asm {}` blocks
+    ("incompatible_pointer", re.compile(r"incompatible pointer type|-Wincompatible-pointer-types")),
+    ("implicit_function", re.compile(r"implicit declaration of function")),
+    ("conflicting_decl", re.compile(r"conflicting types|redefinition of|static declaration of .* follows "
+                                    r"non-static|redeclared")),
+    ("lvalue_cast", re.compile(r"lvalue required")),
+    ("undeclared", re.compile(r"undeclared")),
+]
+
+
+def classify(err: str) -> str:
+    for name, rx in CAUSES:
+        if rx.search(err):
+            return name
+    return "other"
+
+
+def gcc_flags(decomp: Path, include: Path) -> list[str]:
+    return ["-std=gnu11", "-O2", "-g0", "-fsigned-char", "-ffunction-sections", "-fdata-sections",
+            "-march=armv8-a+crc+crypto", "-mtune=cortex-a57", "-mtp=soft", "-fPIE", "-D__SWITCH__",
+            "-nostdinc", "-ffreestanding", "-fno-builtin", "-w", "-Werror=implicit-function-declaration",
+            "-include", str(HERE / "src/compat/mwcc_intrinsics.h"), "-I", str(HERE / "src/compat"),
+            "-I", str(decomp / "include"), "-I", str(include),
+            f"-DBUILD_VERSION={probe_build.VERSIONS.index('GFZE01')}", "-DVERSION_GFZE01", "-DNDEBUG=1",
+            "-D__declspec(x)="]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--decomp", type=Path, required=True)
+    ap.add_argument("--out", type=Path, required=True, help="object tree (on ext4)")
+    ap.add_argument("--json", type=Path, default=None, help="default: OUT/compile_game.json")
+    ap.add_argument("--jobs", type=int, default=os.cpu_count())
+    args = ap.parse_args()
+    if not GCC.exists():
+        raise SystemExit(f"error: {GCC} not found (set DEVKITPRO)")
+    decomp = args.decomp.resolve()
+    include = args.out / "include"
+    probe_build.write_sdk_addresses(decomp, include)
+    flags = gcc_flags(decomp, include)
+    sources = probe_build.unit_sources(decomp)
+
+    def one(s: dict) -> dict:
+        rel = s["source"]
+        obj = args.out / "obj" / (rel[:-2] + ".o")
+        obj.parent.mkdir(parents=True, exist_ok=True)
+        r = subprocess.run([str(GCC), *flags, "-c", str(decomp / "src" / rel), "-o", str(obj)],
+                           capture_output=True, text=True, errors="replace")
+        errs = [ln for ln in r.stderr.splitlines() if ": error:" in ln or "fatal error:" in ln]
+        ok = r.returncode == 0
+        return {"source": rel, "module": s["module"], "ok": ok,
+                "cause": None if ok else classify(errs[0] if errs else r.stderr),
+                "errors": errs[:20]}
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as ex:
+        results = list(ex.map(one, sources))
+    results.sort(key=lambda r: r["source"])
+    bad = [r for r in results if not r["ok"]]
+    out_json = args.json or args.out / "compile_game.json"
+    out_json.write_text(json.dumps(results, indent=1) + "\n")
+
+    print(f"compiled {len(results) - len(bad)}/{len(results)}, failed {len(bad)} ({out_json})")
+    for title, key in (("module", "module"), ("first error", "cause")):
+        print(f"\nfailures by {title}:")
+        for name, n in sorted(collections.Counter(r[key] for r in bad).items(), key=lambda kv: (-kv[1], kv[0])):
+            print(f"  {n:5d}  {name}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

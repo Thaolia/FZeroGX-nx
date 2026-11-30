@@ -2,6 +2,7 @@
 #   make test     host tests (gcc, sanitizers)
 #   make check    verify the vendored decomp is untouched
 #   make probe    re-run the LP64 probe (plain and with src/compat) and refresh docs/DECOMP_REQUESTS*.md
+#   make compile-game  compile every decomp C source with devkitA64 GCC, failures sorted by cause
 #   make nro      Switch build: $(BUILD_DIR)/nx/fzerogx.nro (DEBUG=1 links the validating deko3dd)
 #   make shaders  compile the deko3d shaders (uam, devkitPro) into $(BUILD_DIR)/shaders
 # Build trees go to BUILD_DIR, on ext4 by default: building on /mnt/c (9p) is several times slower.
@@ -18,7 +19,7 @@ HOST_CC     ?= gcc
 HOST_CFLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
 HOST_GNU_CFLAGS := $(subst -std=c99,-std=gnu11,$(HOST_CFLAGS))
 
-.PHONY: all test check probe nro shaders clean
+.PHONY: all test check probe compile-game nro shaders clean
 
 all: check test nro
 
@@ -182,11 +183,16 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
 	$(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests
 	python3 -I tests/test_fzgx_disc.py
 	python3 -I tests/test_dksh_tools.py
+	python3 -I tests/test_probe_classify.py
 
 probe: check
 	python3 src/probe_build.py --decomp $(FZGX_DECOMP)
 	python3 src/probe_build.py --decomp $(FZGX_DECOMP) --compat --targets a64
 	python3 src/probe_build.py --requests
+
+# Every decomp C source compiled to an object with devkitA64 GCC, failures sorted by first error.
+compile-game: check
+	python3 src/tools/compile_game.py --decomp $(FZGX_DECOMP) --out $(BUILD_DIR)/game
 
 # --- Switch (devkitA64 + libnx) -----------------------------------------------------------
 DEVKITPRO ?= /opt/devkitpro

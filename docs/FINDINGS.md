@@ -31,6 +31,12 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
   surfaces only at run time, when data from the disc is read.
 - Since `f7b3333` the probe classifies `cast to 'T *' from smaller integer type` as `ptr_int_cast`
   (it was `other`): the 143202a cast counts are not comparable.
+- Since this run (`e0b5ac7bf`, second probe) clang also reports incompatible pointer types
+  (`-Wincompatible-pointer-types`), and the probe classifies as `ptr_width` those whose two types,
+  arrays and functions decayed, differ only by `long` against `int`. PPC32 reports the same
+  messages, but there both widths are 32 bits: only the AArch64 sites are requests.
+- `make compile-game` (`src/tools/compile_game.py`) compiles every one of these files to an object
+  with devkitA64 GCC and the port's flags, which sees what clang only warns about.
 
 ## Findings
 
@@ -82,13 +88,32 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
    (`include/mmu_addr.h`, `4939c80ae`), which the port implements; the direct read and the VM
    prototypes (M-013) are fixed in `e0b5ac7bf`. Still open: the car descriptors are read through
    structures whose word 0 is a pointer, which moves every later field on LP64 (M-014).
+10. **Pointers mixing 64-bit and 32-bit pointees: 60 sites in 26 files** (`ptr_width`, automatic
+    entries of `DECOMP_REQUESTS.md`). A `uptr *` walking `u32` data (or the reverse) reads and
+    writes 8-byte words over 4-byte ones on LP64: `driver.c:1035`, `car.c:6263`, `emblem.c`,
+    `emb_memcard.c`, `sfd_ply.c`, `sfd_mps.c`... Function pointers count too: `sasnd_core.c` passes
+    `void (uptr)` callbacks as `ARQCallback` (`void (*)(u32)`), so the callee reads a 64-bit
+    register the caller filled on 32 bits. The pool-primer sinks of `toolkit_b.c:3523-3529`
+    never dereference and are harmless, but listed until retyped.
+11. **Full compile with devkitA64 GCC: 3,760 of 3,898 files** (138 fail: 96 in `main.dol`, 18
+    `main_rel`, 16 `movie_module`, 6 `customize`, 1 `interview`, 1 `option`). By first error:
+    MWCC absolute-address declarations `T x : ADDR;` (36, all in `src/dol/`, two of them outside the
+    SDK the port replaces: `__OSBusClock` in `av/avsystem.c:71` and `adx/gcci.c:13`), MWCC `asm`
+    functions and blocks (26), incompatible pointer types, an error since GCC 14 (26: the
+    `ptr_width` sites, and structure types duplicated by TU collapse), conflicting declarations (22),
+    implicit declarations in SDK code (19), lvalue casts (5), the extracted asset `.inc` (1), and three
+    others: `EXIUart.c` and `bg_san.c`, already counted by the probe, and the one error only GCC
+    reports, `return;` in an `s32` function (M-015). Everything else was already counted by the
+    probe.
 
 ## Consequence for the Switch port
 
 1. The decomp fixes M-014 (`DECOMP_REQUESTS.md`): the port cannot work around a structure laid
    out differently on LP64, which reads every field after its pointer 4 bytes off.
-2. R1 (TU collapse) continues in the decomp for the 973 common sites.
-3. The port supplies `src/compat/` (done: intrinsics and the decomp's `fzgx_platform_*` hooks); the
+2. The decomp fixes the 60 `ptr_width` sites and M-015: GCC refuses most of those files, and the
+   others would read or write the wrong width at run time.
+3. R1 (TU collapse) continues in the decomp for the 973 common sites.
+4. The port supplies `src/compat/` (done: intrinsics and the decomp's `fzgx_platform_*` hooks); the
    decomp supplies C for the asm blocks of game code.
-4. Platform layer: GX → deko3d, OS/DVD/CARD/PAD/AX → libnx. The memory card is written
+5. Platform layer: GX → deko3d, OS/DVD/CARD/PAD/AX → libnx. The memory card is written
    (`src/platform/card/`, see [ARCHITECTURE.md](ARCHITECTURE.md)).

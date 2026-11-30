@@ -26,6 +26,9 @@ Files without errors: **3789/3898**
 | Warning category | diagnostics |
 |---|---|
 | pragma | 24339 |
+| ptr_width | 60 |
+| type_mismatch | 40 |
+| other | 1 |
 
 | Module | files | clean | errors |
 |---|---|---|---|
@@ -84,6 +87,9 @@ Files without errors: **3789/3898**
 | Warning category | diagnostics |
 |---|---|
 | pragma | 24339 |
+| ptr_width | 60 |
+| type_mismatch | 40 |
+| other | 1 |
 
 | Module | files | clean | errors |
 |---|---|---|---|

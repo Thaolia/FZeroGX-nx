@@ -39,6 +39,7 @@ make shaders     # shaders deko3d (uam), aussi construits par make nro
 make nro         # build Switch : $BUILD_DIR/nx/fzerogx.nro, à copier dans sdmc:/switch/
 make check       # le sous-module de la décomp est intact et au commit épinglé
 make probe       # probe LP64 de la décomp (~3 min), puis mise à jour de docs/DECOMP_REQUESTS*.md
+make compile-game  # chaque fichier C de la décomp compilé avec le GCC de devkitA64, échecs triés par première erreur
 ```
 
 Les arbres de build vont dans `BUILD_DIR` (par défaut `~/build/fzero-gx-port`). Sous WSL2, les
