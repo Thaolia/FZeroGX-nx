@@ -2,6 +2,8 @@
 #ifndef FZGX_LAUNCH_H
 #define FZGX_LAUNCH_H
 
+#include <stdbool.h>
+
 #include "config.h"
 #include "discscan.h"
 
@@ -15,6 +17,10 @@ typedef struct fzgx_launch {
 /* Runs the game until it exits. The launcher has released the window and the GPU before the
  * call. Returns 0 on a normal exit; a negative value means the game could not start. */
 int fzgx_game_run(const fzgx_launch *launch);
+
+/* appletMainLoop(), called at most until it first returns false: after that the app is in the
+ * background and another call would wait forever. Every loop of the process uses this. */
+bool fzgx_applet_running(void);
 
 /* GX self-test (gx_selftest.c): draws a synthetic scene through the whole render path for a
  * second and a half, capturing one frame to capture_path. The launcher has released the window

@@ -24,7 +24,14 @@
 /* Prototypes the decomp's headers do not carry (OSCreateThread, OSResumeThread, OSCancelThread
  * and OSIsThreadTerminated come from dolphin/os/OSThread.h). */
 OSThread *OSGetCurrentThread(void);
+OSThread *fn_800102AC(void);
 void OSYieldThread(void);
+s32 OSSuspendThread(OSThread *thread);
+BOOL OSSetThreadPriority(OSThread *thread, OSPriority priority);
+OSPriority fn_80011358(OSThread *thread);
+s32 OSDisableScheduler(void);
+s32 OSEnableScheduler(void);
+void __OSReschedule(void);
 void OSReport(const char *msg, ...);
 
 #define MAX_THREADS 16
@@ -56,6 +63,7 @@ static pthread_cond_t g_turn = PTHREAD_COND_INITIALIZER;
 static rec g_recs[MAX_THREADS];
 static rec *g_running;
 static unsigned g_seq;
+static s32 g_sched_off;   /* OSDisableScheduler depth: no thread switch while positive */
 static OSThread g_default_thread;
 static _Thread_local rec *t_self;
 
@@ -111,6 +119,23 @@ static void wait_turn_locked(rec *self)
         }
         pthread_cond_wait(&g_turn, &g_lock);
     }
+}
+
+/* A scheduling point of the running thread: it keeps the CPU unless a ready thread of higher
+ * priority exists (or it can no longer run: suspended). */
+static void reschedule_locked(void)
+{
+    rec *self = t_self;
+    if (!self || g_running != self || g_sched_off > 0) return;
+    bool give = self->suspend > 0;
+    for (int i = 0; i < MAX_THREADS && !give; i++) {
+        rec *r = &g_recs[i];
+        give = r->used && r->state == R_READY && r->suspend == 0 && !r->cancel && r->priority < self->priority;
+    }
+    if (!give) return;
+    make_ready_locked(self);
+    schedule_locked();
+    wait_turn_locked(self);
 }
 
 static rec *find_locked(const OSThread *t)
@@ -248,7 +273,8 @@ s32 OSResumeThread(OSThread *thread)
     thread->suspend = r->suspend;
     rec *self = t_self;
     /* A ready thread of higher priority than the caller takes the CPU now. */
-    if (r->suspend == 0 && r->state == R_READY && self && g_running == self && r->priority < self->priority) {
+    if (r->suspend == 0 && r->state == R_READY && self && g_running == self && r->priority < self->priority &&
+        g_sched_off <= 0) {
         make_ready_locked(self);
         schedule_locked();
         wait_turn_locked(self);
@@ -306,5 +332,76 @@ void OSYieldThread(void)
         schedule_locked();
         wait_turn_locked(self);
     }
+    pthread_mutex_unlock(&g_lock);
+}
+
+OSThread *fn_800102AC(void) /* OSGetCurrentThread, by its address */
+{
+    return OSGetCurrentThread();
+}
+
+/* Raises the thread's suspend count; a thread suspending itself gives the CPU away until
+ * resumed. Returns the previous count. */
+s32 OSSuspendThread(OSThread *thread)
+{
+    pthread_mutex_lock(&g_lock);
+    rec *r = find_locked(thread);
+    if (!r) {
+        pthread_mutex_unlock(&g_lock);
+        return 0;
+    }
+    s32 previous = r->suspend++;
+    thread->suspend = r->suspend;
+    if (r == t_self && g_running == r) {
+        r->state = R_READY;
+        schedule_locked();
+        wait_turn_locked(r);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return previous;
+}
+
+/* A new priority is a scheduling point: the caller gives way if a ready thread now outranks it. */
+BOOL OSSetThreadPriority(OSThread *thread, OSPriority priority)
+{
+    if (priority < 0 || priority > 31) return FALSE;
+    pthread_mutex_lock(&g_lock);
+    rec *r = find_locked(thread);
+    if (!r) {
+        pthread_mutex_unlock(&g_lock);
+        return FALSE;
+    }
+    r->priority = priority;
+    thread->priority = thread->base = priority;
+    reschedule_locked();
+    pthread_mutex_unlock(&g_lock);
+    return TRUE;
+}
+
+OSPriority fn_80011358(OSThread *thread) /* OSGetThreadPriority */
+{
+    return thread->base;
+}
+
+s32 OSDisableScheduler(void)
+{
+    pthread_mutex_lock(&g_lock);
+    s32 previous = g_sched_off++;
+    pthread_mutex_unlock(&g_lock);
+    return previous;
+}
+
+s32 OSEnableScheduler(void)
+{
+    pthread_mutex_lock(&g_lock);
+    s32 previous = g_sched_off--;
+    pthread_mutex_unlock(&g_lock);
+    return previous;
+}
+
+void __OSReschedule(void)
+{
+    pthread_mutex_lock(&g_lock);
+    reschedule_locked();
     pthread_mutex_unlock(&g_lock);
 }

@@ -10,9 +10,9 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `046ddbe03`
+- HEAD de la décomp : `a1779196a`
 - fichiers concernés : 0, sites : 0
-- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 552
+- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
 ## Entrées manuelles
 
@@ -618,7 +618,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-029 · `CHECK_OFFSET_FIXED` n'est pas une expression constante pour GCC ni clang
 
-- HEAD de la décomp : `046ddbe03` · Statut : ouverte
+- HEAD de la décomp : `046ddbe03` · Statut : **corrigée dans `66b895148`** (`LAYOUT_OFFSETOF` vaut `__builtin_offsetof` hors MWCC ; le port inclut de nouveau les en-têtes de la décomp avec `-I`)
 - Catégorie : build (trouvé quand la couche audio du port s'est mise à inclure `dolphin/ax.h`)
 - Symptôme : `include/layout_check.h` calcule le décalage par `(unsigned long)&((T *)0)->field`
   (`CHECK_OFFSET_FIXED`, et `CHECK_OFFSET` là où les pointeurs font 4 octets). GCC ne le prend pas
@@ -634,6 +634,53 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; un fichier
   qui inclut `dolphin/ax.h` compile avec `gcc -Wall -Werror`, et un décalage volontairement faux le
   fait échouer.
+
+### M-030 · Adresses fixes de matériel et de mémoire basse que le jeu déréférence à l'exécution
+
+- HEAD de la décomp : `a1779196a` · Statut : ouverte
+- Catégorie : exécution (trouvée sur Ryujinx : premier lancement du jeu lié)
+- Symptôme : `src/dol/av/game_main.c:158-170`, les premières lignes de `main`, écrivent `0x4C000064`
+  en 0x80000200 ... 0x80001300 (les vecteurs d'exception PowerPC,
+  `base = (u32 *)((u32)0x40000000 << 1)`). Sur la Switch rien n'y est mappé : le jeu s'arrête sur
+  un accès invalide en 0x80000000, 0,36 s après être entré dans `main`. Le même genre d'accès reste
+  partout où un commentaire `fzgx-allow: A1` garde une adresse fixe que le code lit ou écrit hors
+  MWCC (4 314 commentaires de ce type ; la plupart sont de simples constantes, certains de vrais
+  accès, par exemple `rel/main_rel/memcard.c:14546` lit l'horloge du bus en 0x800000F8).
+- Correction proposée : hors MWCC, omettre ce qui ne fait que configurer le PowerPC (les vecteurs
+  d'exception), et faire passer chaque accès restant à la mémoire basse ou à un registre par un nom
+  que le port définit : les externs de `hw_regs.h` (`__OSBusClock` pour 0x800000F8, comme
+  `OS_BUS_CLOCK` le fait déjà) ou un hook `fzgx_platform_*`. Un relevé des sites
+  `fzgx-allow: A1` déréférencés (pas comparés ni passés comme valeurs) en donne la liste.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; le jeu lié
+  par le port dépasse la mise en place de `main` sur Ryujinx.
+
+### M-031 · `memcard.c` déclare `__div2i` avec un diviseur 64 bits coupé en deux
+
+- HEAD de la décomp : `a1779196a` · Statut : ouverte
+- Catégorie : `type_mismatch` (trouvée quand le port a fourni les helpers du runtime CodeWarrior)
+- Symptôme : `rel/main_rel/memcard.c:2918` déclare `extern u64 __div2i(u64, u32, u32);` et
+  l'appelle en `__div2i(time, 0, bus_clock >> 2)` (`:14546`) : les paires de registres PowerPC d'un
+  diviseur 64 bits écrites comme deux arguments 32 bits. `fn_12_2FE60.c:60` et `mwsfdfrm.c:121`
+  déclarent le vrai `s64 __div2i(s64, s64)`, que le port définit. En AArch64, le diviseur se lit
+  alors 0 (le port renvoie 0 au lieu de planter) : le temps mesuré est faux.
+- Correction proposée : déclarer `s64 __div2i(s64, s64)` dans `memcard.c` et passer le diviseur
+  en une seule valeur (`__div2i(time, (s64)(OS_BUS_CLOCK >> 2))`), ce qui règle aussi la lecture de
+  0x800000F8 de M-030.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+
+### M-032 · `memcard.c` appelle `CARDSetAttributesAsync` (`fn_80030754`) avec un prototype faux
+
+- HEAD de la décomp : `a1779196a` · Statut : ouverte
+- Catégorie : `type_mismatch` (trouvée quand le port a fourni les appels CARD que le jeu lie)
+- Symptôme : `rel/main_rel/memcard.c` (et `memcard_regional.c`) déclarent
+  `extern void fn_80030754(u8 value, void *data, int size, int mode);` et appellent
+  `fn_80030754(obj->field0, obj->field14, 0x1c, 0)` (`memcard.c:5953`). La fonction est celle du SDK
+  `s32 CARDSetAttributesAsync(s32 chan, s32 fileNo, u8 attr, CARDCallback callback)`
+  (`dol/CARDGetSerialNo.c:61`) : le numéro de fichier part comme pointeur, l'attribut comme `int` et
+  le callback comme un `int` 0, qui en LP64 ne remplit que la moitié basse du registre du callback.
+- Correction proposée : la déclarer avec le prototype du SDK (`dolphin/card.h` pourrait le porter)
+  et typer `field14` comme le numéro de fichier qu'il contient.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
 <!-- manual:end -->
 
 ## Entrées automatiques

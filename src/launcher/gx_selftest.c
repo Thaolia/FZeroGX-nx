@@ -552,7 +552,7 @@ int fzgx_gx_selftest(const char *capture_path)
     fzgx_recorder_init(&rec, &gp, fzgx_fq_acquire(&g_q), frame_done, NULL);
     setup();
     int rc = 0;
-    for (unsigned n = 0; n < FRAMES && appletMainLoop(); n++) {
+    for (unsigned n = 0; n < FRAMES && fzgx_applet_running(); n++) {
         for (size_t c = 0; c < sizeof CAPTURES / sizeof CAPTURES[0]; c++) {
             if (n == CAPTURES[c].frame) {
                 char path[256];

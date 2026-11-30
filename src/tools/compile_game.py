@@ -12,6 +12,7 @@ unit, which GCC 10+ (-fno-common by default) rejects at link time.
     python3 src/tools/compile_game.py --decomp DIR --out DIR [--json FILE]
 """
 import argparse
+import shutil
 import collections
 import concurrent.futures
 import json
@@ -27,6 +28,8 @@ import probe_build  # noqa: E402
 
 DEVKITPRO = Path(os.environ.get("DEVKITPRO", "/opt/devkitpro"))
 GCC = DEVKITPRO / "devkitA64/bin/aarch64-none-elf-gcc"
+# ccache in front of GCC when installed: a decomp update recompiles only the files it changed.
+LAUNCHER = [c for c in [shutil.which("ccache")] if c]
 
 # Ordered: the first match wins. Matched against the first error of a file.
 CAUSES = [
@@ -79,7 +82,7 @@ def main() -> int:
         rel = s["source"]
         obj = args.out / "obj" / (rel[:-2] + ".o")
         obj.parent.mkdir(parents=True, exist_ok=True)
-        r = subprocess.run([str(GCC), *flags, "-c", str(decomp / "src" / rel), "-o", str(obj)],
+        r = subprocess.run([*LAUNCHER, str(GCC), *flags, "-c", str(decomp / "src" / rel), "-o", str(obj)],
                            capture_output=True, text=True, errors="replace")
         errs = [ln for ln in r.stderr.splitlines() if ": error:" in ln or "fatal error:" in ln]
         ok = r.returncode == 0

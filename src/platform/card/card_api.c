@@ -16,6 +16,7 @@
 #include "gcmc.h"
 
 #include <dolphin/card.h>
+#include <dolphin/dvd.h>
 
 #define NUM_CHANS 2
 #define SECS_1970_TO_2000 946684800u
@@ -32,6 +33,8 @@ typedef struct slot {
     bool pending;
     s32 pending_result;
     CARDCallback pending_cb;
+    s32 xferred;             /* bytes of the last read or write (CARDGetXferredBytes) */
+    DVDDiskID disk_id;       /* what CARDGetDiskID hands out: game and maker codes */
 } slot;
 
 static slot g_slots[NUM_CHANS];
@@ -537,7 +540,10 @@ s32 CARDReadAsync(CARDFileInfo *fileInfo, void *buf, s32 length, s32 offset, CAR
     s32 r = io_check(fileInfo, length, offset, GCMC_READ_ALIGN, &s);
     if (r != FZGX_CARD_RESULT_READY) return r;
     r = from_gcmc(gcmc_read(&s->mc, fileInfo->fileNo, (u32)offset, buf, (u32)length));
-    if (r == FZGX_CARD_RESULT_READY) fileInfo->offset = offset + length;
+    if (r == FZGX_CARD_RESULT_READY) {
+        fileInfo->offset = offset + length;
+        s->xferred = length;
+    }
     return finish_async(s, r, callback);
 }
 
@@ -557,6 +563,99 @@ s32 CARDWriteAsync(CARDFileInfo *fileInfo, const void *buf, s32 length, s32 offs
     if (r == FZGX_CARD_RESULT_READY) {
         r = save(s);
         fileInfo->offset = offset + length;
+        s->xferred = length;
     }
+    return finish_async(s, r, callback);
+}
+
+/* --- the rest of the SDK calls the game makes ---------------------------------------------- */
+
+/* The slots are configured by the launcher (fzgx_card_configure) before the game starts. */
+void CARDInit(void)
+{
+}
+
+/* CARDGetEncoding / CARDSetEncoding: the encoding a mounted card must have (0 ANSI, 1 SJIS).
+ * Setting it applies to both slots and returns the previous one; other values are ignored. */
+u16 fn_8002A744(void)
+{
+    return g_slots[0].encoding;
+}
+
+u16 fn_8002A74C(u16 encode)
+{
+    u16 previous = g_slots[0].encoding;
+    if (encode <= 1)
+        for (int c = 0; c < NUM_CHANS; c++) g_slots[c].encoding = encode;
+    return previous;
+}
+
+/* CARDGetDiskID / CARDSetDiskID: the game and maker codes whose files a slot treats as the
+ * game's own. NULL sets nothing, as the port has no other disc to fall back to. */
+const DVDDiskID *fn_8002A7AC(s32 chan)
+{
+    if (chan < 0 || chan >= NUM_CHANS) return NULL;
+    slot *s = &g_slots[chan];
+    memcpy(s->disk_id.gameName, s->game, 4);
+    memcpy(s->disk_id.company, s->maker, 2);
+    return &s->disk_id;
+}
+
+s32 fn_8002A7C4(s32 chan, const DVDDiskID *diskID)
+{
+    if (chan < 0 || chan >= NUM_CHANS) return FZGX_CARD_RESULT_FATAL_ERROR;
+    slot *s = &g_slots[chan];
+    if (s->pending) return FZGX_CARD_RESULT_BUSY;
+    if (diskID) {
+        memcpy(s->game, diskID->gameName, 4);
+        memcpy(s->maker, diskID->company, 2);
+    }
+    return FZGX_CARD_RESULT_READY;
+}
+
+/* CARDGetXferredBytes */
+s32 fn_8002C0A0(s32 chan)
+{
+    return (chan < 0 || chan >= NUM_CHANS) ? 0 : g_slots[chan].xferred;
+}
+
+/* The synchronous forms: the asynchronous call, then its completion at once. */
+static s32 complete(s32 chan, s32 started)
+{
+    if (started < 0) return started;
+    pump_one(chan);
+    return g_slots[chan].result;
+}
+
+/* CARDMount */
+s32 fn_8002DFE0(s32 chan, void *workArea, CARDCallback detachCallback)
+{
+    return complete(chan, CARDMountAsync(chan, workArea, detachCallback, NULL));
+}
+
+/* CARDDelete */
+s32 fn_8002FC14(s32 chan, const char *fileName)
+{
+    return complete(chan, CARDDeleteAsync(chan, fileName, NULL));
+}
+
+/* CARDRename */
+s32 fn_80030338(s32 chan, const char *oldName, const char *newName)
+{
+    return complete(chan, CARDRenameAsync(chan, oldName, newName, NULL));
+}
+
+/* CARDSetAttributesAsync: the directory entry's permission byte (public, no copy, no move). */
+s32 fn_80030754(s32 chan, s32 fileNo, u8 attr, CARDCallback callback)
+{
+    s32 err;
+    slot *s = mounted_slot(chan, &err);
+    if (!s) return err;
+    gcmc_entry e;
+    if (gcmc_get(&s->mc, fileNo, &e) != GCMC_OK) return finish_async(s, FZGX_CARD_RESULT_NOFILE, callback);
+    if (!own_file(s, &e)) return finish_async(s, FZGX_CARD_RESULT_NOPERM, callback);
+    e.permissions = attr;
+    s32 r = from_gcmc(gcmc_set(&s->mc, fileNo, &e));
+    if (r == FZGX_CARD_RESULT_READY) r = save(s);
     return finish_async(s, r, callback);
 }

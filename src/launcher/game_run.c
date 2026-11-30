@@ -1,0 +1,206 @@
+/*
+ * Runs the decomp's game in the launcher's process (built only when the game is linked: see the
+ * Makefile's game-nro target; otherwise game_stub.c answers). It does what the console's boot
+ * did before the game's main: the memory arena, the clock, the disc, the video mode, the memory
+ * card, audio and the renderer, then every REL module registered under its id.
+ *
+ * The game never returns from main. It leaves through a longjmp back here: when the user closes
+ * the app (checked at each retrace), on OSPanic, and on OSResetSystem. Its threads stay parked
+ * and its memory stays allocated, so a process runs the game once; the launcher quits after it.
+ */
+#include <pthread.h>
+#include <setjmp.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include <switch.h>
+
+#include "ax_port.h"
+#include "card_port.h"
+#include "dvd_fs.h"
+#include "dvd_port.h"
+#include "gx_addr.h"
+#include "gx_game.h"
+#include "launch.h"
+#include "log.h"
+#include "os_port.h"
+#include "pad_port.h"
+#include "vi_port.h"
+
+#define ARENA_SIZE (32u << 20) /* the console's 24 MiB MEM1, with room for 64-bit structures */
+#define SECS_1970_TO_2000 946684800
+
+void fzgx_game_main(int argc, char **argv); /* the game's main, renamed when the game is archived */
+
+/* Every module's _prolog/_epilog, renamed per module when the game is archived. A prolog
+ * reference pulls the module's objects into the link; _epilog lives in the same object when the
+ * module has one, hence weak. No module defines _unresolved. */
+#define MODULE(name)                                       \
+    void fzgx_rel_##name##__prolog(void);                  \
+    void fzgx_rel_##name##__epilog(void) __attribute__((weak));
+MODULE(main_rel)
+MODULE(customize)
+MODULE(option)
+MODULE(movie)
+MODULE(story)
+MODULE(title)
+MODULE(car_colchg)
+MODULE(sel)
+MODULE(movie_module)
+MODULE(replay)
+MODULE(pilotpoint)
+MODULE(winning)
+MODULE(profile)
+MODULE(interview)
+MODULE(sample)
+#undef MODULE
+
+#define ENTRY(id, name) {id, #name, fzgx_rel_##name##__prolog, fzgx_rel_##name##__epilog, NULL}
+static const fzgx_module MODULES[] = {
+    ENTRY(1, main_rel),   ENTRY(3, customize),     ENTRY(4, option),    ENTRY(5, movie),
+    ENTRY(7, story),      ENTRY(8, title),         ENTRY(9, car_colchg), ENTRY(10, sel),
+    ENTRY(12, movie_module), ENTRY(13, replay),    ENTRY(14, pilotpoint), ENTRY(15, winning),
+    ENTRY(16, profile),   ENTRY(17, interview),    ENTRY(18, sample),
+};
+#undef ENTRY
+
+/* A 640x480 CMPR image of main.dol's .data that game_main.c draws (the decomp's
+ * dol/data/lbl_80095EC0.c, whose bytes are a disc asset). os_sdk.c defines the buffer; its bytes
+ * come from the user's own main.dol at start, for the version the code was built from. */
+extern unsigned char lbl_80095EC0[0x8C000];
+#define DOL_IMAGE_ADDR 0x80095EC0u
+#define BUILT_GAME_ID "GFZE01"
+
+static uint32_t be32(const uint8_t *p)
+{
+    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+static void load_dol_image(const char *game_id)
+{
+    if (strcmp(game_id, BUILT_GAME_ID) != 0) {
+        fzgx_log("game: %s is not the version the code was built from (%s): main.dol image left blank",
+                 game_id, BUILT_GAME_ID);
+        return;
+    }
+    uint8_t boot[0x440], dol[0xE4];
+    if (dvdfs_read(0, boot, sizeof boot) != 0) return;
+    uint32_t dol_off = be32(boot + 0x420);
+    if (dvdfs_read(dol_off, dol, sizeof dol) != 0) return;
+    for (int i = 0; i < 11; i++) { /* DOL data sections: offsets 0x1C, addresses 0x64, sizes 0xAC */
+        uint32_t off = be32(dol + 0x1C + 4 * i), addr = be32(dol + 0x64 + 4 * i), size = be32(dol + 0xAC + 4 * i);
+        if (addr <= DOL_IMAGE_ADDR && DOL_IMAGE_ADDR - addr <= size && size - (DOL_IMAGE_ADDR - addr) >= sizeof lbl_80095EC0) {
+            int rc = dvdfs_read((uint64_t)dol_off + off + (DOL_IMAGE_ADDR - addr), lbl_80095EC0, sizeof lbl_80095EC0);
+            fzgx_log("game: main.dol image at 0x%08x %s", DOL_IMAGE_ADDR, rc == 0 ? "loaded" : "unreadable");
+            return;
+        }
+    }
+    fzgx_log("game: main.dol has no data section holding 0x%08x", DOL_IMAGE_ADDR);
+}
+
+static jmp_buf g_exit;
+static int g_exit_code;
+static pthread_t g_main;
+
+static _Noreturn void leave(int code)
+{
+    g_exit_code = code;
+    longjmp(g_exit, 1);
+}
+
+static void report(const char *text)
+{
+    size_t n = strlen(text);
+    while (n && (text[n - 1] == '\n' || text[n - 1] == '\r')) n--;
+    if (n) fzgx_log("game: %.*s", (int)n, text);
+}
+
+static void on_panic(void)
+{
+    fzgx_log("game: panic, stopping");
+    if (pthread_equal(pthread_self(), g_main)) leave(-2);
+    /* another game thread: its stack is not the one to unwind to */
+    fzgx_log("game: panic on a secondary thread; exiting");
+    exit(1);
+}
+
+static void on_reset(int reset, unsigned int code)
+{
+    fzgx_log("game: OSResetSystem(%d, 0x%x)", reset, code);
+    if (pthread_equal(pthread_self(), g_main)) leave(0);
+    exit(0);
+}
+
+/* At each retrace, on the game thread, after the game's own callbacks. */
+static void retrace(void)
+{
+    fzgx_dvd_pump();
+    fzgx_card_pump();
+    fzgx_pad_poll();
+    fzgx_gx_game_flush();
+    if (!fzgx_applet_running() && pthread_equal(pthread_self(), g_main)) {
+        fzgx_log("game: exit requested");
+        leave(0);
+    }
+}
+
+int fzgx_game_run(const fzgx_launch *launch)
+{
+    static bool ran;
+    if (ran) return -1;
+    ran = true;
+    const fzgx_disc *d = &launch->disc;
+
+    void *arena = aligned_alloc(32, ARENA_SIZE);
+    if (!arena) {
+        fzgx_log("game: no memory for the %u MiB arena", ARENA_SIZE >> 20);
+        return -1;
+    }
+    memset(arena, 0, ARENA_SIZE);
+    long long now = (long long)time(NULL) - SECS_1970_TO_2000;
+    fzgx_os_init(arena, ARENA_SIZE, now);
+    fzgx_gx_addr_set_arena(arena, ARENA_SIZE);
+    fzgx_os_set_report(report);
+    fzgx_os_set_exit(on_panic, on_reset);
+    fzgx_os_thread_init();
+    g_main = pthread_self();
+
+    if (fzgx_dvd_mount(d->path) != 0) {
+        fzgx_log("game: cannot mount %s", d->path);
+        return -1;
+    }
+    fzgx_log("game: %s mounted, %d little-endian files", d->game_id, fzgx_dvd_le_count());
+    load_dol_image(d->game_id);
+    fzgx_vi_init(d->game_id[3] == 'P', launch->refresh_hz);
+    fzgx_card_configure(0, launch->memcard_a, d->game_id, d->game_id + 4, d->game_id[3] == 'J' ? 1 : 0);
+
+    for (size_t i = 0; i < sizeof MODULES / sizeof MODULES[0]; i++)
+        if (fzgx_os_register_module(&MODULES[i]) != 0) fzgx_log("game: module %s not registered", MODULES[i].name);
+
+    fzgx_ax_set_irq_lock(fzgx_os_irq_enter, fzgx_os_irq_leave);
+    int ax = fzgx_ax_start();
+    if (ax != 0) fzgx_log("game: audio output did not start (%d); running silent", ax);
+    if (fzgx_gx_game_start(launch->aspect == FZGX_ASPECT_16_9, fzgx_log) != 0) {
+        if (ax == 0) fzgx_ax_stop();
+        fzgx_dvd_unmount();
+        return -1;
+    }
+    fzgx_vi_set_retrace_hook(retrace);
+
+    fzgx_log("game: entering main");
+    if (setjmp(g_exit) == 0) {
+        static char arg0[] = "fzerogx";
+        static char *argv[] = {arg0, NULL};
+        fzgx_game_main(1, argv);
+        g_exit_code = 0;
+    }
+    fzgx_log("game: left main (%d)", g_exit_code);
+
+    fzgx_vi_set_retrace_hook(NULL);
+    fzgx_gx_game_stop();
+    if (ax == 0) fzgx_ax_stop();
+    fzgx_dvd_unmount();
+    return g_exit_code;
+}

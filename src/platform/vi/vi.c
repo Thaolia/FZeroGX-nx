@@ -159,3 +159,8 @@ VIRetraceCallback VISetPostRetraceCallback(VIRetraceCallback callback)
     g_post = callback;
     return old;
 }
+
+/* The same functions under the names the game links them by. */
+VIRetraceCallback fn_8001A78C(VIRetraceCallback callback) { return VISetPreRetraceCallback(callback); }
+VIRetraceCallback fn_8001A7D0(VIRetraceCallback callback) { return VISetPostRetraceCallback(callback); }
+u32 fn_8001BE6C(void) { return VIGetRetraceCount(); }

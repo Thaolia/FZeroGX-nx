@@ -12,12 +12,12 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | Path | Contents |
 |---|---|
 | `third_party/fzero-gx-decomp/` | decomp submodule, pinned commit, **read only** |
-| `src/launcher/` | NRO entry point: menu, settings, disc scan, deko3d text screen, log, abort handler |
-| `src/compat/` | what game code needs from any non-CodeWarrior build: MWCC intrinsics, the decomp's `fzgx_platform_*` hooks |
-| `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`); threads (`os_thread.c`); REL modules (`os_module.c`) |
+| `src/launcher/` | NRO entry point: menu, settings, disc scan, deko3d text screen, log, abort handler; the game's start (`game_run.c`) |
+| `src/compat/` | what game code needs from any non-CodeWarrior build: MWCC intrinsics, the decomp's `fzgx_platform_*` hooks, the CodeWarrior runtime (`mwcc_runtime.c`) |
+| `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`); threads (`os_thread.c`); REL modules (`os_module.c`); interrupts, caches, PPC registers and the rest (`os_sdk.c`) |
 | `src/platform/dvd/` | SDK DVD library: FST and paths, reads from an extracted folder or an ISO, I/O thread (`dvd_fs.c`, `dvd.c`) |
 | `src/platform/vi/` | SDK VI library: retrace pacing, frame buffer state for the renderer (`vi.c`) |
-| `src/platform/gx/` | GX: FIFO sink, command stream decoder, texture decoder, TEV and XF ubershaders, frame recorder and queue, deko3d render thread, GX address map and MEM1 views, texture objects, palettes and display lists (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `gx_xf.c`, `gx_frame.c`, `gx_dk.c`, `gx_addr.c`, `gx_api.c`, `shaders/`) |
+| `src/platform/gx/` | GX: FIFO sink, command stream decoder, texture decoder, TEV and XF ubershaders, frame recorder and queue, deko3d render thread, GX address map and MEM1 views, texture objects, palettes and display lists (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `gx_xf.c`, `gx_frame.c`, `gx_dk.c`, `gx_addr.c`, `gx_api.c`, sync and PE (`gx_misc.c`), the game's render path (`gx_game.c`), `shaders/`) |
 | `src/platform/pad/` | SDK PAD and SI libraries: one controller state per port feeding PADRead and the raw SI calls (`pad.c`), libnx backend (`pad_nx.c`) |
 | `src/platform/ar/` | SDK AR and ARQ libraries: ARAM as a 16 MiB host buffer, stack allocator, synchronous ARQ (`ar.c`) |
 | `src/platform/ax/` | SDK AX, MIX, AXFX and AI: voice mixer in C (`ax.c`), MIX levels (`mix.c`), effects API (`axfx.c`), output thread and 32→48 kHz resampler (`ax_out.c`) |
@@ -26,6 +26,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/tools/fzgx_disc.py` | PC tool: disc image → file tree, little-endian conversion |
 | `src/tools/dksh_info.py`, `dksh_mesa_schedule.py` | DKSH program headers and scratch check; control words rewritten to Mesa's issue rules |
 | `src/tools/check_third_party.sh` | fails if the submodule is modified or not at the pinned commit |
+| `src/tools/compile_game.py`, `link_game.py`, `game_archive.py` | every decomp source compiled for the Switch, the link analysis, the game's archive for `make game-nro` |
 | `src/probe_build.py` | LP64 probe of the decomp, writes `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
@@ -109,7 +110,44 @@ stack; the game's stack buffer is too small for 64-bit code), but only the threa
   also provided: `OSGetCurrentThread`, `OSYieldThread`. The decomp declares the first four in
   `dolphin/os/OSThread.h` (request M-007, fixed).
 - `tests/test_os_thread.c` runs under ThreadSanitizer: order of execution by priority, run during a
-  platform wait, cancel before and after resume, reuse of the `OSThread`, yield.
+  platform wait, cancel before and after resume, reuse of the `OSThread`, yield, suspend,
+  priority changes and the scheduler lock.
+- Also for the linked game: `OSSuspendThread` (a thread suspending itself gives the CPU away),
+  `OSSetThreadPriority` (a scheduling point), `OSGetThreadPriority`, `OSDisableScheduler`/
+  `OSEnableScheduler` (no switch while disabled) and `__OSReschedule`.
+
+## OS: the rest of the SDK (`src/platform/os/os_sdk.c`)
+
+What else of the SDK's OS, PPC and cache libraries the linked game calls, where the console's
+hardware has nothing left to do:
+
+- Interrupts. The only "interrupt" that runs game code is the audio frame callback, on the audio
+  thread: `ax.c` calls `fzgx_os_irq_enter/leave` around it. `OSDisableInterrupts` on a game thread
+  waits for a running callback and keeps the next one out until `OSRestoreInterrupts`/
+  `OSEnableInterrupts`; inside the callback interrupts are already off. Game threads never wait for
+  each other here (the scheduler runs one at a time), so a thread that hands the CPU over with
+  interrupts off only delays the audio. Handlers given to `__OSSetInterruptHandler` are recorded and
+  never called; contexts (`OSClearContext`, `OSSetCurrentContext`, `OSGetCurrentContext`) are the
+  host thread's own.
+- Caches: the `DC*` calls are full barriers (the Switch's caches are coherent, nothing DMA-reads
+  game memory behind them). The locked cache is `fzgx_platform_locked_cache`: `LCLoadBlocks` and
+  `LCStoreBlocks` copy n 32-byte blocks (0 is 128, as in the hardware field) and are done when
+  they return.
+- PPC registers: `PPCSync` is a barrier, `PPCMfhid2` reports paired singles, write gather and the
+  locked cache on, the performance counters (THP's timing) read 0.
+- `OSInit` does nothing (the launcher's glue did it), `OSRegisterVersion` logs, reset functions
+  are not kept (a reset ends the game), nothing survives a restart, memory size 24 MiB, font
+  encoding ANSI, the reset button is never pressed. The ROM font is not on the disc: `OSInitFont`
+  returns 0 and glyphs have no width, so the disc error screens show no text.
+- `lbl_80095EC0`: a 0x8C000-byte buffer of main.dol's data that `game_main.c` draws as a 640x480
+  CMPR image. The port defines it zeroed, and the launcher copies its bytes from the user's own
+  `main.dol` when the disc is the version the code is built from (GFZE01); the decomp's unit,
+  built from the extracted asset, is never compiled.
+- `src/compat/mwcc_runtime.c`: the CodeWarrior helpers (`__cvt_fp2unsigned` saturating,
+  `__div2i`, `__shl2i`, `__cvt_sll_dbl`) and the MSL functions the game calls by address
+  (`vsprintf`, `atof`, `fread`) on top of newlib.
+- `tests/test_os_sdk.c` (ThreadSanitizer): interrupts against a callback thread, nesting, handlers,
+  locked cache copies, runtime helpers.
 
 ## REL modules (`src/platform/os/os_module.c`)
 
@@ -456,6 +494,24 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   cached view of arena and static images, the address map (alignment, uniqueness, clipping,
   exhaustion, concurrent resolution), palettes, TMEM, display lists, CP arrays.
 
+## GX sync and PE (`src/platform/gx/gx_misc.c`, `gx_game.c`)
+
+`gx_misc.c` replaces the decomp's `GXMisc.c`, whose waits sleep until the GPU raises the PE token
+and finish interrupts. The port's "GPU" for these purposes is the decoder, which runs on the game
+thread at each flush (`gx_game.c`): `GXFlush` (after the pending state, `__GXSetDirtyState`)
+decodes everything the FIFO holds into the recorded frame. A draw-sync token (`GXSetDrawSync`)
+and a draw-done marker (`GXSetDrawDone`, `GXDrawDone`) go into the stream as on the console and
+are reached when that flush returns; what the interrupt handlers did then happens at once: the PE
+token register, the sync or done callback (with interrupts disabled). `GXAbortFrame` drops what
+the FIFO holds. The poke functions set up the CPU's EFB access, which the port does not have:
+they change nothing, and the peeks read a cleared EFB (colour 0, the far depth). The deko3d thread
+may still draw earlier frames after `GXDrawDone`: memory a frame reads at draw time (textures) is
+not idle yet, unlike on the console.
+
+`gx_game.c` is the game's render path: the deko3d thread with two frames, the decoder and its
+recorder; a full frame queue waits through the OS layer's blocking hooks. Each retrace also
+flushes, so a frame reaches the renderer even when the game does not flush.
+
 ## PAD (`src/platform/pad/`)
 
 The SDK's PAD and SI libraries. One controller state per port feeds both the game's `PADRead` and
@@ -531,9 +587,8 @@ so the two paths always see the same controller.
   game's AX callback therefore runs every 5 ms of audio played, whatever the game's frame rate.
   Stop joins the thread before closing audout.
 - Types and the entry points the game calls by name come from the decomp's `dolphin/ax.h`,
-  `mix.h` and `axfx.h` (request M-026, fixed); `ax_sdk.h` declares the rest. Those headers are
-  included as system headers in the port's `-Werror` builds: their layout checks trip a GCC
-  warning that cannot be turned off (request M-029).
+  `mix.h` and `axfx.h` (request M-026, fixed); `ax_sdk.h` declares the rest. Since M-029 was
+  fixed (`66b895148`) they build with `-Werror` like any other header.
 - `tests/test_ax.c` (ASan and TSan): ADPCM against hand-computed samples, loops, PCM, pitch,
   volumes and ramps, callbacks and cadence, voice allocation, MIX, resampler, output thread.
 
@@ -549,6 +604,29 @@ point maps to (s q, t q, q) with q = -z, so after the divide s and t span [0, 1]
 row 2 is (0, 0, -1, 0). The rest of the library the game uses (concatenation, inverse, look-at,
 vectors) lives in other decomp sources, which compile. `tests/test_mtx.c` checks the matrices
 against hand-worked values and projects frustum corners to the texture's corners.
+
+## Linking and starting the game (`src/tools/game_archive.py`, `src/launcher/game_run.c`)
+
+- `make game-nro` builds `fzerogx_game.nro`: the launcher, the port, and the game from
+  `libfzgx_game.a`. `game_archive.py` packs every object `make compile-game` produced, leaving out
+  the sources the port replaces and those whose symbols newlib provides (both from
+  `link_game.json`). The game's `main` is renamed `fzgx_game_main` (the launcher keeps `main`), each
+  module's `_prolog`/`_epilog` `fzgx_rel_<module>__prolog`/`__epilog`. Being an archive, the link
+  takes only what the game's main and the fifteen module prologs reach. `make nro` still builds the
+  launcher alone (with `game_stub.c`).
+- `fzgx_game_run` does the console's boot: a 32 MiB arena (MEM1's 24 MiB with room for 64-bit
+  structures), the clock, the disc, the main.dol image above, the video mode, memory card A, the
+  module registry, audio (with the interrupt hooks) and the renderer; then a retrace hook that pumps
+  DVD and CARD completions, polls the pads and flushes GX. Then it calls the game's `main`.
+- The game never returns: it leaves by a `longjmp` back to `fzgx_game_run` when the user closes the
+  app (seen at a retrace), on `OSPanic` and on `OSResetSystem`. Its threads stay parked, so a
+  process runs the game once and the launcher quits after it. Every loop calls
+  `fzgx_applet_running()`, which stops calling `appletMainLoop()` after its first false.
+- The code is built for GFZE01. Another version's disc runs the same code (the main.dol image is
+  then left blank).
+- On Ryujinx with a GFZP01 disc (`a1779196a`): the disc mounts, audio and the renderer start and the
+  game enters `main`, which stops 0.36 s later writing the PowerPC exception vectors at
+  0x80000200 (request M-030).
 
 ## Run-time data flow
 

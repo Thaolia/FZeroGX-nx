@@ -1,0 +1,19 @@
+/* The game's render path: the FIFO the game writes is decoded on the game thread (gx_gp.c),
+ * recorded into frames (gx_frame.c) and drawn by the deko3d thread (gx_dk.c). Switch only. */
+#ifndef FZGX_GX_GAME_H
+#define FZGX_GX_GAME_H
+
+/* Starts the renderer and the decoder. log takes printf-style text (one line). 0 on success. */
+int fzgx_gx_game_start(int wide, void (*log)(const char *fmt, ...) __attribute__((format(printf, 1, 2))));
+
+/* Decodes everything written to the FIFO so far: once it returns, every command before the call
+ * is in a recorded frame (GXFlush, GXDrawDone, and each retrace call it). Game thread only. */
+void fzgx_gx_game_flush(void);
+
+/* Drops what the FIFO holds and has not been decoded yet (GXAbortFrame). */
+void fzgx_gx_game_abort(void);
+
+/* Stops the renderer; the decoder's last unfinished frame is dropped. */
+void fzgx_gx_game_stop(void);
+
+#endif

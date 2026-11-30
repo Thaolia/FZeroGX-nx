@@ -41,6 +41,7 @@ make check       # the decomp submodule is unmodified and at the pinned commit
 make probe       # LP64 probe of the decomp (~3 min), then refresh docs/DECOMP_REQUESTS*.md
 make compile-game  # every decomp C file compiled with devkitA64 GCC, failures sorted by first error
 make link-game     # link-level analysis of those objects: duplicates, undefined references by owner
+make game-nro      # the NRO with the game linked in: $BUILD_DIR/nx/fzerogx_game.nro (needs your own disc on the SD)
 ```
 
 Build trees go to `BUILD_DIR` (default `~/build/fzero-gx-port`). Under WSL2 keep them, and a

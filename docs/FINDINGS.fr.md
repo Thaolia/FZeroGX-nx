@@ -1,9 +1,10 @@
 > English version: [FINDINGS.md](FINDINGS.md)
 
-# Ce qui bloque un portage natif — résultats du probe (décomp `046ddbe03`, 2026-11-30)
+# Ce qui bloque un portage natif — résultats du probe (décomp `a1779196a`, 2026-11-30)
 
-Chiffres bruts : [probe_046ddbe03.md](probe_046ddbe03.md), avec src/compat :
-[probe_compat_046ddbe03.md](probe_compat_046ddbe03.md) (runs précédents : [probe_54e34b508.md](probe_54e34b508.md),
+Chiffres bruts : [probe_a1779196a.md](probe_a1779196a.md), avec src/compat :
+[probe_compat_a1779196a.md](probe_compat_a1779196a.md) (runs précédents : [probe_046ddbe03.md](probe_046ddbe03.md),
+[probe_54e34b508.md](probe_54e34b508.md),
 [probe_76d4bf790.md](probe_76d4bf790.md),
 [probe_871ba8e22.md](probe_871ba8e22.md),
 [probe_62b2be4de.md](probe_62b2be4de.md),
@@ -19,7 +20,8 @@ Chiffres bruts : [probe_046ddbe03.md](probe_046ddbe03.md), avec src/compat :
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Analyse au niveau de l'édition de liens : [link_046ddbe03.md](link_046ddbe03.md) (précédentes :
+Analyse au niveau de l'édition de liens : [link_a1779196a.md](link_a1779196a.md) (précédentes :
+[link_046ddbe03.md](link_046ddbe03.md),
 [link_54e34b508.md](link_54e34b508.md),
 [link_76d4bf790.md](link_76d4bf790.md),
 [link_871ba8e22.md](link_871ba8e22.md), [link_62b2be4de.md](link_62b2be4de.md), [link_e0b5ac7bf.md](link_e0b5ac7bf.md)).
@@ -61,7 +63,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 2. **Erreurs propres à AArch64 : aucune.** Les deux cibles signalent maintenant les mêmes erreurs.
    Les 21 dernières étaient des tables de portée fichier initialisées avec `(u32)&symbole`
    (demande M-002, corrigée dans `4939c80ae` ; 22 à `29f94a5a2`).
-3. **Casts entier → pointeur : aucun** à `046ddbe03`. Les 16 que `c1b08c4b8` avait ramenés (des
+3. **Casts entier → pointeur : aucun** à `a1779196a`. Les 16 que `c1b08c4b8` avait ramenés (des
    tables typées `u32 *` dont les mots contiennent des adresses) sont corrigés dans `1165c6cf3`
    (M-019) : chaque table est faite d'emplacements de la largeur d'un pointeur, ou de mots fixes de
    32 bits écrits par `FZGX_MMU_HANDLE` et lus par `FZGX_MMU_ADDR`. Décomptes précédents : 27 à
@@ -69,30 +71,29 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
    `d23526cd5`, 237 à `cfd21e501`, 343 à `4f39d395e`, 453 à `5515fbcce`, 587 à `cc36288dc`, 841 à
    `3b7f98a9a`, 881 à `02a6d0302`, 985 à `29f94a5a2`, 1 467 à `f7b3333`. `DECOMP_REQUESTS.fr.md` ne
    liste aucune entrée automatique.
-4. **Erreurs communes aux deux cibles : 552 sites distincts** (558 à `54e34b508`, 560 à `76d4bf790`, 972 à `871ba8e22`, 973 à
-   `e0b5ac7bf`, 1 001 à `02a6d0302`, 11 270 à `143202a`). `conflicting_decl` a disparu (6 502
-   diagnostics dans 58 fichiers à `143202a`, 87 dans 22 à `871ba8e22`), `other` descend à 380 dans
-   63 fichiers. Ce qui reste : erreurs de parsing (97 + 80), identifiants non déclarés (91), casts en
-   lvalue (67), `static` après une déclaration non statique (23), presque tous dans des sources du
-   SDK que le port remplace.
-5. **Assembleur inline : 178 erreurs dans 17 fichiers** (306 dans 26 à `871ba8e22`). Le probe
-   compte 1 963 lignes asm dans 32 fichiers, pour la plupart la branche MWCC de fonctions qui ont
-   maintenant une version C sous `#else` ; 17 unités asm n'en ont toujours pas (M-024).
-6. **Constructions plateforme dans `src/`** : 796 appels d'intrinsics MWCC dans 124 fichiers (tous
+4. **Erreurs communes aux deux cibles : 51 sites distincts** (552 à `046ddbe03`, 558 à `54e34b508`, 972 à
+   `871ba8e22`, 11 270 à `143202a`). Depuis `66b895148`, les sources SDK, MSL et MetroTRK
+   compilent aussi (3 881 fichiers sur 3 898 sont propres sur les deux cibles). Les 17 qui ne le
+   sont pas sont du code SDK que le port remplace (les bibliothèques CARD et DVD, `VI.c`,
+   `av/mmu.c`) et l'unité de données du point 7.
+5. **Assembleur inline : 6 erreurs, toutes dans `dol/av/mmu.c`** (178 dans 17 fichiers à `046ddbe03`,
+   306 dans 26 à `871ba8e22`), dont le port remplace le code de table des pages (`os_mmu.c`).
+6. **Constructions plateforme dans `src/`** : 799 appels d'intrinsics MWCC dans 124 fichiers (tous
    couverts par `src/compat/mwcc_intrinsics.h` : avec lui, `probe_build.py --compat` ne signale
-   plus aucune intrinsic non déclarée), 384 usages paired-single dans 6 fichiers, 41 littéraux de
-   registres matériels dans 16 fichiers. `__declspec(section)` (14 183) et `#pragma` (24 350)
-   règlent le placement et l'optimiseur : ignorés par clang. Le locked cache du Gekko, la seule
-   adresse matérielle que le code du jeu déréférençait (`LC_BASE`), est un buffer du port hors MWCC
-   depuis `e6fcd3cc5` (M-023).
+   plus aucune intrinsic non déclarée dans le code du jeu), 386 usages paired-single dans 7 fichiers, 23 littéraux de
+   registres matériels dans 12 fichiers. `__declspec(section)` (14 186) et `#pragma` (24 350)
+   règlent le placement et l'optimiseur : ignorés par clang. Le locked cache du Gekko (`LC_BASE`)
+   est un buffer du port hors MWCC depuis `e6fcd3cc5` (M-023) ; d'autres adresses fixes que le jeu
+   déréférence apparaissent à l'exécution (M-030).
 7. **Les unités de données sont propres sauf une** (3 428/3 429) : elle inclut un `.inc` d'asset
    extrait. Les deux qui définissaient en `u32` des globales que leurs en-têtes déclarent `uptr`
    sont corrigées (M-012).
 8. **Visibles seulement avec `--compat`** (appels non déclarés en erreur) : builtins varargs MWCC
    (demande M-004) et fonctions du jeu appelées sans prototype (demande M-005), dont l'`int`
    implicite tronque les pointeurs renvoyés en LP64. Les deux sont corrigées pour le code du jeu à
-   `02a6d0302` ; ce qui reste (123 appels dans 29 fichiers à `046ddbe03`) est dans le code SDK que
-   le port remplace.
+   `02a6d0302` ; ce qui reste à `a1779196a` (45 appels dans 14 fichiers, et 64 appels à des fonctions
+   internes du SDK `__CARD*`/`__OS*` que le probe classe en intrinsics) est dans les sources CARD
+   et DVD que le port remplace.
 9. **Trouvé à la lecture, pas par le probe** : `CARDGetResultCode` retypée en `sptr` (M-001,
    corrigée) ; prototypes CARD locaux (M-003, corrigée) ; fonctions d'arène déclarées en `u32`
    (M-006), prototypes de threads locaux (M-007), points d'entrée REL lus dans l'image chargée
@@ -100,7 +101,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
    FIFO via l'adresse matérielle `GX_FIFO_BASE` dans 11 fichiers du jeu (M-011 :
    `GX_FIFO_LITERAL_*`/`PLAIN_*`/`PTR_*` gardent les stores retail sous MWCC et passent par
    `GX_WRITE_*` ailleurs) et unités de données qui contredisaient des en-têtes retypés (M-012) :
-   toutes corrigées à `4f39d395e` et toujours à `046ddbe03`. La table des voitures que le jeu
+   toutes corrigées à `4f39d395e` et toujours à `a1779196a`. La table des voitures que le jeu
    mappe par la MMU à l'adresse virtuelle 0x23800000 se lit par `FZGX_MMU_ADDR`
    (`include/mmu_addr.h`, `4939c80ae`), que le port implémente ; la lecture directe et les
    prototypes VM (M-013) sont corrigés dans `e0b5ac7bf`. Les descripteurs de voiture gardent leur
@@ -114,42 +115,35 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     `ARQCallback`). Des prototypes locaux en cachent d'autres au probe : trouvés en écrivant les
     couches plateforme, demandes M-022 (callbacks SI/PAD), M-025 (ARQ), M-026 (AX/MIX/AXFX), M-028
     (appels GX).
-11. **Compilation totale avec le GCC de devkitA64 : 3 828 fichiers sur 3 898** (70 échouent, tous
-    dans `main.dol` ; 74 à `54e34b508`, 122 à `871ba8e22`, 138 à `e0b5ac7bf`). Toutes les sources
-    du jeu compilent. Par première erreur : déclarations MWCC à adresse fixe `T x : ADDR;` (31),
-    `asm` MWCC (16), déclarations implicites (15), casts en lvalue (4), déclarations
-    contradictoires (2), le `.inc` d'asset extrait (1), `EXIUart.c` (1) : du code SDK que le port
-    remplace et du code MSL que newlib remplace (`printf.c`, `__mem.c`). `dol/mtx/mtx.c`
-    (assembleur paired-single) est fourni par le port (`src/platform/mtx/`).
-12. **Édition de liens** ([link_046ddbe03.md](link_046ddbe03.md)), sur les 3 828 objets et ceux du
-    port :
-    - Références non définies : 182 symboles appartiennent aux 70 sources qui ne compilent pas
-      (aucun dans `rel/`), 1 est `_dtors`, que le démarrage du port remplace, et 2 sont des blocs de
-      registres du script d'édition de liens : `__DSPRegs` (`dol/ar/ar.c` de la décomp, que le port
-      remplace) et `__PIRegs` (`GXMisc.c`, dont le port fournira les fonctions de synchronisation et
-      de PE). 97 sont ce que fournit le port (`src/platform`, `src/compat`), 11 ce que fournit
-      newlib. Il ne reste aucune unité asm, donnée sans propriétaire, référence intérieure ni
-      symbole d'outillage (M-016 à M-018, M-021, M-024).
-    - Les objets du port définissent aussi 73 symboles de 19 sources de la décomp : le SDK que le
-      port remplace, laissé hors de l'édition de liens.
-    - Définitions en double : seulement les points d'entrée REL de chaque module, que le port
-      renomme. Sans `-fcommon`, des objets non initialisés définis deux fois (40 à `e0b5ac7bf` ; la
-      règle de MWCC pour les définitions provisoires les fusionne).
-    - Le runtime de la décomp définit 33 symboles que newlib a aussi (`string.c`, `mem.c`,
-      `qsort.c`, `exit.c`, les maths fdlibm) : l'édition de liens du port n'en garde qu'un de
-      chaque.
+11. **Compilation totale avec le GCC de devkitA64 : 3 876 fichiers sur 3 898** (22 échouent ; 70 à
+    `046ddbe03`, 138 à `e0b5ac7bf`) : les bibliothèques CARD et DVD, `VI.c` et `av/mmu.c`, toutes
+    remplacées par le port, et `dol/data/lbl_80095EC0.c`, dont les octets sont un asset du disque
+    (point 7). Ce buffer est une image CMPR 640x480 que dessine `game_main.c` : le port le définit
+    et copie ses octets depuis le `main.dol` du disque de l'utilisateur au démarrage, pour la
+    version dont le code est compilé (GFZE01) ; il n'intègre jamais de données du disque à
+    l'exécutable.
+12. **Édition de liens** ([link_a1779196a.md](link_a1779196a.md)), sur les 3 876 objets et ceux du port :
+    - Les objets du port définissent 204 symboles de 43 sources de la décomp (le SDK qu'il
+      remplace, laissé hors de l'édition de liens) et newlib 44 symboles de 24 sources (le runtime
+      MSL et fdlibm).
+    - Les références non définies de l'ensemble des objets (18 blocs de registres et mots de
+      mémoire basse du script d'édition de liens, 14 symboles des sources qui ne compilent pas, les
+      tables de démarrage) appartiennent toutes à des objets que le jeu n'atteint jamais : le jeu
+      se lie (`make game-nro`). Son archive contient 3 812 objets, 64 sources étant écartées
+      (42 remplacées par le port, 22 de plus par newlib), et l'édition de liens prend ce
+      qu'atteignent le `main` du jeu et les points d'entrée de ses quinze modules, sans symbole
+      non défini ni doublon.
 ## Conséquence pour le port Switch
 
-1. Toutes les demandes sont corrigées sauf M-029 (`DECOMP_REQUESTS.fr.md`) : les contrôles de
-   disposition de la décomp ne sont pas des expressions constantes pour GCC, donc ils n'y contrôlent
-   rien et cassent les builds en `-Werror` ; en attendant, le port inclut les en-têtes de la décomp
-   avec `-isystem`.
-2. Plus rien dans les objets du jeu lui-même n'empêche de les lier : ce qui reste est du code SDK et
-   MSL que le port remplace.
-3. R1 (TU collapse) continue dans la décomp pour les 552 sites communs.
+1. Le jeu se lie dans le NRO (`make game-nro`) et démarre sur Ryujinx : le launcher monte le
+   disque, lance l'audio et le renderer, et entre dans le `main` du jeu.
+2. Ce qui l'arrête maintenant est un accès matériel à l'exécution, plus la compilation : `main`
+   écrit les vecteurs d'exception PowerPC en 0x80000200-0x80001300 (`game_main.c`), la première
+   des adresses fixes que le jeu déréférence hors MWCC. Les demandes M-030 à M-032
+   (`DECOMP_REQUESTS.fr.md`) la listent, avec les deux prototypes faux trouvés à l'édition de liens.
+3. R1 (TU collapse) descend à 51 sites communs, tous dans du code SDK que le port remplace.
 4. Le code du jeu est compilé avec `-fcommon` (les définitions provisoires de MWCC). Le port fournit
-   `src/compat/` (intrinsics et hooks `fzgx_platform_*` de la décomp).
-5. Couche plateforme : GX → deko3d, OS/DVD/CARD/PAD/AR/AX → libnx. PAD, ARAM, audio, l'API de
-   texture GX et les fonctions MTX du SDK sont écrits ; les fonctions de synchronisation et de PE de
-   GX, puis l'édition de liens du jeu dans le NRO, sont les prochaines. La carte mémoire est écrite
-   (`src/platform/card/`, voir [ARCHITECTURE.fr.md](ARCHITECTURE.fr.md)).
+   `src/compat/` (intrinsics, hooks `fzgx_platform_*` de la décomp, runtime CodeWarrior).
+5. Couche plateforme : GX → deko3d, OS/DVD/CARD/PAD/AR/AX → libnx, toutes écrites, avec les
+   fonctions de synchronisation et de PE de GX et le reste de l'OS du SDK (`os_sdk.c`). La carte
+   mémoire est écrite (`src/platform/card/`, voir [ARCHITECTURE.fr.md](ARCHITECTURE.fr.md)).

@@ -13,6 +13,13 @@ s32 OSResumeThread(OSThread *thread);
 void OSCancelThread(OSThread *thread);
 OSThread *OSGetCurrentThread(void);
 void OSYieldThread(void);
+s32 OSSuspendThread(OSThread *thread);
+BOOL OSSetThreadPriority(OSThread *thread, OSPriority priority);
+OSPriority fn_80011358(OSThread *thread);
+OSThread *fn_800102AC(void);
+s32 OSDisableScheduler(void);
+s32 OSEnableScheduler(void);
+void __OSReschedule(void);
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -114,6 +121,57 @@ static void test_yield_same_priority(void)
     CHECK(OSIsThreadTerminated(&t1) && OSIsThreadTerminated(&t2));
 }
 
+static s32 g_suspend_prev = -1;
+
+static void *suspends_itself(void *arg)
+{
+    (void)arg;
+    mark('s');
+    g_suspend_prev = OSSuspendThread(OSGetCurrentThread());
+    mark('r');
+    return NULL;
+}
+
+static void test_suspend_priority_scheduler(void)
+{
+    /* A thread that suspends itself gives the CPU back and goes on once resumed. */
+    reset_log();
+    CHECK(OSCreateThread(&t1, suspends_itself, NULL, NULL, 0, 20, 1));
+    OSResumeThread(&t1);
+    host_wait();
+    EQ(strcmp(g_log, "s"), 0);
+    EQ(t1.suspend, 1);
+    EQ(OSResumeThread(&t1), 1);
+    host_wait();
+    EQ(strcmp(g_log, "sr"), 0);
+    EQ(g_suspend_prev, 0);
+
+    /* Raising a ready thread above the caller is a scheduling point. */
+    static char p = 'p';
+    reset_log();
+    CHECK(OSCreateThread(&t2, worker, &p, NULL, 0, 20, 1));
+    EQ(fn_80011358(&t2), 20);
+    OSResumeThread(&t2);       /* 20 is below main's 16: waits */
+    mark('1');
+    CHECK(OSSetThreadPriority(&t2, 10));
+    mark('2');
+    EQ(strcmp(g_log, "1p2"), 0);
+    CHECK(!OSSetThreadPriority(&t2, 40));
+
+    /* With the scheduler off, a higher-priority thread waits for __OSReschedule. */
+    static char q = 'q';
+    reset_log();
+    EQ(OSDisableScheduler(), 0);
+    CHECK(OSCreateThread(&t3, worker, &q, NULL, 0, 10, 1));
+    OSResumeThread(&t3);
+    mark('a');
+    EQ(OSEnableScheduler(), 1);
+    __OSReschedule();
+    mark('b');
+    EQ(strcmp(g_log, "aqb"), 0);
+    CHECK(fn_800102AC() == OSGetCurrentThread());
+}
+
 static void test_misc(void)
 {
     CHECK(OSGetCurrentThread() != NULL);
@@ -130,6 +188,7 @@ int main(void)
     test_high_priority_runs_at_once();
     test_cancel();
     test_yield_same_priority();
+    test_suspend_priority_scheduler();
     if (failures) {
         fprintf(stderr, "test_os_thread: %d failure(s)\n", failures);
         return 1;

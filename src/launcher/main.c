@@ -156,6 +156,8 @@ static void change(menu *m, int dir)
 }
 
 /* Returns 1 if the game ran (or was attempted), 0 if nothing could start. */
+static bool g_game_ran;
+
 static int start(menu *m)
 {
     if (m->ndiscs == 0) return 0;
@@ -186,6 +188,8 @@ static int start(menu *m)
     fzgx_ui_close();
     int rc = fzgx_game_run(&l);
     fzgx_log("launch: game returned %d", rc);
+    /* A game that ran leaves its threads and memory behind: the launcher quits after it. */
+    if (rc >= 0) g_game_ran = true;
     fzgx_ui_open();
     if (rc < 0) snprintf(m->message, sizeof m->message, "The game could not start (%d). This build has no game code yet.", rc);
     return 1;
@@ -203,9 +207,16 @@ static void log_build(void)
     fzgx_log("FZeroGX-nx launcher, %s", line);
 }
 
+bool fzgx_applet_running(void)
+{
+    static bool gone;
+    if (!gone && !appletMainLoop()) gone = true;
+    return !gone;
+}
+
 static int wait_quit(PadState *pad)
 {
-    while (appletMainLoop()) {
+    while (fzgx_applet_running()) {
         padUpdate(pad);
         if (padGetButtonsDown(pad) & HidNpadButton_Plus) return 1;
         svcSleepThread(16000000LL);
@@ -276,7 +287,7 @@ int main(int argc, char **argv)
     }
 
     bool dirty = true;
-    while (appletMainLoop()) {
+    while (fzgx_applet_running() && !g_game_ran) {
         padUpdate(&pad);
         u64 down = padGetButtonsDown(&pad);
         if (down & HidNpadButton_Plus) break;

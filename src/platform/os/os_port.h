@@ -30,6 +30,12 @@ void fzgx_os_thread_init(void);
 void fzgx_os_block_begin(void);
 void fzgx_os_block_end(void);
 
+/* Around a game callback the platform layer runs on another host thread as the console ran it
+ * from an interrupt (the audio frame callback): waits until no game thread has interrupts
+ * disabled and keeps them out until leave (os_sdk.c). */
+void fzgx_os_irq_enter(void);
+void fzgx_os_irq_leave(void);
+
 /* REL modules (os_module.c). Every module of the game is linked into the executable; the
  * build registers each one with its REL id (main_rel 1, customize 3, option 4, movie 5,
  * story 7, title 8, car_colchg 9, sel 10, movie_module 12, replay 13, pilotpoint 14,

@@ -192,6 +192,12 @@ void PADControlMotor(s32 chan, u32 command)
     SITransferCommands();
 }
 
+/* PADControlAllMotors: one command per channel, from an array of four. */
+void fn_8001D32C(const u32 *commands)
+{
+    for (s32 chan = 0; chan < FZGX_PAD_PORTS; chan++) PADControlMotor(chan, commands[chan]);
+}
+
 /* --- SI ------------------------------------------------------------------------------------- */
 
 static u32 type_of(s32 chan) { return g_in[chan].connected ? SI_GC_CONTROLLER : SI_ERROR_NO_RESPONSE; }

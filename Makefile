@@ -5,6 +5,7 @@
 #   make compile-game  compile every decomp C source with devkitA64 GCC, failures sorted by cause
 #   make link-game     link-level analysis of those objects (duplicates, undefined references)
 #   make nro      Switch build: $(BUILD_DIR)/nx/fzerogx.nro (DEBUG=1 links the validating deko3dd)
+#   make game-nro the same with the decomp's game linked in: $(BUILD_DIR)/nx/fzerogx_game.nro
 #   make shaders  compile the deko3d shaders (uam, devkitPro) into $(BUILD_DIR)/shaders
 # Build trees go to BUILD_DIR, on ext4 by default: building on /mnt/c (9p) is several times slower.
 
@@ -15,15 +16,14 @@ export FZGX_DECOMP
 # linker script; the port generates the same header into the build tree.
 SDK_ADDR    := $(BUILD_DIR)/include/sdk_addresses.h
 DECOMP_INC  := -I$(FZGX_DECOMP)/include -I$(BUILD_DIR)/include
-# The port's own sources with -Werror take the decomp's headers as system headers: some of them
-# trip warnings GCC cannot turn off individually (request M-029). Errors still stop the build.
-DECOMP_SYS  := -isystem $(FZGX_DECOMP)/include -I$(BUILD_DIR)/include
+# The port's own sources include the decomp's headers like any other (with -Werror since M-029).
+DECOMP_SYS  := $(DECOMP_INC)
 
 HOST_CC     ?= gcc
 HOST_CFLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
 HOST_GNU_CFLAGS := $(subst -std=c99,-std=gnu11,$(HOST_CFLAGS))
 
-.PHONY: all test check probe compile-game link-game nro shaders clean
+.PHONY: all test check probe compile-game link-game nro game-nro shaders clean
 
 all: check test nro
 
@@ -31,7 +31,7 @@ $(SDK_ADDR): $(FZGX_DECOMP)/config/GFZE01/ldscript.tpl src/probe_build.py
 	python3 src/probe_build.py --decomp $(FZGX_DECOMP) --sdk-addresses $(@D)
 
 # Everything compiled against the decomp's headers waits for it.
-$(addprefix $(BUILD_DIR)/tests/,test_card_api test_compat test_os test_os_module test_os_mmu test_os_thread \
+$(addprefix $(BUILD_DIR)/tests/,test_card_api test_compat test_os test_os_module test_os_mmu test_os_thread test_os_sdk \
     test_dvd_asan test_dvd_tsan test_vi_asan test_vi_tsan test_gx_gp test_pad \
     test_ar_asan test_ar_tsan test_ax_asan test_ax_tsan): | $(SDK_ADDR)
 
@@ -199,6 +199,13 @@ $(BUILD_DIR)/tests/test_gx_xf: src/platform/gx/gx_xf.c src/platform/gx/gx_xf.h s
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_xf.c tests/test_gx_xf.c -lm -o $@
 
+$(BUILD_DIR)/tests/test_os_sdk: src/platform/os/os_sdk.c src/compat/mwcc_runtime.c src/platform/os/os_core.c \
+                                src/platform/os/os_port.h src/compat/fzgx_platform.c tests/test_os_sdk.c
+	@mkdir -p $(@D)
+	$(HOST_CC) -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=thread -include src/compat/mwcc_intrinsics.h \
+		-Isrc/compat -Isrc/platform/os $(DECOMP_INC) src/compat/fzgx_platform.c src/platform/os/os_core.c \
+		src/platform/os/os_sdk.c src/compat/mwcc_runtime.c tests/test_os_sdk.c -lpthread -o $@
+
 $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/os_core.c src/platform/os/os_port.h \
                                    src/compat/fzgx_platform.c tests/test_os_thread.c
 	@mkdir -p $(@D)
@@ -207,7 +214,7 @@ $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/o
 		src/platform/os/os_core.c src/platform/os/os_thread.c tests/test_os_thread.c -lpthread -o $@
 
 test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
-      $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread \
+      $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread $(BUILD_DIR)/tests/test_os_sdk \
       $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_os_mmu $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
       $(BUILD_DIR)/tests/test_gx_texture $(BUILD_DIR)/tests/test_gx_gp $(BUILD_DIR)/tests/test_gx_tev \
@@ -218,6 +225,7 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
 	$(BUILD_DIR)/tests/test_compat
 	$(BUILD_DIR)/tests/test_os
 	$(BUILD_DIR)/tests/test_os_thread
+	$(BUILD_DIR)/tests/test_os_sdk
 	$(BUILD_DIR)/tests/test_os_module
 	$(BUILD_DIR)/tests/test_os_mmu
 	$(BUILD_DIR)/tests/test_pad
@@ -259,7 +267,8 @@ compile-game: check
 # --- Switch (devkitA64 + libnx) -----------------------------------------------------------
 DEVKITPRO ?= /opt/devkitpro
 NX_PREFIX := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-
-NX_CC     := $(NX_PREFIX)gcc
+CCACHE    ?= $(shell command -v ccache 2>/dev/null)
+NX_CC     := $(CCACHE) $(NX_PREFIX)gcc
 NX_DIR    := $(BUILD_DIR)/nx
 NX_ARCH   := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 # -fsigned-char: GameCube code assumes a signed plain char, AArch64's is unsigned.
@@ -274,7 +283,7 @@ NX_LIBS   := -ldeko3dd -lnx -lm
 else
 NX_LIBS   := -ldeko3d -lnx -lm
 endif
-NX_SRC    := $(wildcard src/launcher/*.c) src/platform/card/gcmc.c src/platform/card/card_api.c \
+NX_SRC    := $(filter-out src/launcher/game_run.c,$(wildcard src/launcher/*.c)) src/platform/card/gcmc.c src/platform/card/card_api.c \
              src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_thread.c \
              src/platform/os/os_module.c src/platform/os/os_mmu.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
              src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
@@ -282,7 +291,11 @@ NX_SRC    := $(wildcard src/launcher/*.c) src/platform/card/gcmc.c src/platform/
              src/platform/gx/gx_addr.c src/platform/gx/gx_platform.c src/platform/pad/pad.c src/platform/pad/pad_nx.c src/platform/ar/ar.c src/platform/ax/ax.c \
              src/platform/ax/mix.c src/platform/ax/axfx.c src/platform/ax/ax_out.c src/platform/mtx/mtx.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_SRC))
-$(NX_OBJ): | $(SDK_ADDR)
+# What the game-nro link adds: the code that calls into the game or into the decomp's GX library.
+NX_GAME_SRC := src/launcher/game_run.c src/platform/os/os_sdk.c src/compat/mwcc_runtime.c \
+               src/platform/gx/gx_api.c src/platform/gx/gx_misc.c src/platform/gx/gx_game.c
+NX_GAME_OBJ := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_GAME_SRC))
+$(NX_OBJ) $(NX_GAME_OBJ): | $(SDK_ADDR)
 APP_TITLE   := FZeroGX-nx
 APP_AUTHOR  := FZeroGX-nx contributors
 APP_VERSION := 0.1.0
@@ -291,16 +304,26 @@ $(NX_DIR)/obj/%.o: src/%.c
 	@mkdir -p $(@D)
 	$(NX_CC) $(NX_CFLAGS) -MMD -MP -c $< -o $@
 
--include $(NX_OBJ:.o=.d)
+-include $(NX_OBJ:.o=.d) $(NX_GAME_OBJ:.o=.d)
 
 # Link-level analysis of the compile-game objects against the port's own Switch objects.
-link-game: compile-game $(NX_OBJ)
+link-game: compile-game $(NX_OBJ) $(NX_GAME_OBJ)
 	python3 src/tools/link_game.py --decomp $(FZGX_DECOMP) --objs $(BUILD_DIR)/game --port-objs $(NX_DIR)/obj \
 		--md $(BUILD_DIR)/game/link_summary.md > /dev/null
 	@echo "link analysis: $(BUILD_DIR)/game/link_summary.md"
 
 $(NX_DIR)/fzerogx.elf: $(NX_OBJ)
 	$(NX_CC) $(NX_LDFLAGS) $^ $(NX_LIBS) -o $@
+	@if $(NX_PREFIX)objdump -d $@ | grep -q cntvct_el0; then echo "error: cntvct_el0 traps on the console" >&2; exit 1; fi
+
+# The game: every object link-game analysed, minus the sources the port or newlib replaces, as an
+# archive (only what the game's main and module entry points reach is linked).
+GAME_LIB := $(BUILD_DIR)/game/libfzgx_game.a
+$(GAME_LIB): link-game src/tools/game_archive.py
+	python3 -I src/tools/game_archive.py --game $(BUILD_DIR)/game --prefix $(NX_PREFIX) --out $@
+
+$(NX_DIR)/fzerogx_game.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB)
+	$(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_game.map) $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB) $(NX_LIBS) -o $@
 	@if $(NX_PREFIX)objdump -d $@ | grep -q cntvct_el0; then echo "error: cntvct_el0 traps on the console" >&2; exit 1; fi
 
 # The build stamp lives in romfs, never in a compile definition (it would defeat ccache).
@@ -378,6 +401,13 @@ $(NX_DIR)/fzerogx.nro: $(NX_DIR)/fzerogx.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/ro
 		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
 
 nro: check $(NX_DIR)/fzerogx.nro
+
+$(NX_DIR)/fzerogx_game.nro: $(NX_DIR)/fzerogx_game.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt \
+                            $(addprefix $(NX_DIR)/romfs/shaders/,$(SHADERS))
+	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(NX_DIR)/fzerogx.nacp --romfsdir=$(NX_DIR)/romfs \
+		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
+
+game-nro: check $(NX_DIR)/fzerogx_game.nro
 
 FORCE:
 

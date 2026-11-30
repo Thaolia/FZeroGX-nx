@@ -237,6 +237,7 @@ void DVDInit(void) {}
 BOOL DVDCheckDisk(void) { return g_mounted; }
 
 DVDDiskID *DVDGetCurrentDiskID(void) { return &g_disk_id; }
+DVDDiskID *fn_80019C48(void) { return &g_disk_id; } /* DVDGetCurrentDiskID, by its address */
 
 BOOL DVDFastOpen(s32 entrynum, DVDFileInfo *fileInfo)
 {
