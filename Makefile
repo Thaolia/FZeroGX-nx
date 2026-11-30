@@ -56,6 +56,24 @@ $(BUILD_DIR)/tests/test_os_module: src/platform/os/os_module.c src/platform/os/o
 		-I$(FZGX_DECOMP)/include src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_module.c \
 		tests/test_os_module.c -o $@
 
+# DVD: test discs built from synthetic data by the real extraction tool, then the layer under
+# both sanitizers (it runs an I/O thread).
+DVD_SRC := src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_thread.c \
+           src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c
+DVD_FLAGS := -std=gnu11 -D_FILE_OFFSET_BITS=64 -O1 -g -Wall -Wextra -Werror -include src/compat/mwcc_intrinsics.h \
+             -Isrc/compat -Isrc/platform/os -Isrc/platform/dvd -I$(FZGX_DECOMP)/include
+
+$(BUILD_DIR)/tests/dvdfix/disc.iso: tests/make_dvd_fixture.py tests/test_fzgx_disc.py src/tools/fzgx_disc.py
+	python3 -I tests/make_dvd_fixture.py $(BUILD_DIR)/tests/dvdfix > /dev/null
+
+$(BUILD_DIR)/tests/test_dvd_asan: $(DVD_SRC) src/platform/dvd/dvd_fs.h src/platform/dvd/dvd_port.h tests/test_dvd.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(DVD_FLAGS) -fsanitize=address,undefined $(DVD_SRC) tests/test_dvd.c -lpthread -o $@
+
+$(BUILD_DIR)/tests/test_dvd_tsan: $(DVD_SRC) src/platform/dvd/dvd_fs.h src/platform/dvd/dvd_port.h tests/test_dvd.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(DVD_FLAGS) -fsanitize=thread $(DVD_SRC) tests/test_dvd.c -lpthread -o $@
+
 # The scheduler test runs under ThreadSanitizer (it cannot be combined with ASan).
 $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/os_core.c src/platform/os/os_port.h \
                                    src/compat/fzgx_platform.c tests/test_os_thread.c
@@ -66,11 +84,14 @@ $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/o
 
 test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
       $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread \
-      $(BUILD_DIR)/tests/test_os_module
+      $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
+      $(BUILD_DIR)/tests/dvdfix/disc.iso
 	$(BUILD_DIR)/tests/test_compat
 	$(BUILD_DIR)/tests/test_os
 	$(BUILD_DIR)/tests/test_os_thread
 	$(BUILD_DIR)/tests/test_os_module
+	$(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/dvdfix
+	$(BUILD_DIR)/tests/test_dvd_tsan $(BUILD_DIR)/tests/dvdfix
 	$(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests
 	$(BUILD_DIR)/tests/test_card_api $(BUILD_DIR)/tests
 	rm -rf $(BUILD_DIR)/tests/scan
@@ -91,7 +112,8 @@ NX_ARCH   := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 # -fsigned-char: GameCube code assumes a signed plain char, AArch64's is unsigned.
 NX_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsigned-char -ffunction-sections $(NX_ARCH) \
              -D__SWITCH__ -I$(DEVKITPRO)/libnx/include -I$(DEVKITPRO)/portlibs/switch/include \
-             -Isrc/launcher -Isrc/platform/card -Isrc/platform/os -Isrc/compat -I$(FZGX_DECOMP)/include
+             -Isrc/launcher -Isrc/platform/card -Isrc/platform/os -Isrc/platform/dvd -Isrc/compat \
+             -I$(FZGX_DECOMP)/include
 NX_LDFLAGS := -specs=$(DEVKITPRO)/libnx/switch.specs -g $(NX_ARCH) -Wl,-Map,$(NX_DIR)/fzerogx.map \
               -L$(DEVKITPRO)/libnx/lib -L$(DEVKITPRO)/portlibs/switch/lib
 ifeq ($(DEBUG),1)
@@ -101,7 +123,7 @@ NX_LIBS   := -ldeko3d -lnx -lm
 endif
 NX_SRC    := $(wildcard src/launcher/*.c) src/platform/card/gcmc.c src/platform/card/card_api.c \
              src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_thread.c \
-             src/platform/os/os_module.c
+             src/platform/os/os_module.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_SRC))
 APP_TITLE   := FZeroGX-nx
 APP_AUTHOR  := FZeroGX-nx contributors

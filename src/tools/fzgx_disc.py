@@ -5,8 +5,8 @@
   extract    <image> <out>    write out/sys/* and out/files/** (ISO/GCM directly, RVZ/WIA/GCZ
                               through DolphinTool, which must be installed separately)
   convert-le <out>            run the registered per-format converters into out/le/ and write
-                              out/le/manifest.json; files no converter claims stay big-endian
-                              and the port swaps them at load time
+                              out/le/manifest.json and out/le/files.txt; files no converter
+                              claims stay big-endian and the port swaps them at load time
 
 The disc image is untrusted input: every offset, size and name is validated before use.
 Run it with `python3 -I`. Nothing here writes into the repository.
@@ -302,6 +302,9 @@ def cmd_convert_le(args) -> int:
             converted += 1
             break
     (le / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    # The port reads this plain list (one "files/..." path per line) at mount time; a converted
+    # file must keep its size, since offsets into it come from the disc's FST.
+    (le / "files.txt").write_text("".join(f"{rel}\n" for rel in sorted(manifest["files"])))
     print(f"{converted} of {len(info['sha1'])} files converted ({len(CONVERTERS)} converters registered)")
     return 0
 

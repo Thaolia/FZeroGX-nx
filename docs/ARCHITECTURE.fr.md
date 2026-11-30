@@ -15,6 +15,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/launcher/` | point d'entrée NRO : menu, réglages, scan des disques, écran texte deko3d, log, handler d'abort |
 | `src/compat/` | ce dont le code du jeu a besoin hors CodeWarrior : intrinsics MWCC, hooks `fzgx_platform_*` de la décomp |
 | `src/platform/os/` | bibliothèque OS du SDK : arène, heure et calendrier, reports/panics, modes, reset (`os_core.c`) ; threads (`os_thread.c`) ; modules REL (`os_module.c`) |
+| `src/platform/dvd/` | bibliothèque DVD du SDK : FST et chemins, lectures depuis un dossier extrait ou une ISO, thread d'E/S (`dvd_fs.c`, `dvd.c`) |
 | `src/platform/card/` | carte mémoire : image `.raw` compatible Dolphin (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | outil PC : image disque → arborescence, conversion little-endian |
 | `src/tools/check_third_party.sh` | échoue si le sous-module est modifié ou pas au commit épinglé |
@@ -22,7 +23,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : `src/platform/{dvd,vi,gx,pad,ax}` (étape 4).
+Prévu, dans cet ordre : `src/platform/{vi,gx,pad,ax}` (étape 4).
 
 ## La décomp est en lecture seule
 
@@ -122,6 +123,36 @@ les modules dans l'exécutable.
 - `fzgx_platform_module_entry(image, which)` donne la fonction prolog, epilog ou unresolved d'une
   image liée. Le jeu les prend aujourd'hui dans l'image, ce qui ne peut pas marcher dans un link
   statique 64 bits : la demande M-008 demande à la décomp d'appeler ce hook hors MWCC.
+
+## DVD (`src/platform/dvd/`)
+
+- `fzgx_dvd_mount(chemin)` prend un dossier écrit par `fzgx_disc.py` ou une image ISO/GCM brute.
+  L'en-tête du disque (magic vérifié) et le FST sont validés comme le fait l'outil d'extraction
+  (règles de noms, imbrication, fichiers à l'intérieur de l'image). Les numéros d'entrée sont les
+  index FST du disque.
+- Toute lecture est une lecture à un offset du disque. Une image est lue directement. Un dossier
+  est une table triée de régions : `sys/boot.bin`, `bi2.bin`, `apploader.img`, `main.dol`,
+  `fst.bin` à leurs offsets disque, et chaque fichier à son offset FST. Les octets hors région se
+  lisent à zéro, et une lecture qui dépasse la fin d'un fichier renvoie les octets qui suivent sur
+  le disque, comme sur la console. Le test lit tout un disque synthétique des deux façons et
+  obtient les mêmes octets.
+- Copies little-endian : un fichier listé dans `le/files.txt` (écrit par `convert-le`) est lu
+  depuis `le/files/...` s'il a la taille du fichier du disque ; sinon le fichier du disque est
+  gardé.
+- Chemins : relatifs au répertoire courant (`DVDChangeDir`), `/` depuis la racine, `.` et `..`,
+  insensibles à la casse. Les quelques fichiers qu'une lecture de dossier touche restent ouverts
+  dans un cache de 8 entrées (chaque ouverture est un IPC sur la console).
+- Un thread d'E/S fait toutes les lectures, par priorité (0 d'abord, FIFO à priorité égale), avec
+  le `DVDCommandBlock` du jeu comme nœud de file. Il n'exécute jamais de code de jeu. Les callbacks
+  tournent sur le thread du jeu depuis `fzgx_dvd_pump()` ; une lecture synchrone attend avec
+  `fzgx_os_block_begin/end`, donc les autres threads du jeu tournent pendant ce temps.
+  `DVDCancelAsync` retire un bloc en file et marque annulé un bloc en cours (son callback reçoit -3,
+  puis le callback d'annulation 0).
+- Fonctions : `DVDOpen`, `DVDFastOpen`, `DVDClose`, `DVDConvertPathToEntrynum`,
+  `DVDConvertEntrynumToPath`, `DVDChangeDir`, `DVDGetCurrentDir`, `DVDRead(Prio)`,
+  `DVDReadAsync(Prio)`, `DVDReadAbsAsyncPrio`, `DVDGetCommandBlockStatus`, `DVDGetDriveStatus`,
+  `DVDGetTransferredSize`, `DVDCancel(Async)`, `DVDGetCurrentDiskID`, `DVDCheckDisk`, `DVDInit`.
+  Les fonctions `DVDLow*` appartiennent au code SDK que le port remplace.
 
 ## Flux de données à l'exécution
 

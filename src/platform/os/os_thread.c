@@ -154,6 +154,7 @@ void fzgx_os_thread_init(void)
 
 void fzgx_os_block_begin(void)
 {
+    if (!t_self) return; /* not a game thread (or threads not set up): nothing to hand over */
     pthread_mutex_lock(&g_lock);
     rec *self = t_self;
     self->state = R_BLOCKED;
@@ -164,6 +165,7 @@ void fzgx_os_block_begin(void)
 
 void fzgx_os_block_end(void)
 {
+    if (!t_self) return;
     pthread_mutex_lock(&g_lock);
     rec *self = t_self;
     if (self->cancel) {
