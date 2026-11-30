@@ -161,6 +161,26 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Note pour le build du port, pas pour la décomp : chaque module définit
   `_prolog`/`_epilog`/`_unresolved` ; le port les renomme par module quand il les lie ensemble.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+
+### M-009 · adresse du frame buffer passée en `u32` à VI
+
+- HEAD de la décomp : `02a6d0302` · Statut : ouverte
+- Catégorie : `conflicting_decl` (prototype local ; invisible au probe)
+- Symptôme : `src/dol/av/avsystem.c:126` déclare `extern void VISetNextFrameBuffer(u32);` et les
+  appels de `:295` et `:632` y passent l'adresse du frame buffer externe. Le SDK prend un `void *`.
+  En LP64 l'adresse est tronquée, et le renderer du port lirait l'image à une mauvaise adresse.
+  `avsystem.c` est le code vidéo du jeu lui-même, que le port compile. Même fichier :
+  `extern s32 VIConfigure(void *);` (`:130`, le SDK renvoie `void`), et
+  `src/dol/av/game_main.c:55` `extern u32 VIInit(void);` (`void` dans le SDK) : sans effet tant
+  que les résultats sont ignorés.
+- Correction proposée : un `include/dolphin/vi.h` avec les prototypes du SDK (`void VIInit(void)`,
+  `void VIConfigure(const GXRenderModeObj *)`, `void VIFlush(void)`, `void VIWaitForRetrace(void)`,
+  `void VISetNextFrameBuffer(void *)`, `void VISetBlack(BOOL)`, `u32 VIGetTvFormat(void)`,
+  `u32 VIGetNextField(void)`, `u32 VIGetDTVStatus(void)`, `u32 VIGetCurrentLine(void)`,
+  `u32 VIGetRetraceCount(void)`, les setters de callbacks de retrace), utilisé à la place des
+  déclarations locales ; les variables de frame buffer qui portent l'adresse retypées en
+  `void *`/`uptr`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
 <!-- manual:end -->
 
 ## Entrées automatiques

@@ -13,4 +13,8 @@ long long fzgx_platform_get_time_base(void);
 
 #define FZGX_TIME_BASE_HZ 40500000ll
 
+/* Sleeps the calling host thread. Here rather than in the platform layer: code that includes
+ * the decomp's headers cannot include libnx's, whose u64/s64 are other types. */
+void fzgx_platform_sleep_ns(long long ns);
+
 #endif

@@ -18,6 +18,17 @@ void fzgx_platform_set_gqr(int n, unsigned int v)
     if (n >= 0 && n < 8) t_gqr[n] = v;
 }
 
+void fzgx_platform_sleep_ns(long long ns)
+{
+    if (ns <= 0) return;
+#ifdef __SWITCH__
+    svcSleepThread(ns);
+#else
+    struct timespec d = { (time_t)(ns / 1000000000), (long)(ns % 1000000000) };
+    nanosleep(&d, NULL);
+#endif
+}
+
 long long fzgx_platform_get_time_base(void)
 {
 #ifdef __SWITCH__

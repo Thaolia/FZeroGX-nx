@@ -16,6 +16,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/compat/` | what game code needs from any non-CodeWarrior build: MWCC intrinsics, the decomp's `fzgx_platform_*` hooks |
 | `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`); threads (`os_thread.c`); REL modules (`os_module.c`) |
 | `src/platform/dvd/` | SDK DVD library: FST and paths, reads from an extracted folder or an ISO, I/O thread (`dvd_fs.c`, `dvd.c`) |
+| `src/platform/vi/` | SDK VI library: retrace pacing, frame buffer state for the renderer (`vi.c`) |
 | `src/platform/card/` | memory card: Dolphin-compatible `.raw` image (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | PC tool: disc image → file tree, little-endian conversion |
 | `src/tools/check_third_party.sh` | fails if the submodule is modified or not at the pinned commit |
@@ -23,7 +24,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: `src/platform/{vi,gx,pad,ax}` (step 4).
+Planned, in this order: `src/platform/{gx,pad,ax}` (step 4).
 
 ## The decomp is read only
 
@@ -142,6 +143,26 @@ port links every module into the executable.
   `DVDReadAsync(Prio)`, `DVDReadAbsAsyncPrio`, `DVDGetCommandBlockStatus`, `DVDGetDriveStatus`,
   `DVDGetTransferredSize`, `DVDCancel(Async)`, `DVDGetCurrentDiskID`, `DVDCheckDisk`, `DVDInit`.
   The `DVDLow*` functions belong to the SDK code the port replaces.
+
+## VI (`src/platform/vi/vi.c`)
+
+- `fzgx_vi_init(pal_disc, refresh_hz)` sets the TV format the game sees: NTSC for a USA or JAP
+  disc, EURGB60 for a PAL disc at 60 Hz (the default), PAL at 50 Hz if chosen in the launcher.
+- `VIWaitForRetrace` sleeps to the next boundary of a fixed-rate clock on the 40.5 MHz time base,
+  with the CPU handed to the other game threads (`fzgx_os_block_begin/end`), as the console's main
+  thread slept until the retrace interrupt. A late frame counts every boundary it missed; the clock
+  never drifts. A renderer that presents on the real vsync replaces the clock with
+  `fzgx_vi_set_waiter`.
+- At each retrace, on the game thread: the game's pre-retrace callback, the switch to the frame
+  buffer flushed since the last retrace (`VISetNextFrameBuffer` + `VIFlush`), the post-retrace
+  callback, then the port's retrace hook (where the DVD and CARD completions will be pumped).
+- `fzgx_vi_get_state` gives the renderer the current frame buffer, the black flag (`VISetBlack`;
+  black from `VIInit` until the game turns the picture on), the TV format and the sizes from
+  `VIConfigure`.
+- `VIGetDTVStatus` reports a component cable, so the game may offer progressive scan;
+  `VIGetNextField` is 1 in progressive mode and alternates otherwise; `VIGetCurrentLine` is
+  computed from the time since the last boundary (525 or 625 lines).
+- The game's `avsystem.c` passes the frame buffer address as `u32`: request M-009.
 
 ## Run-time data flow
 

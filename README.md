@@ -18,7 +18,7 @@ This repository contains no game code and no game data. The decomp is a git subm
 | 1. Build tree, disc tool (ISO/GCM/RVZ → files) | done |
 | 2. Launcher (deko3d menu: disc, 16:9 / 4:3, 60 / 50 Hz, memory card) | done: menu, card creation and launch-and-return checked on Ryujinx 1.1.1375 |
 | 3. Memory card in Dolphin's `.raw` format | done: image library and CARD API (host tests); game calls blocked by request M-003 |
-| 4. Platform layer (OS, DVD, VI, GX → deko3d, PAD, AX) | started: `src/compat` (MWCC intrinsics, decomp hooks) OS core (arena, time, reports) threads (GameCube priority scheduling) REL modules and DVD (folder or ISO, I/O thread) done; VI next |
+| 4. Platform layer (OS, DVD, VI, GX → deko3d, PAD, AX) | started: `src/compat` (MWCC intrinsics, decomp hooks) OS core (arena, time, reports) threads (GameCube priority scheduling) REL modules, DVD (folder or ISO, I/O thread) and VI (retrace pacing) done; GX next |
 
 Probe findings: [docs/FINDINGS.md](docs/FINDINGS.md). What the decomp has to change:
 [docs/DECOMP_REQUESTS.md](docs/DECOMP_REQUESTS.md). Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -34,7 +34,7 @@ git submodule update --init
 ## Usage
 
 ```sh
-make test        # host tests: compat intrinsics, OS core, threads and modules, DVD, memory card image and CARD API, launcher, disc tool
+make test        # host tests: compat intrinsics, OS core, threads and modules, DVD, VI, memory card image and CARD API, launcher, disc tool
 make nro         # Switch build: $BUILD_DIR/nx/fzerogx.nro, copy it to sdmc:/switch/
 make check       # the decomp submodule is unmodified and at the pinned commit
 make probe       # LP64 probe of the decomp (~3 min), then refresh docs/DECOMP_REQUESTS*.md
