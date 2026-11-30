@@ -14,7 +14,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `third_party/fzero-gx-decomp/` | sous-module de la décomp, commit épinglé, **lecture seule** |
 | `src/launcher/` | point d'entrée NRO : menu, réglages, scan des disques, écran texte deko3d, log, handler d'abort |
 | `src/compat/` | ce dont le code du jeu a besoin hors CodeWarrior : intrinsics MWCC, hooks `fzgx_platform_*` de la décomp |
-| `src/platform/os/` | bibliothèque OS du SDK : arène, heure et calendrier, reports/panics, modes, reset (`os_core.c`) ; threads (`os_thread.c`) |
+| `src/platform/os/` | bibliothèque OS du SDK : arène, heure et calendrier, reports/panics, modes, reset (`os_core.c`) ; threads (`os_thread.c`) ; modules REL (`os_module.c`) |
 | `src/platform/card/` | carte mémoire : image `.raw` compatible Dolphin (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | outil PC : image disque → arborescence, conversion little-endian |
 | `src/tools/check_third_party.sh` | échoue si le sous-module est modifié ou pas au commit épinglé |
@@ -22,8 +22,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : modules de l'OS (chargement des REL), puis `src/platform/{dvd,vi,gx,pad,ax}`
-(étape 4).
+Prévu, dans cet ordre : `src/platform/{dvd,vi,gx,pad,ax}` (étape 4).
 
 ## La décomp est en lecture seule
 
@@ -103,6 +102,26 @@ code de jeu ; les autres sont garés.
 - `tests/test_os_thread.c` tourne sous ThreadSanitizer : ordre d'exécution par priorité, exécution
   pendant une attente plateforme, annulation avant et après le resume, réutilisation de
   l'`OSThread`, yield.
+
+## Modules REL (`src/platform/os/os_module.c`)
+
+La console charge le code du jeu par modules : `main.rel` (décodé depuis `enemy_line/line__.bin`
+par le module `sample`) et les fichiers `fze.*.rel`, lus sur le disque et relogés en place par
+`OSLink`, après quoi le jeu appelle le `_prolog` du module via l'en-tête relogé. Le port lie tous
+les modules dans l'exécutable.
+
+- Le build enregistre chaque module (`fzgx_os_register_module`) avec son id REL et ses points
+  d'entrée : main_rel 1, customize 3, option 4, movie 5, story 7, title 8, car_colchg 9, sel 10,
+  movie_module 12, replay 13, pilotpoint 14, winning 15, profile 16, interview 17, sample 18 (ids
+  lus dans les en-têtes REL, conformes aux préfixes de symboles `fn_<id>_` de la décomp). Chaque
+  module définit `_prolog`/`_epilog`/`_unresolved` : le build du port les renomme par module.
+- Le jeu lit toujours le fichier REL (ses tailles de buffer et de bss en viennent). `OSLink` et
+  `OSLinkFixed` lisent l'en-tête en big-endian, refusent un id inconnu, une version REL au-delà de
+  3 ou une image liée deux fois, mettent le bss à zéro et enregistrent l'image ; `OSUnlink`
+  l'oublie.
+- `fzgx_platform_module_entry(image, which)` donne la fonction prolog, epilog ou unresolved d'une
+  image liée. Le jeu les prend aujourd'hui dans l'image, ce qui ne peut pas marcher dans un link
+  statique 64 bits : la demande M-008 demande à la décomp d'appeler ce hook hors MWCC.
 
 ## Flux de données à l'exécution
 

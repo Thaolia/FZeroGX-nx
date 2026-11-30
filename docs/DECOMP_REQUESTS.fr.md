@@ -138,6 +138,29 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `include/dolphin/os/OSThread.h` (`OSIsThreadTerminated` est déjà dans `os.h`), et supprimer les
   déclarations locales.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+
+### M-008 · points d'entrée des REL appelés via l'image chargée
+
+- HEAD de la décomp : `29f94a5a2` · Statut : ouverte
+- Catégorie : frontière plateforme (pas un diagnostic du compilateur)
+- Symptôme : après `OSLink`/`OSLinkFixed`, le jeu appelle le point d'entrée d'un module via l'image
+  du module lue sur le disque, par ex. `src/rel/main_rel/face.c:1111-1113` (`OSLink(...)` puis
+  `object->init()`), et les chargeurs de modules de `sound.c:5191-5193`,
+  `sound_regional.c:781-783`, `relocation.c:35` (`OSUnlink` après l'appel d'un pointeur de fonction
+  lu dans le module), et `src/rel/sample/_prolog.c:85`. Dans un REL ces champs font 32 bits,
+  big-endian, remplis par la relocation de la console. Un port lie tous les modules
+  statiquement : il n'y a rien à reloger, les champs ne peuvent pas contenir une adresse 64 bits,
+  et une struct C plaquée sur l'image a une autre disposition en LP64.
+- Correction proposée : hors `__MWERKS__`, prendre le point d'entrée auprès de la plateforme et non
+  dans l'image : `fzgx_module_fn fzgx_platform_module_entry(const void *module_image, int which)`
+  avec `which` = 0 prolog, 1 epilog, 2 unresolved (`typedef void (*fzgx_module_fn)(void);`),
+  déclarée dans un header portable à côté des hooks de `include/ppc_ops.h`. Le port l'implémente
+  (`src/platform/os/os_module.c` : registre des modules liés, par id REL). L'image est toujours lue
+  et passée à `OSLink`, donc les tailles de buffers et l'allocation du bss ne changent pas. Sous
+  MWCC l'appel reste celui du retail.
+- Note pour le build du port, pas pour la décomp : chaque module définit
+  `_prolog`/`_epilog`/`_unresolved` ; le port les renomme par module quand il les lie ensemble.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
 <!-- manual:end -->
 
 ## Entrées automatiques

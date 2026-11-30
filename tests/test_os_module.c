@@ -1,0 +1,87 @@
+/* Host tests for REL modules in a static link (src/platform/os/os_module.c), on synthetic
+ * module headers. */
+#include "os_port.h"
+
+#include <dolphin/os.h>
+
+#include <stdio.h>
+#include <string.h>
+
+BOOL OSLink(OSModuleInfo *newModule, void *bss);
+BOOL OSLinkFixed(OSModuleInfo *newModule, void *bss);
+
+static int failures;
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c); failures++; } } while (0)
+
+static int prolog_calls, epilog_calls;
+static void prolog(void) { prolog_calls++; }
+static void epilog(void) { epilog_calls++; }
+
+static const fzgx_module TITLE = { 8, "title", prolog, epilog, NULL };
+static const fzgx_module TITLE_TWIN = { 8, "other", prolog, epilog, NULL };
+static const fzgx_module SAMPLE = { 18, "sample", prolog, NULL, NULL };
+
+static void put_be32(unsigned char *p, unsigned v)
+{
+    p[0] = (unsigned char)(v >> 24); p[1] = (unsigned char)(v >> 16);
+    p[2] = (unsigned char)(v >> 8); p[3] = (unsigned char)v;
+}
+
+/* A REL header as read from the disc: big-endian id, version and bss size. */
+static void make_header(unsigned char *h, unsigned id, unsigned version, unsigned bss)
+{
+    memset(h, 0, 0x40);
+    put_be32(h + 0x00, id);
+    put_be32(h + 0x1C, version);
+    put_be32(h + 0x20, bss);
+}
+
+int main(void)
+{
+    CHECK(fzgx_os_register_module(&TITLE) == 0);
+    CHECK(fzgx_os_register_module(&TITLE) == 0);       /* same entry again: fine */
+    CHECK(fzgx_os_register_module(&TITLE_TWIN) == -1);  /* id taken */
+    CHECK(fzgx_os_register_module(&SAMPLE) == 0);
+    static const fzgx_module NO_ID = { 0, "x", NULL, NULL, NULL };
+    CHECK(fzgx_os_register_module(&NO_ID) == -1);
+
+    _Alignas(32) unsigned char title[0x40], sample[0x40], unknown[0x40], bad[0x40];
+    unsigned char bss[64];
+    make_header(title, 8, 3, 48);
+    make_header(sample, 18, 2, 0);
+    make_header(unknown, 99, 3, 0);
+    make_header(bad, 8, 4, 0);
+
+    memset(bss, 0xAA, sizeof bss);
+    CHECK(OSLink((OSModuleInfo *)title, bss));
+    for (int i = 0; i < 48; i++) CHECK(bss[i] == 0);
+    CHECK(bss[48] == 0xAA);                              /* only bssSize bytes */
+    CHECK(!OSLink((OSModuleInfo *)title, bss));          /* already linked */
+    CHECK(OSLinkFixed((OSModuleInfo *)sample, NULL));
+    CHECK(!OSLink((OSModuleInfo *)unknown, NULL));       /* not in this build */
+    CHECK(!OSLink((OSModuleInfo *)bad, NULL));           /* REL version 4 */
+    CHECK(!OSLink(NULL, NULL));
+
+    fzgx_module_fn f = fzgx_platform_module_entry(title, FZGX_MODULE_PROLOG);
+    CHECK(f == prolog);
+    if (f) f();
+    CHECK(prolog_calls == 1);
+    CHECK(fzgx_platform_module_entry(title, FZGX_MODULE_EPILOG) == epilog);
+    CHECK(fzgx_platform_module_entry(title, FZGX_MODULE_UNRESOLVED) == NULL);
+    CHECK(fzgx_platform_module_entry(title, 7) == NULL);
+    CHECK(fzgx_platform_module_entry(sample, FZGX_MODULE_EPILOG) == NULL);
+    CHECK(fzgx_platform_module_entry(unknown, FZGX_MODULE_PROLOG) == NULL);
+
+    CHECK(OSUnlink((OSModuleInfo *)title));
+    CHECK(!OSUnlink((OSModuleInfo *)title));
+    CHECK(fzgx_platform_module_entry(title, FZGX_MODULE_PROLOG) == NULL);
+    CHECK(OSLink((OSModuleInfo *)title, NULL));          /* linkable again */
+    (void)epilog_calls;
+
+    if (failures) {
+        fprintf(stderr, "test_os_module: %d failure(s)\n", failures);
+        return 1;
+    }
+    printf("test_os_module: OK\n");
+    return 0;
+}

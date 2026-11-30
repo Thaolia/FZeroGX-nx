@@ -14,7 +14,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `third_party/fzero-gx-decomp/` | decomp submodule, pinned commit, **read only** |
 | `src/launcher/` | NRO entry point: menu, settings, disc scan, deko3d text screen, log, abort handler |
 | `src/compat/` | what game code needs from any non-CodeWarrior build: MWCC intrinsics, the decomp's `fzgx_platform_*` hooks |
-| `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`); threads (`os_thread.c`) |
+| `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`); threads (`os_thread.c`); REL modules (`os_module.c`) |
 | `src/platform/card/` | memory card: Dolphin-compatible `.raw` image (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | PC tool: disc image → file tree, little-endian conversion |
 | `src/tools/check_third_party.sh` | fails if the submodule is modified or not at the pinned commit |
@@ -22,7 +22,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: OS modules (REL loading), then `src/platform/{dvd,vi,gx,pad,ax}` (step 4).
+Planned, in this order: `src/platform/{dvd,vi,gx,pad,ax}` (step 4).
 
 ## The decomp is read only
 
@@ -96,6 +96,25 @@ stack; the game's stack buffer is too small for 64-bit code), but only the threa
   request M-007.
 - `tests/test_os_thread.c` runs under ThreadSanitizer: order of execution by priority, run during a
   platform wait, cancel before and after resume, reuse of the `OSThread`, yield.
+
+## REL modules (`src/platform/os/os_module.c`)
+
+The console loads the game's code in modules: `main.rel` (decoded from `enemy_line/line__.bin`
+by the `sample` module) and the `fze.*.rel` files, read from the disc and relocated in place by
+`OSLink`, after which the game calls the module's `_prolog` through the relocated header. The
+port links every module into the executable.
+
+- The build registers each module (`fzgx_os_register_module`) with its REL id and its entry
+  points: main_rel 1, customize 3, option 4, movie 5, story 7, title 8, car_colchg 9, sel 10,
+  movie_module 12, replay 13, pilotpoint 14, winning 15, profile 16, interview 17, sample 18 (ids
+  read from the REL headers, matching the decomp's `fn_<id>_` symbol prefixes). Every module
+  defines `_prolog`/`_epilog`/`_unresolved`: the port build renames them per module.
+- The game still reads the REL file (its buffer and bss sizes come from it). `OSLink` and
+  `OSLinkFixed` read the header big-endian, refuse an unknown id, a REL version above 3 or an image
+  linked twice, clear the bss buffer and record the image; `OSUnlink` forgets it.
+- `fzgx_platform_module_entry(image, which)` gives the prolog, epilog or unresolved function of a
+  linked image. The game takes them from the image today, which cannot work on a 64-bit static
+  link: request M-008 asks the decomp to call this hook outside MWCC.
 
 ## Run-time data flow
 
