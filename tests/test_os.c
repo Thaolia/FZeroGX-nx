@@ -2,6 +2,7 @@
 #include "os_port.h"
 #include "fzgx_platform.h"
 
+#include <dolphin/hw_regs.h>
 #include <dolphin/os.h>
 
 #include <setjmp.h>
@@ -111,8 +112,19 @@ static void test_time_and_misc(void)
     EQ(OSGetResetCode(), 0);
 }
 
+/* The globals dolphin/hw_regs.h asks the port for: the timer clock is the time base, and the
+ * engine's matrices sit at the start of the 32-byte aligned locked cache. */
+static void test_hw_globals(void)
+{
+    EQ(OS_TIMER_CLOCK, FZGX_TIME_BASE_HZ);
+    EQ(sizeof fzgx_platform_locked_cache, 0x4000);
+    EQ(LC_BASE & 31, 0);
+    EQ(LC_BASE, (uptr)fzgx_platform_locked_cache);
+}
+
 int main(void)
 {
+    test_hw_globals();
     test_arena();
     test_calendar();
     test_time_and_misc();

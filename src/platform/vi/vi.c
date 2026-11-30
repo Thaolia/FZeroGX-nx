@@ -18,6 +18,7 @@
 #include "vi_port.h"
 
 #include <dolphin/gx/GXPriv.h>
+#include <dolphin/hw_regs.h>
 
 #include <dolphin/vi.h>
 
@@ -28,6 +29,9 @@ VIRetraceCallback VISetPostRetraceCallback(VIRetraceCallback callback);
 u32 OSGetProgressiveMode(void);
 
 static unsigned g_tv_format = FZGX_VI_NTSC;
+/* The console's TV mode (low-memory 0x800000CC, declared by dolphin/hw_regs.h): PAL for a PAL disc,
+ * whatever the refresh rate chosen; the current format is VIGetTvFormat's. */
+u32 __OSTVMode = FZGX_VI_NTSC;
 static long long g_period = FZGX_TIME_BASE_HZ / 60;   /* time base ticks per retrace */
 static unsigned g_lines = 525;
 static long long g_epoch;          /* time base of retrace 0 */
@@ -43,6 +47,7 @@ void fzgx_vi_init(bool pal_disc, int refresh_hz)
 {
     bool pal50 = pal_disc && refresh_hz == 50;
     g_tv_format = pal_disc ? (pal50 ? FZGX_VI_PAL : FZGX_VI_EURGB60) : FZGX_VI_NTSC;
+    __OSTVMode = pal_disc ? FZGX_VI_PAL : FZGX_VI_NTSC;
     g_period = FZGX_TIME_BASE_HZ / (pal50 ? 50 : 60);
     g_lines = pal50 ? 625 : 525;
 }

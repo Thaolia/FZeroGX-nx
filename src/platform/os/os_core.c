@@ -11,6 +11,7 @@
 #include "fzgx_platform.h"
 #include "os_port.h"
 
+#include <dolphin/hw_regs.h>
 #include <dolphin/os.h>
 
 /* Prototypes the decomp's os.h does not carry (the arena ones come from dolphin/os/OSArena.h). */
@@ -19,6 +20,13 @@ u32 OSGetProgressiveMode(void);
 u32 OSGetSoundMode(void);
 void OSSetSaveRegion(void *start, void *end);
 void OSResetSystem(int reset, u32 resetCode, BOOL forceMenu);
+
+/* Low-memory globals and the locked cache, which the decomp's dolphin/hw_regs.h declares outside
+ * MWCC for the port to define. The bus clock is the GameCube's 162 MHz (the time base is a quarter
+ * of it, FZGX_TIME_BASE_HZ). The locked cache is the Gekko's 16 KiB scratch area the engine keeps
+ * its working matrices in; 32-byte lines, as dcbz_l clears them. */
+u32 __OSBusClock = 162000000;
+u8 fzgx_platform_locked_cache[0x4000] __attribute__((aligned(32)));
 
 static unsigned char *g_arena_lo, *g_arena_hi;
 static long long g_time_offset;  /* OSGetTime() = time base + offset */

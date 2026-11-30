@@ -10,9 +10,9 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `76d4bf790`
+- HEAD de la décomp : `54e34b508`
 - fichiers concernés : 0, sites : 0
-- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 560
+- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 558
 
 ## Entrées manuelles
 
@@ -457,7 +457,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-022 · gestionnaire de scrutation SI et callback d'échantillonnage PAD passés en entiers de 32 bits
 
-- HEAD de la décomp : `871ba8e22` · Statut : ouverte
+- HEAD de la décomp : `871ba8e22` · Statut : **corrigée dans `e6fcd3cc5`** (`PADSetSamplingCallback`, `lbl_801A6830` et le gestionnaire de scrutation SI gardent des types pointeur de fonction ; `fn_80013428` garde son callback à la largeur d'un pointeur)
 - Catégorie : `ptr_int_cast` (aucun diagnostic : les casts sont explicites ; trouvé en écrivant la
   couche PAD du port)
 - Symptôme : `src/dol/fn_800137C4.c:95-96` déclare localement `extern u32
@@ -476,7 +476,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-023 · le locked cache lu à son adresse console `0xE0000000`, et un pointeur de pile de matrices sur 32 bits
 
-- HEAD de la décomp : `76d4bf790` · Statut : ouverte
+- HEAD de la décomp : `76d4bf790` · Statut : **corrigée dans `e6fcd3cc5`** (hors MWCC, `LC_BASE` est le `fzgx_platform_locked_cache` de 16 Kio du port, que définit `os_core.c` ; les sites littéraux écrivent `LC_BASE` ; le pointeur de pile de matrices a la largeur d'un pointeur)
 - Catégorie : frontière plateforme (aucun diagnostic : des constantes entières converties en
   pointeurs)
 - Symptôme : `include/dolphin/hw_regs.h:9` définit `LC_BASE 0xE0000000u` pour tous les

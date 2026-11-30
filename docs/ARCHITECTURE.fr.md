@@ -84,6 +84,10 @@ demande M-006) :
 - `OSGet/SetProgressiveMode` (réglé par le launcher), `OSGetSoundMode` (stéréo), `OSGetResetCode`
   (0 : toujours un démarrage à froid), `OSSetSaveRegion` (rien ne survit à un redémarrage),
   `OSResetSystem` (hook de reset, `exit` par défaut).
+- Ce que `dolphin/hw_regs.h` de la décomp déclare hors MWCC pour que le port le définisse :
+  `__OSBusClock` (162 MHz, donc `OS_TIMER_CLOCK` vaut la time base à 40,5 MHz) et
+  `fzgx_platform_locked_cache`, le locked cache de 16 Kio du Gekko (`LC_BASE`), où le moteur garde
+  ses matrices de travail : un buffer aligné sur 32 octets (demande M-023, corrigée).
 
 ## Threads de l'OS (`src/platform/os/os_thread.c`)
 
@@ -193,7 +197,9 @@ appelle `fzgx_platform_mmu_address` hors MWCC.
 
 - `fzgx_vi_init(disque_pal, refresh_hz)` règle le format TV que voit le jeu : NTSC pour un disque
   USA ou JAP, EURGB60 pour un disque PAL à 60 Hz (par défaut), PAL à 50 Hz si c'est le choix fait
-  dans le launcher.
+  dans le launcher. `__OSTVMode` (le mode TV de la console en mémoire basse, que
+  `dolphin/hw_regs.h` demande au port) vaut PAL pour un disque PAL quelle que soit la fréquence,
+  NTSC sinon.
 - `VIWaitForRetrace` dort jusqu'à la prochaine échéance d'une horloge à cadence fixe sur la time
   base à 40,5 MHz, en donnant le CPU aux autres threads du jeu (`fzgx_os_block_begin/end`), comme
   le thread principal de la console dormait jusqu'à l'interruption de retrace. Une trame en retard

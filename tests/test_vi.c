@@ -5,6 +5,7 @@
 #include "vi_port.h"
 
 #include <dolphin/gx/GXPriv.h>
+#include <dolphin/hw_regs.h>
 #include <dolphin/os.h>
 
 #include <stdio.h>
@@ -74,12 +75,16 @@ int main(void)
 
     fzgx_vi_init(false, 60);
     EQ(VIGetTvFormat(), FZGX_VI_NTSC);
+    EQ(__OSTVMode, FZGX_VI_NTSC);
     fzgx_vi_init(true, 60);
     EQ(VIGetTvFormat(), FZGX_VI_EURGB60);
+    EQ(__OSTVMode, FZGX_VI_PAL);              /* the console's mode, not the current format */
     fzgx_vi_init(true, 50);
     EQ(VIGetTvFormat(), FZGX_VI_PAL);
+    EQ(__OSTVMode, FZGX_VI_PAL);
     fzgx_vi_init(false, 50);                  /* 50 Hz only for a PAL disc */
     EQ(VIGetTvFormat(), FZGX_VI_NTSC);
+    EQ(__OSTVMode, FZGX_VI_NTSC);
     EQ(VIGetDTVStatus(), 1);
 
     test_pacing(false, 60, 1.0 / 60);

@@ -82,6 +82,10 @@ decomp's `dolphin/os/OSArena.h` declares the arena ones since request M-006 was 
 - `OSGet/SetProgressiveMode` (set by the launcher), `OSGetSoundMode` (stereo), `OSGetResetCode`
   (0: always a cold start), `OSSetSaveRegion` (nothing survives a restart), `OSResetSystem`
   (reset hook, default `exit`).
+- What the decomp's `dolphin/hw_regs.h` declares outside MWCC for the port to define:
+  `__OSBusClock` (162 MHz, so `OS_TIMER_CLOCK` is the 40.5 MHz time base) and
+  `fzgx_platform_locked_cache`, the Gekko's 16 KiB locked cache (`LC_BASE`), where the engine keeps
+  its working matrices: a 32-byte aligned buffer (request M-023, fixed).
 
 ## OS threads (`src/platform/os/os_thread.c`)
 
@@ -179,6 +183,8 @@ read it through the decomp's `FZGX_MMU_ADDR` (`include/mmu_addr.h`), which calls
 
 - `fzgx_vi_init(pal_disc, refresh_hz)` sets the TV format the game sees: NTSC for a USA or JAP
   disc, EURGB60 for a PAL disc at 60 Hz (the default), PAL at 50 Hz if chosen in the launcher.
+  `__OSTVMode` (the console's low-memory TV mode, which `dolphin/hw_regs.h` asks the port for) is
+  PAL for a PAL disc whatever the refresh rate, NTSC otherwise.
 - `VIWaitForRetrace` sleeps to the next boundary of a fixed-rate clock on the 40.5 MHz time base,
   with the CPU handed to the other game threads (`fzgx_os_block_begin/end`), as the console's main
   thread slept until the retrace interrupt. A late frame counts every boundary it missed; the clock

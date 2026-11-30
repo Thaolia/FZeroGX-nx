@@ -28,7 +28,7 @@ $(SDK_ADDR): $(FZGX_DECOMP)/config/GFZE01/ldscript.tpl src/probe_build.py
 	python3 src/probe_build.py --decomp $(FZGX_DECOMP) --sdk-addresses $(@D)
 
 # Everything compiled against the decomp's headers waits for it.
-$(addprefix $(BUILD_DIR)/tests/,test_card_api test_compat test_os test_os_module test_os_thread \
+$(addprefix $(BUILD_DIR)/tests/,test_card_api test_compat test_os test_os_module test_os_mmu test_os_thread \
     test_dvd_asan test_dvd_tsan test_vi_asan test_vi_tsan test_gx_gp test_pad \
     test_ar_asan test_ar_tsan test_ax_asan test_ax_tsan): | $(SDK_ADDR)
 
