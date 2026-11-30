@@ -34,6 +34,7 @@ LDSCRIPT_SYMBOL = re.compile(r"^\s*(\w+)\s*=", re.M)
 # The decomp's matching tooling: interior references its object-level pool binding resolves
 # (`OWNER__fzgx_offset_HEX`), and the literal-pool primers and sinks it compiles into `.fzgxpool`.
 INTERIOR = re.compile(r"__fzgx_offset_[0-9A-Fa-f]+$")
+SPLIT_LINE = re.compile(r"^\s+(\.\w+)\s+start:0x([0-9A-Fa-f]+) end:0x([0-9A-Fa-f]+)")
 TOOLING = re.compile(r"fzgx|primer|(^|_)pool_")
 
 
@@ -62,20 +63,38 @@ def library_definitions() -> set[str]:
     return names
 
 
+def _module_files(decomp: Path, name: str) -> list[tuple[str, Path]]:
+    cfg = decomp / "config/GFZE01"
+    return [("main", cfg / name)] + [(p.parent.name, p) for p in sorted(cfg.glob(f"*/{name}"))]
+
+
 def config_symbols(decomp: Path) -> dict[str, list[dict]]:
-    """name -> [{module, type, scope}] from every module's symbols.txt."""
+    """name -> [{module, type, scope, section, address}] from every module's symbols.txt."""
     cfg = decomp / "config/GFZE01"
     found = collections.defaultdict(list)
-    files = [("main", cfg / "symbols.txt")] + [(p.parent.name, p) for p in sorted(cfg.glob("*/symbols.txt"))]
-    for module, path in files:
+    for module, path in _module_files(decomp, "symbols.txt"):
         for line in path.read_text(errors="replace").splitlines():
             m = SYMBOL_LINE.match(line)
             if not m:
                 continue
             attrs = dict(a.split(":", 1) for a in m[4].split() if ":" in a)
             found[m[1]].append({"module": module, "type": attrs.get("type", "?"),
-                                "scope": attrs.get("scope", "?")})
+                                "scope": attrs.get("scope", "?"), "section": m[2], "address": int(m[3], 16)})
     return found
+
+
+def split_ranges(decomp: Path) -> dict[tuple[str, str], list[tuple[int, int, str]]]:
+    """(module, section) -> [(start, end, source)] from every module's splits.txt: the source file
+    whose unit holds each address range, data included (units.json lists functions only)."""
+    ranges = collections.defaultdict(list)
+    for module, path in _module_files(decomp, "splits.txt"):
+        src = None
+        for line in path.read_text(errors="replace").splitlines():
+            if line and not line[0].isspace() and line.endswith(":"):
+                src = line[:-1]
+            elif src and (m := SPLIT_LINE.match(line)):
+                ranges[(module, m[1])].append((int(m[2], 16), int(m[3], 16), src))
+    return ranges
 
 
 def main() -> int:
@@ -139,11 +158,25 @@ def main() -> int:
 
     # undefined references, attributed
     unit_of = {}
+    compiled_of = {}  # unit source -> the file compile_game.py compiled for it (its TU when collapsed)
     for u in json.loads((decomp / "config/GFZE01/units.json").read_text()):
         src = u.get("tu") if u.get("tu") in compiled else u.get("source")
+        compiled_of[u.get("source")] = src
         for s in u.get("symbols", []):
             unit_of.setdefault(s, (src, bool(u.get("asm"))))
     cfg = config_symbols(decomp)
+    splits = split_ranges(decomp)
+    # Data symbols are in no unit's symbol list: their owner is the split range holding them.
+    for name, entries in cfg.items():
+        if name in unit_of:
+            continue
+        for e in entries:
+            for start, end, src in splits.get((e["module"], e["section"]), ()):
+                if start <= e["address"] < end:
+                    unit_of[name] = (compiled_of.get(src, src), False)
+                    break
+            if name in unit_of:
+                break
     ld = set(LDSCRIPT_SYMBOL.findall((decomp / "config/GFZE01/ldscript.tpl").read_text()))
     undefined = {n: sorted(s) for n, s in refs.items() if n not in defs and n not in weak}
     by_cause = collections.defaultdict(dict)
@@ -158,6 +191,8 @@ def main() -> int:
             cause = "asm_unit"
         elif name in unit_of and unit_of[name][0] in failed:
             cause = "failed_source"
+        elif name in unit_of and unit_of[name][0] in compiled:
+            cause = "owner_lacks"
         elif name in unit_of:
             cause = "unit_not_compiled"
         elif name in cfg:
@@ -226,6 +261,7 @@ def summary(rep: dict) -> str:
               "linker_script": "the decomp's linker script (hardware registers, arena bounds)",
               "failed_source": "a source that does not compile yet", "asm_unit": "an asm unit (no C)",
               "unit_not_compiled": "a unit the probe list does not compile",
+              "owner_lacks": "a source that compiles but does not define it (guarded for MWCC, or lost)",
               "no_c": "retail code with no C unit yet (function)", "no_c_data": "retail data with no C unit yet",
               "interior_offset": "an interior reference `OWNER__fzgx_offset_HEX` (resolved by the matching "
                                  "build's object-level pool binding, never defined in C)",
@@ -248,7 +284,8 @@ def summary(rep: dict) -> str:
     if users:
         lines += ["Interior references by referencing object: "
                   + ", ".join(f"`{u}` {n}" for u, n in sorted(users.items(), key=lambda kv: (-kv[1], kv[0]))), ""]
-    for cause in ("asm_unit", "failed_source", "no_c", "no_c_data", "tooling", "unit_not_compiled", "unknown"):
+    for cause in ("asm_unit", "failed_source", "owner_lacks", "no_c", "no_c_data", "tooling", "unit_not_compiled",
+                  "unknown"):
         entries = und.get(cause, {})
         if not entries:
             continue

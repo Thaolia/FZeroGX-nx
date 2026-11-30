@@ -10,11 +10,9 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `871ba8e22`
-- fichiers concernés : 10, sites : 17
-  - `ptr_int_cast`: 16
-  - `ptr_width`: 1
-- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 972
+- HEAD de la décomp : `76d4bf790`
+- fichiers concernés : 0, sites : 0
+- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 560
 
 ## Entrées manuelles
 
@@ -388,7 +386,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-019 · corrections `ptr_width` qui ont changé un mélange de largeurs en troncature : 16 casts
 
-- HEAD de la décomp : `62b2be4de` · Statut : ouverte
+- HEAD de la décomp : `62b2be4de` · Statut : **corrigée dans `1165c6cf3`** (chaque table est faite d'emplacements de la largeur d'un pointeur, ou de mots fixes écrits par `FZGX_MMU_HANDLE` et lus par `FZGX_MMU_ADDR` ; la zone de travail de `sfd_lib.c` est une struct)
 - Catégorie : `ptr_int_cast` (les entrées automatiques de ces fichiers)
 - Symptôme : `c1b08c4b8` a donné `u32 *` à plusieurs pointeurs dont les mots parcourus contiennent
   des adresses, que le code reconvertit ensuite en pointeurs. Le probe AArch64 signale donc de
@@ -420,7 +418,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-020 · `__OSBusClock` déclaré à une adresse fixe dans des bibliothèques du jeu
 
-- HEAD de la décomp : `62b2be4de` · Statut : ouverte
+- HEAD de la décomp : `62b2be4de` · Statut : **corrigée dans `1165c6cf3`** (`__OSBusClock` vient de `dolphin/hw_regs.h`)
 - Catégorie : link (déclaration MWCC à adresse fixe ; GCC rejette le fichier)
 - Symptôme : trois bibliothèques que le port garde déclarent le mot d'horloge de bus de l'OS avec
   la syntaxe MWCC `T x : ADDR;` : `src/dol/av/avsystem.c:71`, `src/dol/adx/gcci.c:13` et
@@ -435,7 +433,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-021 · 69 symboles référencés qu'aucun C ne définit : labels d'entrée de mathutil et données sans propriétaire
 
-- HEAD de la décomp : `871ba8e22` · Statut : ouverte
+- HEAD de la décomp : `871ba8e22` · Statut : **corrigée dans `1165c6cf3`** (définitions C des fonctions asm et des labels d'entrée de mathutil hors MWCC ; les données sans propriétaire appartiennent à des TU qui compilent maintenant)
 - Catégorie : link (trouvé par le `make link-game` du port)
 - Symptôme : les objets compilés référencent 69 symboles que `symbols.txt` connaît mais qu'aucune
   unité ne définit :
@@ -456,98 +454,173 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; le
   `make link-game` du port ne liste plus aucun symbole « retail data with no C unit » hormis
   `_dtors`.
+
+### M-022 · gestionnaire de scrutation SI et callback d'échantillonnage PAD passés en entiers de 32 bits
+
+- HEAD de la décomp : `871ba8e22` · Statut : ouverte
+- Catégorie : `ptr_int_cast` (aucun diagnostic : les casts sont explicites ; trouvé en écrivant la
+  couche PAD du port)
+- Symptôme : `src/dol/fn_800137C4.c:95-96` déclare localement `extern u32
+  SIRegisterPollingHandler(u32)` et `SIUnregisterPollingHandler(u32)`, contre le
+  `__OSInterruptHandler` de `dolphin/si.h`, et passe `(uptr)SamplingHandler` ;
+  `PADSetSamplingCallback(u32 arg0)` (`:98-101`) range le callback dans `lbl_801A6830` à travers un
+  `u32`. `src/dol/si/SISteering.c:47` renvoie `(s32)(uptr)fn_800133DC`. En LP64, chaque pointeur
+  de fonction perd ses 32 bits hauts, si bien que le gestionnaire ou le callback plante à l'appel.
+  Seul le chemin du volant y mène aujourd'hui (`lg.c`, qui ne compile pas encore), mais
+  l'enregistrement du gestionnaire de scrutation passe déjà un pointeur tronqué.
+- Correction proposée : utiliser les prototypes de l'en-tête
+  (`BOOL SIRegisterPollingHandler(__OSInterruptHandler)`), un type pointeur de fonction pour
+  l'argument et le résultat de `PADSetSamplingCallback` et pour `lbl_801A6830`, et un pointeur de
+  fonction (ou `uptr`) pour le résultat de `fn_80013428`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+
+### M-023 · le locked cache lu à son adresse console `0xE0000000`, et un pointeur de pile de matrices sur 32 bits
+
+- HEAD de la décomp : `76d4bf790` · Statut : ouverte
+- Catégorie : frontière plateforme (aucun diagnostic : des constantes entières converties en
+  pointeurs)
+- Symptôme : `include/dolphin/hw_regs.h:9` définit `LC_BASE 0xE0000000u` pour tous les
+  compilateurs, et le code du jeu le déréférence : `include/mathutil_lc.h:15-17` (`mathutilData`,
+  matrices A et B), `src/dol/av/mathutil.c:122` (`mathutilLC`), `src/rel/main_rel/game.c:13070-13072`
+  (`*(f32 *)(LC_BASE + 0x8)`), `src/rel/main_rel/car.c:7518`, et `0xE0000000` littéral dans
+  `src/dol/av/avsystem.c:385` et `src/dol/av/avdisp_mtx.c:406` : 85 utilisations dans 28
+  fichiers hors des sources de l'OS. `mathutil_lc.h` dit qu'un port les fait pointer vers un buffer
+  ordinaire, mais rien ne le permet : sur la Switch, l'adresse 0xE0000000 n'est pas mappée et la
+  première opération sur une matrice plante. Le pointeur de pile de matrices est aussi un `u32`
+  (`mathutil.c:114-119`, `stackTop` à 0x94, écrit par `avsystem.c` et par `mathutil_set_stack_top`
+  en `:2282-2283` sous la forme `(u32)(uptr)top`) : une pile hôte au-delà de 4 Gio est tronquée.
+- Correction proposée : hors MWCC, faire de `LC_BASE` l'adresse d'un buffer fourni par le port
+  (`fzgx_platform_locked_cache()`, ou un `extern u8 fzgx_locked_cache[]` que le port définit, de
+  16 Kio comme le locked cache du Gekko), écrire `LC_BASE` aux sites qui utilisent `0xE0000000`
+  littéral, et garder le pointeur de pile de matrices dans un champ de la largeur d'un pointeur
+  hors MWCC (une disposition de `MathutilLockedCache` propre au port, ou un `uptr` séparé).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; plus aucun
+  `0xE0000000` littéral hors de `hw_regs.h` et des sources de l'OS.
+
+### M-024 · ce qui empêche encore de lier les objets compilés à `76d4bf790`
+
+- HEAD de la décomp : `76d4bf790` · Statut : ouverte
+- Catégorie : link (le `make link-game` du port ; toutes les sources du jeu compilent maintenant,
+  75 sources du SDK non)
+- Symptôme :
+  - Deux amorces sont globales et définies deux fois : `fzgx_bss_layout__prolog`
+    (`rel/customize/_prolog.c:419`, `rel/profile/profile.c:2744`) et `fzgx_pool_primer_3`
+    (`rel/customize/emb_memcard.c:1794`, `rel/customize/toolkit_b.c:2126`) ; aucune n'est réservée
+    à MWCC.
+  - Deux objets initialisés sont définis dans une source et dans son unité de données :
+    `lbl_12_rodata_2E10` (`rel/movie_module/MWSST_StartSj.c`, `data/lbl_12_rodata_0.c`) et
+    `lbl_1_data_2A0C0` (`rel/main_rel/background.c`, `data/lbl_1_data_28060.c`) ;
+    `background.c:2925` fait aussi référence à `fn_1_9AA2C__lbl_1_data_2A0C0`, que rien ne définit.
+  - 17 objets de données dont la source propriétaire compile mais ne les définit pas hors MWCC,
+    sans doute la correction de M-018 (données gardées dans le bloc pour MWCC, `extern` ailleurs,
+    sans autre définition) : `lbl_3_data_C8`, `_100`, `_104`, `_1C0`, `_240`, `_288`, `_2FC`,
+    `_318`, `_E58`, `_E60`, `_E6C`, `_E74` (`rel/customize/_prolog.c`, par exemple `:7375` crée un
+    alias de `lbl_3_data_E58`), `lbl_17_data_63190` et `_64150` (`rel/interview/interview.c`),
+    `lbl_1_data_36EC` (`camera_b.c`), `lbl_1_data_41A30` (`sel_static_disp.c`), `lbl_1_data_6730`
+    (`load.c`).
+  - 17 fonctions sont des unités asm sans C : `fn_12_12564`, `fn_12_33664`, `fn_12_33698`,
+    `fn_12_52E8`, `fn_12_D0B8`, `fn_12_3CB74`, `fn_12_3D144` (movie_module), `fn_8003AB08`,
+    `fn_8003B010`, `fn_8003BCE4`, `fn_8003BD78` (THP), `fn_8003D4C0`, `fn_80072558`,
+    `fn_80078538`, `fn_80078884`, `fn_80078944`, `u_gxutil_upload_some_mtx`.
+- Correction proposée : amorces réservées à MWCC (ou `static`) ; une seule définition par objet ;
+  une définition hors MWCC pour chaque objet de données que M-018 a laissé `extern` ; une version C
+  sous `#else` pour chaque unité asm que le jeu appelle.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; le
+  `make link-game` du port n'en liste plus aucun.
+
+### M-025 · ARAM : un seul en-tête ARQ/AR ; adresses en mémoire principale, callbacks et tampons de requête tronqués en LP64
+
+- HEAD de la décomp : `76d4bf790` · Statut : ouverte
+- Catégorie : `ptr_int_cast` (aucun diagnostic : prototypes locaux ; trouvé en écrivant la couche
+  ARAM du port)
+- Symptôme : chaque appelant déclare lui-même `ARQPostRequest`, le plus souvent avec source et
+  destination en `u32` (`sasnd_core.c:53`, `bg_common.c:1170`, `ghost.c:927`, `load.c:90`, `:858`,
+  `load_regional.c:111` ; `font.c:281` avec une source `void *`, `movie.c:230` avec une destination
+  `void *`, `game.c:4829` avec aussi le callback en `u32`) : un pointeur en mémoire principale
+  passé en `(uptr)` est tronqué à l'appel. Les dispositions de la requête divergent :
+  `include/sasnd/sasnd.h:473-484` en champs `u32`, `ax_rna.c:103-112` en `unsigned long` (8 octets
+  en LP64), et les callbacks lisent la requête à travers elles (`sasnd_core.c:202` libère
+  `->source` comme un pointeur, `ax_rna.c:528` lit `->owner`, `ax_rna.c:571-590` le propriétaire au
+  décalage 4). Les tampons de requête sont des tableaux d'octets dimensionnés pour la requête
+  d'origine de 0x20 octets (`font.c:426` `u8[0x20]`, `ghost.c:7097` `u8[0x20]`, `ghost.c:7118`
+  `s8[0x18]`), trop petits pour une requête à champs de 64 bits.
+- Correction proposée : `include/dolphin/arq.h` avec `typedef void (*ARQCallback)(uptr)` et
+  `typedef struct ARQRequest { struct ARQRequest *next; u32 owner, type, priority; uptr source,
+  dest; u32 length; ARQCallback callback; } ARQRequest;` (0x20 octets sous MWCC),
+  `void ARQPostRequest(ARQRequest *, u32 owner, u32 type, u32 priority, uptr source, uptr dest,
+  u32 length, ARQCallback)`, `ARQSetChunkSize`/`ARQGetChunkSize` nommées (`fn_800206FC`/
+  `fn_8002071C`, trois prototypes locaux aujourd'hui) ; `include/dolphin/ar.h` avec
+  `ARInit(u32 *, u32)`, `ARAlloc`, `ARFree(u32 *)`, `ARGetDMAStatus`, `ARStartDMA(u32 type,
+  uptr mainmem, u32 aram, u32 length)` ; déclarations locales retirées, tampons typés `ARQRequest`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+
+### M-026 · AX/MIX/AXFX appelés par des prototypes locaux qui tronquent les pointeurs, et l'AXVPB propre à `ax_rna.c`
+
+- HEAD de la décomp : `76d4bf790` · Statut : ouverte
+- Catégorie : `ptr_int_cast` et disposition (trouvé en écrivant la couche audio du port)
+- Symptôme : `sound.c:235-237` (appels en `:531`, `:535`, `:580`, `:819-820`) déclare
+  `fn_80022014(u32)` (AXRegisterCallback), `fn_80025D50(u32, u32)` (AXFXSetHooks) et
+  `fn_8002361C(u32 buffer, u32)` (AXInitProfile) : des pointeurs de fonction et de tampon passés en
+  `u32`. `sasnd_fx.c:2-3` et `sasnd_core.c:61-62` passent le contexte d'effet de `fn_800211E0`/`EC`
+  (AXRegisterAuxA/BCallback) en `u32`. `ax_rna.c:187` déclare son propre `struct _AXVPB` avec des
+  membres pointeurs et `unsigned long` : en LP64 ses champs sont ailleurs que dans le bloc d'origine
+  que sasnd lit par décalage (état à 0x146 dans `sasnd_core.c:9-12`, contexte utilisateur au mot 5
+  dans `sasnd_ctrl.c`) ; `ax_rna.c:614` lit `currentAddressHi/Lo` comme un seul `u32`, ce qui
+  suppose un hôte gros-boutiste.
+- Correction proposée : `include/dolphin/ax.h`, `mix.h`, `axfx.h` aux noms et types du SDK
+  (callbacks en pointeurs de fonction, contextes en `void *`) ; un seul `AXVPB` gardant la
+  disposition 32 bits d'origine sur toutes les cibles, ses emplacements de pointeur en mots `u32`
+  hors MWCC ; l'adresse lue en `(hi << 16) | lo`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+
+### M-027 · bibliothèque GX : adresses masquées depuis des pointeurs hôtes, `GXData` dimensionné pour 32 bits, accès matériels
+
+- HEAD de la décomp : `76d4bf790` · Statut : ouverte
+- Catégorie : frontière plateforme (trouvé en écrivant l'API GX du port ; le port garde l'essentiel
+  de la bibliothèque GX de la décomp, qui ne fait qu'écrire des registres dans le FIFO)
+- Symptôme :
+  - `GXAttr.c:930` (`GXSetArray`), `GXFrameBuf.c:388` (`fn_80035110`, GXCopyDisp),
+    `GXFrameBuf.c:474` (`fn_8003526C`, GXCopyTex) et `GXDisplayList.c:81` (`GXCallDisplayList`)
+    font d'un pointeur hôte une valeur de registre par `(uptr)p & 0x3FFFFFFF`, ce qui tronque un
+    pointeur 64 bits. Le port associe la mémoire du jeu à des adresses GX de 32 bits
+    (`src/platform/gx/gx_addr.c`) mais ne peut pas atteindre ces sites.
+  - `dol/data/gxData.c:4-8` déclare `u8 gxData[1272]`, mais `sizeof(GXData)` vaut 1280 en LP64
+    (pointeurs de callback) : `gx->dirtyState` à 1276 déborde du tableau ; `GXInit.c:190-192` et
+    `:290` placent l'objet FIFO à `+1272`, `GXDisplayList.c:39` et `:62` copient `0x4f8` octets.
+  - `GXInit.c` lit l'horloge de bus en mémoire basse (`:239`), écrit `__cpReg`/`__piReg`
+    (`:183-186`, `:273`) et HID2, et appelle `GXSetVtxAttrFmtv` sans prototype ; `GXMisc.c:109` et
+    `:135` déclarent `__PIRegs` à une adresse fixe.
+- Correction proposée : un `FZGX_GX_ADDRESS(p)` portable qui garde le masque sous MWCC et appelle
+  `u32 fzgx_platform_gx_address(const void *p)` ailleurs (le port l'implémente) ; `gxData`, le
+  décalage du FIFO et les tailles de copie à partir de `sizeof(GXData)` hors MWCC ; les accès
+  matériels de `GXInit.c`/`GXMisc.c` derrière des crochets plateforme (ou isolés dans des
+  fonctions que le port peut fournir), et un prototype pour `GXSetVtxAttrFmtv`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+
+### M-028 · appels GX qui passent objets texture, images et listes d'affichage en entiers de 32 bits
+
+- HEAD de la décomp : `76d4bf790` · Statut : ouverte
+- Catégorie : `ptr_int_cast` (aucun diagnostic : prototypes locaux)
+- Symptôme :
+  - `dol/av/avdisp_head.c:101-102`, `:415`, `:419` : `fn_8003887C`/`fn_80038944`
+    (GXBeginDisplayList/GXEndDisplayList) sont déclarées `(void)`, et les enveloppes
+    `fn_800723B8`/`fn_800723D8` ne transmettent ni `(void *list, u32 size)` ni la taille renvoyée :
+    sur AArch64 les arguments sont perdus.
+  - `rel/main_rel/screen_effect.c:367-370` et `:2274-2278` (`fn_1_77B80`) : l'objet texture est
+    passé en `u32` à `GXGetTexObjWidth`/`Height` et à `fn_800360D8`, et `fn_80036104` est appelée
+    sans argument.
+  - `dol/av/game_main.c:105-106` et `:346` : `GXInitTexObj(u32, u32, ...)` reçoit l'objet et
+    l'image en `u32` (le fichier ne compile pas encore à cause de son assembleur inline).
+- Correction proposée : les prototypes du SDK (`GXTexObj *`, `void *`,
+  `u32 GXEndDisplayList(void)`, `void GXBeginDisplayList(void *, u32)`) et des arguments transmis
+  par les enveloppes.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
 <!-- manual:end -->
 
 ## Entrées automatiques
 
 <!-- auto:begin -->
-
-### P-b5c559 · `src/rel/main_rel/bg_for.c`
-
-- HEAD de la décomp : `871ba8e22` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×6
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/bg_for.c:1385` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_for.c:1386` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_for.c:1387` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_for.c:1388` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_for.c:1398` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_for.c:1399` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-50d0e7 · `src/rel/main_rel/bg_common.c`
-
-- HEAD de la décomp : `871ba8e22` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×2
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/bg_common.c:2312` `ptr_int_cast` (warning): cast to 'fn_1_10688C_Model *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_common.c:2313` `ptr_int_cast` (warning): cast to 'fn_1_10688C_Model *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-024381 · `src/rel/main_rel/screen_effect_b.c`
-
-- HEAD de la décomp : `871ba8e22` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×2
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/screen_effect_b.c:1192` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/screen_effect_b.c:1225` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-176ea7 · `src/dol/adx/lsc_err.c`
-
-- HEAD de la décomp : `871ba8e22` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/dol/adx/lsc_err.c:23` `ptr_int_cast` (warning): cast to 'void (*)(u32, char *)' (aka 'void (*)(unsigned int, char *)') from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-33aade · `src/rel/main_rel/_prolog_b.c`
-
-- HEAD de la décomp : `871ba8e22` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/_prolog_b.c:387` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-250bcf · `src/rel/main_rel/driver.c`
-
-- HEAD de la décomp : `871ba8e22` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/driver.c:1036` `ptr_int_cast` (warning): cast to 'struct fn_1_A79D8_Obj *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-a76ad2 · `src/rel/main_rel/sel_static_disp.c`
-
-- HEAD de la décomp : `871ba8e22` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/sel_static_disp.c:5892` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-d1584b · `src/rel/movie_module/mpv_cdec.c`
-
-- HEAD de la décomp : `871ba8e22` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/movie_module/mpv_cdec.c:704` `ptr_int_cast` (warning): cast to 'u8 *' (aka 'unsigned char *') from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-708467 · `src/rel/movie_module/mpv_umc.c`
-
-- HEAD de la décomp : `871ba8e22` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/movie_module/mpv_umc.c:658` `ptr_int_cast` (warning): cast to 'u8 *' (aka 'unsigned char *') from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-54178f · `src/rel/movie_module/sfd_lib.c`
-
-- HEAD de la décomp : `871ba8e22` · Statut : ouverte
-- Catégorie : `ptr_width` ×1
-- Correction proposée (`ptr_width`) : la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
-
-  - `src/rel/movie_module/sfd_lib.c:305` `ptr_width` (warning): incompatible pointer types passing 'uptr (*)[137]' (aka 'unsigned long (*)[137]') to parameter of type 'u32 *' (aka 'unsigned int *')
+Aucune.
 <!-- auto:end -->
 
 ## Corrigées (plus signalées par le probe)
@@ -707,4 +780,14 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - P-00e4f4 · `src/rel/movie_module/mwsfdfrm.c` — corrigée à `62b2be4de`
 - P-70ab08 · `src/rel/movie_module/sfd_mps.c` — corrigée à `62b2be4de`
 - P-62fbb8 · `src/rel/movie_module/sfd_ply.c` — corrigée à `62b2be4de`
+- P-176ea7 · `src/dol/adx/lsc_err.c` — corrigée à `76d4bf790`
+- P-33aade · `src/rel/main_rel/_prolog_b.c` — corrigée à `76d4bf790`
+- P-50d0e7 · `src/rel/main_rel/bg_common.c` — corrigée à `76d4bf790`
+- P-b5c559 · `src/rel/main_rel/bg_for.c` — corrigée à `76d4bf790`
+- P-250bcf · `src/rel/main_rel/driver.c` — corrigée à `76d4bf790`
+- P-024381 · `src/rel/main_rel/screen_effect_b.c` — corrigée à `76d4bf790`
+- P-a76ad2 · `src/rel/main_rel/sel_static_disp.c` — corrigée à `76d4bf790`
+- P-d1584b · `src/rel/movie_module/mpv_cdec.c` — corrigée à `76d4bf790`
+- P-708467 · `src/rel/movie_module/mpv_umc.c` — corrigée à `76d4bf790`
+- P-54178f · `src/rel/movie_module/sfd_lib.c` — corrigée à `76d4bf790`
 <!-- fixed:end -->

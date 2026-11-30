@@ -15,6 +15,7 @@
 #include <deko3d.h>
 #include <switch.h>
 
+#include "gx_addr.h"
 #include "gx_texture.h"
 
 #define SCREEN_W 1280
@@ -39,6 +40,8 @@
 #define FENCE_STEPS 10
 
 typedef struct tex_entry {
+    uint64_t hash;               /* of the source bytes and palette when decoded */
+    uint32_t epoch;              /* g.tex_epoch at which the source last matched hash */
     uint32_t address, tlut_address;
     uint16_t width, height;
     uint8_t format, tlut_format, used;
@@ -71,6 +74,7 @@ static struct {
     DkImage tex_img[MAX_TEX];
     tex_entry tex[MAX_TEX];
     unsigned ntex;
+    uint32_t tex_epoch;          /* bumped by a frame that invalidated the texture cache */
     char capture_path[256];
     volatile unsigned frames;
     unsigned logged_debug;
@@ -323,29 +327,67 @@ static void reset_textures(void)
     g.tex_pool_used = 0;
 }
 
+/* Content hash of a texture's source bytes and palette: after the game invalidates the texture
+ * cache, memory at a cached address may hold another image. */
+static uint64_t content_hash(const uint8_t *src, size_t size, const uint8_t *tlut, size_t tlut_size)
+{
+    uint64_t h = 0x9E3779B97F4A7C15ull ^ size;
+    const uint8_t *parts[2] = {src, tlut};
+    size_t sizes[2] = {size, tlut ? tlut_size : 0};
+    for (int p = 0; p < 2; p++) {
+        size_t i = 0;
+        for (; i + 8 <= sizes[p]; i += 8) {
+            uint64_t w;
+            memcpy(&w, parts[p] + i, 8);
+            h = (h ^ (w * 0xFF51AFD7ED558CCDull)) * 0xC4CEB9FE1A85EC53ull;
+            h ^= h >> 29;
+        }
+        for (; i < sizes[p]; i++) h = (h ^ parts[p][i]) * 0x100000001B3ull;
+    }
+    return h;
+}
+
 /* Texture handle of a recorded texture map, decoding and uploading it on first use; descriptor 0
  * (white) when its memory cannot be resolved or decoded. A decoded texture has its own sampler
  * at its descriptor id; an EFB copy's image is shared by every map that reads it, each through
- * the sampler of its own wrap and filter (descriptors MAX_TEX + key). */
+ * the sampler of its own wrap and filter (descriptors MAX_TEX + key). A cached decode from before
+ * the last invalidation is used again only if its source bytes still hash the same. */
 static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *t)
 {
     uint8_t key = sampler_key(t);
     /* memory the game copied the EFB into: the copy's image, whatever format the map reads */
     for (unsigned i = 1; i < g.ntex; i++)
         if (g.tex[i].efb_copy && g.tex[i].address == t->address) return dkMakeTextureHandle(i, MAX_TEX + key);
+    const DkResHandle white = dkMakeTextureHandle(0, 0);
+    size_t size = fzgx_tex_size(t->format, t->width, t->height);
+    size_t tlut_size = (size_t)t->tlut_entries * 2u;
+    int indexed = t->format == FZGX_TF_C4 || t->format == FZGX_TF_C8 || t->format == FZGX_TF_C14X2;
+    const uint8_t *src = NULL, *tlut = NULL;
+    int resolved = 0;
     for (unsigned i = 1; i < g.ntex; i++) {
         tex_entry *e = &g.tex[i];
-        if (!e->efb_copy && e->address == t->address && e->width == t->width && e->height == t->height && e->format == t->format &&
-            e->tlut_address == t->tlut_address && e->tlut_format == t->tlut_format && e->sampler_key == key)
-            return dkMakeTextureHandle(i, i);
+        if (e->efb_copy || e->address != t->address || e->width != t->width || e->height != t->height ||
+            e->format != t->format || e->tlut_address != t->tlut_address || e->tlut_format != t->tlut_format ||
+            e->sampler_key != key)
+            continue;
+        if (e->epoch != g.tex_epoch) {
+            if (!resolved) {
+                src = size ? g.cfg.resolve(g.cfg.user, t->address, (uint32_t)size) : NULL;
+                tlut = indexed ? g.cfg.resolve(g.cfg.user, t->tlut_address, (uint32_t)tlut_size) : NULL;
+                resolved = 1;
+            }
+            if (!src || content_hash(src, size, tlut, tlut_size) != e->hash) {
+                e->address = 0; /* stale: never matched again */
+                continue;
+            }
+            e->epoch = g.tex_epoch;
+        }
+        return dkMakeTextureHandle(i, i);
     }
-    const DkResHandle white = dkMakeTextureHandle(0, 0);
-    if (!g.cfg.resolve) return white;
-    size_t size = fzgx_tex_size(t->format, t->width, t->height);
-    const uint8_t *src = size ? g.cfg.resolve(g.cfg.user, t->address, (uint32_t)size) : NULL;
-    const uint8_t *tlut = NULL;
-    if (t->format == FZGX_TF_C4 || t->format == FZGX_TF_C8 || t->format == FZGX_TF_C14X2)
-        tlut = g.cfg.resolve(g.cfg.user, t->tlut_address, (uint32_t)t->tlut_entries * 2u);
+    if (!resolved) {
+        src = size ? g.cfg.resolve(g.cfg.user, t->address, (uint32_t)size) : NULL;
+        tlut = indexed ? g.cfg.resolve(g.cfg.user, t->tlut_address, (uint32_t)tlut_size) : NULL;
+    }
     if (!src) return white;
     uint8_t *rgba = malloc((size_t)t->width * t->height * 4);
     if (!rgba) return white;
@@ -355,6 +397,8 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
         id = g.ntex;
         if (upload(cmd, s, id, rgba, t->width, t->height, key) == 0) {
             tex_entry *e = &g.tex[id];
+            e->hash = content_hash(src, size, tlut, tlut_size);
+            e->epoch = g.tex_epoch;
             e->address = t->address;
             e->tlut_address = t->tlut_address;
             e->width = t->width;
@@ -634,6 +678,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     DkCmdBuf cmd = s->cmd;
     dkCmdBufClear(cmd);
     g.stage_used = 0;
+    if (f->tex_invalidated) g.tex_epoch++;
     uint8_t *cpu = dkMemBlockGetCpuAddr(g.data_mem);
     DkGpuAddr gpu = dkMemBlockGetGpuAddr(g.data_mem);
 
@@ -774,6 +819,7 @@ int fzgx_dk_start(const fzgx_dk_config *cfg)
     if (g.running) return -1;
     memset(&g, 0, sizeof g);
     g.cfg = *cfg;
+    if (!g.cfg.resolve) g.cfg.resolve = fzgx_gx_addr_resolve;
     g.wide = cfg->wide;
     if (gpu_init() != 0) return -1;
     /* descriptor 0: a white texel for maps that cannot be resolved */

@@ -30,6 +30,7 @@ void fzgx_frame_reset(fzgx_frame *f)
 {
     f->nv = f->ns = f->nc = 0;
     f->oom = 0;
+    f->tex_invalidated = 0;
 }
 
 void fzgx_frame_free(fzgx_frame *f)
@@ -282,6 +283,8 @@ static void on_bp(void *user, fzgx_gp *gp, unsigned reg, uint32_t value)
         r->tlut_entries[tmem] = (uint16_t)(bits(value, 10, 11) * 16);
     } else if (reg == 0x52) {
         on_copy(r, value);
+    } else if (reg == 0x66 && r->frame) {
+        r->frame->tex_invalidated = 1;
     }
 }
 

@@ -20,4 +20,11 @@ void fzgx_gx_fifo_consume(size_t n);
 /* 1 if a write could not be stored (out of memory); cleared by fzgx_gx_fifo_consume. */
 int fzgx_gx_fifo_overflowed(void);
 
+/* Display list recording (GXBeginDisplayList): until fzgx_gx_fifo_end_list, writes go to
+ * [buf, buf + size) instead of the stream. Lists do not nest. */
+void fzgx_gx_fifo_begin_list(void *buf, size_t size);
+/* Ends the list: its length padded with NOPs to 32 bytes (within the buffer), as the console's
+ * write-gather pipe fills its last burst; 0 if a write did not fit. */
+size_t fzgx_gx_fifo_end_list(void);
+
 #endif

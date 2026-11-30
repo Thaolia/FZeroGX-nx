@@ -29,7 +29,8 @@ $(SDK_ADDR): $(FZGX_DECOMP)/config/GFZE01/ldscript.tpl src/probe_build.py
 
 # Everything compiled against the decomp's headers waits for it.
 $(addprefix $(BUILD_DIR)/tests/,test_card_api test_compat test_os test_os_module test_os_thread \
-    test_dvd_asan test_dvd_tsan test_vi_asan test_vi_tsan test_gx_gp): | $(SDK_ADDR)
+    test_dvd_asan test_dvd_tsan test_vi_asan test_vi_tsan test_gx_gp test_pad \
+    test_ar_asan test_ar_tsan test_ax_asan test_ax_tsan): | $(SDK_ADDR)
 
 check:
 	@sh src/tools/check_third_party.sh
@@ -64,11 +65,42 @@ $(BUILD_DIR)/tests/test_os: src/platform/os/os_core.c src/platform/os/os_port.h 
 		$(DECOMP_INC) src/compat/fzgx_platform.c src/platform/os/os_core.c tests/test_os.c -o $@
 
 $(BUILD_DIR)/tests/test_os_mmu: src/platform/os/os_mmu.c src/platform/os/os_core.c src/platform/os/os_port.h \
-                                src/compat/fzgx_platform.c tests/test_os_mmu.c
+                                src/platform/gx/gx_addr.c src/platform/gx/gx_addr.h src/compat/fzgx_platform.c \
+                                tests/test_os_mmu.c
 	@mkdir -p $(@D)
-	$(HOST_CC) $(HOST_GNU_CFLAGS) -include src/compat/mwcc_intrinsics.h -Isrc/compat -Isrc/platform/os \
+	$(HOST_CC) $(HOST_GNU_CFLAGS) -include src/compat/mwcc_intrinsics.h -Isrc/compat -Isrc/platform/os -Isrc/platform/gx \
 		$(DECOMP_INC) src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_mmu.c \
-		tests/test_os_mmu.c -o $@
+		src/platform/gx/gx_addr.c tests/test_os_mmu.c -lpthread -o $@
+
+$(BUILD_DIR)/tests/test_pad: src/platform/pad/pad.c src/platform/pad/pad_port.h src/platform/os/os_core.c \
+                             src/compat/fzgx_platform.c tests/test_pad.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_GNU_CFLAGS) -include src/compat/mwcc_intrinsics.h -Isrc/compat -Isrc/platform/os -Isrc/platform/pad \
+		$(DECOMP_INC) src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/pad/pad.c tests/test_pad.c -o $@
+
+# ARAM and audio. ARQ serves requests on the posting thread; the AX test runs its output thread.
+AR_SRC := src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/ar/ar.c
+AX_SRC := $(AR_SRC) src/platform/ax/ax.c src/platform/ax/mix.c src/platform/ax/axfx.c src/platform/ax/ax_out.c
+AR_DEPS := src/platform/ar/ar_port.h src/platform/ar/ar_sdk.h
+AX_DEPS := $(AR_DEPS) src/platform/ax/ax_port.h src/platform/ax/ax_sdk.h src/platform/ax/ax_internal.h
+AUDIO_FLAGS := -std=gnu11 -O1 -g -Wall -Wextra -Werror -include src/compat/mwcc_intrinsics.h -Isrc/compat \
+               -Isrc/platform/os -Isrc/platform/ar -Isrc/platform/ax $(DECOMP_INC)
+
+$(BUILD_DIR)/tests/test_ar_asan: $(AR_SRC) $(AR_DEPS) tests/test_ar.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(AUDIO_FLAGS) -fsanitize=address,undefined $(AR_SRC) tests/test_ar.c -lpthread -o $@
+
+$(BUILD_DIR)/tests/test_ar_tsan: $(AR_SRC) $(AR_DEPS) tests/test_ar.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(AUDIO_FLAGS) -fsanitize=thread $(AR_SRC) tests/test_ar.c -lpthread -o $@
+
+$(BUILD_DIR)/tests/test_ax_asan: $(AX_SRC) $(AX_DEPS) tests/test_ax.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(AUDIO_FLAGS) -fsanitize=address,undefined $(AX_SRC) tests/test_ax.c -lm -lpthread -o $@
+
+$(BUILD_DIR)/tests/test_ax_tsan: $(AX_SRC) $(AX_DEPS) tests/test_ax.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(AUDIO_FLAGS) -fsanitize=thread $(AX_SRC) tests/test_ax.c -lm -lpthread -o $@
 
 $(BUILD_DIR)/tests/test_os_module: src/platform/os/os_module.c src/platform/os/os_core.c src/platform/os/os_port.h \
                                    src/compat/fzgx_platform.c tests/test_os_module.c
@@ -138,6 +170,18 @@ $(BUILD_DIR)/tests/test_gx_frame_tsan: $(FRAME_DEPS) | $(SDK_ADDR)
 	@mkdir -p $(@D)
 	$(HOST_CC) $(FRAME_FLAGS) -fsanitize=thread $(FRAME_SRC) tests/test_gx_frame.c -lm -lpthread -o $@
 
+# GX API (texture objects, palettes, display lists) and the GX address map, through the decoder.
+GXAPI_SRC := src/platform/gx/gx_api.c src/platform/gx/gx_addr.c src/platform/gx/gx_texture.c
+GXAPI_DEPS := $(FRAME_DEPS) $(GXAPI_SRC) src/platform/gx/gx_api.h src/platform/gx/gx_addr.h tests/test_gx_api.c
+
+$(BUILD_DIR)/tests/test_gx_api_asan: $(GXAPI_DEPS) | $(SDK_ADDR)
+	@mkdir -p $(@D)
+	$(HOST_CC) $(FRAME_FLAGS) -fsanitize=address,undefined $(FRAME_SRC) $(GXAPI_SRC) tests/test_gx_api.c -lm -lpthread -o $@
+
+$(BUILD_DIR)/tests/test_gx_api_tsan: $(GXAPI_DEPS) | $(SDK_ADDR)
+	@mkdir -p $(@D)
+	$(HOST_CC) $(FRAME_FLAGS) -fsanitize=thread $(FRAME_SRC) $(GXAPI_SRC) tests/test_gx_api.c -lm -lpthread -o $@
+
 $(BUILD_DIR)/tests/test_gx_copy: src/platform/gx/gx_copy.c src/platform/gx/gx_copy.h src/platform/gx/gx_copy_core.inc \
                                  tests/test_gx_copy.c
 	@mkdir -p $(@D)
@@ -161,12 +205,21 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
       $(BUILD_DIR)/tests/test_gx_texture $(BUILD_DIR)/tests/test_gx_gp $(BUILD_DIR)/tests/test_gx_tev \
       $(BUILD_DIR)/tests/test_gx_xf $(BUILD_DIR)/tests/test_gx_copy $(BUILD_DIR)/tests/test_gx_frame_asan \
-      $(BUILD_DIR)/tests/test_gx_frame_tsan
+      $(BUILD_DIR)/tests/test_gx_frame_tsan $(BUILD_DIR)/tests/test_pad $(BUILD_DIR)/tests/test_ar_asan \
+      $(BUILD_DIR)/tests/test_ar_tsan $(BUILD_DIR)/tests/test_ax_asan $(BUILD_DIR)/tests/test_ax_tsan \
+      $(BUILD_DIR)/tests/test_gx_api_asan $(BUILD_DIR)/tests/test_gx_api_tsan
 	$(BUILD_DIR)/tests/test_compat
 	$(BUILD_DIR)/tests/test_os
 	$(BUILD_DIR)/tests/test_os_thread
 	$(BUILD_DIR)/tests/test_os_module
 	$(BUILD_DIR)/tests/test_os_mmu
+	$(BUILD_DIR)/tests/test_pad
+	$(BUILD_DIR)/tests/test_ar_asan
+	$(BUILD_DIR)/tests/test_ar_tsan
+	$(BUILD_DIR)/tests/test_ax_asan
+	$(BUILD_DIR)/tests/test_ax_tsan
+	$(BUILD_DIR)/tests/test_gx_api_asan
+	$(BUILD_DIR)/tests/test_gx_api_tsan
 	$(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/dvdfix
 	$(BUILD_DIR)/tests/test_dvd_tsan $(BUILD_DIR)/tests/dvdfix
 	$(BUILD_DIR)/tests/test_vi_asan
@@ -204,7 +257,7 @@ NX_ARCH   := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 # -fsigned-char: GameCube code assumes a signed plain char, AArch64's is unsigned.
 NX_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsigned-char -ffunction-sections $(NX_ARCH) \
              -D__SWITCH__ -I$(DEVKITPRO)/libnx/include -I$(DEVKITPRO)/portlibs/switch/include \
-             -Isrc/launcher -Isrc/platform/card -Isrc/platform/os -Isrc/platform/dvd -Isrc/platform/vi -Isrc/platform/gx -Isrc/compat \
+             -Isrc/launcher -Isrc/platform/card -Isrc/platform/os -Isrc/platform/dvd -Isrc/platform/vi -Isrc/platform/gx -Isrc/platform/pad -Isrc/platform/ar -Isrc/platform/ax -Isrc/compat \
              $(DECOMP_INC)
 NX_LDFLAGS := -specs=$(DEVKITPRO)/libnx/switch.specs -g $(NX_ARCH) -Wl,-Map,$(NX_DIR)/fzerogx.map \
               -L$(DEVKITPRO)/libnx/lib -L$(DEVKITPRO)/portlibs/switch/lib
@@ -217,7 +270,9 @@ NX_SRC    := $(wildcard src/launcher/*.c) src/platform/card/gcmc.c src/platform/
              src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_thread.c \
              src/platform/os/os_module.c src/platform/os/os_mmu.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
              src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
-             src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c src/platform/gx/gx_dk.c
+             src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c src/platform/gx/gx_dk.c \
+             src/platform/gx/gx_addr.c src/platform/pad/pad.c src/platform/pad/pad_nx.c src/platform/ar/ar.c src/platform/ax/ax.c \
+             src/platform/ax/mix.c src/platform/ax/axfx.c src/platform/ax/ax_out.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_SRC))
 $(NX_OBJ): | $(SDK_ADDR)
 APP_TITLE   := FZeroGX-nx

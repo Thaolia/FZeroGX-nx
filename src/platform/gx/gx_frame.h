@@ -81,6 +81,8 @@ typedef struct fzgx_frame {
     fzgx_fr_cmd *c;
     size_t nc, cap_c;
     int oom;                                /* a draw was lost to an allocation failure */
+    int tex_invalidated;                    /* GXInvalidateTexAll (BP 0x66) ran during the frame:
+                                               texture memory may hold new data at old addresses */
 } fzgx_frame;
 
 void fzgx_frame_reset(fzgx_frame *f);   /* keeps the buffers */

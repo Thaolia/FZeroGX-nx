@@ -1,0 +1,104 @@
+/*
+ * libnx backend of the PAD layer: players 1-4 as GameCube ports 1-4, the handheld Joy-Cons on
+ * player 1. Buttons follow their printed labels, which sit where the GameCube's do (A right,
+ * B bottom, X top... on Nintendo's layout): A/B/X/Y to A/B/X/Y, Plus to Start, R to Z, ZR and ZL
+ * to the R and L triggers (digital on the Switch: fully pressed, with the end-of-travel click),
+ * D-pad to D-pad, left stick to the main stick, right stick to the C stick. L and Minus are
+ * unused. Rumble is one fixed vibration, on or off; a controller that refuses it only logs.
+ */
+#include <switch.h>
+
+#include "pad_port.h"
+
+void OSReport(const char *msg, ...);
+
+static const struct { u64 nx; uint32_t gc; } g_map[] = {
+    { HidNpadButton_A, FZGX_PAD_IN_A },       { HidNpadButton_B, FZGX_PAD_IN_B },
+    { HidNpadButton_X, FZGX_PAD_IN_X },       { HidNpadButton_Y, FZGX_PAD_IN_Y },
+    { HidNpadButton_Plus, FZGX_PAD_IN_START }, { HidNpadButton_R, FZGX_PAD_IN_Z },
+    { HidNpadButton_ZL, FZGX_PAD_IN_L },      { HidNpadButton_ZR, FZGX_PAD_IN_R },
+    { HidNpadButton_Up, FZGX_PAD_IN_UP },     { HidNpadButton_Down, FZGX_PAD_IN_DOWN },
+    { HidNpadButton_Left, FZGX_PAD_IN_LEFT }, { HidNpadButton_Right, FZGX_PAD_IN_RIGHT },
+};
+
+static PadState g_pad[FZGX_PAD_PORTS];
+static bool g_started;
+static bool g_connected[FZGX_PAD_PORTS];
+static HidVibrationDeviceHandle g_vib[FZGX_PAD_PORTS][2];
+static int g_vib_count[FZGX_PAD_PORTS];
+static u32 g_vib_key[FZGX_PAD_PORTS]; /* (id << 16 | style) the handles belong to, 0 for none */
+
+static void start(void)
+{
+    padConfigureInput(FZGX_PAD_PORTS, HidNpadStyleSet_NpadStandard);
+    padInitialize(&g_pad[0], HidNpadIdType_No1, HidNpadIdType_Handheld);
+    padInitialize(&g_pad[1], HidNpadIdType_No2);
+    padInitialize(&g_pad[2], HidNpadIdType_No3);
+    padInitialize(&g_pad[3], HidNpadIdType_No4);
+    g_started = true;
+}
+
+void fzgx_pad_nx_sample(fzgx_pad_input in[FZGX_PAD_PORTS])
+{
+    if (!g_started) start();
+    for (int port = 0; port < FZGX_PAD_PORTS; port++) {
+        PadState *pad = &g_pad[port];
+        padUpdate(pad);
+        fzgx_pad_input *o = &in[port];
+        o->connected = padIsConnected(pad);
+        if (o->connected != g_connected[port]) {
+            g_connected[port] = o->connected;
+            if (o->connected)
+                OSReport("pad: port %d style 0x%x%s\n", port + 1, (unsigned)padGetStyleSet(pad),
+                         padIsHandheld(pad) ? " (handheld)" : "");
+        }
+        if (!o->connected) continue;
+        u64 held = padGetButtons(pad);
+        o->buttons = 0;
+        for (size_t i = 0; i < sizeof g_map / sizeof g_map[0]; i++)
+            if (held & g_map[i].nx) o->buttons |= g_map[i].gc;
+        HidAnalogStickState l = padGetStickPos(pad, 0), r = padGetStickPos(pad, 1);
+        o->stick_x = (int16_t)l.x;
+        o->stick_y = (int16_t)l.y;
+        o->substick_x = (int16_t)r.x;
+        o->substick_y = (int16_t)r.y;
+        o->trigger_l = (held & HidNpadButton_ZL) ? 255 : 0;
+        o->trigger_r = (held & HidNpadButton_ZR) ? 255 : 0;
+    }
+}
+
+/* Vibration handles depend on the style the player holds now: (re)initialise them when it
+ * changed since the last command. */
+static int vibration_handles(int port)
+{
+    HidNpadIdType id = (port == 0 && padIsHandheld(&g_pad[0])) ? HidNpadIdType_Handheld : (HidNpadIdType)port;
+    static const u32 styles[] = { HidNpadStyleTag_NpadFullKey, HidNpadStyleTag_NpadHandheld,
+                                  HidNpadStyleTag_NpadJoyDual, HidNpadStyleTag_NpadJoyLeft,
+                                  HidNpadStyleTag_NpadJoyRight };
+    u32 set = hidGetNpadStyleSet(id), style = 0;
+    for (size_t i = 0; i < sizeof styles / sizeof styles[0] && !style; i++)
+        if (set & styles[i]) style = styles[i];
+    if (!style) return 0;
+    u32 key = ((u32)id << 16) | style;
+    if (key == g_vib_key[port]) return g_vib_count[port];
+    g_vib_key[port] = key;
+    int count = (style == HidNpadStyleTag_NpadJoyLeft || style == HidNpadStyleTag_NpadJoyRight) ? 1 : 2;
+    Result rc = hidInitializeVibrationDevices(g_vib[port], count, id, (HidNpadStyleTag)style);
+    if (R_FAILED(rc)) {
+        OSReport("pad: port %d vibration unavailable (0x%x)\n", port + 1, (unsigned)rc);
+        count = 0;
+    }
+    g_vib_count[port] = count;
+    return count;
+}
+
+void fzgx_pad_nx_motor(int port, bool on)
+{
+    if (!g_started || port < 0 || port >= FZGX_PAD_PORTS) return;
+    int count = vibration_handles(port);
+    if (!count) return;
+    HidVibrationValue v = { on ? 0.5f : 0.0f, 160.0f, on ? 0.5f : 0.0f, 320.0f };
+    HidVibrationValue values[2] = { v, v };
+    Result rc = hidSendVibrationValues(g_vib[port], values, count);
+    if (R_FAILED(rc)) OSReport("pad: port %d vibration failed (0x%x)\n", port + 1, (unsigned)rc);
+}

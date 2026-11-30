@@ -11,9 +11,21 @@
 static uint8_t *g_buf;
 static size_t g_len, g_cap;
 static int g_overflow;
+static uint8_t *g_list;
+static size_t g_list_len, g_list_cap;
+static int g_list_overflow;
 
 static uint8_t *reserve(size_t n)
 {
+    if (g_list) {
+        if (n > g_list_cap - g_list_len) {
+            g_list_overflow = 1;
+            return NULL;
+        }
+        uint8_t *p = g_list + g_list_len;
+        g_list_len += n;
+        return p;
+    }
     if (g_len + n > g_cap) {
         size_t cap = g_cap ? g_cap : INITIAL_CAPACITY;
         while (cap < g_len + n) cap *= 2;
@@ -70,3 +82,23 @@ void fzgx_gx_fifo_consume(size_t n)
 }
 
 int fzgx_gx_fifo_overflowed(void) { return g_overflow; }
+
+void fzgx_gx_fifo_begin_list(void *buf, size_t size)
+{
+    g_list = buf;
+    g_list_len = 0;
+    g_list_cap = size;
+    g_list_overflow = 0;
+}
+
+size_t fzgx_gx_fifo_end_list(void)
+{
+    if (!g_list) return 0;
+    size_t len = g_list_len;
+    size_t padded = (len + 31) & ~(size_t)31;
+    if (padded > g_list_cap) padded = g_list_cap;
+    memset(g_list + len, 0, padded - len);
+    int overflow = g_list_overflow;
+    g_list = NULL;
+    return overflow ? 0 : padded;
+}

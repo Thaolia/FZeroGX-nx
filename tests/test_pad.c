@@ -1,0 +1,385 @@
+/* Host tests for the PAD/SI layer (src/platform/pad/pad.c): snapshot to PADStatus (button bits,
+ * sticks, triggers, errors), resets, rumble through both paths, the SI calls the SDK's steering
+ * driver makes, and the polling handlers. */
+#include "os_port.h"
+#include "pad_port.h"
+
+#include <dolphin/os.h>
+#include <dolphin/pad.h>
+#include <dolphin/si.h>
+
+#include <stdio.h>
+#include <string.h>
+
+BOOL PADInit(void);
+u32 PADRead(PADStatus *status);
+BOOL PADReset(u32 mask);
+BOOL PADRecalibrate(u32 mask);
+void PADSetAnalogMode(u32 mode);
+void PADControlMotor(s32 chan, u32 command);
+u32 SIProbe(s32 chan);
+u32 SIGetStatus(s32 chan);
+BOOL SIIsChanBusy(s32 chan);
+void SISetCommand(s32 chan, u32 command);
+
+static int failures;
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c); failures++; } } while (0)
+#define EQ(a, b) do { long long _a = (long long)(a), _b = (long long)(b); if (_a != _b) { fprintf(stderr, "%s:%d: %s == %lld (0x%llx), expected %lld (0x%llx)\n", __FILE__, __LINE__, #a, _a, _a, _b, _b); failures++; } } while (0)
+
+static fzgx_pad_input g_fake[FZGX_PAD_PORTS];
+static int g_samples;
+static void fake_sample(fzgx_pad_input in[FZGX_PAD_PORTS])
+{
+    g_samples++;
+    memcpy(in, g_fake, sizeof g_fake);
+}
+
+static int g_motor_calls, g_motor_port;
+static bool g_motor_on;
+static void fake_motor(int port, bool on) { g_motor_calls++; g_motor_port = port; g_motor_on = on; }
+
+static char g_log[4096];
+static void report(const char *text) { strncat(g_log, text, sizeof g_log - strlen(g_log) - 1); }
+
+static PADStatus g_st[4];
+static u32 read_pads(void) { return PADRead(g_st); }
+
+static bool zeroed(const PADStatus *s)
+{
+    return s->button == 0 && s->stickX == 0 && s->stickY == 0 && s->substickX == 0 && s->substickY == 0 &&
+           s->triggerLeft == 0 && s->triggerRight == 0 && s->analogA == 0 && s->analogB == 0;
+}
+
+/* port 0 connected and ready, holding in */
+static PADStatus read_port0(const fzgx_pad_input *in)
+{
+    g_fake[0] = *in;
+    g_fake[0].connected = true;
+    read_pads();
+    return g_st[0];
+}
+
+static void test_before_init(void)
+{
+    g_fake[0].connected = true;
+    g_fake[0].buttons = FZGX_PAD_IN_A;
+    EQ(read_pads(), 0);
+    for (int i = 0; i < 4; i++) {
+        EQ(g_st[i].err, -1);
+        CHECK(zeroed(&g_st[i]));
+    }
+    EQ(SIProbe(0), 0x09000000); /* the SI sees the controller, the PAD library is not reading yet */
+    CHECK(strstr(g_log, "pad: port 1 connected at ") != NULL);
+}
+
+static void test_ready_and_errors(void)
+{
+    memset(g_fake, 0, sizeof g_fake);
+    read_pads(); /* everybody gone */
+    CHECK(strstr(g_log, "pad: port 1 disconnected at ") != NULL);
+    CHECK(PADInit());
+    g_fake[0].connected = true;
+    g_fake[0].buttons = FZGX_PAD_IN_B;
+    g_fake[0].stick_x = 32767;
+    g_fake[2].connected = true;
+    g_fake[3].buttons = FZGX_PAD_IN_A; /* data on a port with nothing connected is ignored */
+    g_fake[3].stick_x = 1000;
+    g_fake[3].trigger_l = 200;
+    EQ(read_pads(), 0); /* first read after a connection: origin not read yet */
+    EQ(g_st[0].err, -2);
+    CHECK(zeroed(&g_st[0]));
+    EQ(g_st[1].err, -1);
+    EQ(g_st[2].err, -2);
+    EQ(g_st[3].err, -1);
+    CHECK(zeroed(&g_st[3]));
+    EQ(read_pads(), 0xA0000000);
+    EQ(g_st[0].err, 0);
+    EQ(g_st[0].button, 0x0200);
+    EQ(g_st[0].stickX, 100);
+    EQ(g_st[1].err, -1);
+    EQ(g_st[2].err, 0);
+    EQ(g_st[3].err, -1);
+    CHECK(zeroed(&g_st[3]));
+
+    /* PADRead samples by itself */
+    int n = g_samples;
+    g_fake[0].buttons = FZGX_PAD_IN_X;
+    read_pads();
+    EQ(g_samples, n + 1);
+    EQ(g_st[0].button, 0x0400);
+
+    /* reset and recalibrate: the masked connected ports read NOT_READY once */
+    CHECK(PADReset(0x80000000));
+    read_pads();
+    EQ(g_st[0].err, -2);
+    EQ(g_st[2].err, 0);
+    read_pads();
+    EQ(g_st[0].err, 0);
+    CHECK(PADRecalibrate(0x20000000));
+    read_pads();
+    EQ(g_st[0].err, 0);
+    EQ(g_st[2].err, -2);
+    read_pads();
+    EQ(g_st[2].err, 0);
+    CHECK(PADReset(0x40000000)); /* the game resets empty ports every frame */
+    read_pads();
+    EQ(g_st[1].err, -1);
+    PADSetAnalogMode(3);
+    read_pads();
+    EQ(g_st[0].err, 0);
+    EQ(g_st[0].button, 0x0400);
+}
+
+static void test_buttons(void)
+{
+    static const struct { u32 in; u16 out; } map[] = {
+        { FZGX_PAD_IN_LEFT, 0x0001 }, { FZGX_PAD_IN_RIGHT, 0x0002 }, { FZGX_PAD_IN_DOWN, 0x0004 },
+        { FZGX_PAD_IN_UP, 0x0008 },   { FZGX_PAD_IN_Z, 0x0010 },     { FZGX_PAD_IN_R, 0x0020 },
+        { FZGX_PAD_IN_L, 0x0040 },    { FZGX_PAD_IN_A, 0x0100 },     { FZGX_PAD_IN_B, 0x0200 },
+        { FZGX_PAD_IN_X, 0x0400 },    { FZGX_PAD_IN_Y, 0x0800 },     { FZGX_PAD_IN_START, 0x1000 },
+    };
+    fzgx_pad_input in = { 0 };
+    for (size_t i = 0; i < sizeof map / sizeof map[0]; i++) {
+        in.buttons = map[i].in;
+        PADStatus s = read_port0(&in);
+        if (s.button != map[i].out) fprintf(stderr, "button %zu: 0x%04x\n", i, s.button);
+        EQ(s.button, map[i].out);
+        EQ(s.triggerLeft, 0); /* a digital bit alone moves no trigger */
+    }
+    in.buttons = 0xFFF;
+    EQ(read_port0(&in).button, 0x1F7F); /* never the "use origin" bit 0x0080 */
+    in.buttons = 0xFFFFF000; /* unknown inputs */
+    EQ(read_port0(&in).button, 0);
+}
+
+static void test_sticks_triggers(void)
+{
+    static const struct { int16_t in; s8 out; } axes[] = {
+        { 0, 0 },        { 163, 0 },       { 164, 1 },       { -163, 0 },     { -164, -1 },
+        { 16384, 50 },   { -16384, -50 },  { 32767, 100 },   { -32767, -100 }, { -32768, -100 },
+        { 32603, 99 },   { 32604, 100 },   { 491, 1 },       { 492, 2 },
+    };
+    fzgx_pad_input in = { 0 };
+    for (size_t i = 0; i < sizeof axes / sizeof axes[0]; i++) {
+        in.stick_x = axes[i].in;
+        in.stick_y = (int16_t)-axes[i].in;
+        in.substick_x = axes[i].in;
+        in.substick_y = 0;
+        PADStatus s = read_port0(&in);
+        if (s.stickX != axes[i].out) fprintf(stderr, "axis %d -> %d\n", axes[i].in, s.stickX);
+        EQ(s.stickX, axes[i].out);
+        EQ(s.substickX, axes[i].out);
+        EQ(s.substickY, 0);
+        if (axes[i].in != -32768) EQ(s.stickY, -axes[i].out);
+    }
+    /* each axis lands in its own field */
+    in = (fzgx_pad_input){ 0 };
+    in.stick_y = 32767;
+    PADStatus s = read_port0(&in);
+    EQ(s.stickX, 0); EQ(s.stickY, 100); EQ(s.substickX, 0); EQ(s.substickY, 0);
+    in = (fzgx_pad_input){ 0 };
+    in.substick_y = -32767;
+    s = read_port0(&in);
+    EQ(s.stickX, 0); EQ(s.stickY, 0); EQ(s.substickX, 0); EQ(s.substickY, -100);
+
+    static const uint8_t trig[] = { 0, 1, 30, 128, 254, 255 };
+    for (size_t i = 0; i < sizeof trig; i++) {
+        in = (fzgx_pad_input){ 0 };
+        in.trigger_l = trig[i];
+        in.trigger_r = (uint8_t)(255 - trig[i]);
+        s = read_port0(&in);
+        EQ(s.triggerLeft, trig[i]);
+        EQ(s.triggerRight, 255 - trig[i]);
+        EQ(s.analogA, 0);
+        EQ(s.analogB, 0);
+        EQ(s.button, 0);
+    }
+}
+
+static void test_motor(void)
+{
+    memset(g_fake, 0, sizeof g_fake);
+    g_fake[0].connected = true;
+    read_pads();
+    read_pads();
+    g_motor_calls = 0;
+    PADControlMotor(0, 1);
+    EQ(g_motor_calls, 1); EQ(g_motor_port, 0); CHECK(g_motor_on);
+    PADControlMotor(0, 1); /* the game repeats it every frame: no new host call */
+    EQ(g_motor_calls, 1);
+    PADControlMotor(0, 2);
+    EQ(g_motor_calls, 2); CHECK(!g_motor_on);
+    PADControlMotor(0, 0);
+    EQ(g_motor_calls, 2);
+    PADControlMotor(0, 1);
+    PADControlMotor(0, 0);
+    EQ(g_motor_calls, 4); CHECK(!g_motor_on);
+    PADControlMotor(1, 1); /* nothing on port 2 */
+    PADControlMotor(4, 1);
+    PADControlMotor(-1, 1);
+    EQ(g_motor_calls, 4);
+
+    /* a controller that leaves while rumbling comes back still */
+    PADControlMotor(0, 1);
+    EQ(g_motor_calls, 5);
+    g_fake[0].connected = false;
+    read_pads();
+    g_fake[0].connected = true;
+    read_pads();
+    PADControlMotor(0, 1);
+    EQ(g_motor_calls, 6); CHECK(g_motor_on);
+
+    /* the SI path: a standard controller's poll command, motor bits low */
+    SISetCommand(0, 0x400300);
+    EQ(g_motor_calls, 6); /* nothing before the transfer */
+    SITransferCommands();
+    EQ(g_motor_calls, 7); CHECK(!g_motor_on);
+    SISetCommand(0, 0x400301);
+    SITransferCommands();
+    EQ(g_motor_calls, 8); CHECK(g_motor_on);
+    SITransferCommands(); /* nothing pending */
+    EQ(g_motor_calls, 8);
+    SISetCommand(0, 0x300680); /* steering wheel force feedback: no device */
+    SITransferCommands();
+    EQ(g_motor_calls, 8); CHECK(g_motor_on);
+    SISetCommand(0, 0x400302);
+    SITransferCommands();
+    EQ(g_motor_calls, 9); CHECK(!g_motor_on);
+}
+
+static s32 g_type_chan = -9;
+static u32 g_type;
+static void type_cb(s32 chan, u32 type) { g_type_chan = chan; g_type = type; }
+
+static s32 g_xfer_chan = -9;
+static u32 g_xfer_sr = 0xDEAD;
+static void xfer_cb(s32 chan, u32 sr, OSContext *ctx) { g_xfer_chan = chan; g_xfer_sr = sr; CHECK(ctx != NULL); }
+
+static void test_si(void)
+{
+    memset(g_fake, 0, sizeof g_fake);
+    g_fake[1].connected = true;
+    read_pads();
+    EQ(SIProbe(0), 0x08);
+    EQ(SIProbe(1), 0x09000000);
+    EQ(SIProbe(4), 0x08);
+    EQ(SIGetTypeAsync(1, type_cb), 0x09000000);
+    EQ(g_type_chan, 1); EQ(g_type, 0x09000000); /* called before returning */
+    EQ(SIGetTypeAsync(3, type_cb), 0x08);
+    EQ(g_type_chan, 3); EQ(g_type, 0x08);
+    CHECK(!SIIsChanBusy(1));
+
+    u32 resp[2] = { 0xAAAAAAAA, 0xBBBBBBBB };
+    /* not polled: connected, but no response */
+    EQ(SIDisablePolling(0xF0000000), 0);
+    fzgx_pad_poll();
+    EQ(SIGetStatus(1), 0);
+    CHECK(!SIGetResponse(1, resp));
+    EQ(resp[0], 0xAAAAAAAA);
+    EQ(SIGetStatus(0), 0x08);
+
+    EQ(SIEnablePolling(0x40000000), 0x40000000);
+    EQ(SIEnablePolling(0x80000000 | 0x00FFFFFF), 0xC0000000);
+    g_fake[1].buttons = FZGX_PAD_IN_START | FZGX_PAD_IN_A | FZGX_PAD_IN_L | FZGX_PAD_IN_LEFT;
+    g_fake[1].stick_x = 32767;
+    g_fake[1].stick_y = -16384;
+    g_fake[1].substick_x = -32768;
+    g_fake[1].substick_y = 164;
+    g_fake[1].trigger_l = 0x12;
+    g_fake[1].trigger_r = 0xFE;
+    fzgx_pad_poll();
+    EQ(SIGetStatus(1), 0x20);
+    EQ(SIGetStatus(0), 0x08); /* polled, but nothing there */
+    CHECK(!SIGetResponse(0, resp));
+    CHECK(SIGetResponse(1, resp));
+    EQ(resp[0], (0x1141u | 0x0080u) << 16 | (0x80 + 100) << 8 | (0x80 - 50));
+    EQ(resp[1], (u32)(0x80 - 100) << 24 | (0x80 + 1) << 16 | 0x12 << 8 | 0xFE);
+    EQ(SIGetStatus(1), 0); /* read once per poll */
+    CHECK(!SIGetResponse(1, resp));
+    read_pads(); /* PADRead's sample refreshes it too, and both paths agree */
+    EQ(g_st[1].button, 0x1141);
+    EQ(g_st[1].stickX, 100);
+    CHECK(SIGetResponse(1, resp));
+    EQ(resp[0] >> 16, 0x11C1);
+    EQ(SIDisablePolling(0x40000000), 0x80000000);
+    fzgx_pad_poll();
+    CHECK(!SIGetResponse(1, resp));
+
+    /* type/reset command: a controller answers its type, nothing else answers */
+    u8 cmd = 0x00, in[3] = { 0 };
+    CHECK(SITransfer(1, &cmd, 1, in, 3, xfer_cb, 0));
+    EQ(g_xfer_chan, 1); EQ(g_xfer_sr, 0);
+    EQ(in[0], 0x09); EQ(in[1], 0x00); EQ(in[2], 0x00);
+    cmd = 0xFF;
+    memset(in, 0x55, sizeof in);
+    CHECK(SITransfer(1, &cmd, 1, in, 3, xfer_cb, 0));
+    EQ(g_xfer_sr, 0); EQ(in[0], 0x09);
+    memset(in, 0x55, sizeof in);
+    CHECK(SITransfer(0, &cmd, 1, in, 3, xfer_cb, 0));
+    EQ(g_xfer_chan, 0); EQ(g_xfer_sr, 0x08); EQ(in[0], 0x55);
+    cmd = 0x41; /* origin: not modelled */
+    CHECK(SITransfer(1, &cmd, 1, in, 3, xfer_cb, 0));
+    EQ(g_xfer_sr, 0x08); EQ(in[0], 0x55);
+    CHECK(!SITransfer(4, &cmd, 1, in, 3, xfer_cb, 0));
+}
+
+static int g_calls[5];
+static __OSInterrupt g_irq;
+static void h0(__OSInterrupt i, OSContext *c) { g_calls[0]++; g_irq = i; CHECK(c != NULL); }
+static void h1(__OSInterrupt i, OSContext *c) { (void)i; (void)c; g_calls[1]++; }
+static void h2(__OSInterrupt i, OSContext *c) { (void)i; (void)c; g_calls[2]++; }
+static void h3(__OSInterrupt i, OSContext *c) { (void)i; (void)c; g_calls[3]++; }
+static void h4(__OSInterrupt i, OSContext *c) { (void)i; (void)c; g_calls[4]++; }
+
+static void test_polling_handlers(void)
+{
+    fzgx_pad_poll();
+    CHECK(SIRegisterPollingHandler(h0));
+    CHECK(SIRegisterPollingHandler(h0)); /* already there: one slot */
+    CHECK(SIRegisterPollingHandler(h1));
+    CHECK(SIRegisterPollingHandler(h2));
+    CHECK(SIRegisterPollingHandler(h3));
+    CHECK(!SIRegisterPollingHandler(h4)); /* four slots */
+    int n = g_samples;
+    fzgx_pad_poll();
+    EQ(g_samples, n + 1);
+    EQ(g_calls[0], 1); EQ(g_calls[1], 1); EQ(g_calls[2], 1); EQ(g_calls[3], 1); EQ(g_calls[4], 0);
+    EQ(g_irq, 20);
+    read_pads(); /* PADRead runs no handler */
+    EQ(g_calls[0], 1);
+    CHECK(SIUnregisterPollingHandler(h0));
+    CHECK(!SIUnregisterPollingHandler(h0));
+    CHECK(!SIUnregisterPollingHandler(h4));
+    CHECK(SIRegisterPollingHandler(h4)); /* the freed slot */
+    fzgx_pad_poll();
+    EQ(g_calls[0], 1); EQ(g_calls[1], 2); EQ(g_calls[4], 1);
+}
+
+int main(void)
+{
+    static u8 arena[1 << 12];
+    fzgx_os_init(arena, sizeof arena, 0);
+    fzgx_os_set_report(report);
+    fzgx_pad_set_backend(fake_sample, fake_motor);
+
+    test_before_init();
+    test_ready_and_errors();
+    test_buttons();
+    test_sticks_triggers();
+    test_motor();
+    test_si();
+    test_polling_handlers();
+
+    /* no backend: nothing connected anywhere */
+    fzgx_pad_set_backend(NULL, NULL);
+    read_pads();
+    for (int i = 0; i < 4; i++) EQ(g_st[i].err, -1);
+    EQ(SIProbe(1), 0x08);
+
+    if (failures) {
+        fprintf(stderr, "%s", g_log);
+        return 1;
+    }
+    puts("test_pad: OK");
+    return 0;
+}

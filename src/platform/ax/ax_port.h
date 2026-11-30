@@ -1,0 +1,47 @@
+/* Port side of the audio layer: rendering 5 ms AX frames, the output thread that paces them, and
+ * the hooks the platform glue sets up. The SDK functions (AX, MIX, AXFX, AI) are in ax.c, mix.c
+ * and axfx.c, declared in ax_sdk.h. Plain C types only: ax_out.c includes libnx, whose integer
+ * typedefs clash with the decomp's. */
+#ifndef FZGX_AX_PORT_H
+#define FZGX_AX_PORT_H
+
+#include <stdint.h>
+
+#define FZGX_AX_FRAME 160          /* samples per AX frame at 32 kHz (5 ms) */
+#define FZGX_AX_FRAME_48K 240      /* the same frame at the 48 kHz output rate */
+#define FZGX_AX_OUT_FRAMES 4       /* AX frames per output block (20 ms) */
+
+/* Renders one AX frame into out (interleaved stereo, 32 kHz): every running voice mixed into the
+ * main and aux buses, the aux callbacks, then the game's AX frame callback, as the console's DSP
+ * frame interrupt did. Called by the output thread; tests call it directly. */
+void fzgx_ax_render_frame(int16_t out[2 * FZGX_AX_FRAME]);
+
+/* The console ran the AX callbacks in its audio interrupt, which game code holds off with
+ * OSDisableInterrupts. The renderer calls enter/leave around every game callback it runs (frame
+ * and aux callbacks), so that the OS layer's interrupt lock can exclude the game thread the same
+ * way. NULL hooks (the default) run the callbacks without a lock. */
+void fzgx_ax_set_irq_lock(void (*enter)(void), void (*leave)(void));
+
+/* 32 kHz to 48 kHz, linear interpolation, stereo; carries the last input frame from one call to
+ * the next. in_frames must be even, so that every call starts on an input sample; returns
+ * in_frames * 3 / 2. */
+typedef struct fzgx_ax_resampler {
+    int16_t last[2];
+} fzgx_ax_resampler;
+unsigned fzgx_ax_resample(fzgx_ax_resampler *rs, const int16_t *in, unsigned in_frames, int16_t *out);
+
+/* Output thread: renders FZGX_AX_OUT_FRAMES frames at a time, resamples them to 48 kHz and hands
+ * them to the output, which paces it. On the Switch the output is audout and the thread runs on
+ * core 2; on the host it is the sink below, which must block for as long as the block lasts (or
+ * not, in tests). The AX frame callback therefore runs in step with the output, whatever the
+ * game's frame rate. 0 on success, a negative FZGX_AX_E_* code otherwise. */
+enum { FZGX_AX_E_OUTPUT = -1, FZGX_AX_E_THREAD = -2, FZGX_AX_E_NOMEM = -3, FZGX_AX_E_NOSINK = -4 };
+int fzgx_ax_start(void);
+/* Stops and joins the thread, then closes the output. */
+void fzgx_ax_stop(void);
+
+#ifndef __SWITCH__
+void fzgx_ax_set_sink(void (*sink)(const int16_t *stereo48k, unsigned frames, void *ctx), void *ctx);
+#endif
+
+#endif

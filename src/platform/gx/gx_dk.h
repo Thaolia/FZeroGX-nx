@@ -13,7 +13,8 @@
 
 typedef struct fzgx_dk_config {
     fzgx_fq *queue;
-    /* Host bytes behind a texture, palette or display-list address of the console, or NULL. */
+    /* Host bytes behind a texture or palette address, or NULL; NULL selects the port's address
+     * map (fzgx_gx_addr_resolve). */
     const uint8_t *(*resolve)(void *user, uint32_t address, uint32_t size);
     void *user;
     void (*log)(const char *fmt, ...) __attribute__((format(printf, 1, 2)));

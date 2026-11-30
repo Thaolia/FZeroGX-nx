@@ -23,6 +23,8 @@
 #define CP_VAT_A 0x70
 #define CP_VAT_B 0x80
 #define CP_VAT_C 0x90
+#define CP_ARRAY_BASE 0xA0
+#define CP_ARRAY_STRIDE 0xB0
 
 enum { ATTR_NONE = 0, ATTR_DIRECT = 1, ATTR_INDEX8 = 2, ATTR_INDEX16 = 3 };
 enum { CF_U8 = 0, CF_S8 = 1, CF_U16 = 2, CF_S16 = 3, CF_F32 = 4 };
@@ -287,7 +289,13 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             pos += 1;
         } else if (op == OP_LOAD_CP) {
             if (left < 6) break;
-            gp->cp[p[1]] = rd32(p + 2);
+            unsigned reg = p[1];
+            gp->cp[reg] = rd32(p + 2);
+            /* array registers carry GX addresses (GXSetArray): with a resolver they set the arrays */
+            if (gp->resolve && reg >= CP_ARRAY_BASE && reg < CP_ARRAY_BASE + FZGX_GP_ARRAYS)
+                gp->array_base[reg - CP_ARRAY_BASE] = gp->resolve(gp->user, gp->cp[reg], 0);
+            else if (gp->resolve && reg >= CP_ARRAY_STRIDE && reg < CP_ARRAY_STRIDE + FZGX_GP_ARRAYS)
+                gp->array_stride[reg - CP_ARRAY_STRIDE] = gp->cp[reg] & 0xFF;
             pos += 6;
         } else if (op == OP_LOAD_XF) {
             if (left < 5) break;

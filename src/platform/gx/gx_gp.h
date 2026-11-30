@@ -4,7 +4,8 @@
  * BP, CP and XF register files; primitives come out as decoded vertices for the renderer.
  *
  * The stream is big-endian, as on the console. Array bases (vertex arrays, and XF indexed loads)
- * are host pointers given by the port's GX functions, never the 32-bit addresses of the console.
+ * are host pointers: set with fzgx_gp_set_array, or, when resolve is set, from the GX addresses
+ * and strides the stream writes into CP 0xA0-0xAF and 0xB0-0xBF (resolved with size 0).
  */
 #ifndef FZGX_GX_GP_H
 #define FZGX_GX_GP_H
@@ -46,7 +47,8 @@ struct fzgx_gp {
     void (*draw)(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, const fzgx_gp_vertex *v, unsigned count);
     /* Optional: told about every BP write after it is applied (texture loads, copies, draw done). */
     void (*bp_written)(void *user, fzgx_gp *gp, unsigned reg, uint32_t value);
-    /* Optional: the display list behind a CALL_DL address (as written into the stream), or NULL. */
+    /* Optional: host memory behind a GX address of the stream (CALL_DL list, CP array base), or
+     * NULL; fzgx_gx_addr_resolve for the port's address map. size 0: the address alone. */
     const uint8_t *(*resolve)(void *user, uint32_t address, uint32_t size);
     void *user;
 

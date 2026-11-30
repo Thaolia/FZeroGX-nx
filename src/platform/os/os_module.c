@@ -92,6 +92,11 @@ static BOOL link_module(OSModuleInfo *newModule, void *bss, const char *who)
 }
 
 BOOL OSLink(OSModuleInfo *newModule, void *bss) { return link_module(newModule, bss, "OSLink"); }
+
+/* The SDK's OSSetStringTable (OSLink.c, which the port replaces): game_main.c hands it the module
+ * name table read from the disc. The port names modules from its own registry, so the table is
+ * not kept. */
+void fn_8000DD68(void *table) { (void)table; }
 BOOL OSLinkFixed(OSModuleInfo *newModule, void *bss) { return link_module(newModule, bss, "OSLinkFixed"); }
 
 BOOL OSUnlink(OSModuleInfo *oldModule)

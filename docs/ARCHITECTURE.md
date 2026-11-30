@@ -17,7 +17,10 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`); threads (`os_thread.c`); REL modules (`os_module.c`) |
 | `src/platform/dvd/` | SDK DVD library: FST and paths, reads from an extracted folder or an ISO, I/O thread (`dvd_fs.c`, `dvd.c`) |
 | `src/platform/vi/` | SDK VI library: retrace pacing, frame buffer state for the renderer (`vi.c`) |
-| `src/platform/gx/` | GX: FIFO sink, command stream decoder, texture decoder, TEV and XF ubershaders, frame recorder and queue, deko3d render thread (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `gx_xf.c`, `gx_frame.c`, `gx_dk.c`, `shaders/`) |
+| `src/platform/gx/` | GX: FIFO sink, command stream decoder, texture decoder, TEV and XF ubershaders, frame recorder and queue, deko3d render thread, GX address map and MEM1 views, texture objects, palettes and display lists (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `gx_xf.c`, `gx_frame.c`, `gx_dk.c`, `gx_addr.c`, `gx_api.c`, `shaders/`) |
+| `src/platform/pad/` | SDK PAD and SI libraries: one controller state per port feeding PADRead and the raw SI calls (`pad.c`), libnx backend (`pad_nx.c`) |
+| `src/platform/ar/` | SDK AR and ARQ libraries: ARAM as a 16 MiB host buffer, stack allocator, synchronous ARQ (`ar.c`) |
+| `src/platform/ax/` | SDK AX, MIX, AXFX and AI: voice mixer in C (`ax.c`), MIX levels (`mix.c`), effects API (`axfx.c`), output thread and 32→48 kHz resampler (`ax_out.c`) |
 | `src/platform/card/` | memory card: Dolphin-compatible `.raw` image (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | PC tool: disc image → file tree, little-endian conversion |
 | `src/tools/dksh_info.py`, `dksh_mesa_schedule.py` | DKSH program headers and scratch check; control words rewritten to Mesa's issue rules |
@@ -26,8 +29,9 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: the rest of GX (the port's GX functions that take pointers), then
-`src/platform/{pad,ax}` (step 4).
+Planned: linking the game into the NRO. Its start-up calls `fzgx_os_init`, then
+`fzgx_gx_addr_set_arena` on the same arena, `fzgx_ax_start`, and once per retrace on the game
+thread `fzgx_dvd_pump`, `fzgx_card_pump` and `fzgx_pad_poll`.
 
 ## The decomp is read only
 
@@ -410,6 +414,114 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   the z-textured quad shows in the stripes its texture puts in front, the bump quad starts with
   the square the offset predicts, and the dump matches all
   924 words.
+
+## GX API and addresses (`src/platform/gx/gx_api.c`, `gx_addr.c`)
+
+- Game memory is laid out as the console's MEM1. The OS arena is physical 0
+  (`fzgx_gx_addr_set_arena`, base aligned to 32 bytes, size under 512 MiB - 64 KiB), seen by the
+  CPU at 0x80000000 (cached) and 0xC0000000 (uncached).
+  - A pointer in the arena has GX address `p - arena`, and its MMU handle is `0x80000000 + offset`
+    (`fzgx_platform_mmu_handle`), so loaders' 32-bit `base + offset` arithmetic stays valid.
+  - `fzgx_platform_mmu_address` resolves, in order: MMU windows, the handle table (pointers outside
+    the arena only), then the three views. NULL stays NULL.
+- Other memory the GPU reads gets regions above the arena, below 512 MiB (a 24-bit register field
+  holding address >> 5): registered blocks (`fzgx_gx_addr_add`), or the 1 MiB-aligned span around a
+  stray pointer, clipped to its neighbours. Regions never overlap and never move, keep the
+  pointer's low 5 bits, and are looked up by binary search under a mutex: a host byte keeps one
+  address, freed and reused memory included. A range crossing a region's end gets 0 and is counted
+  (`fzgx_gx_addr_failures`).
+- After `GXInvalidateTexAll` (BP 0x66) the renderer re-hashes a cached texture's source bytes and
+  palette before reusing it, so memory reused at the same address is decoded again.
+- `gx_api.c` replaces the decomp's `GXTexture.c` and `GXDisplayList.c`: texture objects (GXTexObj
+  stays 32 bytes and holds address >> 5), palettes, TMEM regions, texture coordinate scales, and
+  display lists (the FIFO sink writes into the list buffer, padded to 32 bytes). It shares the
+  decomp's `GXData` shadow state. `GXGetTexObjAll` (`fn_80036070`) returns the GX address, which
+  the game turns into a cached address and reads through `FZGX_MMU_ADDR` (`screen_effect_b.c`).
+  The rest of the decomp's GX library is kept as is; `GXSetArray`, `GXCopyTex`, `GXCopyDisp` and
+  the hardware parts of `GXInit.c`/`GXMisc.c` wait for requests M-027 and M-028.
+- The decoder resolves CALL_DL and the CP array registers (0xA0-0xBF) through the same map, and
+  `gx_dk` uses it when its config gives no `resolve`.
+- `tests/test_gx_api.c` (ASan and TSan): API → FIFO → decoder → recorded state round trips, the
+  cached view of arena and static images, the address map (alignment, uniqueness, clipping,
+  exhaustion, concurrent resolution), palettes, TMEM, display lists, CP arrays.
+
+## PAD (`src/platform/pad/`)
+
+The SDK's PAD and SI libraries. One controller state per port feeds both the game's `PADRead` and
+the raw SI calls of the SDK's steering wheel driver (`dol/si/SISteering.c`, `dol/fn_800137C4.c`),
+so the two paths always see the same controller.
+
+- A backend (`pad_port.h`) hands over a host-neutral snapshot per port: connected flag, GameCube
+  buttons, two sticks (-32768..32767, up positive), two triggers (0..255). `fzgx_pad_set_backend`
+  installs it; the Switch build starts with the libnx one, host tests install a fake.
+- `PADRead` takes a fresh sample and fills `PADStatus` as the SDK does: the controller's button
+  bits (never the "use origin" bit 0x0080), sticks relative to their origin (the host's are
+  calibrated: origin 0) with full deflection at +-100 like a real stick's gate, triggers 0..255.
+  Dead zones and the octagonal gate are `PADClamp`'s job, which the game calls itself (the decomp's
+  `dol/ClampStick.c`). It returns the mask of ports read with a rumble motor.
+- Errors: no controller, or `PADInit` not called yet: `PAD_ERR_NO_CONTROLLER`. A controller that
+  just connected, or a port given to `PADReset`/`PADRecalibrate`: `PAD_ERR_NOT_READY` once, as the
+  SDK reads the origin first. Every field is zeroed in both cases.
+- Rumble: `PADControlMotor` goes, as in the SDK, through the channel's poll command
+  (`SISetCommand` + `SITransferCommands`); the host motor hook is only called when the state
+  changes, and a controller that comes back after a disconnection starts still.
+- SI: every connected port is a standard controller with a motor (type 0x09000000), an empty one
+  answers nothing. Transfers complete at once and callbacks run before the call returns.
+  `SIGetResponse` gives the controller's answer to the poll in analog mode 3, once per sample, for
+  the channels `SIEnablePolling` enabled; `SITransfer` answers only the type/reset command.
+- `fzgx_pad_poll()`, called once per retrace on the game thread, stands for the console's SI poll:
+  it takes a sample and runs the polling handlers (`SIRegisterPollingHandler`, four slots).
+- Each connection and disconnection is logged with its time; the libnx backend adds the
+  controller's style and whether it is handheld.
+- Switch mapping (`pad_nx.c`), by printed label, which sits where the GameCube's does: A/B/X/Y to
+  A/B/X/Y, Plus to Start, R to Z, ZR/ZL to the R/L triggers (digital on the Switch: analog 255 plus
+  the end-of-travel click bit), D-pad to D-pad, left stick to the main stick, right stick to the C
+  stick; L and Minus are unused. Players 1-4 are ports 1-4, the handheld Joy-Cons are player 1.
+  Rumble is one fixed vibration; a controller that refuses it only logs.
+
+## ARAM (`src/platform/ar/`)
+
+- ARAM is a 16 MiB host buffer; an ARAM address is an offset into it and a DMA is a memcpy
+  (`ARStartDMA`, both directions; a range outside ARAM is reported and ignored).
+- `ARInit` / `ARAlloc` / `ARFree`: the SDK's stack allocator above the 16 KiB the SDK reserves for
+  the system. Running out is an `OSPanic`.
+- ARQ: requests by priority (high first, FIFO within one). A request is served, callback included,
+  before `ARQPostRequest` returns, on the posting thread: the game waits for ARQ callbacks by
+  spinning on a flag with no OS call in the loop (`font.c`, `ghost.c`, `load.c`, `sasnd_core.c`),
+  so a callback deferred to a pump would never run. A request posted from a callback is served by
+  the same drain, in priority order; one thread drains at a time.
+- Main-memory addresses are `uptr` (`ar_sdk.h`) until the decomp has one AR/ARQ header (request
+  M-025); an ARAM address is cut to 32 bits.
+- `tests/test_ar.c` (ASan and TSan): allocator, DMA, ARQ order and callbacks, two posting threads.
+
+## Audio (`src/platform/ax/`)
+
+- AX voices are the game's `AXVPB` in the retail layout (the game reads the user context at 0x14
+  and the state at 0x146). The setters write the parameter block as the SDK does; the renderer
+  reads it every 5 ms frame (160 samples at 32 kHz) and writes back what the DSP did: address,
+  decoder history, resampling position, ramped volumes, the stop at the end of a sample that does
+  not loop.
+- Per voice: DSP-ADPCM (coefficient table, loop predictor and scale, history restored on a loop
+  unless the voice is a stream), PCM16 (host byte order, as the ADX decoder writes it) and PCM8,
+  read from ARAM; pitch ratio up to 4.0 with linear interpolation; envelope volume, then main, aux
+  A and aux B buses (L, R, S) with per-sample volume deltas.
+- Voices: 64, priorities 1-31: a free voice first, else the oldest voice of the lowest priority
+  below the caller's, whose owner is told through its drop callback.
+- Each frame: voices, then each aux bus through its callback (an AXFX effect) and back into the main
+  bus, then the game's frame callback, then surround folded into L/R at -3 dB. Game callbacks run
+  between the hooks of `fzgx_ax_set_irq_lock`, where the OS layer's interrupt lock goes once it
+  exists.
+- MIX: levels in tenths of a dB, constant-power pan, front/rear span, pre/post-fader sends, mute,
+  mono; changes ramp over one frame at `MIXUpdateSettings`. AXFX: the API is in place and every
+  effect returns silence (effect off) until the reverb and chorus are written. AI: `AIInit` only.
+- Output thread (`fzgx_ax_start`/`fzgx_ax_stop`): 20 ms blocks resampled to 48 kHz. Switch: audout
+  with three blocks queued, thread on core 2 above the game's priority; host: an injected sink. The
+  game's AX callback therefore runs every 5 ms of audio played, whatever the game's frame rate.
+  Stop joins the thread before closing audout.
+- The decomp's local AX/MIX/AXFX prototypes and `ax_rna.c`'s own `AXVPB` truncate pointers on
+  LP64: request M-026.
+- `tests/test_ax.c` (ASan and TSan): ADPCM against hand-computed samples, loops, PCM, pitch,
+  volumes and ramps, callbacks and cadence, voice allocation, MIX, resampler, output thread.
 
 ## Run-time data flow
 

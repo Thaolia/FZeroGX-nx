@@ -1,0 +1,56 @@
+/* Port side of the PAD/SI layer: the controller snapshot a backend hands over, and the poll the
+ * port runs once per retrace. The SDK functions themselves are in pad.c, with the decomp's types.
+ * Only standard types here: the libnx backend (pad_nx.c) includes this header but cannot include
+ * the decomp's, whose u64/s64 differ from libnx's. */
+#ifndef FZGX_PAD_PORT_H
+#define FZGX_PAD_PORT_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define FZGX_PAD_PORTS 4
+
+/* Host-neutral controls, named after the GameCube controller they stand for. */
+enum {
+    FZGX_PAD_IN_A = 1u << 0,
+    FZGX_PAD_IN_B = 1u << 1,
+    FZGX_PAD_IN_X = 1u << 2,
+    FZGX_PAD_IN_Y = 1u << 3,
+    FZGX_PAD_IN_START = 1u << 4,
+    FZGX_PAD_IN_Z = 1u << 5,
+    FZGX_PAD_IN_L = 1u << 6,       /* digital click at the end of the L trigger's travel */
+    FZGX_PAD_IN_R = 1u << 7,
+    FZGX_PAD_IN_UP = 1u << 8,
+    FZGX_PAD_IN_DOWN = 1u << 9,
+    FZGX_PAD_IN_LEFT = 1u << 10,
+    FZGX_PAD_IN_RIGHT = 1u << 11,
+};
+
+/* One port's controller. Sticks: -32768..32767, centre 0, right and up positive. Triggers:
+ * 0 released .. 255 fully pressed. Fields other than connected are ignored when it is false. */
+typedef struct fzgx_pad_input {
+    bool connected;
+    uint32_t buttons;              /* FZGX_PAD_IN_* */
+    int16_t stick_x, stick_y;      /* main stick */
+    int16_t substick_x, substick_y; /* C stick */
+    uint8_t trigger_l, trigger_r;
+} fzgx_pad_input;
+
+/* sample fills all FZGX_PAD_PORTS entries; motor switches a port's rumble. Both run on the game
+ * thread. NULL sample means no controller anywhere, NULL motor drops rumble. The Switch build
+ * starts with the libnx backend below; host tests install their own. */
+void fzgx_pad_set_backend(void (*sample)(fzgx_pad_input in[FZGX_PAD_PORTS]), void (*motor)(int port, bool on));
+
+/* The console's SI polled the controllers at every field and then ran the polling handlers
+ * (SIRegisterPollingHandler, PADSetSamplingCallback). Call once per retrace on the game thread:
+ * takes a sample, makes it the SI response of the polled channels, runs the handlers. PADRead
+ * takes its own sample, so the game sees fresh input even without this. */
+void fzgx_pad_poll(void);
+
+#ifdef __SWITCH__
+/* libnx backend (pad_nx.c): players 1-4, the handheld Joy-Cons on player 1. */
+void fzgx_pad_nx_sample(fzgx_pad_input in[FZGX_PAD_PORTS]);
+void fzgx_pad_nx_motor(int port, bool on);
+#endif
+
+#endif

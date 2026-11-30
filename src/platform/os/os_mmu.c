@@ -16,12 +16,21 @@
  * pointer is recorded in a table and the handle is HANDLE_BASE + its index, a range no window may
  * use; fzgx_platform_mmu_address maps it back to the pointer. The same pointer always gets the
  * same handle, and NULL is 0.
+ *
+ * MEM1: the game's memory is laid out as the console's (gx_addr.h): the OS arena is physical 0,
+ * seen by the CPU at 0x80000000 (cached) and 0xC0000000 (uncached). Loaders relocate 32-bit
+ * words in place (word = base + offset) and the game reads GX addresses back (texture images), so
+ * a pointer into the arena takes the handle 0x80000000 + its offset, arithmetic on it stays
+ * valid, and any of the three views of a GX address translates back to host memory. The handle
+ * table is only for pointers outside the arena (static data). Windows are looked up first.
  */
 #include <stdint.h>
 
 #include <dolphin/os.h>
 #include <mmu.h>
 #include <mmu_addr.h>
+
+#include "gx_addr.h"
 
 void OSReport(const char *msg, ...);
 
@@ -75,12 +84,15 @@ void *fzgx_platform_mmu_address(uptr va)
     for (int i = 0; i < g_nwin; i++)
         if (va >= g_win[i].va && va - g_win[i].va < g_win[i].size) return g_win[i].host + (va - g_win[i].va);
     if (va >= HANDLE_BASE && va - HANDLE_BASE < (uptr)g_nhandle) return (void *)g_handle[va - HANDLE_BASE];
-    return (void *)va;
+    void *gx = fzgx_gx_addr_cpu(va);
+    return gx ? gx : (void *)va;
 }
 
 u32 fzgx_platform_mmu_handle(const void *p)
 {
     if (p == NULL) return 0;
+    u32 offset;
+    if (fzgx_gx_addr_arena_offset(p, &offset)) return 0x80000000u + offset;
     int i = 0;
     while (i < g_nhandle && g_handle[i] != p) i++;
     if (i == MAX_HANDLES) OSPanic(__FILE__, __LINE__, "fzgx_platform_mmu_handle: more than %d handles", MAX_HANDLES);

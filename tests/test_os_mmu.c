@@ -1,9 +1,12 @@
 /* The port's MMU layer: windows mapped by fn_800074C4 and translated by fzgx_platform_mmu_address,
- * as the decomp's FZGX_MMU_ADDR uses it; other addresses come back unchanged. */
+ * as the decomp's FZGX_MMU_ADDR uses it; the OS arena as MEM1 (physical 0, cached 0x80000000,
+ * uncached 0xC0000000, shared with the GX address map); handles for other host pointers; other
+ * addresses come back unchanged. */
 #include <setjmp.h>
 #include <stdint.h>
 #include <stdio.h>
 
+#include "gx_addr.h"
 #include "os_port.h"
 
 #include <dolphin/os.h>
@@ -29,8 +32,9 @@ static int unchanged(uptr va)
 int main(void)
 {
     static u8 cars[0x6000], other[0x6000], small[100];
-    static u8 arena[1 << 16];
+    static u8 arena[1 << 16] __attribute__((aligned(32)));
     fzgx_os_init(arena, sizeof arena, 0);
+    CHECK(fzgx_gx_addr_set_arena(arena, sizeof arena) == 0);
     fzgx_os_set_report(quiet);
     fzgx_os_set_exit(on_panic, on_reset);
 
@@ -90,6 +94,30 @@ int main(void)
             issued = issued + 1;
         }
     CHECK(full_h && issued == MAX_TEST_HANDLES - 2);
+
+    /* the arena as MEM1: a pointer's handle is 0x80000000 + its offset, and offsets add */
+    u8 *blk = OSAllocFromArenaLo(0x400, 32);
+    CHECK(blk >= arena && blk < arena + sizeof arena);
+    u32 hb = FZGX_MMU_HANDLE(blk);
+    CHECK(hb == 0x80000000u + (u32)(blk - arena));
+    CHECK(FZGX_MMU_HANDLE(blk + 0x123) == hb + 0x123);
+    CHECK(fzgx_platform_mmu_address(hb) == blk);
+    CHECK(fzgx_platform_mmu_address(hb + 0x123) == blk + 0x123); /* a loader's base + offset */
+    CHECK(fzgx_platform_mmu_address(hb - 0x80000000u + 0x20) == blk + 0x20); /* physical, as GX registers hold it */
+    CHECK(fzgx_platform_mmu_address(hb + 0x40000000u) == blk);   /* uncached */
+    CHECK(fzgx_platform_mmu_address(0x80000000u) == arena);
+    CHECK(fzgx_platform_mmu_address(0x80000000u + sizeof arena - 1) == arena + sizeof arena - 1);
+    CHECK(unchanged(0x80000000u + sizeof arena)); /* past the arena */
+    CHECK(unchanged(0xC0000000u + sizeof arena));
+    CHECK(unchanged(0)); /* a null word stays null, though physical 0 is the arena's first byte */
+    u32 off;
+    CHECK(!fzgx_gx_addr_arena_offset(arena + sizeof arena, &off)); /* one past the arena: a table handle */
+    /* GX texture address of arena memory: its offset, read back by the game through the cached view */
+    CHECK(fzgx_gx_addr(blk, 0x400) == (u32)(blk - arena));
+    CHECK(fzgx_platform_mmu_address(fzgx_gx_addr(blk, 0x400) + 0x80000000u) == blk);
+    /* static data outside the arena still goes through the table, windows first */
+    CHECK(fzgx_platform_mmu_address(h1) == name1);
+    CHECK(fzgx_platform_mmu_address(0x23800010) == other + 0x10);
     if (g_fail) return 1;
     puts("test_os_mmu: OK");
     return 0;
