@@ -1,9 +1,10 @@
 > Version française : [FINDINGS.fr.md](FINDINGS.fr.md)
 
-# What blocks a native port — probe findings (decomp `3b7f98a9a`, 2026-11-30)
+# What blocks a native port — probe findings (decomp `cc36288dc`, 2026-11-30)
 
-Raw numbers: [probe_3b7f98a9a.md](probe_3b7f98a9a.md), with src/compat:
-[probe_compat_3b7f98a9a.md](probe_compat_3b7f98a9a.md) (previous runs: [probe_02a6d0302.md](probe_02a6d0302.md),
+Raw numbers: [probe_cc36288dc.md](probe_cc36288dc.md), with src/compat:
+[probe_compat_cc36288dc.md](probe_compat_cc36288dc.md) (previous runs: [probe_3b7f98a9a.md](probe_3b7f98a9a.md),
+[probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
 Per-file requests to the decomp: [DECOMP_REQUESTS.md](DECOMP_REQUESTS.md).
@@ -34,10 +35,10 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
    cannot be a constant once an address is 64 bits (request M-002; unchanged since `02a6d0302`, 22 at
    `29f94a5a2`). Every other
    error is common to both targets.
-3. **Integer-to-pointer casts: 841 AArch64 warnings, against 45 on PPC32** (881 at `02a6d0302`,
-   985 at `29f94a5a2`, 1,467 at `f7b3333`: the decomp keeps re-running its `tools/portable/` codemods). Most are `(T *)u32_value`: an integer that
+3. **Integer-to-pointer casts: 587 AArch64 warnings, against 45 on PPC32** (841 at `3b7f98a9a`,
+   881 at `02a6d0302`, 985 at `29f94a5a2`, 1,467 at `f7b3333`: the decomp keeps re-running its `tools/portable/` codemods). Most are `(T *)u32_value`: an integer that
    holds an address and has not yet been retyped `uptr`. Each one truncates a pointer at run time.
-   They are listed per file in `DECOMP_REQUESTS.md` (119 files, 805 distinct cast sites) with the
+   They are listed per file in `DECOMP_REQUESTS.md` (99 files, 558 distinct cast sites) with the
    codemod that fits.
 4. **Errors common to both targets: 984 distinct sites** (1,001 at `02a6d0302`, 11,270 at
    `143202a`). TU
@@ -56,12 +57,12 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 8. **Seen only with `--compat`** (undeclared calls as errors): MWCC varargs builtins (request
    M-004) and game functions called without a prototype (request M-005), whose implicit `int`
    truncates returned pointers on LP64. Both are fixed for game code at `02a6d0302`; what
-   remains (136 calls in 33 files at `3b7f98a9a`) is in the SDK code the port replaces.
+   remains (136 calls in 33 files at `cc36288dc`) is in the SDK code the port replaces.
 9. **Found by reading, not by the probe**: `CARDGetResultCode` retyped `sptr` (M-001, fixed);
    local CARD prototypes (M-003, fixed); arena functions declared with `u32` (M-006, fixed in game
    code, three `src/dol` files left), local thread prototypes (M-007), REL entry points read from
    the loaded image (M-008), the frame buffer passed as `u32` (M-009) and the GX FIFO writes
-   (M-010), all fixed at `3b7f98a9a`; FIFO writes through the hardware address `GX_FIFO_BASE` in
+   (M-010), all fixed at `cc36288dc`; FIFO writes through the hardware address `GX_FIFO_BASE` in
    11 game files (M-011), open. The probe counts those among its 43 hardware literals without
    telling that they are FIFO writes.
 

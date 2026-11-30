@@ -1,9 +1,10 @@
 > English version: [FINDINGS.md](FINDINGS.md)
 
-# Ce qui bloque un portage natif — résultats du probe (décomp `3b7f98a9a`, 2026-11-30)
+# Ce qui bloque un portage natif — résultats du probe (décomp `cc36288dc`, 2026-11-30)
 
-Chiffres bruts : [probe_3b7f98a9a.md](probe_3b7f98a9a.md), avec src/compat :
-[probe_compat_3b7f98a9a.md](probe_compat_3b7f98a9a.md) (runs précédents : [probe_02a6d0302.md](probe_02a6d0302.md),
+Chiffres bruts : [probe_cc36288dc.md](probe_cc36288dc.md), avec src/compat :
+[probe_compat_cc36288dc.md](probe_compat_cc36288dc.md) (runs précédents : [probe_3b7f98a9a.md](probe_3b7f98a9a.md),
+[probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
 Demandes par fichier à la décomp : [DECOMP_REQUESTS.fr.md](DECOMP_REQUESTS.fr.md).
@@ -34,10 +35,10 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 2. **Erreurs propres à AArch64 : 21**, toutes des tables de portée fichier initialisées avec
    `(u32)&symbole`, qui ne peut pas être constant quand une adresse fait 64 bits (demande M-002 ;
    inchangé depuis `02a6d0302`, 22 à `29f94a5a2`). Toutes les autres erreurs sont communes aux deux cibles.
-3. **Casts entier → pointeur : 841 warnings AArch64, contre 45 en PPC32** (881 à `02a6d0302`,
-   985 à `29f94a5a2`, 1 467 à `f7b3333` : la décomp continue de relancer ses codemods `tools/portable/`). Ce sont surtout des `(T *)valeur_u32` : un
+3. **Casts entier → pointeur : 587 warnings AArch64, contre 45 en PPC32** (841 à `3b7f98a9a`,
+   881 à `02a6d0302`, 985 à `29f94a5a2`, 1 467 à `f7b3333` : la décomp continue de relancer ses codemods `tools/portable/`). Ce sont surtout des `(T *)valeur_u32` : un
    entier qui porte une adresse et n'est pas encore retypé `uptr`. Chacun tronque un pointeur à
-   l'exécution. Ils sont listés par fichier dans `DECOMP_REQUESTS.fr.md` (119 fichiers, 805 sites
+   l'exécution. Ils sont listés par fichier dans `DECOMP_REQUESTS.fr.md` (99 fichiers, 558 sites
    de cast distincts) avec le codemod adapté.
 4. **Erreurs communes aux deux cibles : 984 sites distincts** (1 001 à `02a6d0302`, 11 270 à
    `143202a`). Le TU
@@ -58,13 +59,13 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 8. **Visibles seulement avec `--compat`** (appels non déclarés en erreur) : builtins varargs MWCC
    (demande M-004) et fonctions du jeu appelées sans prototype (demande M-005), dont l'`int`
    implicite tronque les pointeurs renvoyés en LP64. Les deux sont corrigées pour le code du jeu à
-   `02a6d0302` ; ce qui reste (136 appels dans 33 fichiers à `3b7f98a9a`) est dans le code SDK que
+   `02a6d0302` ; ce qui reste (136 appels dans 33 fichiers à `cc36288dc`) est dans le code SDK que
    le port remplace.
 9. **Trouvé à la lecture, pas par le probe** : `CARDGetResultCode` retypée en `sptr` (M-001,
    corrigée) ; prototypes CARD locaux (M-003, corrigée) ; fonctions d'arène déclarées en `u32`
    (M-006, corrigée dans le code du jeu, trois fichiers de `src/dol` restants), prototypes de
    threads locaux (M-007), points d'entrée REL lus dans l'image chargée (M-008), frame buffer
-   passé en `u32` (M-009) et écritures dans la FIFO GX (M-010), toutes corrigées à `3b7f98a9a` ;
+   passé en `u32` (M-009) et écritures dans la FIFO GX (M-010), toutes corrigées à `cc36288dc` ;
    écritures FIFO via l'adresse matérielle `GX_FIFO_BASE` dans 11 fichiers du jeu (M-011),
    ouverte. Le probe les compte parmi ses 43 littéraux matériels sans savoir que ce sont des
    écritures FIFO.
