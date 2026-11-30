@@ -6,18 +6,19 @@
  * (include/mmu_addr.h), which calls fzgx_platform_mmu_address outside MWCC.
  *
  * Here a mapping only records (virtual base, host buffer, size); translating is base + offset.
- * Retail maps whole 4 KiB pages, so a window covers its size rounded up to a page. Page tables
- * and protection do not exist: the VM set-up and the protection change are no-ops.
+ * Retail maps whole 4 KiB pages, so a window covers its size rounded up to a page. Any other
+ * address comes back unchanged (mmu_addr.h's contract: a descriptor's name is a window address
+ * for a built-in machine and an ordinary pointer for a custom one). Page tables and protection
+ * do not exist: the VM set-up and the protection change are no-ops. The prototypes are the
+ * decomp's (mmu.h, mmu_addr.h).
  */
 #include <stdint.h>
 
 #include <dolphin/os.h>
+#include <mmu.h>
+#include <mmu_addr.h>
 
 void OSReport(const char *msg, ...);
-void *fzgx_platform_mmu_address(uptr va);
-void fn_800071B8(void);
-void fn_800074C4(u32 va, u8 *data, u32 size, u32 a3, u32 a4, u32 a5);
-u32 fn_800075AC(uptr addr, u32 size, u32 protect);
 
 #define MAX_WINDOWS 4
 
@@ -50,12 +51,12 @@ void fn_800074C4(u32 va, u8 *data, u32 size, u32 a3, u32 a4, u32 a5)
     OSReport("mmu: 0x%08x-0x%08x mapped to %p\n", (unsigned)va, (unsigned)(va + g_win[i].size), (void *)data);
 }
 
-/* Retail: sets the pages' protection; the result the game reads back (game.c) is what r3 held. */
-u32 fn_800075AC(uptr addr, u32 size, u32 protect)
+/* Retail: sets the pages' caching; the result the game reads back (game.c) is what r3 held. */
+u32 fn_800075AC(uptr addr, u32 size, u32 cached)
 {
     (void)addr;
     (void)size;
-    (void)protect;
+    (void)cached;
     return 0;
 }
 
@@ -63,6 +64,5 @@ void *fzgx_platform_mmu_address(uptr va)
 {
     for (int i = 0; i < g_nwin; i++)
         if (va >= g_win[i].va && va - g_win[i].va < g_win[i].size) return g_win[i].host + (va - g_win[i].va);
-    OSPanic(__FILE__, __LINE__, "fzgx_platform_mmu_address: 0x%08lx is in no mapped window", (unsigned long)va);
-    return 0;
+    return (void *)va;
 }

@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp: `200ed9bb9`
+- HEAD de la décomp: `e0b5ac7bf`
 - fichiers concernés: 0, sites: 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici): 973
 
@@ -248,7 +248,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-013 · la table des voitures à l'adresse virtuelle 0x23800000 : une lecture directe, et des fonctions VM sans prototype unique
 
-- HEAD de la décomp : `200ed9bb9` · Statut : ouverte
+- HEAD de la décomp : `200ed9bb9` · Statut : **corrigée dans `e0b5ac7bf`** (`include/mmu.h` déclare les trois fonctions une fois ; `_prolog.c:772`, `coli_b.c` et `sel_static_disp_c.c` lisent les noms par `FZGX_MMU_ADDR`, qui renvoie toute autre adresse inchangée ; `os_mmu.c` du port inclut les deux en-têtes)
 - Catégorie : frontière de plateforme (`include/mmu_addr.h`, `FZGX_MMU_ADDR`)
 - Symptôme :
   - `src/rel/main_rel/_prolog.c:763` met dans `name` l'adresse virtuelle `0x23800000 + 0x1CE0`
@@ -272,6 +272,31 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `void fn_800074C4(u32, u8 *, u32, u32, u32, u32)`, `u32 fn_800075AC(uptr, u32, u32)` qui renvoie 0).
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; plus aucun
   `extern` local de ces trois fonctions.
+
+### M-014 · les descripteurs de voiture de 0xB4 octets lus par des structures dont le mot 0 est un pointeur
+
+- HEAD de la décomp : `e0b5ac7bf` · Statut : ouverte
+- Catégorie : disposition R2 (aucun diagnostic : le probe ne peut pas le voir)
+- Symptôme : un descripteur de voiture fait 45 mots `u32` (0xB4 octets) : la table que construit
+  `fn_1_95C` dans la fenêtre 0x23800000 (`_prolog.c:771` : le mot 0 est l'adresse du nom), et les
+  copies qu'en fait `car.c` (`F83070Desc`, le buffer `u32` de `fn_1_82EDC`). Deux structures les
+  lisent avec le mot 0 déclaré comme un pointeur, 8 octets en LP64 : ce mot lit les mots 0 et 1
+  ensemble et chaque champ suivant se trouve 4 octets trop loin :
+  - `DispEntry` (`src/rel/main_rel/sel_static_disp_c.c:236`, `u8 *kind`, puis `f04`...) :
+    `fn_1_14F6F8` (`:4835`) lit `x`, `y` (`:4836-4837`) et `z` (`:4861`) dans la table, et écrit
+    `out` (`:4866`, un pointeur vers `lbl_1_data_4634C` dans les mots 0 et 1), qui est le buffer
+    `u32` que passe `car.c:7166` ;
+  - `StcoliDesc` (`src/rel/main_rel/coli_b.c:2358`, `char *name`, puis `wheelPos` à 0x54 et
+    `pointPos` à 0x84) : `car.c:7239` passe un `F83070Desc` copié, donc les positions des roues
+    et des points de chaque voiture seraient lues 4 octets plus loin.
+- Correction proposée : déclarer le mot 0 en `u32` dans les deux structures (une adresse de
+  fenêtre y tient) et garder la disposition vérifiée (`CHECK_OFFSET` de `f04` = 4, `wheelPos` =
+  0x54, taille 0xB4), en le déréférençant par `FZGX_MMU_ADDR`. Le nom de la machine personnalisée
+  (`:4866`) est un pointeur hôte qu'un `u32` ne peut pas contenir en LP64 : il lui faut une autre
+  représentation, par exemple une adresse de fenêtre que le port peut mapper, ou un pointeur gardé
+  hors de la disposition de 0xB4 octets.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; plus aucun
+  membre pointeur dans une structure posée sur les descripteurs.
 <!-- manual:end -->
 
 ## Entrées automatiques

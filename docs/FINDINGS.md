@@ -1,9 +1,10 @@
 > Version française : [FINDINGS.fr.md](FINDINGS.fr.md)
 
-# What blocks a native port — probe findings (decomp `200ed9bb9`, 2026-11-30)
+# What blocks a native port — probe findings (decomp `e0b5ac7bf`, 2026-11-30)
 
-Raw numbers: [probe_200ed9bb9.md](probe_200ed9bb9.md), with src/compat:
-[probe_compat_200ed9bb9.md](probe_compat_200ed9bb9.md) (previous runs: [probe_d23526cd5.md](probe_d23526cd5.md),
+Raw numbers: [probe_e0b5ac7bf.md](probe_e0b5ac7bf.md), with src/compat:
+[probe_compat_e0b5ac7bf.md](probe_compat_e0b5ac7bf.md) (previous runs: [probe_200ed9bb9.md](probe_200ed9bb9.md),
+[probe_d23526cd5.md](probe_d23526cd5.md),
 [probe_cfd21e501.md](probe_cfd21e501.md),
 [probe_4f39d395e.md](probe_4f39d395e.md),
 [probe_2282402c0.md](probe_2282402c0.md),
@@ -69,23 +70,24 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 8. **Seen only with `--compat`** (undeclared calls as errors): MWCC varargs builtins (request
    M-004) and game functions called without a prototype (request M-005), whose implicit `int`
    truncates returned pointers on LP64. Both are fixed for game code at `02a6d0302`; what
-   remains (136 calls in 33 files at `200ed9bb9`) is in the SDK code the port replaces.
+   remains (136 calls in 33 files at `e0b5ac7bf`) is in the SDK code the port replaces.
 9. **Found by reading, not by the probe**: `CARDGetResultCode` retyped `sptr` (M-001, fixed);
    local CARD prototypes (M-003, fixed); arena functions declared with `u32` (M-006), local thread
    prototypes (M-007), REL entry points read from the loaded image (M-008), the frame buffer
    passed as `u32` (M-009), the GX FIFO writes (M-010), FIFO writes through the hardware address
    `GX_FIFO_BASE` in 11 game files (M-011: `GX_FIFO_LITERAL_*`/`PLAIN_*`/`PTR_*` keep the retail
    stores under MWCC and go through `GX_WRITE_*` elsewhere) and data units that contradicted
-   retyped headers (M-012): all fixed at `4f39d395e` and still at `200ed9bb9`. The car data table
+   retyped headers (M-012): all fixed at `4f39d395e` and still at `e0b5ac7bf`. The car data table
    the game maps through the MMU at virtual 0x23800000 is read through `FZGX_MMU_ADDR`
-   (`include/mmu_addr.h`, `4939c80ae`), which the port implements; one site still reads the
-   window directly and the VM functions lack one prototype (M-013, open).
+   (`include/mmu_addr.h`, `4939c80ae`), which the port implements; the direct read and the VM
+   prototypes (M-013) are fixed in `e0b5ac7bf`. Still open: the car descriptors are read through
+   structures whose word 0 is a pointer, which moves every later field on LP64 (M-014).
 
 ## Consequence for the Switch port
 
-1. The decomp fixes M-013 (`DECOMP_REQUESTS.md`): the port cannot work around a read of an
-   unmapped virtual address, which crashes at run time.
-2. R1 (TU collapse) continues in the decomp for the 979 common sites.
+1. The decomp fixes M-014 (`DECOMP_REQUESTS.md`): the port cannot work around a structure laid
+   out differently on LP64, which reads every field after its pointer 4 bytes off.
+2. R1 (TU collapse) continues in the decomp for the 973 common sites.
 3. The port supplies `src/compat/` (done: intrinsics and the decomp's `fzgx_platform_*` hooks); the
    decomp supplies C for the asm blocks of game code.
 4. Platform layer: GX → deko3d, OS/DVD/CARD/PAD/AX → libnx. The memory card is written

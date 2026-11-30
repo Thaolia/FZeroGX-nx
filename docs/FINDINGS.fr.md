@@ -1,9 +1,10 @@
 > English version: [FINDINGS.md](FINDINGS.md)
 
-# Ce qui bloque un portage natif — résultats du probe (décomp `200ed9bb9`, 2026-11-30)
+# Ce qui bloque un portage natif — résultats du probe (décomp `e0b5ac7bf`, 2026-11-30)
 
-Chiffres bruts : [probe_200ed9bb9.md](probe_200ed9bb9.md), avec src/compat :
-[probe_compat_200ed9bb9.md](probe_compat_200ed9bb9.md) (runs précédents : [probe_d23526cd5.md](probe_d23526cd5.md),
+Chiffres bruts : [probe_e0b5ac7bf.md](probe_e0b5ac7bf.md), avec src/compat :
+[probe_compat_e0b5ac7bf.md](probe_compat_e0b5ac7bf.md) (runs précédents : [probe_200ed9bb9.md](probe_200ed9bb9.md),
+[probe_d23526cd5.md](probe_d23526cd5.md),
 [probe_cfd21e501.md](probe_cfd21e501.md),
 [probe_4f39d395e.md](probe_4f39d395e.md),
 [probe_2282402c0.md](probe_2282402c0.md),
@@ -74,7 +75,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 8. **Visibles seulement avec `--compat`** (appels non déclarés en erreur) : builtins varargs MWCC
    (demande M-004) et fonctions du jeu appelées sans prototype (demande M-005), dont l'`int`
    implicite tronque les pointeurs renvoyés en LP64. Les deux sont corrigées pour le code du jeu à
-   `02a6d0302` ; ce qui reste (136 appels dans 33 fichiers à `200ed9bb9`) est dans le code SDK que
+   `02a6d0302` ; ce qui reste (136 appels dans 33 fichiers à `e0b5ac7bf`) est dans le code SDK que
    le port remplace.
 9. **Trouvé à la lecture, pas par le probe** : `CARDGetResultCode` retypée en `sptr` (M-001,
    corrigée) ; prototypes CARD locaux (M-003, corrigée) ; fonctions d'arène déclarées en `u32`
@@ -83,16 +84,18 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
    FIFO via l'adresse matérielle `GX_FIFO_BASE` dans 11 fichiers du jeu (M-011 :
    `GX_FIFO_LITERAL_*`/`PLAIN_*`/`PTR_*` gardent les stores retail sous MWCC et passent par
    `GX_WRITE_*` ailleurs) et unités de données qui contredisaient des en-têtes retypés (M-012) :
-   toutes corrigées à `4f39d395e` et toujours à `200ed9bb9`. La table des voitures que le jeu
+   toutes corrigées à `4f39d395e` et toujours à `e0b5ac7bf`. La table des voitures que le jeu
    mappe par la MMU à l'adresse virtuelle 0x23800000 se lit par `FZGX_MMU_ADDR`
-   (`include/mmu_addr.h`, `4939c80ae`), que le port implémente ; un site lit encore la fenêtre
-   directement et les fonctions VM n'ont pas de prototype unique (M-013, ouverte).
+   (`include/mmu_addr.h`, `4939c80ae`), que le port implémente ; la lecture directe et les
+   prototypes VM (M-013) sont corrigés dans `e0b5ac7bf`. Encore ouverte : les descripteurs de
+   voiture sont lus par des structures dont le mot 0 est un pointeur, ce qui décale tous les
+   champs suivants en LP64 (M-014).
 
 ## Conséquence pour le port Switch
 
-1. La décomp corrige M-013 (`DECOMP_REQUESTS.fr.md`) : le port ne peut pas contourner la lecture
-   d'une adresse virtuelle non mappée, qui plante à l'exécution.
-2. R1 (TU collapse) continue dans la décomp pour les 979 sites communs.
+1. La décomp corrige M-014 (`DECOMP_REQUESTS.fr.md`) : le port ne peut pas contourner une
+   structure disposée autrement en LP64, qui lit chaque champ après son pointeur 4 octets trop loin.
+2. R1 (TU collapse) continue dans la décomp pour les 973 sites communs.
 3. Le port fournit `src/compat/` (fait : intrinsics et hooks `fzgx_platform_*` de la décomp) ; la
    décomp fournit du C pour les blocs asm du code de jeu.
 4. Couche plateforme : GX → deko3d, OS/DVD/CARD/PAD/AX → libnx. La carte mémoire est écrite

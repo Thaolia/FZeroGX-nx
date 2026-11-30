@@ -140,12 +140,14 @@ appelle `fzgx_platform_mmu_address` hors MWCC.
 - `fn_800074C4` enregistre une fenêtre (base virtuelle, buffer hôte, taille arrondie à des pages
   de 4 Kio, comme la version retail mappe des pages entières) ; mapper de nouveau la même base la
   remplace. Quatre fenêtres au plus.
-- `fzgx_platform_mmu_address` renvoie base + décalage dans une fenêtre, et panique pour une
-  adresse hors de toutes les fenêtres.
+- `fzgx_platform_mmu_address` renvoie base + décalage dans une fenêtre et toute autre adresse
+  inchangée : le nom d'un descripteur est une adresse de fenêtre pour une machine intégrée et un
+  pointeur ordinaire pour une machine personnalisée (`include/mmu_addr.h`).
 - L'initialisation VM (`fn_800071B8`, qui réserve la table de pages dans l'arène) et le changement
   de protection (`fn_800075AC`, qui renvoie 0) ne font rien : le port n'a pas de table de pages.
-- Un site lit encore la fenêtre directement, et les trois fonctions ont des prototypes locaux
-  contradictoires dans le jeu : demande M-013.
+- Les trois fonctions sont déclarées une seule fois par `include/mmu.h` de la décomp, que
+  `os_mmu.c` inclut (M-013, corrigée dans `e0b5ac7bf`). Les entrées de la table sont encore lues
+  par des structures qui déclarent le mot 0 comme un pointeur, faux en LP64 : demande M-014.
 
 ## DVD (`src/platform/dvd/`)
 

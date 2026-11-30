@@ -131,12 +131,14 @@ read it through the decomp's `FZGX_MMU_ADDR` (`include/mmu_addr.h`), which calls
 
 - `fn_800074C4` records a window (virtual base, host buffer, size rounded up to 4 KiB pages, as
   retail maps whole pages); mapping the same base again replaces it. Four windows at most.
-- `fzgx_platform_mmu_address` returns base + offset inside a window, and panics for an address
-  outside every window.
+- `fzgx_platform_mmu_address` returns base + offset inside a window and any other address
+  unchanged: a descriptor's name is a window address for a built-in machine and an ordinary
+  pointer for a custom one (`include/mmu_addr.h`).
 - The VM set-up (`fn_800071B8`, which reserves the page table from the arena) and the protection
   change (`fn_800075AC`, returning 0) are no-ops: the port has no page table.
-- One site still reads the window directly, and the three functions have contradictory local
-  prototypes in the game: request M-013.
+- The three functions are declared once by the decomp's `include/mmu.h`, which `os_mmu.c`
+  includes (M-013, fixed in `e0b5ac7bf`). The table's entries are still read through structures
+  that declare word 0 a pointer, wrong on LP64: request M-014.
 
 ## DVD (`src/platform/dvd/`)
 
