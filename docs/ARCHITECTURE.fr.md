@@ -386,10 +386,11 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   `GXSetTexCopyDst` et `GXCopyTex` du SDK). Le
   jeu copie en I4 (shadow map, effets), RGB565, RGB5A3, Z8 et des formats tirés de ses données.
   Choix du modèle à vérifier sur des captures console : les coefficients YUV, et RG8 / GB8 relus
-  comme IA8 avec la première composante en intensité. Pas encore : l'image garde un sampler fixe
-  (clamp, linéaire) quels que soient le wrap et le filtre de la map qui la lit. Chaque nouveau mot
-  de contrôle de copie est logué une fois avec son rectangle, sa destination et son format de
-  pixel.
+  comme IA8 avec la première composante en intensité. Une map qui lit une copie utilise son propre
+  wrap et son propre filtre : les 64 clés de sampler ont leurs descripteurs de sampler
+  (MAX_TEX + clé), et le handle de texture associe l'image de la copie au sampler de la map qui la
+  lit. Chaque nouveau mot de contrôle de copie est logué une fois avec son rectangle, sa
+  destination et son format de pixel.
 - Copies de profondeur : pour un format Z, le SDK passe le format de pixel du PE à Z24 (3), et la
   passe lit alors la profondeur de l'EFB (descripteur 254, l'image Z24S8 non compressée, moyennée
   en 2x2 pour une copie en demi-taille) au lieu de sa couleur. Z4 et Z8 gardent l'octet haut de
@@ -428,7 +429,7 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   tout le chemin (couleurs de sommets, une texture RGB565 multipliée par la couleur, une couleur
   konstante, un blend à 50 %, élimination des faces arrière, des copies vers texture du triangle
   coloré en RGBA8 et en I8 redessinées en vignettes (celle en I8 grise, son fond à 46 comme
-  prévu), une copie de profondeur Z8 redessinée (128 là où un quad a écrit la moitié de la plage
+  prévu, lue deux fois côte à côte par un sampler en répétition), une copie de profondeur Z8 redessinée (128 là où un quad a écrit la moitié de la plage
   de profondeur, 255 pour la profondeur effacée), un quad dans le brouillard, un line strip, des points, un carré
   sous une projection perspective, le damier décalé par bandes par un étage indirect, un quad dont
   la profondeur vient d'une texture z devant un autre, le damier décalé d'une case par une texgen

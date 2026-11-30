@@ -31,6 +31,7 @@
 #define MAX_TEX 256              /* descriptors: 0 a white texel, 1-253 cached textures, 254-255 the EFB */
 #define EFB_DESC (MAX_TEX - 1)   /* the EFB colour, read by the texture copy pass */
 #define DEPTH_DESC (MAX_TEX - 2) /* the EFB depth, read by depth copies */
+#define SAMPLER_KEYS 64          /* sampler descriptors MAX_TEX + key: one per sampler_key, for copies */
 #define COPY_UBO_SIZE 256u       /* one texture copy's uniforms (DK_UNIFORM_BUF_ALIGNMENT) */
 #define XF_UBO_SIZE 3328u        /* sizeof(fzgx_xf_uniforms) rounded to DK_UNIFORM_BUF_ALIGNMENT */
 #define TEV_UBO_SIZE 512u
@@ -215,7 +216,8 @@ static int gpu_init(void)
     /* data: per slot vertices, uniforms and staging; then descriptors and the readback buffer */
     uint32_t per_slot = VTX_SIZE + UBO_SIZE + STAGE_SIZE;
     g.desc_off = SLOTS * per_slot;
-    uint32_t desc_size = align_up(MAX_TEX * (sizeof(DkImageDescriptor) + sizeof(DkSamplerDescriptor)), 0x1000);
+    uint32_t desc_size = align_up(MAX_TEX * sizeof(DkImageDescriptor) +
+                                      (MAX_TEX + SAMPLER_KEYS) * sizeof(DkSamplerDescriptor), 0x1000);
     g.readback_off = g.desc_off + desc_size;
     uint32_t data_size = align_up(g.readback_off + SCREEN_W * SCREEN_H * 4, DK_MEMBLOCK_ALIGNMENT);
     dkMemBlockMakerDefaults(&mm, g.device, data_size);
@@ -321,29 +323,32 @@ static void reset_textures(void)
     g.tex_pool_used = 0;
 }
 
-/* Descriptor id of a recorded texture map, decoding and uploading it on first use; 0 (white)
- * when its memory cannot be resolved or decoded. */
-static unsigned texture_id(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *t)
+/* Texture handle of a recorded texture map, decoding and uploading it on first use; descriptor 0
+ * (white) when its memory cannot be resolved or decoded. A decoded texture has its own sampler
+ * at its descriptor id; an EFB copy's image is shared by every map that reads it, each through
+ * the sampler of its own wrap and filter (descriptors MAX_TEX + key). */
+static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *t)
 {
     uint8_t key = sampler_key(t);
     /* memory the game copied the EFB into: the copy's image, whatever format the map reads */
     for (unsigned i = 1; i < g.ntex; i++)
-        if (g.tex[i].efb_copy && g.tex[i].address == t->address) return i;
+        if (g.tex[i].efb_copy && g.tex[i].address == t->address) return dkMakeTextureHandle(i, MAX_TEX + key);
     for (unsigned i = 1; i < g.ntex; i++) {
         tex_entry *e = &g.tex[i];
         if (!e->efb_copy && e->address == t->address && e->width == t->width && e->height == t->height && e->format == t->format &&
             e->tlut_address == t->tlut_address && e->tlut_format == t->tlut_format && e->sampler_key == key)
-            return i;
+            return dkMakeTextureHandle(i, i);
     }
-    if (!g.cfg.resolve) return 0;
+    const DkResHandle white = dkMakeTextureHandle(0, 0);
+    if (!g.cfg.resolve) return white;
     size_t size = fzgx_tex_size(t->format, t->width, t->height);
     const uint8_t *src = size ? g.cfg.resolve(g.cfg.user, t->address, (uint32_t)size) : NULL;
     const uint8_t *tlut = NULL;
     if (t->format == FZGX_TF_C4 || t->format == FZGX_TF_C8 || t->format == FZGX_TF_C14X2)
         tlut = g.cfg.resolve(g.cfg.user, t->tlut_address, (uint32_t)t->tlut_entries * 2u);
-    if (!src) return 0;
+    if (!src) return white;
     uint8_t *rgba = malloc((size_t)t->width * t->height * 4);
-    if (!rgba) return 0;
+    if (!rgba) return white;
     unsigned id = 0;
     if (fzgx_tex_decode(rgba, src, t->format, t->width, t->height, tlut, t->tlut_format) == 0) {
         if (g.ntex == DEPTH_DESC) reset_textures();
@@ -364,7 +369,7 @@ static unsigned texture_id(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *t)
         }
     }
     free(rgba);
-    return id;
+    return dkMakeTextureHandle(id, id);
 }
 
 /* Image an EFB texture copy of w x h texels (after the copy's halving) at dest goes into: kept
@@ -384,7 +389,7 @@ static unsigned copy_target(uint32_t dest, unsigned w, unsigned h)
     dkImageInitialize(&g.tex_img[id], &l, g.image_mem, g.tex_pool_off + off);
     g.tex_pool_used = off + size;
     DkSampler smp;
-    make_sampler(&smp, 1u << 4 | 1u << 5); /* clamp, linear */
+    make_sampler(&smp, 0); /* not used: maps read a copy through the sampler of their own key */
     write_descriptor(id, &g.tex_img[id], &smp);
     tex_entry *e = &g.tex[id];
     memset(e, 0, sizeof *e);
@@ -498,7 +503,7 @@ static void bind_fixed(DkCmdBuf cmd, unsigned debug)
     dkCmdBufBindVtxBufferState(cmd, &vb, 1);
     DkGpuAddr desc = dkMemBlockGetGpuAddr(g.data_mem) + g.desc_off;
     dkCmdBufBindImageDescriptorSet(cmd, desc, MAX_TEX);
-    dkCmdBufBindSamplerDescriptorSet(cmd, desc + MAX_TEX * sizeof(DkImageDescriptor), MAX_TEX);
+    dkCmdBufBindSamplerDescriptorSet(cmd, desc + MAX_TEX * sizeof(DkImageDescriptor), MAX_TEX + SAMPLER_KEYS);
 }
 
 static void bind_efb(DkCmdBuf cmd)
@@ -659,11 +664,11 @@ static void render(const fzgx_frame *f, unsigned frame_no)
         if (f->c[c].type == FZGX_FR_COPY && !k->display)
             copy_target(k->dest, copy_size(k->w, k->control), copy_size(k->h, k->control));
     }
-    unsigned *tex_ids = calloc(states ? states : 1, 8 * sizeof(unsigned));
-    if (!tex_ids) return;
+    DkResHandle *tex_handles = calloc(states ? states : 1, 8 * sizeof(DkResHandle));
+    if (!tex_handles) return;
     for (size_t i = 0; i < states; i++) {
         for (unsigned m = 0; m < 8; m++)
-            if (f->s[i].tex_used & (1u << m)) tex_ids[i * 8 + m] = texture_id(cmd, s, &f->s[i].tex[m]);
+            if (f->s[i].tex_used & (1u << m)) tex_handles[i * 8 + m] = texture_handle(cmd, s, &f->s[i].tex[m]);
     }
     dkCmdBufBarrier(cmd, DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors);
 
@@ -701,8 +706,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 if (debug & FZGX_DK_DEBUG_UBO) dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 1, u, XF_UBO_SIZE);
                 DkResHandle th[8];
                 for (unsigned m = 0; m < 8; m++) {
-                    unsigned id = tex_ids[bound * 8 + m];
-                    th[m] = dkMakeTextureHandle(id, id);
+                    th[m] = tex_handles[bound * 8 + m];
                 }
                 dkCmdBufBindTextures(cmd, DkStage_Fragment, 0, th, 8);
             }
@@ -736,7 +740,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
             }
         }
     }
-    free(tex_ids);
+    free(tex_handles);
     dkQueueSubmitCommands(g.queue, dkCmdBufFinishList(cmd));
     dkQueueSignalFence(g.queue, &s->fence, false);
     s->pending = true;
@@ -789,6 +793,13 @@ int fzgx_dk_start(const fzgx_dk_config *cfg)
     make_sampler(&nearest, 0);
     write_descriptor(EFB_DESC, &g.efb, &nearest);
     write_descriptor(DEPTH_DESC, &g.depth, &nearest);
+    /* descriptors MAX_TEX + key: the samplers maps read EFB copies through */
+    uint8_t *samplers = (uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + g.desc_off + MAX_TEX * sizeof(DkImageDescriptor);
+    for (unsigned key = 0; key < SAMPLER_KEYS; key++) {
+        DkSampler smp;
+        make_sampler(&smp, (uint8_t)key);
+        dkSamplerDescriptorInitialize((DkSamplerDescriptor *)(samplers + (MAX_TEX + key) * sizeof(DkSamplerDescriptor)), &smp);
+    }
     /* core 1: the game's threads run on core 0 */
     if (R_FAILED(threadCreate(&g.thread, thread_main, NULL, NULL, 0x40000, 0x2C, 1)) ||
         R_FAILED(threadStart(&g.thread))) {

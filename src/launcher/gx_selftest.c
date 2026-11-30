@@ -14,7 +14,8 @@
  *     at 50 %;
  *   - top strip: the top-left triangle copied to a texture at half size (EFB texture copy, RGBA8)
  *     and drawn back small at x 310-350, y 4-34, and copied again as I8 (intensity: Y of BT.601,
- *     a grey picture, the background 46) drawn at x 260-300;
+ *     a grey picture, the background 46) drawn at x 260-300 through a repeating, nearest sampler
+ *     with S from 0 to 2: two grey triangles side by side (a copy is read with its map's sampler);
  *   - across the middle (y 240-260): a yellow line strip 3 pixels wide; at the centre a small
  *     green square drawn with a perspective projection;
  *   - bottom middle (x 190-330, y 330-440, under the culled triangle): a white quad with linear
@@ -266,8 +267,8 @@ static void setup(void)
     bp(0x89, 119u | 89u << 10 | 6u << 20);
     bp(0x95, COPY_ADDR >> 5);
 
-    /* texture map 4: the I8 copy of the top-left triangle, 120x90, clamp, linear */
-    bp(0xA0, 1u << 4 | 4u << 5);
+    /* texture map 4: the I8 copy of the top-left triangle, 120x90, S repeat, T clamp, nearest */
+    bp(0xA0, 1u);
     bp(0xA8, 119u | 89u << 10 | 1u << 20);
     bp(0xB4, COPY_I8_ADDR >> 5);
 
@@ -389,8 +390,8 @@ static void scene(int dump)
     tev_map(ZERO, TEXC, RASC, ZERO, AZERO, AZERO, AZERO, ARAS, 1, 4);
     begin(0x80, 4);
     vtx(260, 4, 0xFFFFFFFFu, 0, 0);
-    vtx(300, 4, 0xFFFFFFFFu, 1, 0);
-    vtx(300, 34, 0xFFFFFFFFu, 1, 1);
+    vtx(300, 4, 0xFFFFFFFFu, 2, 0);
+    vtx(300, 34, 0xFFFFFFFFu, 2, 1);
     vtx(260, 34, 0xFFFFFFFFu, 0, 1);
 
     /* the copied triangle, drawn back small */

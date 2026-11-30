@@ -352,8 +352,9 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   `GXSetTexCopyDst` and `GXCopyTex`). The game copies
   in I4 (shadow map, effects), RGB565, RGB5A3, Z8 and formats from its data. Model choices to
   check against console captures: the YUV coefficients, and RG8 / GB8 read back as IA8 with the
-  first component as intensity. Not yet: the image keeps a fixed sampler (clamp, linear)
-  whatever the reading map's wrap and filter. Each new copy control word is logged once with its
+  first component as intensity. A map reading a copy uses its own wrap and filter: the 64 sampler
+  keys have their own sampler descriptors (MAX_TEX + key), and the texture handle pairs the
+  copy's image with the reading map's sampler. Each new copy control word is logged once with its
   rectangle, destination and pixel format.
 - Depth copies: for a Z format the SDK sets the PE pixel format to Z24 (3), and the pass then reads
   the EFB's depth (descriptor 254, the uncompressed Z24S8 image, averaged 2x2 for a half-size
@@ -386,7 +387,8 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
 - Self-test: with `gx_selftest` on the SD card, the launcher draws a synthetic scene through the
   whole path (vertex colours, an RGB565 texture times vertex colour, a konstant colour, 50 % blending,
   back-face culling, texture copies of the coloured triangle in RGBA8 and I8 drawn back as
-  thumbnails (the I8 one grey, its background at the predicted 46), a Z8 depth copy drawn back
+  thumbnails (the I8 one grey, its background at the predicted 46, read twice side by side
+  through a repeating sampler), a Z8 depth copy drawn back
   (128 where a quad wrote half the depth range, 255 for the cleared depth), a fogged
   quad, a line strip, points, a square under a perspective projection, the checkerboard shifted
   by an indirect stage in bands, a quad whose depth comes from a z texture in front of another,
