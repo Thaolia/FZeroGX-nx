@@ -45,22 +45,27 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 5. **Assembleur inline : 306 erreurs dans 26 fichiers** ; 152 blocs asm dans 27 fichiers sources,
    plus les unités asm que le probe ne compile pas. Chacun demande une version C, ou un
    remplacement dans la couche plateforme pour le code SDK.
-6. **Constructions plateforme dans `src/`** : 795 appels d'intrinsics MWCC dans 124 fichiers,
+6. **Constructions plateforme dans `src/`** : 795 appels d'intrinsics MWCC dans 124 fichiers (tous
+   couverts par `src/compat/mwcc_intrinsics.h` : avec lui, `probe_build.py --compat` ne signale
+   plus aucune intrinsic non déclarée ; [probe_compat_29f94a5a2.md](probe_compat_29f94a5a2.md)),
    384 usages paired-single dans 6 fichiers, 43 littéraux de registres matériels dans 16 fichiers.
    `__declspec(section)` (14 183) et `#pragma` (24 350) règlent le placement et l'optimiseur :
    ignorés par clang.
 7. **Les unités de données sont propres** (3 428/3 429 ; la dernière inclut un `.inc` d'asset extrait).
-8. **Trouvé à la lecture, pas par le probe** : `CARDGetResultCode` avait été retypée en `sptr`
+8. **Visibles seulement avec `--compat`** (appels non déclarés en erreur) : builtins varargs MWCC
+   dans 10 fichiers (demande M-004) et fonctions appelées sans prototype dans 12 fichiers de jeu,
+   dont l'`int` implicite tronque les pointeurs renvoyés en LP64 (demande M-005).
+9. **Trouvé à la lecture, pas par le probe** : `CARDGetResultCode` avait été retypée en `sptr`
    (demande M-001, corrigée dans `29f94a5a2`) ; les prototypes CARD locaux du jeu sont faux en LP64
    (demande M-003, ouverte) : un callback passé en `int` 0 serait appelé à une adresse aléatoire.
 
 ## Conséquence pour le port Switch
 
-1. La décomp corrige les 22 erreurs propres à AArch64, M-003 et les casts de pointeurs de
+1. La décomp corrige les 22 erreurs propres à AArch64, M-003 à M-005 et les casts de pointeurs de
    `DECOMP_REQUESTS.fr.md`. Ce sont ceux que le port ne peut pas contourner : une adresse tronquée
    plante à l'exécution.
 2. R1 (TU collapse) continue dans la décomp pour les 1 003 sites communs.
-3. Le port fournit `src/compat/` : intrinsics MWCC portables (`__fabs` → `fabsf`,
-   `__cntlzw` → `__builtin_clz`, `__lwbrx` → byte swap…) et du C pour les blocs asm du code de jeu.
+3. Le port fournit `src/compat/` (fait : intrinsics et hooks `fzgx_platform_*` de la décomp) ; la
+   décomp fournit du C pour les blocs asm du code de jeu.
 4. Couche plateforme : GX → deko3d, OS/DVD/CARD/PAD/AX → libnx. La carte mémoire est écrite
    (`src/platform/card/`, voir [ARCHITECTURE.fr.md](ARCHITECTURE.fr.md)).

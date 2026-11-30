@@ -106,7 +106,8 @@ def classify(msg: str) -> str:
     return "other"
 
 
-def compile_one(clang: str, triple: str, decomp: Path, out_include: Path, rel: str) -> list[dict]:
+def compile_one(clang: str, triple: str, decomp: Path, out_include: Path, rel: str,
+                extra: tuple[str, ...] = ()) -> list[dict]:
     src = decomp / "src" / rel
     cmd = [
         clang, f"--target={triple}", "-fsyntax-only", "-std=gnu11", "-ffreestanding", "-nostdinc",
@@ -116,6 +117,7 @@ def compile_one(clang: str, triple: str, decomp: Path, out_include: Path, rel: s
         "-Wunknown-pragmas",
         "-I", str(decomp / "include"), "-I", str(out_include),
         f"-DBUILD_VERSION={VERSIONS.index('GFZE01')}", "-DVERSION_GFZE01", "-DNDEBUG=1",
+        *extra,
         str(src),
     ]
     proc = subprocess.run(cmd, cwd=decomp, capture_output=True, text=True, errors="replace")
@@ -157,13 +159,20 @@ def probe(args: argparse.Namespace) -> int:
                           capture_output=True, text=True).stdout.strip()
 
     scans = {s["source"]: scan_source(decomp / "src" / s["source"]) for s in sources}
-    report = {"decomp": str(decomp), "head": head, "targets": {}, "sources": sources, "scans": scans}
+    report = {"decomp": str(decomp), "head": head, "targets": {}, "sources": sources, "scans": scans,
+              "compat": bool(args.compat)}
+    extra: tuple[str, ...] = ()
+    if args.compat:
+        # The port's build: intrinsics from src/compat, and a call to an undeclared function is
+        # an error again (-Wno-everything turned it into a silent implicit int).
+        compat_h = Path(__file__).resolve().parent / "compat/mwcc_intrinsics.h"
+        extra = ("-include", str(compat_h), "-Werror=implicit-function-declaration")
 
     for target in args.targets:
         triple = TARGETS[target]
         results: dict[str, list[dict]] = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            futures = {pool.submit(compile_one, args.clang, triple, decomp, out_include, s["source"]): s
+            futures = {pool.submit(compile_one, args.clang, triple, decomp, out_include, s["source"], extra): s
                        for s in sources}
             for n, fut in enumerate(concurrent.futures.as_completed(futures), 1):
                 results[futures[fut]["source"]] = fut.result()
@@ -182,7 +191,8 @@ def probe(args: argparse.Namespace) -> int:
 
 def summarize(report: dict) -> str:
     sources = {s["source"]: s for s in report["sources"]}
-    lines = [f"# Port probe — fzero-gx-decomp `{report['head']}`", ""]
+    title = "Port probe with src/compat" if report.get("compat") else "Port probe"
+    lines = [f"# {title} — fzero-gx-decomp `{report['head']}`", ""]
     lines.append(f"{len(sources)} C files (asm units excluded). Counts are clang diagnostics; "
                  "a file with a fatal error stops early, so later errors in it are hidden.")
     lines.append("")
@@ -504,7 +514,9 @@ def main() -> int:
     default_decomp = Path(os.environ.get("FZGX_DECOMP", here / "third_party/fzero-gx-decomp"))
     ap.add_argument("--decomp", type=Path, default=default_decomp,
                     help="fzero-gx-decomp checkout, read only (default: $FZGX_DECOMP or third_party/fzero-gx-decomp)")
-    ap.add_argument("--out", type=Path, default=here / "build/probe")
+    ap.add_argument("--out", type=Path, default=None, help="default: build/probe, build/probe_compat with --compat")
+    ap.add_argument("--compat", action="store_true",
+                    help="force-include src/compat/mwcc_intrinsics.h and fail on undeclared functions")
     ap.add_argument("--targets", nargs="+", choices=sorted(TARGETS), default=["ppc32", "a64"])
     ap.add_argument("--module", action="append", help="restrict to a module (repeatable)")
     ap.add_argument("--limit", type=int, default=0, help="check only the first N files")
@@ -513,6 +525,8 @@ def main() -> int:
     ap.add_argument("--requests", action="store_true",
                     help="regenerate docs/DECOMP_REQUESTS{,.fr}.md from the last probe.json, without probing")
     args = ap.parse_args()
+    if args.out is None:
+        args.out = here / ("build/probe_compat" if args.compat else "build/probe")
     if args.requests:
         return write_requests(args.out.resolve(), here / "docs")
     return probe(args)

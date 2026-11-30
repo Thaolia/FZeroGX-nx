@@ -13,6 +13,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 |---|---|
 | `third_party/fzero-gx-decomp/` | sous-module de la décomp, commit épinglé, **lecture seule** |
 | `src/launcher/` | point d'entrée NRO : menu, réglages, scan des disques, écran texte deko3d, log, handler d'abort |
+| `src/compat/` | ce dont le code du jeu a besoin hors CodeWarrior : intrinsics MWCC, hooks `fzgx_platform_*` de la décomp |
 | `src/platform/card/` | carte mémoire : image `.raw` compatible Dolphin (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | outil PC : image disque → arborescence, conversion little-endian |
 | `src/tools/check_third_party.sh` | échoue si le sous-module est modifié ou pas au commit épinglé |
@@ -20,8 +21,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : `src/compat/` (intrinsics MWCC, C pour les blocs asm),
-`src/platform/{os,dvd,vi,gx,pad,ax}` (étape 4).
+Prévu, dans cet ordre : `src/platform/{os,dvd,vi,gx,pad,ax}` (étape 4).
 
 ## La décomp est en lecture seule
 
@@ -35,6 +35,25 @@ anglais) et corrigé dans le dépôt de la décomp, où le build matching doit t
 AArch64 absentes du run PPC32, et warnings de cast pointeur/entier), et `fixed` (entrées sorties
 de la liste automatique, avec la HEAD de la décomp où elles ont disparu). La régénération est
 déterministe : deux runs donnent les mêmes octets.
+
+## Couche de compatibilité (`src/compat/`)
+
+- `mwcc_intrinsics.h` est inclus de force (`-include`) dans chaque unité de traduction de la
+  décomp. Il définit, hors `__MWERKS__`, les intrinsics CodeWarrior qu'appelle la décomp, avec les
+  prototypes exacts de ses déclarations locales (`extern f64 __fabs(f64);` reste valide après
+  lui) : `__fabs`, `__fabsf`, `__abs`, `__fmadds` (fusionné), `__frsqrte`, `__cntlzw`,
+  `__rlwinm`, `__rlwnm`, `__rlwimi` (numérotation de bits PowerPC, masques qui bouclent),
+  `__lwbrx`/`__lhbrx`/`__stwbrx` (accès little-endian à base + offset), `__dcbz` (met à zéro tout
+  le bloc de 32 octets : le code s'en sert pour effacer la mémoire), `__dcbt` (prefetch), `__sync`
+  (barrière complète). Uniquement des builtins du compilateur, aucun header libc.
+- `fzgx_platform.c` fournit les hooks que déclarent les headers portables de la décomp : GQR0-7
+  par thread (`include/gqr.h`), et la time base à 40,5 MHz (`include/ppc_ops.h`), tirée du
+  compteur système à 19,2 MHz (× 135 / 64, exact) sur Switch et de `CLOCK_MONOTONIC` sur un host.
+- `python3 src/probe_build.py --compat` mesure la décomp comme le port la compile : header inclus
+  de force, et l'appel d'une fonction non déclarée redevient une erreur (le `-Wno-everything` du
+  probe simple les cache, et un `int` implicite tronque un pointeur renvoyé en LP64). Les blocs
+  asm ne sont pas couverts ici : ceux du SDK disparaissent avec la couche plateforme, ceux du jeu
+  demandent du C dans la décomp.
 
 ## Flux de données à l'exécution
 

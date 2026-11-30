@@ -1,0 +1,16 @@
+/* Functions the decomp's portable headers expect from the port (see the decomp's
+ * include/gqr.h and include/ppc_ops.h). The types match the decomp's u32/s64 exactly. */
+#ifndef FZGX_PLATFORM_H
+#define FZGX_PLATFORM_H
+
+/* GQR0..GQR7, the paired-single quantization registers: per thread, as the Gekko saved them
+ * in each thread's context. All read 0 until set. */
+unsigned int fzgx_platform_get_gqr(int n);
+void fzgx_platform_set_gqr(int n, unsigned int v);
+
+/* The Gekko time base: a monotonic count at OS_TIMER_CLOCK, 40.5 MHz (bus clock / 4). */
+long long fzgx_platform_get_time_base(void);
+
+#define FZGX_TIME_BASE_HZ 40500000ll
+
+#endif

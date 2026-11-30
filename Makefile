@@ -1,7 +1,7 @@
 # FZeroGX-nx top-level build.
 #   make test     host tests (gcc, sanitizers)
 #   make check    verify the vendored decomp is untouched
-#   make probe    re-run the LP64 probe and refresh docs/DECOMP_REQUESTS*.md
+#   make probe    re-run the LP64 probe (plain and with src/compat) and refresh docs/DECOMP_REQUESTS*.md
 #   make nro      Switch build: $(BUILD_DIR)/nx/fzerogx.nro (DEBUG=1 links the validating deko3dd)
 # Build trees go to BUILD_DIR, on ext4 by default: building on /mnt/c (9p) is several times slower.
 
@@ -11,6 +11,7 @@ export FZGX_DECOMP
 
 HOST_CC     ?= gcc
 HOST_CFLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
+HOST_GNU_CFLAGS := $(subst -std=c99,-std=gnu11,$(HOST_CFLAGS))
 
 .PHONY: all test check probe nro clean
 
@@ -30,12 +31,21 @@ $(BUILD_DIR)/tests/test_launcher: src/launcher/config.c src/launcher/discscan.c 
 		tests/test_launcher.c -o $@
 
 $(BUILD_DIR)/tests/test_card_api: src/platform/card/gcmc.c src/platform/card/card_api.c \
+             src/compat/fzgx_platform.c \
                                   src/platform/card/gcmc.h src/platform/card/card_port.h tests/test_card_api.c
 	@mkdir -p $(@D)
-	$(HOST_CC) $(HOST_CFLAGS:-std=c99=-std=gnu11) -Isrc/platform/card -I$(FZGX_DECOMP)/include \
+	$(HOST_CC) $(HOST_GNU_CFLAGS) -Isrc/platform/card -I$(FZGX_DECOMP)/include \
 		src/platform/card/gcmc.c src/platform/card/card_api.c tests/test_card_api.c -o $@
 
-test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api
+$(BUILD_DIR)/tests/test_compat: src/compat/mwcc_intrinsics.h src/compat/fzgx_platform.h \
+                                src/compat/fzgx_platform.c tests/test_compat.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_GNU_CFLAGS) -Isrc/compat src/compat/fzgx_platform.c tests/test_compat.c \
+		-lm -lpthread -o $@
+
+test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
+      $(BUILD_DIR)/tests/test_compat
+	$(BUILD_DIR)/tests/test_compat
 	$(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests
 	$(BUILD_DIR)/tests/test_card_api $(BUILD_DIR)/tests
 	rm -rf $(BUILD_DIR)/tests/scan
@@ -44,6 +54,7 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
 
 probe: check
 	python3 src/probe_build.py --decomp $(FZGX_DECOMP)
+	python3 src/probe_build.py --decomp $(FZGX_DECOMP) --compat --targets a64
 	python3 src/probe_build.py --requests
 
 # --- Switch (devkitA64 + libnx) -----------------------------------------------------------
@@ -55,7 +66,7 @@ NX_ARCH   := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 # -fsigned-char: GameCube code assumes a signed plain char, AArch64's is unsigned.
 NX_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsigned-char -ffunction-sections $(NX_ARCH) \
              -D__SWITCH__ -I$(DEVKITPRO)/libnx/include -I$(DEVKITPRO)/portlibs/switch/include \
-             -Isrc/launcher -Isrc/platform/card -I$(FZGX_DECOMP)/include
+             -Isrc/launcher -Isrc/platform/card -Isrc/compat -I$(FZGX_DECOMP)/include
 NX_LDFLAGS := -specs=$(DEVKITPRO)/libnx/switch.specs -g $(NX_ARCH) -Wl,-Map,$(NX_DIR)/fzerogx.map \
               -L$(DEVKITPRO)/libnx/lib -L$(DEVKITPRO)/portlibs/switch/lib
 ifeq ($(DEBUG),1)

@@ -13,6 +13,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 |---|---|
 | `third_party/fzero-gx-decomp/` | decomp submodule, pinned commit, **read only** |
 | `src/launcher/` | NRO entry point: menu, settings, disc scan, deko3d text screen, log, abort handler |
+| `src/compat/` | what game code needs from any non-CodeWarrior build: MWCC intrinsics, the decomp's `fzgx_platform_*` hooks |
 | `src/platform/card/` | memory card: Dolphin-compatible `.raw` image (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | PC tool: disc image → file tree, little-endian conversion |
 | `src/tools/check_third_party.sh` | fails if the submodule is modified or not at the pinned commit |
@@ -20,8 +21,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: `src/compat/` (MWCC intrinsics, C for asm blocks),
-`src/platform/{os,dvd,vi,gx,pad,ax}` (step 4).
+Planned, in this order: `src/platform/{os,dvd,vi,gx,pad,ax}` (step 4).
 
 ## The decomp is read only
 
@@ -35,6 +35,24 @@ the decomp repository, where the matching build must still print `16 files OK`.
 the PPC32 run does not have, and pointer/integer cast warnings), and `fixed` (entries that left
 the automatic list, with the decomp HEAD at which they disappeared). Regeneration is
 deterministic: running it twice gives the same bytes.
+
+## Compatibility layer (`src/compat/`)
+
+- `mwcc_intrinsics.h` is force-included (`-include`) into every decomp translation unit. It
+  defines, outside `__MWERKS__`, the CodeWarrior intrinsics the decomp calls, with the exact
+  prototypes of the decomp's local declarations (`extern f64 __fabs(f64);` stays valid after it):
+  `__fabs`, `__fabsf`, `__abs`, `__fmadds` (fused), `__frsqrte`, `__cntlzw`, `__rlwinm`, `__rlwnm`,
+  `__rlwimi` (PowerPC bit numbering, wrapping masks), `__lwbrx`/`__lhbrx`/`__stwbrx` (little-endian
+  access at base + offset), `__dcbz` (zeroes the whole 32-byte block: code uses it to clear
+  memory), `__dcbt` (prefetch), `__sync` (full fence). Compiler builtins only, no libc header.
+- `fzgx_platform.c` supplies the hooks the decomp's portable headers declare: GQR0-7 per thread
+  (`include/gqr.h`), and the 40.5 MHz time base (`include/ppc_ops.h`), from the 19.2 MHz system
+  counter (× 135 / 64, exact) on the Switch and from `CLOCK_MONOTONIC` on a host.
+- `python3 src/probe_build.py --compat` measures the decomp the way the port compiles it:
+  header force-included, and a call to an undeclared function is an error again (the plain probe's
+  `-Wno-everything` hides them, and an implicit `int` truncates a returned pointer on LP64).
+  The asm blocks are not covered here: the SDK ones go away with the platform layer, the game
+  ones need C in the decomp.
 
 ## Run-time data flow
 

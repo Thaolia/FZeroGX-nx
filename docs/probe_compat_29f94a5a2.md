@@ -1,0 +1,75 @@
+# Port probe with src/compat — fzero-gx-decomp `29f94a5a2`
+
+3899 C files (asm units excluded). Counts are clang diagnostics; a file with a fatal error stops early, so later errors in it are hidden.
+
+## a64 (`aarch64-none-elf`)
+
+Files without errors: **3752/3899**
+
+| Kind | clean / files |
+|---|---|
+| collapsed | 198 / 279 |
+| data | 3428 / 3429 |
+| tu_split | 75 / 117 |
+| tu_whole | 33 / 41 |
+| unit | 18 / 33 |
+
+| Error category | diagnostics | distinct sites | files affected |
+|---|---|---|---|
+| other | 649 | 632 | 118 |
+| inline_asm | 306 | 306 | 26 |
+| implicit_function | 175 | 175 | 45 |
+| conflicting_decl | 99 | 99 | 25 |
+| mwcc_intrinsic | 77 | 77 | 23 |
+| type_mismatch | 2 | 2 | 2 |
+| missing_header | 1 | 1 | 1 |
+
+| Warning category | diagnostics |
+|---|---|
+| pragma | 24339 |
+| ptr_int_cast | 985 |
+
+| Module | files | clean | errors |
+|---|---|---|---|
+| main | 960 | 866 | 1001 |
+| main_rel | 2589 | 2560 | 164 |
+| movie_module | 145 | 133 | 85 |
+| customize | 77 | 72 | 22 |
+| option | 2 | 1 | 16 |
+| pilotpoint | 1 | 0 | 11 |
+| profile | 26 | 25 | 6 |
+| sel | 17 | 15 | 2 |
+| interview | 13 | 12 | 1 |
+| title | 62 | 61 | 1 |
+| car_colchg | 1 | 1 | 0 |
+| movie | 1 | 1 | 0 |
+| replay | 1 | 1 | 0 |
+| sample | 1 | 1 | 0 |
+| story | 2 | 2 | 0 |
+| winning | 1 | 1 | 0 |
+
+Most frequent uncategorised errors:
+
+- 155 × `use of undeclared identifier '…'`
+- 108 × `expected identifier or '…'`
+- 91 × `expected '…' after top level declarator`
+- 69 × `assignment to cast is illegal, lvalue casts are not supported`
+- 36 × `expected '…', '…', '…', or '…'`
+- 35 × `static declaration of '…' follows non-static declaration`
+- 33 × `member reference base type '…' (aka '…') is not a structure or union`
+- 23 × `use of undeclared identifier '…'; did you mean '…'?`
+- 22 × `initializer element is not a compile-time constant`
+- 17 × `expected expression`
+- 17 × `typedef redefinition with different types ('…' vs '…')`
+- 15 × `use of unknown builtin '…'`
+
+## Source constructs a platform layer must replace
+
+| Construct | occurrences | files |
+|---|---|---|
+| asm_block | 152 | 27 |
+| hw_literal | 43 | 16 |
+| paired_single | 384 | 6 |
+| mwcc_intrinsic | 795 | 124 |
+| declspec_section | 14183 | 3495 |
+| pragma | 24350 | 3002 |

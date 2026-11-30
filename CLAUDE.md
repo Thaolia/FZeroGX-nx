@@ -23,7 +23,11 @@ Remote: `git@github.com:Thaolia/FZeroGX-nx.git`. License: MIT.
 - Defaults decided by the owner: 16:9 output, 60 Hz, saves in Dolphin's `.raw` card format,
   a launcher menu before the game.
 - Build trees and probe checkouts on ext4 (`BUILD_DIR`, `FZGX_DECOMP`), not `/mnt/c`.
-- Run `make test` before declaring a change to `src/platform/card` or `src/tools` done.
+- Run `make test` before declaring a change to `src/platform`, `src/compat` or `src/tools` done.
+- Every decomp translation unit is compiled with `-include src/compat/mwcc_intrinsics.h` and
+  `-Werror=implicit-function-declaration`: an implicit `int` truncates pointers on LP64. A new
+  intrinsic gets the exact prototype the decomp declares locally, and a model test in
+  `tests/test_compat.c`.
 
 ## Language
 

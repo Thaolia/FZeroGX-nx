@@ -68,6 +68,37 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   à l'appel.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent (les
   appels passent les mêmes valeurs 32 bits ; seuls les types C changent).
+
+### M-004 · varargs CodeWarrior (`__builtin_va_info`, `_var_arg_typeof`)
+
+- HEAD de la décomp : `29f94a5a2` · Statut : ouverte
+- Catégorie : `other` (`use of unknown builtin` et un `_var_arg_typeof` non déclaré ; visibles
+  avec `probe_build.py --compat`, qui refait des appels non déclarés des erreurs)
+- Symptôme : `va_start`/`va_arg` sont écrits avec les builtins de MWCC et son curseur
+  `__va_list` (`include/runtime/va_list.h`) dans `src/rel/main_rel/driver.c`, `font.c`,
+  `sprite.c`, `src/rel/movie_module/mwsfdsvm.c`, `src/rel/sel/sel_b.c`, et dans du code
+  SDK/bibliothèque que le port remplace (`src/dol/OSError.c`, `printf.c`, `runtime/scanf.c`,
+  `adx/lsc_err.c`, `adx/svm.c`). Aucun autre compilateur n'a ces builtins, et le curseur suit
+  l'EABI PowerPC.
+- Correction proposée : un header (par ex. `include/fzgx_stdarg.h`) qui envoie
+  `va_list`/`va_start`/`va_arg`/`va_end` vers les formes MWCC sous `__MWERKS__` et vers
+  `<stdarg.h>` (`__builtin_va_*`) sinon ; les cinq fichiers de jeu l'utilisent. Les fichiers de
+  `src/dol` peuvent attendre : le port ne les compile pas.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+
+### M-005 · fonctions du jeu appelées sans prototype
+
+- HEAD de la décomp : `29f94a5a2` · Statut : ouverte
+- Catégorie : `implicit_function` (visibles avec `probe_build.py --compat`)
+- Symptôme : l'appel d'une fonction non déclarée renvoie un `int` implicite. En LP64 un pointeur
+  renvoyé est tronqué à 32 bits, et un résultat `float` est lu dans le mauvais registre. Fichiers
+  de jeu : `src/rel/main_rel/car.c` (`OSGetArenaHi`, `OSGetArenaLo` : des pointeurs),
+  `archive.c` et `custom_memcard.c` (`OSTicksToCalendarTime`), `load.c` (`DVDCancelAsync`),
+  `sel/record.c` (`memset`), `accessory_b.c`, `bg_cas_d.c`, `bg_san_d.c`, `cloth.c`,
+  `effect.c`, `movie_module/mwsfdfrm.c`, `pilotpoint/pilotpoint.c` (fonctions locales
+  `fn_*`/`lbl_*`). 33 autres fichiers dans `src/dol` (SDK, remplacé par le port).
+- Correction proposée : inclure le header SDK ou ajouter le prototype dont chaque appel a besoin.
+- Vérification : comme M-004.
 <!-- manual:end -->
 
 ## Entrées automatiques

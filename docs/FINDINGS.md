@@ -43,20 +43,26 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 5. **Inline assembly: 306 errors in 26 files**; 152 asm blocks in 27 source files, plus the asm
    units the probe does not compile. Each needs a C version, or a platform-layer replacement for
    SDK code.
-6. **Platform constructs in `src/`**: 795 MWCC intrinsic calls in 124 files, 384 paired-single uses
+6. **Platform constructs in `src/`**: 795 MWCC intrinsic calls in 124 files (all covered by
+   `src/compat/mwcc_intrinsics.h`: with it, `probe_build.py --compat` reports no undeclared
+   intrinsic; [probe_compat_29f94a5a2.md](probe_compat_29f94a5a2.md)), 384 paired-single uses
    in 6 files, 43 hardware-register literals in 16 files. `__declspec(section)` (14,183) and
    `#pragma` (24,350) are placement and optimizer settings: ignored by clang.
 7. **Data units are clean** (3,428/3,429; the last one includes an extracted asset `.inc`).
-8. **Found by reading, not by the probe**: `CARDGetResultCode` had been retyped `sptr` (request
+8. **Seen only with `--compat`** (undeclared calls as errors): MWCC varargs builtins in 10 files
+   (request M-004) and functions called without a prototype in 12 game files, whose implicit
+   `int` truncates returned pointers on LP64 (request M-005).
+9. **Found by reading, not by the probe**: `CARDGetResultCode` had been retyped `sptr` (request
    M-001, fixed in `29f94a5a2`); the game's local CARD prototypes are wrong on LP64 (request M-003,
    open): a callback passed as `int` 0 would be called at a garbage address.
 
 ## Consequence for the Switch port
 
-1. The decomp fixes the 22 AArch64-only errors, M-003 and the pointer casts of `DECOMP_REQUESTS.md`.
+1. The decomp fixes the 22 AArch64-only errors, M-003 to M-005 and the pointer casts of
+   `DECOMP_REQUESTS.md`.
    They are the ones the port cannot work around: a truncated address crashes at run time.
 2. R1 (TU collapse) continues in the decomp for the 1,003 common sites.
-3. The port supplies `src/compat/`: portable MWCC intrinsics (`__fabs` → `fabsf`,
-   `__cntlzw` → `__builtin_clz`, `__lwbrx` → byte swap…) and C for the asm blocks of game code.
+3. The port supplies `src/compat/` (done: intrinsics and the decomp's `fzgx_platform_*` hooks); the
+   decomp supplies C for the asm blocks of game code.
 4. Platform layer: GX → deko3d, OS/DVD/CARD/PAD/AX → libnx. The memory card is written
    (`src/platform/card/`, see [ARCHITECTURE.md](ARCHITECTURE.md)).
