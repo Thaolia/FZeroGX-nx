@@ -3,6 +3,7 @@
 #   make check    verify the vendored decomp is untouched
 #   make probe    re-run the LP64 probe (plain and with src/compat) and refresh docs/DECOMP_REQUESTS*.md
 #   make compile-game  compile every decomp C source with devkitA64 GCC, failures sorted by cause
+#   make link-game     link-level analysis of those objects (duplicates, undefined references)
 #   make nro      Switch build: $(BUILD_DIR)/nx/fzerogx.nro (DEBUG=1 links the validating deko3dd)
 #   make shaders  compile the deko3d shaders (uam, devkitPro) into $(BUILD_DIR)/shaders
 # Build trees go to BUILD_DIR, on ext4 by default: building on /mnt/c (9p) is several times slower.
@@ -19,7 +20,7 @@ HOST_CC     ?= gcc
 HOST_CFLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
 HOST_GNU_CFLAGS := $(subst -std=c99,-std=gnu11,$(HOST_CFLAGS))
 
-.PHONY: all test check probe compile-game nro shaders clean
+.PHONY: all test check probe compile-game link-game nro shaders clean
 
 all: check test nro
 
@@ -228,6 +229,12 @@ $(NX_DIR)/obj/%.o: src/%.c
 	$(NX_CC) $(NX_CFLAGS) -MMD -MP -c $< -o $@
 
 -include $(NX_OBJ:.o=.d)
+
+# Link-level analysis of the compile-game objects against the port's own Switch objects.
+link-game: compile-game $(NX_OBJ)
+	python3 src/tools/link_game.py --decomp $(FZGX_DECOMP) --objs $(BUILD_DIR)/game --port-objs $(NX_DIR)/obj \
+		--md $(BUILD_DIR)/game/link_summary.md > /dev/null
+	@echo "link analysis: $(BUILD_DIR)/game/link_summary.md"
 
 $(NX_DIR)/fzerogx.elf: $(NX_OBJ)
 	$(NX_CC) $(NX_LDFLAGS) $^ $(NX_LIBS) -o $@

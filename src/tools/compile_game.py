@@ -5,7 +5,9 @@ Switch build uses for game code, and sort the failures by their first error.
 Unlike probe_build.py (clang -fsyntax-only), this produces objects and sees what GCC rejects and
 clang only warns about (GCC 14+ makes incompatible pointer types an error). Warnings are off
 (-w) except implicit declarations, an error as in the port's build: an implicit int truncates a
-returned pointer on LP64.
+returned pointer on LP64. -fcommon gives tentative definitions (`u32 x;` at file scope) the
+common-symbol semantics MWCC uses: the decomp defines such objects both in a TU and in its data
+unit, which GCC 10+ (-fno-common by default) rejects at link time.
 
     python3 src/tools/compile_game.py --decomp DIR --out DIR [--json FILE]
 """
@@ -50,7 +52,7 @@ def classify(err: str) -> str:
 
 def gcc_flags(decomp: Path, include: Path) -> list[str]:
     return ["-std=gnu11", "-O2", "-g0", "-fsigned-char", "-ffunction-sections", "-fdata-sections",
-            "-march=armv8-a+crc+crypto", "-mtune=cortex-a57", "-mtp=soft", "-fPIE", "-D__SWITCH__",
+            "-march=armv8-a+crc+crypto", "-mtune=cortex-a57", "-mtp=soft", "-fPIE", "-fcommon", "-D__SWITCH__",
             "-nostdinc", "-ffreestanding", "-fno-builtin", "-w", "-Werror=implicit-function-declaration",
             "-include", str(HERE / "src/compat/mwcc_intrinsics.h"), "-I", str(HERE / "src/compat"),
             "-I", str(decomp / "include"), "-I", str(include),

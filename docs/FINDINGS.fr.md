@@ -14,6 +14,7 @@ Chiffres bruts : [probe_e0b5ac7bf.md](probe_e0b5ac7bf.md), avec src/compat :
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
+Analyse au niveau de l'édition de liens : [link_e0b5ac7bf.md](link_e0b5ac7bf.md).
 Demandes par fichier à la décomp : [DECOMP_REQUESTS.fr.md](DECOMP_REQUESTS.fr.md).
 Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests`).
 
@@ -38,7 +39,10 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
   donne les mêmes messages, mais les deux largeurs y font 32 bits : seuls les sites AArch64 sont
   des demandes.
 - `make compile-game` (`src/tools/compile_game.py`) compile chacun de ces fichiers en objet avec le
-  GCC de devkitA64 et les options du port, qui voit ce dont clang ne fait qu'avertir.
+  GCC de devkitA64 et les options du port, qui voit ce dont clang ne fait qu'avertir. `make
+  link-game` (`src/tools/link_game.py`) lit les symboles globaux de ces objets, lie tous les
+  modules dans un seul exécutable comme le fait le port, et attribue chaque référence non définie
+  à l'aide des `units.json`, `symbols.txt` et `ldscript.tpl` de la décomp.
 
 ## Constats
 
@@ -58,7 +62,8 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
    841 à `3b7f98a9a`,
    881 à `02a6d0302`, 985 à `29f94a5a2`, 1 467 à `f7b3333` : la décomp relançait ses codemods `tools/portable/`). C'étaient surtout des `(T *)valeur_u32`,
    un entier portant une adresse pas encore retypé `uptr`, chacun un pointeur tronqué à
-   l'exécution. `DECOMP_REQUESTS.fr.md` ne liste plus aucune entrée automatique.
+   l'exécution. `DECOMP_REQUESTS.fr.md` ne liste plus aucune entrée `ptr_int_cast` (ses entrées
+   automatiques sont les sites `ptr_width` du constat 10).
 4. **Erreurs communes aux deux cibles : 973 sites distincts** (979 à `200ed9bb9` avec `OSLink.c`, 980 à `cfd21e501`, 984 à `4f39d395e`, 990 à `2282402c0`, 984 à `cc36288dc`, 1 001 à
    `02a6d0302`, 11 270 à
    `143202a`). Le TU
@@ -115,15 +120,34 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     en lvalue (5), le `.inc` d'asset extrait (1), et trois autres : `EXIUart.c` et `bg_san.c`, déjà
     comptés par le probe, et la seule erreur que GCC est seul à signaler, `return;` dans une
     fonction `s32` (M-015). Tout le reste était déjà compté par le probe.
+12. **Édition de liens** ([link_e0b5ac7bf.md](link_e0b5ac7bf.md)), sur les 3 760 objets :
+    - Références non définies : 1 127 symboles appartiennent aux 138 sources qui ne compilent pas
+      encore (761 au code de jeu de `rel/`, le reste à `dol/`, `av` en tête avec 103), 324 sont des
+      références intérieures `OWNER__fzgx_offset_HEX` que seul le pool binding au niveau objet du
+      build matching résout (M-016), 70 sont des objets de données retail qu'aucune unité C ne
+      possède encore, 12 sont des unités asm, 12 sont des amorces et puits de l'outillage de
+      matching (M-017). 57 sont ce que le port fournit déjà (`src/platform`, `src/compat`), 10 ce
+      que fournit newlib. Aucune fonction n'est référencée sans unité C.
+    - Définitions en double : 31 objets initialisés définis à la fois dans une source et dans son
+      unité de données (M-018), deux noms d'amorce définis dans plusieurs modules (M-017), et les
+      points d'entrée REL de chaque module, que le port renomme. 40 objets non initialisés de plus
+      sont définis deux fois : ils se lient dès que le code du jeu est compilé avec `-fcommon`, la
+      règle de MWCC pour les définitions provisoires.
+    - Le runtime de la décomp définit 32 symboles que newlib a aussi (`string.c`, `mem.c`,
+      `qsort.c`, `exit.c`, les maths fdlibm), et 10 que le port définit (`OSArena.c`, `OSRtc.c`,
+      `CARDGetSerialNo.c`) : l'édition de liens du port garde un seul des deux, le runtime de la
+      décomp ou newlib.
 
 ## Conséquence pour le port Switch
 
 1. La décomp corrige M-014 (`DECOMP_REQUESTS.fr.md`) : le port ne peut pas contourner une
    structure disposée autrement en LP64, qui lit chaque champ après son pointeur 4 octets trop loin.
 2. La décomp corrige les 60 sites `ptr_width` et M-015 : GCC refuse la plupart de ces fichiers, et
-   les autres liraient ou écriraient la mauvaise largeur à l'exécution.
+   les autres liraient ou écriraient la mauvaise largeur à l'exécution. M-016 à M-018 sont ce qui
+   empêche de lier les objets qui compilent.
 3. R1 (TU collapse) continue dans la décomp pour les 973 sites communs.
-4. Le port fournit `src/compat/` (fait : intrinsics et hooks `fzgx_platform_*` de la décomp) ; la
+4. Le code du jeu est compilé avec `-fcommon` (les définitions provisoires de MWCC). Le port
+   fournit `src/compat/` (fait : intrinsics et hooks `fzgx_platform_*` de la décomp) ; la
    décomp fournit du C pour les blocs asm du code de jeu.
 5. Couche plateforme : GX → deko3d, OS/DVD/CARD/PAD/AX → libnx. La carte mémoire est écrite
    (`src/platform/card/`, voir [ARCHITECTURE.fr.md](ARCHITECTURE.fr.md)).

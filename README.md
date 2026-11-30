@@ -40,6 +40,7 @@ make nro         # Switch build: $BUILD_DIR/nx/fzerogx.nro, copy it to sdmc:/swi
 make check       # the decomp submodule is unmodified and at the pinned commit
 make probe       # LP64 probe of the decomp (~3 min), then refresh docs/DECOMP_REQUESTS*.md
 make compile-game  # every decomp C file compiled with devkitA64 GCC, failures sorted by first error
+make link-game     # link-level analysis of those objects: duplicates, undefined references by owner
 ```
 
 Build trees go to `BUILD_DIR` (default `~/build/fzero-gx-port`). Under WSL2 keep them, and a

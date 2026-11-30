@@ -314,6 +314,73 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   valeur explicite.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; le fichier
   compile avec `aarch64-none-elf-gcc -c` (`make compile-game` dans le port).
+
+### M-016 · références intérieures `OWNER__fzgx_offset_HEX` : 324 symboles qu'aucun C ne définit
+
+- HEAD décomp : `e0b5ac7bf` · Statut : ouvert
+- Catégorie : link (construction propre au système de build ; trouvée par `make link-game` dans le
+  port)
+- Symptôme : 17 fichiers déclarent `extern` des symboles nommés `OWNER__fzgx_offset_HEX` (par
+  exemple `rel/movie_module/mpv_hdec.c:120`, `rel/profile/profile.c:609`) et les utilisent dans des
+  tables. Rien ne les définit : le build matching réécrit la relocation en `OWNER + 0xHEX` dans
+  l'objet (pool binding), si bien que tout autre compilateur et éditeur de liens laisse 324
+  références non définies. La plupart sont dans `sel_static_disp_c.c` (155), `title/operation.c`
+  (34), `profile/profile.c` (31), `enemy_ctrl.c` et `phys.c` (22 chacun), `spline.c` (20),
+  `mpv_hdec.c` (18), `emb_paste_editor.c` (10).
+  - 296 sont à l'offset 0 (278 objets de données, 18 fonctions) : le propriétaire lui-même ;
+  - 10 pointent à l'intérieur d'un objet de données ;
+  - 18 pointent à l'intérieur d'une fonction : 16 adresses de code dans `phys.c`
+    (`fn_1_E1A00__fzgx_offset_50` à `_1E4`), sans doute une table de sauts que le C ne peut
+    exprimer que par un `switch`, et des appels à `mathutil_mtxA_rotate_x`/`_z` + 0xC
+    (`camera_b.c:332`, `:1568`, `camera_b_regional.c:297`, `accessory_b.c:4707`, `:4737`) : un
+    second point d'entrée après le prologue, qu'il faut en C sous forme de fonction à part.
+- Correction proposée : hors MWCC, écrire la référence en C : le propriétaire (`&OWNER`) à
+  l'offset 0, `(u8 *)&OWNER + 0xHEX` à l'intérieur d'un objet (une constante d'adresse, valide
+  dans un initialiseur statique), la construction C que la table représente à l'intérieur de
+  `fn_1_E1A00`, et une fonction pour chaque second point d'entrée. Une macro utilisée seulement par
+  les builds non-MWCC garde les objets matching inchangés.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; le
+  `make link-game` du port ne signale plus de référence intérieure.
+
+### M-017 · amorces et puits de pool de littéraux : symboles en double et non définis
+
+- HEAD décomp : `e0b5ac7bf` · Statut : ouvert
+- Catégorie : link (outillage de matching dans les sources du jeu)
+- Symptôme : les amorces que le build matching compile dans `.fzgxpool` (une section que mwld
+  ignore) sont des fonctions globales, et deux noms sont définis dans plusieurs fichiers :
+  `fzgx_pool_primer` (`dol/adx/adx_tlk.c:213`, `rel/main_rel/sel_static_disp_c.c:5749`,
+  `rel/movie_module/fn_12_3D624.c:18`) et `fzgx_bss_primer`
+  (`rel/customize/emb_paste_editor.c:2506`, `rel/main_rel/effect_car.c:5678`). D'autres sont
+  appelés mais jamais définis : `fzgx_sink`, `fzgx_sinkf`, `fzgx_int` (`adx_tlk.c:185-187`),
+  `fzgx_touch` (`emb_paste_editor.c`), `fzgx_pool_use` (`sel/name_entry_b.c`),
+  `primer_c`/`primer_d`/`primer_f`, `pool_f32`/`pool_f64`, `fn_8_89B8_primer_c` et
+  `fn_8_8E00_pool_color` (`title/operation.c`). Un port qui lie tous les modules dans un seul
+  exécutable obtient des définitions en double et des références non définies.
+- Correction proposée : ne compiler les amorces et leurs puits que pour MWCC (`#ifdef __MWERKS__`),
+  ou les rendre `static` avec des noms privés ; elles ne produisent aucun code que le jeu exécute.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; plus aucun
+  symbole `fzgx_*`/`*primer*` dans le rapport `make link-game` du port.
+
+### M-018 · données initialisées définies à la fois dans une source et dans son unité de données
+
+- HEAD décomp : `e0b5ac7bf` · Statut : ouvert
+- Catégorie : link (R3, propriété des données)
+- Symptôme : 31 objets initialisés (`.data`/`.rodata`) sont définis deux fois dans le même module :
+  - `rel/title/operation_c.c` et `rel/title/data/lbl_8_rodata_0.c` : 23 (`lbl_8_rodata_408`,
+    `operation_c.c:1675`, et 22 autres) ;
+  - `rel/main_rel/enemy_ctrl.c` et `data/lbl_1_data_3D138.c` / `lbl_1_data_3D158.c` : 5
+    (`lbl_1_data_3D144` ... `3D174`) ;
+  - `dol/adx/adx_bsc.c` / `lbl_800900A0.c`, `dol/adx/mfci.c` / `lbl_80092528.c`,
+    `dol/adx/ax_rna.c` / `lbl_80092790.c` (`lbl_800927BC`) : un chacun.
+
+  Le build matching compile ces sources fonction par fonction, donc leurs définitions de données
+  n'arrivent jamais à son édition de liens ; compilé entier (R1), l'objet est défini deux fois.
+  Les 40 objets non initialisés dans la même situation se lient une fois que le port compile avec
+  `-fcommon` (la règle des définitions provisoires de MWCC) : ils ne sont pas listés.
+- Correction proposée : une seule définition par objet : la garder dans l'unité de données et la
+  déclarer `extern` dans la source, ou la déplacer dans la TU et la retirer de l'unité de données.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; plus aucun
+  doublon dans le rapport `make link-game` du port.
 <!-- manual:end -->
 
 ## Entrées automatiques

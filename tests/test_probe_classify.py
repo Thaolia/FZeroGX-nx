@@ -1,5 +1,6 @@
-"""Tests of the probe's diagnostic classification (ptr_width in particular) and of the full-compile
-tool's cause sorting, on clang and GCC messages as they come out. Run: python3 -I tests/test_probe_classify.py"""
+"""Tests of the probe's diagnostic classification (ptr_width in particular), of the full-compile
+tool's cause sorting and of the link analysis's symbol kinds, on clang and GCC messages as they
+come out. Run: python3 -I tests/test_probe_classify.py"""
 import os
 import sys
 import unittest
@@ -8,6 +9,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "src", "tools"))
 import compile_game  # noqa: E402
+import link_game  # noqa: E402
 import probe_build  # noqa: E402
 
 
@@ -63,6 +65,16 @@ class CompileCauses(unittest.TestCase):
                          "conflicting_decl")
         self.assertEqual(c("x.c:1:1: error: lvalue required as left operand of assignment"), "lvalue_cast")
         self.assertEqual(c("x.c:1:1: error: 'return' with no value, in function returning non-void"), "other")
+
+
+class LinkNames(unittest.TestCase):
+    def test_interior_and_tooling(self):
+        self.assertTrue(link_game.INTERIOR.search("fn_1_E1A00__fzgx_offset_1E4"))
+        self.assertFalse(link_game.INTERIOR.search("fn_1_E1A00"))
+        for name in ("fzgx_pool_primer", "fzgx_sink", "fn_8_89B8_primer_c", "pool_f32", "fn_8_8E00_pool_color"):
+            self.assertTrue(link_game.TOOLING.search(name), name)
+        for name in ("lbl_1_bss_8E530", "OSReport", "fn_1_46B4", "spool_init"):
+            self.assertFalse(link_game.TOOLING.search(name), name)
 
 
 if __name__ == "__main__":
