@@ -129,6 +129,24 @@ les modules dans l'exécutable.
   décomp, demande M-008, corrigée) : les champs 32 bits de l'image ne peuvent pas contenir une
   adresse 64 bits.
 
+## Fenêtres MMU (`src/platform/os/os_mmu.c`)
+
+La version retail construit une table de pages PowerPC et y mappe des buffers à des adresses
+virtuelles (`src/dol/av/mmu.c` dans la décomp, de l'assembleur autour de C). Le jeu utilise une
+fenêtre : `_prolog.c` mappe la table des voitures décompressée (24 Kio) à 0x23800000, et `car.c` /
+`sel_static_disp_c.c` la lisent par `FZGX_MMU_ADDR` (`include/mmu_addr.h`) de la décomp, qui
+appelle `fzgx_platform_mmu_address` hors MWCC.
+
+- `fn_800074C4` enregistre une fenêtre (base virtuelle, buffer hôte, taille arrondie à des pages
+  de 4 Kio, comme la version retail mappe des pages entières) ; mapper de nouveau la même base la
+  remplace. Quatre fenêtres au plus.
+- `fzgx_platform_mmu_address` renvoie base + décalage dans une fenêtre, et panique pour une
+  adresse hors de toutes les fenêtres.
+- L'initialisation VM (`fn_800071B8`, qui réserve la table de pages dans l'arène) et le changement
+  de protection (`fn_800075AC`, qui renvoie 0) ne font rien : le port n'a pas de table de pages.
+- Un site lit encore la fenêtre directement, et les trois fonctions ont des prototypes locaux
+  contradictoires dans le jeu : demande M-013.
+
 ## DVD (`src/platform/dvd/`)
 
 - `fzgx_dvd_mount(chemin)` prend un dossier écrit par `fzgx_disc.py` ou une image ISO/GCM brute.

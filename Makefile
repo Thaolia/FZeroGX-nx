@@ -61,6 +61,13 @@ $(BUILD_DIR)/tests/test_os: src/platform/os/os_core.c src/platform/os/os_port.h 
 	$(HOST_CC) $(HOST_GNU_CFLAGS) -include src/compat/mwcc_intrinsics.h -Isrc/compat -Isrc/platform/os \
 		$(DECOMP_INC) src/compat/fzgx_platform.c src/platform/os/os_core.c tests/test_os.c -o $@
 
+$(BUILD_DIR)/tests/test_os_mmu: src/platform/os/os_mmu.c src/platform/os/os_core.c src/platform/os/os_port.h \
+                                src/compat/fzgx_platform.c tests/test_os_mmu.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_GNU_CFLAGS) -include src/compat/mwcc_intrinsics.h -Isrc/compat -Isrc/platform/os \
+		$(DECOMP_INC) src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_mmu.c \
+		tests/test_os_mmu.c -o $@
+
 $(BUILD_DIR)/tests/test_os_module: src/platform/os/os_module.c src/platform/os/os_core.c src/platform/os/os_port.h \
                                    src/compat/fzgx_platform.c tests/test_os_module.c
 	@mkdir -p $(@D)
@@ -148,7 +155,7 @@ $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/o
 
 test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
       $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread \
-      $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
+      $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_os_mmu $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
       $(BUILD_DIR)/tests/test_gx_texture $(BUILD_DIR)/tests/test_gx_gp $(BUILD_DIR)/tests/test_gx_tev \
       $(BUILD_DIR)/tests/test_gx_xf $(BUILD_DIR)/tests/test_gx_copy $(BUILD_DIR)/tests/test_gx_frame_asan \
@@ -157,6 +164,7 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
 	$(BUILD_DIR)/tests/test_os
 	$(BUILD_DIR)/tests/test_os_thread
 	$(BUILD_DIR)/tests/test_os_module
+	$(BUILD_DIR)/tests/test_os_mmu
 	$(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/dvdfix
 	$(BUILD_DIR)/tests/test_dvd_tsan $(BUILD_DIR)/tests/dvdfix
 	$(BUILD_DIR)/tests/test_vi_asan
@@ -200,7 +208,7 @@ NX_LIBS   := -ldeko3d -lnx -lm
 endif
 NX_SRC    := $(wildcard src/launcher/*.c) src/platform/card/gcmc.c src/platform/card/card_api.c \
              src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_thread.c \
-             src/platform/os/os_module.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
+             src/platform/os/os_module.c src/platform/os/os_mmu.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
              src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
              src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c src/platform/gx/gx_dk.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_SRC))

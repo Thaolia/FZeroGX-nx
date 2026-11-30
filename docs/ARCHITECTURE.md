@@ -121,6 +121,23 @@ port links every module into the executable.
   linked image. The game calls it outside MWCC through `FZGX_MODULE_ENTRY` (the decomp's
   `rel_module.h`, request M-008, fixed): the image's 32-bit fields cannot hold a 64-bit address.
 
+## MMU windows (`src/platform/os/os_mmu.c`)
+
+Retail builds a PowerPC page table and maps buffers at virtual addresses through it
+(`src/dol/av/mmu.c` in the decomp, assembly around C). The game uses one window: `_prolog.c`
+maps the decompressed car data table (24 KiB) at 0x23800000, and `car.c` / `sel_static_disp_c.c`
+read it through the decomp's `FZGX_MMU_ADDR` (`include/mmu_addr.h`), which calls
+`fzgx_platform_mmu_address` outside MWCC.
+
+- `fn_800074C4` records a window (virtual base, host buffer, size rounded up to 4 KiB pages, as
+  retail maps whole pages); mapping the same base again replaces it. Four windows at most.
+- `fzgx_platform_mmu_address` returns base + offset inside a window, and panics for an address
+  outside every window.
+- The VM set-up (`fn_800071B8`, which reserves the page table from the arena) and the protection
+  change (`fn_800075AC`, returning 0) are no-ops: the port has no page table.
+- One site still reads the window directly, and the three functions have contradictory local
+  prototypes in the game: request M-013.
+
 ## DVD (`src/platform/dvd/`)
 
 - `fzgx_dvd_mount(path)` takes a folder written by `fzgx_disc.py` or a raw ISO/GCM image. The disc
