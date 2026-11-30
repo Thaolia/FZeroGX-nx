@@ -1,0 +1,139 @@
+/* Host tests for the OS thread scheduler (src/platform/os/os_thread.c). */
+#include "os_port.h"
+
+#include <dolphin/os.h>
+
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+BOOL OSCreateThread(OSThread *thread, void *(*func)(void *), void *param, void *stack, u32 stackSize,
+                    OSPriority priority, u16 attr);
+s32 OSResumeThread(OSThread *thread);
+void OSCancelThread(OSThread *thread);
+OSThread *OSGetCurrentThread(void);
+void OSYieldThread(void);
+
+static int failures;
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c); failures++; } } while (0)
+#define EQ(a, b) do { long _a = (long)(a), _b = (long)(b); if (_a != _b) { fprintf(stderr, "%s:%d: %s == %ld, expected %ld\n", __FILE__, __LINE__, #a, _a, _b); failures++; } } while (0)
+
+static char g_log[64];
+static int g_len;
+static void mark(char c) { if (g_len < 63) g_log[g_len++] = c; g_log[g_len] = 0; }
+static void reset_log(void) { g_len = 0; g_log[0] = 0; }
+
+static void host_wait(void)
+{
+    /* A platform wait: the CPU is given away for its duration. */
+    fzgx_os_block_begin();
+    struct timespec d = { 0, 20 * 1000 * 1000 };
+    nanosleep(&d, NULL);
+    fzgx_os_block_end();
+}
+
+static void *worker(void *arg) { mark(*(char *)arg); return arg; }
+static void *worker_twice(void *arg)
+{
+    mark(*(char *)arg);
+    OSYieldThread();
+    mark(*(char *)arg);
+    return NULL;
+}
+
+static OSThread t1, t2, t3;
+static unsigned char stack[4096];
+
+static void test_low_priority_runs_when_main_waits(void)
+{
+    reset_log();
+    static char a = 'a';
+    CHECK(OSCreateThread(&t1, worker, &a, stack + sizeof stack, sizeof stack, 30, 1));
+    CHECK(!OSIsThreadTerminated(&t1));
+    EQ(OSResumeThread(&t1), 1);
+    mark('M');                 /* main keeps the CPU: the worker has lower priority */
+    host_wait();               /* the worker runs while main waits */
+    mark('m');
+    EQ(strcmp(g_log, "Mam"), 0);
+    CHECK(OSIsThreadTerminated(&t1));
+    EQ(t1.state, 0);           /* detached: gone */
+
+    /* The game recreates its thread in the same OSThread. */
+    reset_log();
+    CHECK(OSCreateThread(&t1, worker, &a, stack + sizeof stack, sizeof stack, 30, 1));
+    OSResumeThread(&t1);
+    host_wait();
+    EQ(strcmp(g_log, "a"), 0);
+}
+
+static void test_high_priority_runs_at_once(void)
+{
+    reset_log();
+    static char b = 'b';
+    CHECK(OSCreateThread(&t2, worker, &b, NULL, 0, 10, 0));
+    mark('1');
+    OSResumeThread(&t2);       /* priority 10 beats main's 16: runs before this returns */
+    mark('2');
+    EQ(strcmp(g_log, "1b2"), 0);
+    EQ(t2.state, 8);           /* not detached: moribund */
+    CHECK(t2.val == &b);
+    CHECK(OSIsThreadTerminated(&t2));
+}
+
+static void test_cancel(void)
+{
+    static char c = 'c';
+    reset_log();
+    CHECK(OSCreateThread(&t3, worker, &c, NULL, 0, 30, 1));
+    OSCancelThread(&t3);       /* still suspended: never runs */
+    CHECK(OSIsThreadTerminated(&t3));
+    host_wait();
+    EQ(strcmp(g_log, ""), 0);
+
+    /* Cancelled while ready but not yet run, then the OSThread is reused at once. */
+    CHECK(OSCreateThread(&t3, worker, &c, NULL, 0, 30, 1));
+    OSResumeThread(&t3);
+    OSCancelThread(&t3);
+    CHECK(OSIsThreadTerminated(&t3));
+    CHECK(OSCreateThread(&t3, worker, &c, NULL, 0, 30, 1));
+    OSResumeThread(&t3);
+    host_wait();
+    EQ(strcmp(g_log, "c"), 0);
+}
+
+static void test_yield_same_priority(void)
+{
+    static char x = 'x', y = 'y';
+    reset_log();
+    CHECK(OSCreateThread(&t1, worker_twice, &x, NULL, 0, 20, 1));
+    CHECK(OSCreateThread(&t2, worker_twice, &y, NULL, 0, 20, 1));
+    OSResumeThread(&t1);
+    OSResumeThread(&t2);
+    host_wait();               /* x, yield to y, y, yield to x, x, y */
+    EQ(strcmp(g_log, "xyxy"), 0);
+    CHECK(OSIsThreadTerminated(&t1) && OSIsThreadTerminated(&t2));
+}
+
+static void test_misc(void)
+{
+    CHECK(OSGetCurrentThread() != NULL);
+    EQ(OSGetCurrentThread()->priority, 16);
+    CHECK(!OSCreateThread(&t1, worker, NULL, NULL, 0, 32, 0)); /* priorities are 0-31 */
+    EQ(OSResumeThread(&t1), 0);                                /* unknown thread */
+}
+
+int main(void)
+{
+    fzgx_os_thread_init();
+    test_misc();
+    test_low_priority_runs_when_main_waits();
+    test_high_priority_runs_at_once();
+    test_cancel();
+    test_yield_same_priority();
+    if (failures) {
+        fprintf(stderr, "test_os_thread: %d failure(s)\n", failures);
+        return 1;
+    }
+    printf("test_os_thread: OK\n");
+    return 0;
+}

@@ -119,6 +119,25 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   et les variables qui reçoivent les résultats retypées en `void *`/`uptr` quand elles portent
   l'adresse.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+
+### M-007 · prototypes de threads déclarés localement
+
+- HEAD de la décomp : `29f94a5a2` · Statut : ouverte
+- Catégorie : `conflicting_decl` (prototypes locaux ; invisibles au probe)
+- Symptôme : le jeu déclare lui-même les fonctions de threads du SDK, avec des types qui
+  diffèrent entre eux et de ceux du SDK. Celle qui compte en LP64 est
+  `src/rel/main_rel/bg_common.c:2388`, `OSResumeThread` déclarée comme renvoyant `long` : le SDK
+  renvoie `s32`, donc en LP64 la moitié haute du registre de résultat est indéfinie (le résultat
+  y est ignoré aujourd'hui). Les autres (`OSCreateThread` avec `u32` pour la priorité et
+  l'attribut et `void *` pour la fonction, `OSIsThreadTerminated` renvoyant `s32` ou `u32`,
+  `OSCancelThread(void *)`) passent les mêmes valeurs sur les deux cibles. Fichiers :
+  `bg_common.c:31-32`, `:2386-2388`, `bg_common_regional.c:30-31`, `accessory.c:3945-3946`,
+  `accessory_b.c:3940-3941`, `live_camera.c:404`, `live_camera_regional.c:13`, `som.c:148`.
+- Correction proposée : déclarer `BOOL OSCreateThread(OSThread *, void *(*)(void *), void *, void *,
+  u32, OSPriority, u16)`, `s32 OSResumeThread(OSThread *)`, `void OSCancelThread(OSThread *)` dans
+  `include/dolphin/os/OSThread.h` (`OSIsThreadTerminated` est déjà dans `os.h`), et supprimer les
+  déclarations locales.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
 <!-- manual:end -->
 
 ## Entrées automatiques

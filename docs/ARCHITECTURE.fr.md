@@ -14,7 +14,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `third_party/fzero-gx-decomp/` | sous-module de la décomp, commit épinglé, **lecture seule** |
 | `src/launcher/` | point d'entrée NRO : menu, réglages, scan des disques, écran texte deko3d, log, handler d'abort |
 | `src/compat/` | ce dont le code du jeu a besoin hors CodeWarrior : intrinsics MWCC, hooks `fzgx_platform_*` de la décomp |
-| `src/platform/os/` | bibliothèque OS du SDK : arène, heure et calendrier, reports/panics, modes, reset (`os_core.c`) |
+| `src/platform/os/` | bibliothèque OS du SDK : arène, heure et calendrier, reports/panics, modes, reset (`os_core.c`) ; threads (`os_thread.c`) |
 | `src/platform/card/` | carte mémoire : image `.raw` compatible Dolphin (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | outil PC : image disque → arborescence, conversion little-endian |
 | `src/tools/check_third_party.sh` | échoue si le sous-module est modifié ou pas au commit épinglé |
@@ -22,7 +22,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : threads, alarmes et modules de l'OS, puis `src/platform/{dvd,vi,gx,pad,ax}`
+Prévu, dans cet ordre : modules de l'OS (chargement des REL), puis `src/platform/{dvd,vi,gx,pad,ax}`
 (étape 4).
 
 ## La décomp est en lecture seule
@@ -76,6 +76,33 @@ demande M-006) :
 - `OSGet/SetProgressiveMode` (réglé par le launcher), `OSGetSoundMode` (stéréo), `OSGetResetCode`
   (0 : toujours un démarrage à froid), `OSSetSaveRegion` (rien ne survit à un redémarrage),
   `OSResetSystem` (hook de reset, `exit` par défaut).
+
+## Threads de l'OS (`src/platform/os/os_thread.c`)
+
+La console a un seul CPU : le thread prêt de plus haute priorité tourne, un thread moins
+prioritaire seulement pendant que tous les plus prioritaires attendent. Le port garde cette règle.
+Chaque `OSThread` est un thread du host (avec sa propre pile de 256 Kio ou plus ; le buffer de pile
+du jeu est trop petit pour du code 64 bits), mais seul le thread qui détient le « CPU » exécute du
+code de jeu ; les autres sont garés.
+
+- Le CPU change de mains aux points d'ordonnancement : `OSResumeThread` d'un thread plus prioritaire
+  (il tourne avant le retour de l'appel), `OSYieldThread` (même priorité, ordre FIFO), la fin ou
+  l'annulation du thread en cours, et `fzgx_os_block_begin`/`fzgx_os_block_end` autour des attentes
+  host de la couche plateforme (vsync, DVD), là où le thread principal de la console dormait.
+- Pas de préemption entre ces points : un thread qui devient prêt pendant qu'un moins prioritaire
+  tourne attend le prochain point d'ordonnancement de celui-ci. Le jeu crée un seul thread
+  (`bg_common.c`, priorité 30, détaché, un travail par resume) contre 16 pour le thread principal,
+  donc le thread principal attend au plus la fin d'un travail.
+- `OSCancelThread` marque tout de suite le thread comme terminé et libère l'`OSThread` du jeu pour
+  qu'il le réutilise (le jeu recrée son worker dans la même structure) ; le thread host garé se
+  termine à son réveil. Un thread détaché finit avec l'état 0, un autre avec `MORIBUND` et son
+  résultat dans `val`.
+- Fonctions utilisées par le jeu : `OSCreateThread`, `OSResumeThread`, `OSCancelThread`,
+  `OSIsThreadTerminated` ; fournies en plus : `OSGetCurrentThread`, `OSYieldThread`. Leurs
+  prototypes locaux dans le jeu sont la demande M-007.
+- `tests/test_os_thread.c` tourne sous ThreadSanitizer : ordre d'exécution par priorité, exécution
+  pendant une attente plateforme, annulation avant et après le resume, réutilisation de
+  l'`OSThread`, yield.
 
 ## Flux de données à l'exécution
 

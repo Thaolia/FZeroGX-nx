@@ -18,7 +18,7 @@ Ce dépôt ne contient ni code ni données du jeu. La décomp est un sous-module
 | 1. Arborescence de build, outil disque (ISO/GCM/RVZ → fichiers) | fait |
 | 2. Launcher (menu deko3d : disque, 16:9 / 4:3, 60 / 50 Hz, carte mémoire) | fait : menu, création de carte et aller-retour vers le jeu vérifiés sur Ryujinx 1.1.1375 |
 | 3. Carte mémoire au format `.raw` de Dolphin | fait : bibliothèque d'image et API CARD (tests host) ; appels du jeu bloqués par la demande M-003 |
-| 4. Couche plateforme (OS, DVD, VI, GX → deko3d, PAD, AX) | commencée : `src/compat` (intrinsics MWCC, hooks de la décomp) et cœur de l'OS (arène, heure, reports) faits ; threads ensuite |
+| 4. Couche plateforme (OS, DVD, VI, GX → deko3d, PAD, AX) | commencée : `src/compat` (intrinsics MWCC, hooks de la décomp) cœur de l'OS (arène, heure, reports) et threads (ordonnancement par priorité de la GameCube) faits ; modules ensuite |
 
 Résultats du probe : [docs/FINDINGS.fr.md](docs/FINDINGS.fr.md). Ce que la décomp doit changer :
 [docs/DECOMP_REQUESTS.fr.md](docs/DECOMP_REQUESTS.fr.md). Conception : [docs/ARCHITECTURE.fr.md](docs/ARCHITECTURE.fr.md).
@@ -34,7 +34,7 @@ git submodule update --init
 ## Utilisation
 
 ```sh
-make test        # tests host : intrinsics compat, cœur de l'OS, image de carte mémoire et API CARD, launcher, outil disque
+make test        # tests host : intrinsics compat, cœur et threads de l'OS, image de carte mémoire et API CARD, launcher, outil disque
 make nro         # build Switch : $BUILD_DIR/nx/fzerogx.nro, à copier dans sdmc:/switch/
 make check       # le sous-module de la décomp est intact et au commit épinglé
 make probe       # probe LP64 de la décomp (~3 min), puis mise à jour de docs/DECOMP_REQUESTS*.md

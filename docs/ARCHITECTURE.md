@@ -14,7 +14,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `third_party/fzero-gx-decomp/` | decomp submodule, pinned commit, **read only** |
 | `src/launcher/` | NRO entry point: menu, settings, disc scan, deko3d text screen, log, abort handler |
 | `src/compat/` | what game code needs from any non-CodeWarrior build: MWCC intrinsics, the decomp's `fzgx_platform_*` hooks |
-| `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`) |
+| `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`); threads (`os_thread.c`) |
 | `src/platform/card/` | memory card: Dolphin-compatible `.raw` image (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | PC tool: disc image → file tree, little-endian conversion |
 | `src/tools/check_third_party.sh` | fails if the submodule is modified or not at the pinned commit |
@@ -22,8 +22,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: OS threads, alarms and modules, then `src/platform/{dvd,vi,gx,pad,ax}`
-(step 4).
+Planned, in this order: OS modules (REL loading), then `src/platform/{dvd,vi,gx,pad,ax}` (step 4).
 
 ## The decomp is read only
 
@@ -74,6 +73,29 @@ decomp's `os.h` lacks several prototypes; the game's own ones are wrong on LP64,
 - `OSGet/SetProgressiveMode` (set by the launcher), `OSGetSoundMode` (stereo), `OSGetResetCode`
   (0: always a cold start), `OSSetSaveRegion` (nothing survives a restart), `OSResetSystem`
   (reset hook, default `exit`).
+
+## OS threads (`src/platform/os/os_thread.c`)
+
+The console has one CPU: the highest-priority ready thread runs, a lower one only while every
+higher one waits. The port keeps that rule. Each `OSThread` is a host thread (its own 256 KiB+
+stack; the game's stack buffer is too small for 64-bit code), but only the thread holding the
+"CPU" runs game code; the others are parked.
+
+- The CPU changes hands at scheduling points: `OSResumeThread` of a higher-priority thread (it runs
+  before the call returns), `OSYieldThread` (same priority, FIFO), the end or cancellation of the
+  running thread, and `fzgx_os_block_begin`/`fzgx_os_block_end` around the platform layer's host
+  waits (vsync, DVD), where the console's main thread slept.
+- No preemption between those points: a thread that becomes ready while a lower one runs waits for
+  its next scheduling point. The game creates one thread (`bg_common.c`, priority 30, detached,
+  one job per resume) against the main thread's 16, so the main thread waits at most for one job.
+- `OSCancelThread` marks the thread terminated at once and frees the game's `OSThread` for reuse
+  (the game recreates its worker in the same structure); the parked host thread ends when it wakes.
+  A detached thread ends with state 0, another with `MORIBUND` and its result in `val`.
+- Game functions used: `OSCreateThread`, `OSResumeThread`, `OSCancelThread`, `OSIsThreadTerminated`;
+  also provided: `OSGetCurrentThread`, `OSYieldThread`. Their local prototypes in the game are
+  request M-007.
+- `tests/test_os_thread.c` runs under ThreadSanitizer: order of execution by priority, run during a
+  platform wait, cancel before and after resume, reuse of the `OSThread`, yield.
 
 ## Run-time data flow
 

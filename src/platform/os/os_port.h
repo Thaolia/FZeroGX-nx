@@ -21,4 +21,13 @@ void fzgx_os_set_exit(void (*panic)(void), void (*reset)(int reset, unsigned int
 /* Video mode the launcher chose, read back through OSGetProgressiveMode (1 = progressive). */
 void fzgx_os_set_progressive(unsigned int mode);
 
+/* Threads (os_thread.c). The calling host thread becomes the game's default thread
+ * (priority 16) and holds the CPU. Call once, before the game's first OS call. */
+void fzgx_os_thread_init(void);
+
+/* Around a host wait in the platform layer (vsync, DVD transfer...): the CPU goes to the best
+ * ready game thread meanwhile, and comes back by priority once the wait is over. */
+void fzgx_os_block_begin(void);
+void fzgx_os_block_end(void);
+
 #endif

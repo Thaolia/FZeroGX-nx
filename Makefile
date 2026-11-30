@@ -49,10 +49,19 @@ $(BUILD_DIR)/tests/test_os: src/platform/os/os_core.c src/platform/os/os_port.h 
 	$(HOST_CC) $(HOST_GNU_CFLAGS) -include src/compat/mwcc_intrinsics.h -Isrc/compat -Isrc/platform/os \
 		-I$(FZGX_DECOMP)/include src/compat/fzgx_platform.c src/platform/os/os_core.c tests/test_os.c -o $@
 
+# The scheduler test runs under ThreadSanitizer (it cannot be combined with ASan).
+$(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/os_core.c src/platform/os/os_port.h \
+                                   src/compat/fzgx_platform.c tests/test_os_thread.c
+	@mkdir -p $(@D)
+	$(HOST_CC) -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=thread -include src/compat/mwcc_intrinsics.h \
+		-Isrc/compat -Isrc/platform/os -I$(FZGX_DECOMP)/include src/compat/fzgx_platform.c \
+		src/platform/os/os_core.c src/platform/os/os_thread.c tests/test_os_thread.c -lpthread -o $@
+
 test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
-      $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os
+      $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread
 	$(BUILD_DIR)/tests/test_compat
 	$(BUILD_DIR)/tests/test_os
+	$(BUILD_DIR)/tests/test_os_thread
 	$(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests
 	$(BUILD_DIR)/tests/test_card_api $(BUILD_DIR)/tests
 	rm -rf $(BUILD_DIR)/tests/scan
@@ -82,7 +91,7 @@ else
 NX_LIBS   := -ldeko3d -lnx -lm
 endif
 NX_SRC    := $(wildcard src/launcher/*.c) src/platform/card/gcmc.c src/platform/card/card_api.c \
-             src/compat/fzgx_platform.c src/platform/os/os_core.c
+             src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_thread.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_SRC))
 APP_TITLE   := FZeroGX-nx
 APP_AUTHOR  := FZeroGX-nx contributors
