@@ -129,6 +129,11 @@ $(BUILD_DIR)/tests/test_gx_frame_tsan: $(FRAME_DEPS) | $(SDK_ADDR)
 	@mkdir -p $(@D)
 	$(HOST_CC) $(FRAME_FLAGS) -fsanitize=thread $(FRAME_SRC) tests/test_gx_frame.c -lm -lpthread -o $@
 
+$(BUILD_DIR)/tests/test_gx_copy: src/platform/gx/gx_copy.c src/platform/gx/gx_copy.h src/platform/gx/gx_copy_core.inc \
+                                 tests/test_gx_copy.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_copy.c tests/test_gx_copy.c -o $@
+
 $(BUILD_DIR)/tests/test_gx_xf: src/platform/gx/gx_xf.c src/platform/gx/gx_xf.h src/platform/gx/gx_xf_core.inc \
                                src/platform/gx/gx_gp.h tests/test_gx_xf.c
 	@mkdir -p $(@D)
@@ -146,7 +151,8 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
       $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
       $(BUILD_DIR)/tests/test_gx_texture $(BUILD_DIR)/tests/test_gx_gp $(BUILD_DIR)/tests/test_gx_tev \
-      $(BUILD_DIR)/tests/test_gx_xf $(BUILD_DIR)/tests/test_gx_frame_asan $(BUILD_DIR)/tests/test_gx_frame_tsan
+      $(BUILD_DIR)/tests/test_gx_xf $(BUILD_DIR)/tests/test_gx_copy $(BUILD_DIR)/tests/test_gx_frame_asan \
+      $(BUILD_DIR)/tests/test_gx_frame_tsan
 	$(BUILD_DIR)/tests/test_compat
 	$(BUILD_DIR)/tests/test_os
 	$(BUILD_DIR)/tests/test_os_thread
@@ -159,6 +165,7 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
 	$(BUILD_DIR)/tests/test_gx_gp
 	$(BUILD_DIR)/tests/test_gx_tev
 	$(BUILD_DIR)/tests/test_gx_xf
+	$(BUILD_DIR)/tests/test_gx_copy
 	$(BUILD_DIR)/tests/test_gx_frame_asan
 	$(BUILD_DIR)/tests/test_gx_frame_tsan
 	$(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests
@@ -228,7 +235,9 @@ TEV_GLSL   := src/platform/gx/shaders/tev_pre.glsl src/platform/gx/gx_tev_core.i
               src/platform/gx/shaders/tev_main.glsl
 XF_GLSL    := src/platform/gx/shaders/xf_pre.glsl src/platform/gx/gx_xf_core.inc \
               src/platform/gx/shaders/xf_main.glsl
-SHADERS    := tev_fsh.dksh tev_z_fsh.dksh xf_vsh.dksh dbg_vsh.dksh dbg_fsh.dksh dbg_ubo_fsh.dksh dbg_tex_fsh.dksh
+COPY_GLSL  := src/platform/gx/shaders/copy_pre.glsl src/platform/gx/gx_copy_core.inc \
+              src/platform/gx/shaders/copy_main.glsl
+SHADERS    := tev_fsh.dksh tev_z_fsh.dksh xf_vsh.dksh copy_vsh.dksh copy_fsh.dksh dbg_vsh.dksh dbg_fsh.dksh dbg_ubo_fsh.dksh dbg_tex_fsh.dksh
 
 $(SHADER_DIR)/tev.frag: $(TEV_GLSL)
 	@mkdir -p $(@D)
@@ -238,6 +247,14 @@ $(SHADER_DIR)/tev.frag: $(TEV_GLSL)
 $(SHADER_DIR)/tev_z.frag: $(TEV_GLSL)
 	@mkdir -p $(@D)
 	cat $^ | sed '1a #define TEV_ZTEX' > $@
+
+$(SHADER_DIR)/copy.frag: $(COPY_GLSL)
+	@mkdir -p $(@D)
+	cat $^ > $@
+
+$(SHADER_DIR)/copy.vert: src/platform/gx/shaders/copy.vert
+	@mkdir -p $(@D)
+	cp $< $@
 
 $(SHADER_DIR)/xf.vert: $(XF_GLSL)
 	@mkdir -p $(@D)

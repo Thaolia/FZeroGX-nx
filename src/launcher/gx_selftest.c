@@ -12,8 +12,9 @@
  *     right (back: culled, must not appear);
  *   - bottom right: an orange quad from a konstant colour, half covered by a white quad blended
  *     at 50 %;
- *   - top strip: the top-left triangle copied to a texture at half size (EFB texture copy) and
- *     drawn back small at x 310-350, y 4-34;
+ *   - top strip: the top-left triangle copied to a texture at half size (EFB texture copy, RGBA8)
+ *     and drawn back small at x 310-350, y 4-34, and copied again as I8 (intensity: Y of BT.601,
+ *     a grey picture, the background 46) drawn at x 260-300;
  *   - across the middle (y 240-260): a yellow line strip 3 pixels wide; at the centre a small
  *     green square drawn with a perspective projection;
  *   - bottom middle (x 190-330, y 330-440, under the culled triangle): a white quad with linear
@@ -48,6 +49,7 @@
 #define COPY_ADDR 0x00200000u
 #define IND_ADDR 0x00300000u
 #define ZTEX_ADDR 0x00380000u
+#define COPY_I8_ADDR 0x00400000u
 #define FRAMES 90
 
 static uint8_t g_checker[32 * 32 * 2] __attribute__((aligned(32)));
@@ -260,6 +262,11 @@ static void setup(void)
     bp(0x89, 119u | 89u << 10 | 6u << 20);
     bp(0x95, COPY_ADDR >> 5);
 
+    /* texture map 4: the I8 copy of the top-left triangle, 120x90, clamp, linear */
+    bp(0xA0, 1u << 4 | 4u << 5);
+    bp(0xA8, 119u | 89u << 10 | 1u << 20);
+    bp(0xB4, COPY_I8_ADDR >> 5);
+
     /* texture map 2: the indirect stripes, I8 8x8, repeat, nearest */
     bp(0x82, 1u | 1u << 2);
     bp(0x8A, 7u | 7u << 10 | 1u << 20);
@@ -299,11 +306,14 @@ static void scene(int dump)
     vtx(300, 40, 0x00FF00FFu, 0, 0);
     vtx(180, 220, 0x0000FFFFu, 0, 0);
 
-    /* texture copy of the triangle's box (240x180 at 60,40), halved, no clear */
+    /* texture copies of the triangle's box (240x180 at 60,40), halved, no clear: RGBA8 (format 6),
+     * then I8 (format 1 with the intensity conversion), as GXSetTexCopyDst encodes them */
     bp(0x49, 60u | 40u << 10);
     bp(0x4A, 239u | 179u << 10);
     bp(0x4B, COPY_ADDR >> 5);
-    bp(0x52, 1u << 9);
+    bp(0x52, 1u << 9 | 6u << 4 | 2u << 15);
+    bp(0x4B, COPY_I8_ADDR >> 5);
+    bp(0x52, 1u << 9 | 1u << 4 | 3u << 15);
 
     tev(ZERO, TEXC, RASC, ZERO, AZERO, AZERO, AZERO, ATEX, 1);
     begin(0x80, 4);
@@ -365,6 +375,14 @@ static void scene(int dump)
         xf_words(0x103F, 1, &one);
         cp(0x50, 1u << 9 | 1u << 13);
     }
+
+    /* the I8 copy, drawn back small */
+    tev_map(ZERO, TEXC, RASC, ZERO, AZERO, AZERO, AZERO, ARAS, 1, 4);
+    begin(0x80, 4);
+    vtx(260, 4, 0xFFFFFFFFu, 0, 0);
+    vtx(300, 4, 0xFFFFFFFFu, 1, 0);
+    vtx(300, 34, 0xFFFFFFFFu, 1, 1);
+    vtx(260, 34, 0xFFFFFFFFu, 0, 1);
 
     /* the copied triangle, drawn back small */
     tev_map(ZERO, TEXC, RASC, ZERO, AZERO, AZERO, AZERO, ARAS, 1, 1);

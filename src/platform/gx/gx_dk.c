@@ -28,7 +28,9 @@
 #define UBO_SIZE (4u << 20)
 #define STAGE_SIZE (8u << 20)
 #define TEX_POOL_SIZE (48u << 20)
-#define MAX_TEX 256              /* cached textures; descriptor 0 is a white texel */
+#define MAX_TEX 256              /* descriptors: 0 a white texel, 1-254 cached textures, 255 the EFB */
+#define EFB_DESC (MAX_TEX - 1)   /* the EFB colour, read by the texture copy pass */
+#define COPY_UBO_SIZE 256u       /* one texture copy's uniforms (DK_UNIFORM_BUF_ALIGNMENT) */
 #define XF_UBO_SIZE 3328u        /* sizeof(fzgx_xf_uniforms) rounded to DK_UNIFORM_BUF_ALIGNMENT */
 #define TEV_UBO_SIZE 512u
 #define FENCE_STEP_NS 2000000000ull
@@ -58,7 +60,7 @@ static struct {
     DkMemBlock image_mem, data_mem, code_mem, cmd_mem;
     DkImage screen[2], efb, depth;
     DkSwapchain swapchain;
-    DkShader vsh, fsh, zfsh, dbg_vsh, dbg_fsh, dbg_ubo_fsh, dbg_tex_fsh;
+    DkShader vsh, fsh, zfsh, copy_vsh, copy_fsh, dbg_vsh, dbg_fsh, dbg_ubo_fsh, dbg_tex_fsh;
     volatile unsigned debug;     /* FZGX_DK_DEBUG_* */
     volatile int wide;
     slot slots[SLOTS];
@@ -226,6 +228,8 @@ static int gpu_init(void)
     if (load_shader(&g.vsh, "romfs:/shaders/xf_vsh.dksh", &code_off) ||
         load_shader(&g.fsh, "romfs:/shaders/tev_fsh.dksh", &code_off) ||
         load_shader(&g.zfsh, "romfs:/shaders/tev_z_fsh.dksh", &code_off) ||
+        load_shader(&g.copy_vsh, "romfs:/shaders/copy_vsh.dksh", &code_off) ||
+        load_shader(&g.copy_fsh, "romfs:/shaders/copy_fsh.dksh", &code_off) ||
         load_shader(&g.dbg_vsh, "romfs:/shaders/dbg_vsh.dksh", &code_off) ||
         load_shader(&g.dbg_fsh, "romfs:/shaders/dbg_fsh.dksh", &code_off) ||
         load_shader(&g.dbg_ubo_fsh, "romfs:/shaders/dbg_ubo_fsh.dksh", &code_off) ||
@@ -341,7 +345,7 @@ static unsigned texture_id(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *t)
     if (!rgba) return 0;
     unsigned id = 0;
     if (fzgx_tex_decode(rgba, src, t->format, t->width, t->height, tlut, t->tlut_format) == 0) {
-        if (g.ntex == MAX_TEX) reset_textures();
+        if (g.ntex == EFB_DESC) reset_textures();
         id = g.ntex;
         if (upload(cmd, s, id, rgba, t->width, t->height, key) == 0) {
             tex_entry *e = &g.tex[id];
@@ -368,7 +372,7 @@ static unsigned copy_target(uint32_t dest, unsigned w, unsigned h)
 {
     for (unsigned i = 1; i < g.ntex; i++)
         if (g.tex[i].efb_copy && g.tex[i].address == dest && g.tex[i].width == w && g.tex[i].height == h) return i;
-    if (g.ntex == MAX_TEX) reset_textures();
+    if (g.ntex == EFB_DESC) reset_textures();
     unsigned id = g.ntex;
     DkImageLayout l;
     image_layout(&l, w * EFB_SCALE, h * EFB_SCALE, DkImageFormat_RGBA8_Unorm,
@@ -553,10 +557,12 @@ static void display_copy(DkCmdBuf cmd, const fzgx_fr_copy *k, int screen, bool c
     bind_efb(cmd);
 }
 
-/* EFB rectangle into the copy's image (copy_target allocated it before the frame started). The
- * copy's format (intensity, colour depth) is not converted; a depth copy copies colour. Each new
- * control word is logged once. */
-static void texture_copy(DkCmdBuf cmd, const fzgx_fr_copy *k)
+/* EFB rectangle into the copy's image (copy_target allocated it before the frame started),
+ * through the copy pass: copy.vert covers the image, copy.frag reads the EFB (2x2 averaged when
+ * the copy halves) and converts each pixel to what the copy's format reads back as
+ * (gx_copy_core.inc). The pass's uniforms go to ucpu / ugpu. A depth copy still copies colour.
+ * Each new control word is logged once. */
+static void texture_copy(DkCmdBuf cmd, const fzgx_fr_copy *k, uint8_t *ucpu, DkGpuAddr ugpu)
 {
     unsigned w = copy_size(k->w, k->control), h = copy_size(k->h, k->control);
     unsigned id = 0;
@@ -570,15 +576,39 @@ static void texture_copy(DkCmdBuf cmd, const fzgx_fr_copy *k)
               k->y, (unsigned)k->dest, (unsigned)k->control, k->pe_format, id ? "" : " (no image)");
     }
     if (!id) return;
-    dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);
-    DkImageView src, dst;
-    dkImageViewDefaults(&src, &g.efb);
+    const int32_t u[4] = {k->x * EFB_SCALE, k->y * EFB_SCALE, (int32_t)(k->control & 0xFFFFFFu), k->pe_format};
+    memcpy(ucpu, u, sizeof u);
+    dkCmdBufBarrier(cmd, DkBarrier_Fragments, DkInvalidateFlags_Image); /* the EFB's draws, then sampled */
+    DkImageView dst;
     dkImageViewDefaults(&dst, &g.tex_img[id]);
-    DkImageRect sr = {(uint32_t)k->x * EFB_SCALE, (uint32_t)k->y * EFB_SCALE, 0, (uint32_t)k->w * EFB_SCALE,
-                      (uint32_t)k->h * EFB_SCALE, 1};
-    DkImageRect dr = {0, 0, 0, w * EFB_SCALE, h * EFB_SCALE, 1};
-    dkCmdBufBlitImage(cmd, &src, &sr, &dst, &dr, DkBlitFlag_FilterLinear, 0);
-    dkCmdBufBarrier(cmd, DkBarrier_Full, DkInvalidateFlags_Image);
+    dkCmdBufBindRenderTarget(cmd, &dst, NULL);
+    DkViewport vp = {0.0f, 0.0f, (float)(w * EFB_SCALE), (float)(h * EFB_SCALE), 0.0f, 1.0f};
+    dkCmdBufSetViewports(cmd, 0, &vp, 1);
+    DkScissor sc = {0, 0, w * EFB_SCALE, h * EFB_SCALE};
+    dkCmdBufSetScissors(cmd, 0, &sc, 1);
+    DkRasterizerState rs;
+    dkRasterizerStateDefaults(&rs);
+    rs.cullMode = DkFace_None;
+    dkCmdBufBindRasterizerState(cmd, &rs);
+    DkDepthStencilState ds;
+    dkDepthStencilStateDefaults(&ds);
+    ds.depthTestEnable = false;
+    ds.depthWriteEnable = false;
+    dkCmdBufBindDepthStencilState(cmd, &ds);
+    DkColorState cs;
+    dkColorStateDefaults(&cs);
+    dkCmdBufBindColorState(cmd, &cs);
+    DkColorWriteState cw;
+    dkColorWriteStateDefaults(&cw);
+    dkCmdBufBindColorWriteState(cmd, &cw);
+    const DkShader *shaders[2] = {&g.copy_vsh, &g.copy_fsh};
+    dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, shaders, 2);
+    dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 0, ugpu, COPY_UBO_SIZE);
+    DkResHandle th = dkMakeTextureHandle(EFB_DESC, EFB_DESC);
+    dkCmdBufBindTextures(cmd, DkStage_Fragment, 0, &th, 1);
+    dkCmdBufDraw(cmd, DkPrimitive_Triangles, 3, 1, 0, 0);
+    dkCmdBufBarrier(cmd, DkBarrier_Fragments, DkInvalidateFlags_Image); /* the image, then sampled */
+    bind_efb(cmd);
 }
 
 static void clear_efb(DkCmdBuf cmd, const fzgx_fr_copy *k)
@@ -604,8 +634,11 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     /* vertices of the whole frame, then the uniform blocks of each state */
     size_t vbytes = f->nv * sizeof(fzgx_xf_vertex);
     size_t states = f->ns;
-    if (vbytes > VTX_SIZE || states * (XF_UBO_SIZE + TEV_UBO_SIZE) > UBO_SIZE) {
-        logf_("gx_dk: frame %u too large (%zu vertices, %zu states), skipped", frame_no, f->nv, f->ns);
+    size_t copies = 0;
+    for (size_t c = 0; c < f->nc; c++) copies += f->c[c].type == FZGX_FR_COPY && !f->c[c].copy.display;
+    if (vbytes > VTX_SIZE || states * (XF_UBO_SIZE + TEV_UBO_SIZE) + copies * COPY_UBO_SIZE > UBO_SIZE) {
+        logf_("gx_dk: frame %u too large (%zu vertices, %zu states, %zu copies), skipped", frame_no, f->nv, f->ns,
+              copies);
         return;
     }
     memcpy(cpu + s->data_off, f->v, vbytes);
@@ -645,6 +678,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     dkCmdBufBindVtxBuffer(cmd, 0, gpu + s->data_off, (uint32_t)vbytes ? (uint32_t)vbytes : 4);
     uint32_t bound = UINT32_MAX;
     int zbound = 0;
+    uint32_t copy_no = 0;
     int screen = -1;
     bool capture = capture_path[0] != 0;
     unsigned draws = 0;
@@ -688,7 +722,12 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 display_copy(cmd, &k->copy, screen, capture);
                 bound = UINT32_MAX;
             } else {
-                texture_copy(cmd, &k->copy);
+                uint32_t uoff = ubo + (uint32_t)(states * (XF_UBO_SIZE + TEV_UBO_SIZE)) + copy_no * COPY_UBO_SIZE;
+                texture_copy(cmd, &k->copy, cpu + uoff, gpu + uoff);
+                copy_no++;
+                bind_fixed(cmd, debug);
+                zbound = 0;
+                bound = UINT32_MAX;
             }
             if (k->copy.clear) {
                 clear_efb(cmd, &k->copy);
@@ -743,6 +782,10 @@ int fzgx_dk_start(const fzgx_dk_config *cfg)
     s->pending = true;
     wait_slot(s);
     g.ntex = 1;
+    /* descriptor EFB_DESC: the EFB colour for the copy pass (texelFetch: the sampler is unused) */
+    DkSampler nearest;
+    make_sampler(&nearest, 0);
+    write_descriptor(EFB_DESC, &g.efb, &nearest);
     /* core 1: the game's threads run on core 0 */
     if (R_FAILED(threadCreate(&g.thread, thread_main, NULL, NULL, 0x40000, 0x2C, 1)) ||
         R_FAILED(threadStart(&g.thread))) {

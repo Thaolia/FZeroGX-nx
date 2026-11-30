@@ -26,8 +26,8 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: the rest of GX (texture
-copy formats and depth copies, the port's GX functions that take pointers), then
+Planned, in this order: the rest of GX (depth copies, the port's GX functions that take
+pointers), then
 `src/platform/{pad,ax}` (step 4).
 
 ## The decomp is read only
@@ -320,10 +320,24 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   presents; its clear clears the EFB rectangle. Texture and palette addresses are the console's;
   `resolve` turns them into host bytes.
 - Texture copies: the first copy to an address creates an RGBA8 image at the copy's size (halved
-  when control bit 9 asks for it) in the texture pool; each copy blits the EFB rectangle into it,
-  and a texture map whose address is a copy's destination samples that image before any decoded
-  texture. Not yet: the copy's texture format (I4, I8, RGB565 ... are kept as RGBA8, so an
-  intensity copy is still in colour) and depth copies (PE pixel format 3 copies colour). Each new
+  when control bit 9 asks for it) in the texture pool, and a texture map whose address is a
+  copy's destination samples that image before any decoded texture, whatever format it declares.
+  Each copy is a render pass into that image: `copy.vert` covers it, `copy.frag` reads the EFB
+  (`texelFetch`, 2x2 averaged for a half-size copy) and writes what the console's texture unit
+  returns for the copied data read in the copy's own format (`gx_copy_core.inc`, shared with the
+  C reference `fzgx_copy_convert` the host tests check):
+  - the PE pixel format first: RGB8 and RGB565 have no alpha (255), RGBA6 keeps 6 bits a
+    component, RGB565 5, 6 and 5;
+  - then the copy format (control bits 4-6 and 3): I4, I8, IA4, IA8 (intensity, bit 15: BT.601
+    studio-range Y), R4, RA4, RA8, A8, R8, G8, B8, RG8, GB8, RGB565, RGB5A3, RGBA8 and YUVA8,
+    quantised and expanded as `gx_texture.c` decodes them.
+
+  Encodings come from the decomp's `GXFrameBuf.c` (`fn_80034BB8` and `fn_8003526C`, the SDK's
+  `GXSetTexCopyDst` and `GXCopyTex`). The game copies
+  in I4 (shadow map, effects), RGB565, RGB5A3, Z8 and formats from its data. Model choices to
+  check against console captures: the YUV coefficients, and RG8 / GB8 read back as IA8 with the
+  first component as intensity. Not yet: depth copies (PE pixel format 3 copies colour), and the
+  image keeps a fixed sampler (clamp, linear) whatever the reading map's wrap and filter. Each new
   copy control word is logged once with its rectangle, destination and pixel format.
 - Lines and points: the width and size go to the rasteriser in render-target pixels (sixths times
   the EFB scale, at least 1). Points take their size from the vertex shader (`gl_PointSize` from
@@ -345,7 +359,8 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   this is not measured; the selection is correct on both.
 - Self-test: with `gx_selftest` on the SD card, the launcher draws a synthetic scene through the
   whole path (vertex colours, an RGB565 texture times vertex colour, a konstant colour, 50 % blending,
-  back-face culling, a texture copy of the coloured triangle drawn back as a thumbnail, a fogged
+  back-face culling, texture copies of the coloured triangle in RGBA8 and I8 drawn back as
+  thumbnails (the I8 one grey, its background at the predicted 46), a fogged
   quad, a line strip, points, a square under a perspective projection, the checkerboard shifted
   by an indirect stage in bands, a quad whose depth comes from a z texture in front of another,
   the checkerboard shifted by one square by a bump texgen with NBT vertices)

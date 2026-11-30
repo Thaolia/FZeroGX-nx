@@ -26,9 +26,8 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : le reste de GX (formats
-des copies vers texture et copies de profondeur, les fonctions GX du port qui prennent des
-pointeurs), puis `src/platform/{pad,ax}` (étape 4).
+Prévu, dans cet ordre : le reste de GX (copies de profondeur, les fonctions GX du port qui
+prennent des pointeurs), puis `src/platform/{pad,ax}` (étape 4).
 
 ## La décomp est en lecture seule
 
@@ -352,13 +351,27 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   clear efface le rectangle de l'EFB. Les adresses de textures et de palettes sont celles de la
   console ; `resolve` les transforme en octets host.
 - Copies vers texture : la première copie vers une adresse crée dans le pool de textures une
-  image RGBA8 à la taille de la copie (divisée par deux si le bit 9 du contrôle le demande) ;
-  chaque copie y blitte le rectangle de l'EFB, et une texture map dont l'adresse est la
-  destination d'une copie échantillonne cette image avant toute texture décodée. Pas encore : le
-  format de texture de la copie (I4, I8, RGB565 ... restent en RGBA8, une copie d'intensité reste
-  donc en couleur) et les copies de profondeur (le format de pixel 3 du PE copie la couleur).
-  Chaque nouveau mot de contrôle de copie est logué une fois avec son rectangle, sa destination et
-  son format de pixel.
+  image RGBA8 à la taille de la copie (divisée par deux si le bit 9 du contrôle le demande), et
+  une texture map dont l'adresse est la destination d'une copie échantillonne cette image avant
+  toute texture décodée, quel que soit le format qu'elle déclare. Chaque copie est une passe de
+  rendu dans cette image : `copy.vert` la couvre, `copy.frag` lit l'EFB (`texelFetch`, moyenne
+  2x2 pour une copie en demi-taille) et écrit ce que l'unité de texture de la console rend pour
+  les données copiées lues dans le format de la copie (`gx_copy_core.inc`, partagé avec la
+  référence C `fzgx_copy_convert` que vérifient les tests hôte) :
+  - d'abord le format de pixel du PE : RGB8 et RGB565 n'ont pas d'alpha (255), RGBA6 garde
+    6 bits par composante, RGB565 5, 6 et 5 ;
+  - puis le format de copie (bits 4-6 et 3 du contrôle) : I4, I8, IA4, IA8 (intensité, bit 15 :
+    Y BT.601 en plage studio), R4, RA4, RA8, A8, R8, G8, B8, RG8, GB8, RGB565, RGB5A3, RGBA8 et
+    YUVA8, quantifiés et étendus comme `gx_texture.c` les décode.
+
+  Les encodages viennent de `GXFrameBuf.c` dans la décomp (`fn_80034BB8` et `fn_8003526C`,
+  `GXSetTexCopyDst` et `GXCopyTex` du SDK). Le
+  jeu copie en I4 (shadow map, effets), RGB565, RGB5A3, Z8 et des formats tirés de ses données.
+  Choix du modèle à vérifier sur des captures console : les coefficients YUV, et RG8 / GB8 relus
+  comme IA8 avec la première composante en intensité. Pas encore : les copies de profondeur (le
+  format de pixel 3 du PE copie la couleur), et l'image garde un sampler fixe (clamp, linéaire)
+  quels que soient le wrap et le filtre de la map qui la lit. Chaque nouveau mot de contrôle de
+  copie est logué une fois avec son rectangle, sa destination et son format de pixel.
 - Lignes et points : la largeur et la taille vont au rasterizer en pixels de la render target
   (sixièmes fois l'échelle de l'EFB, au moins 1). Les points prennent leur taille dans le vertex
   shader (`gl_PointSize` tiré du mot XF 827) : `dkCmdBufSetPointSize` seul dessinait des points
@@ -383,8 +396,9 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   correcte sur les deux.
 - Auto-test : avec `gx_selftest` sur la carte SD, le launcher dessine une scène synthétique par
   tout le chemin (couleurs de sommets, une texture RGB565 multipliée par la couleur, une couleur
-  konstante, un blend à 50 %, élimination des faces arrière, une copie vers texture du triangle
-  coloré redessinée en vignette, un quad dans le brouillard, un line strip, des points, un carré
+  konstante, un blend à 50 %, élimination des faces arrière, des copies vers texture du triangle
+  coloré en RGBA8 et en I8 redessinées en vignettes (celle en I8 grise, son fond à 46 comme
+  prévu), un quad dans le brouillard, un line strip, des points, un carré
   sous une projection perspective, le damier décalé par bandes par un étage indirect, un quad dont
   la profondeur vient d'une texture z devant un autre, le damier décalé d'une case par une texgen
   bump avec des sommets NBT) pendant 90 frames et écrit des captures `gx_selftest*.ppm` :
