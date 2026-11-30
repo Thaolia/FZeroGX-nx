@@ -181,6 +181,32 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   déclarations locales ; les variables de frame buffer qui portent l'adresse retypées en
   `void *`/`uptr`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+
+### M-010 · les écritures dans la FIFO GX doivent atteindre le port
+
+- HEAD de la décomp : `02a6d0302` · Statut : ouverte
+- Catégorie : frontière plateforme (pas un diagnostic du compilateur)
+- Symptôme : hors MWCC, `include/dolphin/gx.h` déclare `extern volatile PPCWGPipe GXWGFifo;` pour
+  que le port le définisse. Une variable ne peut pas porter un flux : chaque écriture écrase la
+  précédente, donc les commandes du GPU sont perdues. Les écritures viennent de
+  `GX_WRITE_*`/`GX_WRITE_RAS_REG`/`GX_WRITE_XF_REG_HDR` (`gx.h`), d'affectations directes
+  `GXWGFifo.<membre> = ...` dans des fichiers de jeu (`src/rel/customize/emb_memcard.c`,
+  `src/rel/main_rel/avline.c`, `screen_effect.c`, `bg_lig.c`, `driver_b.c`, `load.c`,
+  `bg_cas_d.c`, `spline.c`, `shadowmap.c`, `src/rel/movie/movie.c`, `src/rel/option/_prolog.c`,
+  `src/dol/av/avdisp_head.c`), et de `&GXWGFifo` passé comme destination (`include/psvec_fifo.h`,
+  `src/rel/main_rel/bg_san_c.c`). La bibliothèque GX du SDK (`src/dol/gx/*.c`,
+  `include/dolphin/gx/GXPriv.h`) l'écrit aussi.
+- Correction proposée : hors `__MWERKS__`, faire de chaque écriture un appel au port, qui ajoute
+  la valeur en big-endian à son flux de commandes : `void fzgx_platform_gx_write_u8(u8)`,
+  `void fzgx_platform_gx_write_u16(u16)`, `void fzgx_platform_gx_write_u32(u32)`,
+  `void fzgx_platform_gx_write_f32(f32)` (déclarées à côté des autres hooks `fzgx_platform_*`).
+  `GX_WRITE_U8(v)` devient `fzgx_platform_gx_write_u8((u8)(v))` et ainsi de suite ; les
+  affectations directes des fichiers de jeu utilisent les macros `GX_WRITE_*` (l'expansion MWCC
+  reste l'écriture dans `GXWGFifo`, donc le code généré ne change pas) ; les versions portables de
+  `WriteMTXPS4x3` et des autres fonctions de `psvec_fifo.h` appellent `fzgx_platform_gx_write_f32`
+  quand leur destination est la FIFO. Le port les implémente (`src/platform/gx/gx_fifo.c`) et
+  décode le flux (`gx_gp.c`).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
 <!-- manual:end -->
 
 ## Entrées automatiques

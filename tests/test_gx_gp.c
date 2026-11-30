@@ -1,0 +1,230 @@
+/* Host tests for the GX command stream: streams built through the FIFO sink
+ * (src/platform/gx/gx_fifo.c) and decoded by src/platform/gx/gx_gp.c. */
+#include "gx_fifo.h"
+#include "gx_gp.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+static int failures;
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c); failures++; } } while (0)
+#define NEAR(a, b) CHECK(fabsf((float)(a) - (float)(b)) < 1e-5f)
+
+static fzgx_gp_vertex g_v[16];
+static unsigned g_count, g_prim, g_vat, g_draws;
+static void on_draw(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, const fzgx_gp_vertex *v, unsigned count)
+{
+    (void)user; (void)gp;
+    g_prim = prim; g_vat = vat; g_count = count; g_draws++;
+    memcpy(g_v, v, sizeof *v * (count < 16 ? count : 16));
+}
+
+static unsigned g_bp_reg; static uint32_t g_bp_val;
+static void on_bp(void *user, fzgx_gp *gp, unsigned reg, uint32_t value) { (void)user; (void)gp; g_bp_reg = reg; g_bp_val = value; }
+
+static void cp(uint8_t reg, uint32_t v) { fzgx_platform_gx_write_u8(0x08); fzgx_platform_gx_write_u8(reg); fzgx_platform_gx_write_u32(v); }
+static void bp(uint32_t word) { fzgx_platform_gx_write_u8(0x61); fzgx_platform_gx_write_u32(word); }
+
+/* Runs everything in the FIFO and drops what was decoded. */
+static size_t run_fifo(fzgx_gp *gp)
+{
+    size_t len;
+    const uint8_t *d = fzgx_gx_fifo_data(&len);
+    size_t used = fzgx_gp_run(gp, d, len);
+    fzgx_gx_fifo_consume(used);
+    return used;
+}
+
+static void test_registers(fzgx_gp *gp)
+{
+    cp(0x50, 0x1234);
+    bp(0x45000002);                               /* register 0x45 */
+    CHECK(run_fifo(gp) == 11);
+    CHECK(gp->cp[0x50] == 0x1234);
+    CHECK((gp->bp[0x45] & 0xFFFFFF) == 2 && g_bp_reg == 0x45 && g_bp_val == 2);
+    bp(0x45FF00F0);
+    bp(0xFE00000F);                               /* mask: low 4 bits only */
+    bp(0x45000ABC);
+    run_fifo(gp);
+    CHECK((gp->bp[0x45] & 0xFFFFFF) == 0xFF00FC);
+    bp(0x45000001);                               /* the mask applied once */
+    run_fifo(gp);
+    CHECK((gp->bp[0x45] & 0xFFFFFF) == 1);
+
+    fzgx_platform_gx_write_u8(0x10);              /* XF: 3 words at 0x1000 */
+    fzgx_platform_gx_write_u32((2u << 16) | 0x1000);
+    fzgx_platform_gx_write_u32(7);
+    fzgx_platform_gx_write_u32(8);
+    fzgx_platform_gx_write_f32(1.5f);
+    run_fifo(gp);
+    CHECK(gp->xf[0x1000] == 7 && gp->xf[0x1001] == 8);
+    float f;
+    memcpy(&f, &gp->xf[0x1002], 4);
+    CHECK(f == 1.5f);
+}
+
+static void test_direct_draw(fzgx_gp *gp)
+{
+    /* VCD: position direct, colour 0 direct. VAT 0: xyz f32, RGBA8888. */
+    cp(0x50, (1u << 9) | (1u << 13));
+    cp(0x60, 0);
+    cp(0x70, 1u | (4u << 1) | (1u << 13) | (5u << 14));
+    CHECK(run_fifo(gp) == 18);
+    CHECK(fzgx_gp_vertex_size(gp, 0) == 16);
+    fzgx_platform_gx_write_u8(0x90);              /* triangles, VAT 0 */
+    fzgx_platform_gx_write_u16(3);
+    for (int i = 0; i < 3; i++) {
+        fzgx_platform_gx_write_f32((float)i);
+        fzgx_platform_gx_write_f32(-2.0f * i);
+        fzgx_platform_gx_write_f32(0.5f);
+        fzgx_platform_gx_write_u32(0x11223300u | (uint32_t)i);
+    }
+    g_draws = 0;
+    run_fifo(gp);
+    CHECK(g_draws == 1 && g_prim == FZGX_GP_TRIANGLES && g_vat == 0 && g_count == 3);
+    NEAR(g_v[2].pos[0], 2); NEAR(g_v[2].pos[1], -4); NEAR(g_v[2].pos[2], 0.5f);
+    CHECK(g_v[1].clr[0][0] == 0x11 && g_v[1].clr[0][2] == 0x33 && g_v[1].clr[0][3] == 1);
+}
+
+static void test_split_stream(fzgx_gp *gp)
+{
+    /* Same format; the primitive arrives in two pieces. */
+    uint8_t stream[3 + 16 * 2];
+    stream[0] = 0xB8 | 3;                          /* points, VAT 3 (same format set below) */
+    stream[1] = 0; stream[2] = 2;
+    memset(stream + 3, 0, sizeof stream - 3);
+    gp->cp[0x73] = gp->cp[0x70];
+    g_draws = 0;
+    CHECK(fzgx_gp_run(gp, stream, 20) == 0);        /* incomplete: nothing consumed */
+    CHECK(g_draws == 0 && !gp->error);
+    CHECK(fzgx_gp_run(gp, stream, sizeof stream) == sizeof stream);
+    CHECK(g_draws == 1 && g_prim == FZGX_GP_POINTS && g_vat == 3 && g_count == 2);
+}
+
+static void test_indexed_and_formats(fzgx_gp *gp)
+{
+    /* Position index8 s16 frac 4 from an array; normal direct s8; colour 0 RGB565 direct;
+     * colour 1 RGBA4444 direct; tex0 direct u8 frac 2, s only; tex1 index16 f32 st. */
+    static const uint8_t positions[] = { 0, 0, 0, 0, 0, 0, /* index 1: */ 0x00, 0x10, 0xFF, 0xF0, 0x01, 0x00 };
+    static const uint8_t tex1[] = { 0x3F, 0x80, 0, 0, 0x40, 0, 0, 0 };  /* (1, 2) at index 0 */
+    fzgx_gp_set_array(gp, 0, positions, 6);
+    fzgx_gp_set_array(gp, 5, tex1, 8);
+    cp(0x50, (2u << 9) | (1u << 11) | (1u << 13) | (1u << 15));
+    cp(0x60, 1u | (3u << 2));
+    uint32_t vat_a = 1u | (3u << 1) | (4u << 4)          /* pos xyz s16 frac 4 */
+                     | (0u << 9) | (1u << 10)              /* normal N, s8 */
+                     | (0u << 13) | (0u << 14)             /* clr0 565 */
+                     | (1u << 17) | (3u << 18)             /* clr1 4444 */
+                     | (0u << 21) | (0u << 22) | (2u << 25); /* tex0 s, u8, frac 2 */
+    cp(0x71, vat_a);
+    cp(0x81, 1u | (4u << 1));                              /* tex1 st f32 */
+    run_fifo(gp);
+    CHECK(fzgx_gp_vertex_size(gp, 1) == 1 + 3 + 2 + 2 + 1 + 2);
+    fzgx_platform_gx_write_u8(0x98 | 1);                    /* triangle strip, VAT 1 */
+    fzgx_platform_gx_write_u16(1);
+    fzgx_platform_gx_write_u8(1);                           /* position index 1 */
+    fzgx_platform_gx_write_u8(0x40); fzgx_platform_gx_write_u8(0xC0); fzgx_platform_gx_write_u8(0x20); /* normal 1, -1, 0.5 */
+    fzgx_platform_gx_write_u16(0xF81F);                     /* magenta 565 */
+    fzgx_platform_gx_write_u16(0x48CF);                     /* 4444 */
+    fzgx_platform_gx_write_u8(10);                          /* tex0 s = 10 / 4 */
+    fzgx_platform_gx_write_u16(0);                          /* tex1 index 0 */
+    g_draws = 0;
+    run_fifo(gp);
+    CHECK(g_draws == 1 && g_prim == FZGX_GP_TRISTRIP && !gp->error);
+    NEAR(g_v[0].pos[0], 1.0f); NEAR(g_v[0].pos[1], -1.0f); NEAR(g_v[0].pos[2], 16.0f);
+    NEAR(g_v[0].nrm[0], 1.0f); NEAR(g_v[0].nrm[1], -1.0f); NEAR(g_v[0].nrm[2], 0.5f);
+    CHECK(g_v[0].clr[0][0] == 255 && g_v[0].clr[0][1] == 0 && g_v[0].clr[0][2] == 255 && g_v[0].clr[0][3] == 255);
+    CHECK(g_v[0].clr[1][0] == 0x44 && g_v[0].clr[1][1] == 0x88 && g_v[0].clr[1][2] == 0xCC && g_v[0].clr[1][3] == 0xFF);
+    NEAR(g_v[0].tex[0][0], 2.5f); NEAR(g_v[0].tex[0][1], 0);
+    NEAR(g_v[0].tex[1][0], 1.0f); NEAR(g_v[0].tex[1][1], 2.0f);
+
+    /* A missing array is an error, and decoding stops. */
+    fzgx_gp_set_array(gp, 0, NULL, 0);
+    fzgx_platform_gx_write_u8(0x90 | 1);
+    fzgx_platform_gx_write_u16(1);
+    for (int i = 0; i < 11; i++) fzgx_platform_gx_write_u8(0);
+    run_fifo(gp);
+    CHECK(gp->error);
+    size_t left;
+    fzgx_gx_fifo_data(&left);
+    fzgx_gx_fifo_consume(left);
+    gp->error = 0;
+}
+
+static void test_matrix_indices_and_xf_index(fzgx_gp *gp)
+{
+    /* Position/normal matrix index and tex0 matrix index sent with each vertex. */
+    cp(0x50, 1u | 2u | (1u << 9));
+    cp(0x60, 0);
+    cp(0x72, 1u | (4u << 1));
+    run_fifo(gp);
+    fzgx_platform_gx_write_u8(0x80 | 2);
+    fzgx_platform_gx_write_u16(1);
+    fzgx_platform_gx_write_u8(9);
+    fzgx_platform_gx_write_u8(30);
+    for (int i = 0; i < 3; i++) fzgx_platform_gx_write_f32(1.0f);
+    run_fifo(gp);
+    CHECK(g_prim == FZGX_GP_QUADS && g_v[0].pnmtx == 9 && g_v[0].texmtx[0] == 30);
+
+    /* XF indexed load A: 4 words of entry 2 of array 12 into XF 0x30. */
+    static const uint8_t mtx[3][16] = { { 0 }, { 0 }, { 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4 } };
+    fzgx_gp_set_array(gp, 12, mtx, 16);
+    fzgx_platform_gx_write_u8(0x20);
+    fzgx_platform_gx_write_u32((2u << 16) | (3u << 12) | 0x30);
+    run_fifo(gp);
+    CHECK(gp->xf[0x30] == 1 && gp->xf[0x33] == 4 && !gp->error);
+}
+
+static uint8_t g_list[64];
+static size_t g_list_len;
+static const uint8_t *resolve(void *user, uint32_t address, uint32_t size)
+{
+    (void)user;
+    return address == 0x1000 && size == g_list_len ? g_list : NULL;
+}
+
+static void test_display_list(fzgx_gp *gp)
+{
+    /* A display list holding one BP write, called from the stream. */
+    g_list[0] = 0x61; g_list[1] = 0x47; g_list[2] = 0; g_list[3] = 0; g_list[4] = 5;
+    g_list_len = 5;
+    gp->resolve = resolve;
+    fzgx_platform_gx_write_u8(0x40);
+    fzgx_platform_gx_write_u32(0x1000);
+    fzgx_platform_gx_write_u32(5);
+    run_fifo(gp);
+    CHECK((gp->bp[0x47] & 0xFFFFFF) == 5 && !gp->error);
+    fzgx_platform_gx_write_u8(0x40);
+    fzgx_platform_gx_write_u32(0x2000);
+    fzgx_platform_gx_write_u32(5);
+    run_fifo(gp);
+    CHECK(gp->error);                                       /* unknown list */
+    gp->error = 0;
+
+    fzgx_platform_gx_write_u8(0x77);                        /* not a command */
+    run_fifo(gp);
+    CHECK(gp->error);
+}
+
+int main(void)
+{
+    fzgx_gp gp;
+    fzgx_gp_init(&gp);
+    gp.draw = on_draw;
+    gp.bp_written = on_bp;
+    test_registers(&gp);
+    test_direct_draw(&gp);
+    test_split_stream(&gp);
+    test_indexed_and_formats(&gp);
+    test_matrix_indices_and_xf_index(&gp);
+    test_display_list(&gp);
+    CHECK(!fzgx_gx_fifo_overflowed());
+    fzgx_gp_free(&gp);
+    if (failures) {
+        fprintf(stderr, "test_gx_gp: %d failure(s)\n", failures);
+        return 1;
+    }
+    printf("test_gx_gp: OK\n");
+    return 0;
+}

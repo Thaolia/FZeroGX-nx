@@ -1,0 +1,70 @@
+/*
+ * Decoder of the GameCube graphics command stream: what the game writes to the GX FIFO and what
+ * display lists (built at run time or read from model files) contain. Register writes update the
+ * BP, CP and XF register files; primitives come out as decoded vertices for the renderer.
+ *
+ * The stream is big-endian, as on the console. Array bases (vertex arrays, and XF indexed loads)
+ * are host pointers given by the port's GX functions, never the 32-bit addresses of the console.
+ */
+#ifndef FZGX_GX_GP_H
+#define FZGX_GX_GP_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+enum {
+    FZGX_GP_QUADS = 0x80, FZGX_GP_TRIANGLES = 0x90, FZGX_GP_TRISTRIP = 0x98, FZGX_GP_TRIFAN = 0xA0,
+    FZGX_GP_LINES = 0xA8, FZGX_GP_LINESTRIP = 0xB0, FZGX_GP_POINTS = 0xB8
+};
+
+/* Array slots: 0 position, 1 normal, 2-3 colours, 4-11 texture coordinates, 12-15 the XF
+ * indexed loads (position matrices, normal matrices, texture matrices, lights). */
+enum { FZGX_GP_ARRAYS = 16 };
+
+typedef struct fzgx_gp_vertex {
+    float pos[3];
+    float nrm[3];
+    uint8_t clr[2][4];        /* RGBA */
+    float tex[8][2];
+    uint8_t pnmtx;            /* position/normal matrix index, if sent */
+    uint8_t texmtx[8];
+} fzgx_gp_vertex;
+
+typedef struct fzgx_gp fzgx_gp;
+
+struct fzgx_gp {
+    uint32_t bp[256];
+    uint32_t cp[256];
+    uint32_t xf[0x1058];      /* XF memory 0x0000-0x0FFF (matrices, lights), registers 0x1000-0x1057 */
+    uint32_t bp_mask;         /* applies to the next BP write (register 0xFE sets it) */
+    const uint8_t *array_base[FZGX_GP_ARRAYS];
+    uint32_t array_stride[FZGX_GP_ARRAYS];
+
+    /* Called for each primitive, with the register state at that point. Vertices are only valid
+     * during the call. prim is FZGX_GP_*; vat the vertex format (0-7). */
+    void (*draw)(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, const fzgx_gp_vertex *v, unsigned count);
+    /* Optional: told about every BP write after it is applied (texture loads, copies, draw done). */
+    void (*bp_written)(void *user, fzgx_gp *gp, unsigned reg, uint32_t value);
+    /* Optional: the display list behind a CALL_DL address (as written into the stream), or NULL. */
+    const uint8_t *(*resolve)(void *user, uint32_t address, uint32_t size);
+    void *user;
+
+    int error;                /* set on an unknown command or a missing array; decoding stops */
+    fzgx_gp_vertex *vbuf;
+    unsigned vcap;
+    unsigned depth;           /* display list nesting */
+};
+
+/* A zeroed decoder with BP masks reset. */
+void fzgx_gp_init(fzgx_gp *gp);
+void fzgx_gp_free(fzgx_gp *gp);
+void fzgx_gp_set_array(fzgx_gp *gp, unsigned slot, const void *base, uint32_t stride);
+
+/* Decodes the complete commands at the start of data. Returns the bytes consumed: an incomplete
+ * command at the end is left for the next call (prepend the rest of the stream to it). */
+size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len);
+
+/* Bytes one vertex of format vat takes in the stream, with the current VCD/VAT registers. */
+unsigned fzgx_gp_vertex_size(const fzgx_gp *gp, unsigned vat);
+
+#endif

@@ -17,6 +17,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/platform/os/` | bibliothèque OS du SDK : arène, heure et calendrier, reports/panics, modes, reset (`os_core.c`) ; threads (`os_thread.c`) ; modules REL (`os_module.c`) |
 | `src/platform/dvd/` | bibliothèque DVD du SDK : FST et chemins, lectures depuis un dossier extrait ou une ISO, thread d'E/S (`dvd_fs.c`, `dvd.c`) |
 | `src/platform/vi/` | bibliothèque VI du SDK : cadence des retraces, état du frame buffer pour le renderer (`vi.c`) |
+| `src/platform/gx/` | GX : réceptacle FIFO, décodeur du flux de commandes, décodeur de textures (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`) |
 | `src/platform/card/` | carte mémoire : image `.raw` compatible Dolphin (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | outil PC : image disque → arborescence, conversion little-endian |
 | `src/tools/check_third_party.sh` | échoue si le sous-module est modifié ou pas au commit épinglé |
@@ -24,7 +25,8 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : `src/platform/{gx,pad,ax}` (étape 4).
+Prévu, dans cet ordre : état GX vers deko3d (shaders TEV, thread de rendu), puis
+`src/platform/{pad,ax}` (étape 4).
 
 ## La décomp est en lecture seule
 
@@ -176,6 +178,34 @@ les modules dans l'exécutable.
   `VIGetNextField` vaut 1 en progressif et alterne sinon ; `VIGetCurrentLine` est calculé depuis le
   temps écoulé depuis la dernière échéance (525 ou 625 lignes).
 - Le `avsystem.c` du jeu passe l'adresse du frame buffer en `u32` : demande M-009.
+
+## GX (`src/platform/gx/`), première partie
+
+F-Zero GX dessine surtout par flux de commandes, pas par appels de fonctions GX : le jeu écrit la
+FIFO directement dans une douzaine de fichiers, et les modèles lus sur le disque contiennent des
+display lists au format de commandes de la console. Le port décode donc ce format, le seul endroit
+par où passe chaque draw ; le renderer (shaders TEV, deko3d, son propre thread) consommera les
+draws décodés.
+
+- `gx_fifo.c` : le write-gather pipe. `fzgx_platform_gx_write_u8/u16/u32/f32` ajoutent la valeur
+  en big-endian à un buffer qui grandit, comme le pipe de la console l'envoyait au GPU. Les
+  écritures de la décomp ne l'atteignent qu'une fois que la demande M-010 les y envoie hors MWCC
+  (une variable ne peut pas porter un flux).
+- `gx_gp.c` : le décodeur de commandes. Écritures BP (avec le registre de masque `0xFE`), CP, XF
+  et les quatre chargements XF indexés, appels de display lists, primitives (quads, triangles,
+  strips, fans, lignes, points). Les sommets sont décodés d'après le VCD et les huit formats VAT :
+  position, normale (N, NBT, NBT à trois index), deux couleurs (565, 888, 888x, 4444, 6666, 8888),
+  huit coordonnées de texture, index de matrices ; en direct ou indexés (8 ou 16 bits) ; formats
+  entiers mis à l'échelle par leurs bits de fraction. Les bases de tableaux sont des pointeurs host
+  fournis par le port, jamais les adresses 32 bits de la console. Une commande incomplète en fin de
+  données est laissée pour l'appel suivant, puisque la FIFO arrive par morceaux. Une commande
+  inconnue ou un tableau manquant arrête le décodage avec une erreur.
+- `gx_texture.c` : textures GameCube vers RGBA8 : I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, C4, C8,
+  C14X2 (palettes IA8, RGB565, RGB5A3) et CMPR (sous-blocs DXT1, couleurs big-endian). Les données
+  de texture sont lues telles qu'elles sont stockées sur la console (tuiles, big-endian), donc les
+  textures n'ont pas besoin de conversion little-endian. Les composantes s'élargissent en répétant
+  leurs bits hauts, comme le matériel. Les tests vérifient chaque format contre un encodeur
+  indépendant, y compris des tailles qui ne tombent pas sur des tuiles entières.
 
 ## Flux de données à l'exécution
 

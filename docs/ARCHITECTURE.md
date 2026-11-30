@@ -17,6 +17,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`); threads (`os_thread.c`); REL modules (`os_module.c`) |
 | `src/platform/dvd/` | SDK DVD library: FST and paths, reads from an extracted folder or an ISO, I/O thread (`dvd_fs.c`, `dvd.c`) |
 | `src/platform/vi/` | SDK VI library: retrace pacing, frame buffer state for the renderer (`vi.c`) |
+| `src/platform/gx/` | GX: FIFO sink, command stream decoder, texture decoder (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`) |
 | `src/platform/card/` | memory card: Dolphin-compatible `.raw` image (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | PC tool: disc image → file tree, little-endian conversion |
 | `src/tools/check_third_party.sh` | fails if the submodule is modified or not at the pinned commit |
@@ -24,7 +25,8 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: `src/platform/{gx,pad,ax}` (step 4).
+Planned, in this order: GX state to deko3d (TEV shaders, render thread), then
+`src/platform/{pad,ax}` (step 4).
 
 ## The decomp is read only
 
@@ -163,6 +165,31 @@ port links every module into the executable.
   `VIGetNextField` is 1 in progressive mode and alternates otherwise; `VIGetCurrentLine` is
   computed from the time since the last boundary (525 or 625 lines).
 - The game's `avsystem.c` passes the frame buffer address as `u32`: request M-009.
+
+## GX (`src/platform/gx/`), first part
+
+F-Zero GX draws mostly through command streams, not through GX function calls: the game writes the
+FIFO directly in a dozen files, and the models read from the disc carry display lists in the
+console's command format. The port therefore decodes that format, the one place every draw goes
+through; the renderer (TEV shaders, deko3d, its own thread) will consume the decoded draws.
+
+- `gx_fifo.c`: the write-gather pipe. `fzgx_platform_gx_write_u8/u16/u32/f32` append the value
+  big-endian to a growing buffer, as the console's pipe sent it to the GPU. The decomp's writes
+  only reach it once request M-010 routes them there outside MWCC (a variable cannot carry a
+  stream).
+- `gx_gp.c`: the command decoder. BP writes (with the `0xFE` mask register), CP writes, XF writes
+  and the four indexed XF loads, display list calls, primitives (quads, triangles, strips, fans,
+  lines, points). Vertices are decoded from the VCD and the eight VAT formats: position, normal
+  (N, NBT, NBT with three indices), two colours (565, 888, 888x, 4444, 6666, 8888), eight texture
+  coordinates, matrix indices; direct or indexed (8 or 16 bits); integer formats scaled by their
+  fraction bits. Array bases are host pointers set by the port, never the console's 32-bit
+  addresses. An incomplete command at the end of the data is left for the next call, since the
+  FIFO arrives in pieces. An unknown command or a missing array stops decoding with an error.
+- `gx_texture.c`: GameCube textures to RGBA8: I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, C4, C8,
+  C14X2 (palettes IA8, RGB565, RGB5A3) and CMPR (DXT1 sub-blocks, big-endian colours). Texture
+  data is read as stored on the console (tiles, big-endian), so textures need no little-endian
+  conversion. Components widen by repeating their high bits, as the hardware does. The tests check
+  every format against an independent encoder, sizes that are not whole tiles included.
 
 ## Run-time data flow
 
