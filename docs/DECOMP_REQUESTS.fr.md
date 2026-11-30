@@ -10,11 +10,11 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp: `2282402c0`
+- HEAD de la décomp: `4f39d395e`
 - fichiers concernés: 86, sites: 345
   - `ptr_int_cast`: 324
   - `other`: 21
-- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici): 990
+- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici): 984
 
 ## Entrées manuelles
 
@@ -38,7 +38,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-002 · initialiseurs statiques qui castent une adresse en entier 32 bits
 
-- HEAD de la décomp : `2282402c0` · Statut : ouverte (21 sites restants)
+- HEAD de la décomp : `4f39d395e` · Statut : ouverte (21 sites restants)
 - Catégorie : `other` (les 23 sites `initializer element is not a compile-time constant` de la
   liste automatique : `profile.c`, `sound.c`, `bg_cas_d.c`, `emb_paste_editor.c`, …)
 - Symptôme : une table de portée fichier stocke `(u32)&symbole`. En LP64, la troncature d'une
@@ -102,7 +102,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-006 · fonctions d'arène déclarées avec des types entiers
 
-- HEAD de la décomp : `29f94a5a2` · Statut : **corrigée dans `aebfe932a`** pour `src/rel` (`dolphin/os/OSArena.h`) ; reste en `u32` dans `src/dol/av/avdisp_mat.c:1030-1032` et `src/dol/av/game_main_disc.c:120-127` (le code d'affichage du jeu, que le port compile) et `src/dol/exit.c:9-10`
+- HEAD de la décomp : `29f94a5a2` · Statut : **corrigée dans `aebfe932a`** pour `src/rel` (`dolphin/os/OSArena.h`) et dans `4fd6da041` pour `src/dol/av/avdisp_mat.c`, `src/dol/av/game_main_disc.c` et `src/dol/exit.c` (ils incluent `OSArena.h` ; plus aucune déclaration locale en `u32`)
 - Catégorie : `conflicting_decl` (prototypes locaux ; invisibles au probe)
 - Symptôme : des fichiers de jeu déclarent eux-mêmes les fonctions d'arène du SDK avec `u32` là
   où le SDK prend ou renvoie un pointeur : `extern u32 OSGetArenaHi(void);`,
@@ -210,7 +210,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-011 · écritures FIFO via l'adresse matérielle `GX_FIFO_BASE`
 
-- HEAD de la décomp : `7530104a4` · Statut : ouverte
+- HEAD de la décomp : `7530104a4` · Statut : **corrigée dans `1244d7d24`** (`GX_FIFO_LITERAL_*`, `GX_FIFO_PLAIN_*`, `GX_FIFO_PORT` et `GX_FIFO_PTR_*` dans `dolphin/gx_wgpipe.h` : les stores retail sous `__MWERKS__`, `GX_WRITE_*` ailleurs ; `grep GX_FIFO_BASE src/rel src/dol/av` est vide à `4f39d395e`)
 - Catégorie : frontière plateforme (`hw_literal` ; le probe les compte sans savoir que ce sont des écritures FIFO)
 - Symptôme : en plus de `GXWGFifo` (M-010, corrigée), du code du jeu écrit la FIFO par son propre
   pointeur vers l'adresse matérielle, par exemple `src/rel/main_rel/effect.c:8197`
@@ -232,7 +232,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-012 · des unités de données définissent encore en `u32` des globales que les en-têtes déclarent `uptr`
 
-- HEAD de la décomp : `5515fbcce` · Statut : ouverte (régression de `5515fbcce`, `ptrglobals`)
+- HEAD de la décomp : `5515fbcce` · Statut : **corrigée dans `15ff10b0d`** (les deux unités de données déclarent et définissent les trois globales en `uptr`)
 - Catégorie : `conflicting_decl` (sur les deux cibles : `uptr` est `unsigned long`, `u32` `unsigned int`)
 - Symptôme : `ptrglobals` a retypé trois globales en `uptr` dans leurs en-têtes, mais les unités de
   données générées qui les définissent n'ont pas été régénérées, donc chaque TU voit deux types :
@@ -255,7 +255,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-9b3ce6 · `src/dol/os/OSLink.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×27
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -275,7 +275,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-080bd3 · `src/rel/main_rel/car.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×19
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -295,7 +295,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-6f4950 · `src/rel/main_rel/ghost.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×19
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -315,7 +315,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-55b446 · `src/rel/customize/emb_memcard.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×14
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -335,7 +335,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-40627d · `src/rel/customize/_prolog.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×11
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -353,7 +353,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-f608fc · `src/rel/main_rel/sel_static_disp_c.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×8, `other` ×3
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 - Correction proposée (`other`): erreur propre à AArch64 : à examiner
@@ -372,7 +372,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-a53c7b · `src/rel/sel/sel.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×11
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -390,7 +390,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-91f309 · `src/rel/title/operation.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×10
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -407,7 +407,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-ca72f3 · `src/dol/gx/GXFifo.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×9
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -423,7 +423,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-50d0e7 · `src/rel/main_rel/bg_common.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×9
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -439,7 +439,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-32e80d · `src/rel/main_rel/memcard.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×9
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -455,7 +455,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-142b73 · `src/dol/adx/adx_dcd5.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×8
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -470,7 +470,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-a6cdde · `src/dol/ar/ar.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×8
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -485,7 +485,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-ecd154 · `src/dol/os/OSArena.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×8
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -500,7 +500,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-6c832c · `src/dol/os/heap.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×7
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -514,7 +514,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-8a8328 · `src/rel/main_rel/sound.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×7
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -528,7 +528,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-4c2bdd · `src/rel/profile/profile.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `other` ×6, `ptr_int_cast` ×1
 - Correction proposée (`other`): erreur propre à AArch64 : à examiner
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
@@ -543,7 +543,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-f89d3d · `src/rel/movie_module/sfd_buf.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×6
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -556,7 +556,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-70ab08 · `src/rel/movie_module/sfd_mps.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×6
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -569,7 +569,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-ed9fc8 · `src/dol/adx/sj_rbf.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×5
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -581,7 +581,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-317344 · `src/rel/customize/customize.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×3, `other` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 - Correction proposée (`other`): erreur propre à AArch64 : à examiner
@@ -594,7 +594,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-06ee2d · `src/rel/main_rel/phys.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×5
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -606,7 +606,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-a76ad2 · `src/rel/main_rel/sel_static_disp.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×4, `other` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 - Correction proposée (`other`): erreur propre à AArch64 : à examiner
@@ -619,7 +619,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-8c2dcf · `src/rel/movie_module/sfd_aoap.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×5
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -631,7 +631,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-5115f3 · `src/dol/runtime/mem.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×4
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -642,7 +642,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-6cbfde · `src/rel/customize/toolkit_b.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×4
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -653,7 +653,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-8aa534 · `src/rel/main_rel/enemy_ctrl_c.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×4
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -664,7 +664,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-024381 · `src/rel/main_rel/screen_effect_b.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×3, `other` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 - Correction proposée (`other`): erreur propre à AArch64 : à examiner
@@ -676,7 +676,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-7fe77a · `src/rel/main_rel/sel_static_disp_b.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×4
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -687,7 +687,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-971d07 · `src/dol/perf/perf.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×3
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -697,7 +697,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-50b1f7 · `src/dol/trk/targimpl.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×3
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -707,7 +707,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-d00b54 · `src/rel/customize/emblem.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×3
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -717,7 +717,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-d10c2f · `src/rel/interview/interview.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×3
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -727,17 +727,17 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-6f30ff · `src/rel/main_rel/effect.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×3
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
-  - `src/rel/main_rel/effect.c:6600` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 's32' (aka 'int')
-  - `src/rel/main_rel/effect.c:7723` `ptr_int_cast` (warning): cast to 'const void *' from smaller integer type 'int'
-  - `src/rel/main_rel/effect.c:8566` `ptr_int_cast` (warning): cast to 'const void *' from smaller integer type 'int'
+  - `src/rel/main_rel/effect.c:6601` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 's32' (aka 'int')
+  - `src/rel/main_rel/effect.c:7724` `ptr_int_cast` (warning): cast to 'const void *' from smaller integer type 'int'
+  - `src/rel/main_rel/effect.c:8563` `ptr_int_cast` (warning): cast to 'const void *' from smaller integer type 'int'
 
 ### P-f610d2 · `src/rel/main_rel/enemy_ctrl_b.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×3
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -747,7 +747,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-7e4a88 · `src/rel/main_rel/screen_effect.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×3
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -757,7 +757,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-43c9ec · `src/rel/main_rel/spline.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `other` ×2, `ptr_int_cast` ×1
 - Correction proposée (`other`): erreur propre à AArch64 : à examiner
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
@@ -768,7 +768,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-00e4f4 · `src/rel/movie_module/mwsfdfrm.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×3
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -778,7 +778,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-a398ba · `src/rel/title/title.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×3
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -788,7 +788,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-057f97 · `src/dol/OS.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -797,7 +797,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-bca79a · `src/dol/runtime/mem_funcs.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -806,7 +806,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-ea2c68 · `src/dol/sasnd/sasnd_core.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -815,7 +815,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-0a942a · `src/dol/thp/THPDec_mcu.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -824,7 +824,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-3f1fbf · `src/rel/customize/editor.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -833,7 +833,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-1eef47 · `src/rel/customize/emb_paste_editor.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `other` ×2
 - Correction proposée (`other`): erreur propre à AArch64 : à examiner
 
@@ -842,7 +842,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-ce8b02 · `src/rel/main_rel/accessory.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -851,7 +851,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-8e4c84 · `src/rel/main_rel/archive.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -860,16 +860,16 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-7a2975 · `src/rel/main_rel/bg_cas_c.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
-  - `src/rel/main_rel/bg_cas_c.c:577` `ptr_int_cast` (warning): cast to 'f32 *' (aka 'float *') from smaller integer type 'u32' (aka 'unsigned int')
   - `src/rel/main_rel/bg_cas_c.c:578` `ptr_int_cast` (warning): cast to 'f32 *' (aka 'float *') from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/bg_cas_c.c:579` `ptr_int_cast` (warning): cast to 'f32 *' (aka 'float *') from smaller integer type 'u32' (aka 'unsigned int')
 
 ### P-34538c · `src/rel/main_rel/bg_cas_d.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1, `other` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 - Correction proposée (`other`): erreur propre à AArch64 : à examiner
@@ -879,7 +879,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-96ceea · `src/rel/main_rel/coli_b.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -888,25 +888,25 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-53c310 · `src/rel/main_rel/font.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
-  - `src/rel/main_rel/font.c:752` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 's32' (aka 'int')
-  - `src/rel/main_rel/font.c:752` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u16' (aka 'unsigned short')
+  - `src/rel/main_rel/font.c:753` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 's32' (aka 'int')
+  - `src/rel/main_rel/font.c:753` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u16' (aka 'unsigned short')
 
 ### P-a5fb3d · `src/rel/main_rel/rob.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
-  - `src/rel/main_rel/rob.c:6202` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/rob.c:9044` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 's32' (aka 'int')
+  - `src/rel/main_rel/rob.c:6203` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/rob.c:9045` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 's32' (aka 'int')
 
 ### P-4fc904 · `src/rel/movie_module/mpv_err.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -915,7 +915,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-dcd649 · `src/rel/movie_module/mwsfdset.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -924,7 +924,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-529bef · `src/rel/movie_module/sfd_mem.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -933,7 +933,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-62fbb8 · `src/rel/movie_module/sfd_ply.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -942,7 +942,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-dc78f2 · `src/dol/OSError.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -950,7 +950,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-be3158 · `src/dol/adx/adx_sugc.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `other` ×1
 - Correction proposée (`other`): erreur propre à AArch64 : à examiner
 
@@ -958,7 +958,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-8c7df9 · `src/dol/adx/ax_rna.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -966,7 +966,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-cbc69f · `src/dol/adx/cri_cvfs.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -974,7 +974,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-c27de2 · `src/dol/av/avdisp_tail.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -982,7 +982,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-74157d · `src/dol/os/OSContext.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -990,7 +990,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-21c3a5 · `src/dol/sasnd/sasnd_ctrl.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -998,7 +998,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-33aade · `src/rel/main_rel/_prolog_b.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1006,7 +1006,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-3515df · `src/rel/main_rel/accessory_b.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1014,15 +1014,15 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-b02690 · `src/rel/main_rel/background_c.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
-  - `src/rel/main_rel/background_c.c:214` `ptr_int_cast` (warning): cast to 'u32 *' (aka 'unsigned int *') from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/background_c.c:215` `ptr_int_cast` (warning): cast to 'u32 *' (aka 'unsigned int *') from smaller integer type 'u32' (aka 'unsigned int')
 
 ### P-ddc78e · `src/rel/main_rel/bg_cas_b.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1030,7 +1030,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-d4fb1c · `src/rel/main_rel/bitmap.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1038,15 +1038,15 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-71248f · `src/rel/main_rel/coli.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
-  - `src/rel/main_rel/coli.c:9855` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'int'
+  - `src/rel/main_rel/coli.c:9856` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'int'
 
 ### P-250bcf · `src/rel/main_rel/driver.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1054,7 +1054,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-9ebde6 · `src/rel/main_rel/enemy_ctrl.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1062,7 +1062,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-c7296a · `src/rel/main_rel/game.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1070,7 +1070,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-c92f79 · `src/rel/main_rel/live_camera.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1078,7 +1078,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-1f9905 · `src/rel/main_rel/load.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `other` ×1
 - Correction proposée (`other`): erreur propre à AArch64 : à examiner
 
@@ -1086,7 +1086,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-c84846 · `src/rel/main_rel/replay.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1094,7 +1094,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-1d67eb · `src/rel/main_rel/shadowmap.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1102,7 +1102,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-71a34d · `src/rel/movie_module/fn_12_2A6FC.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1110,7 +1110,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-b4eb4c · `src/rel/movie_module/mwsfdlib.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1118,7 +1118,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-8263ca · `src/rel/movie_module/sfd_adxt.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1126,7 +1126,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-178c16 · `src/rel/movie_module/sfd_mpv.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1134,7 +1134,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-8ffb79 · `src/rel/movie_module/sfd_pl2.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1142,7 +1142,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-b484e1 · `src/rel/movie_module/sfd_trn.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1150,7 +1150,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-2289e2 · `src/rel/movie_module/sfd_vom.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1158,7 +1158,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-c4ef42 · `src/rel/movie_module/sfx_cnv.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1166,7 +1166,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-3cd004 · `src/rel/sel/sel_b.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -1174,7 +1174,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-11c012 · `src/rel/title/_prolog.c`
 
-- HEAD de la décomp: `2282402c0` · Statut: ouverte
+- HEAD de la décomp: `4f39d395e` · Statut: ouverte
 - Catégorie: `other` ×1
 - Correction proposée (`other`): erreur propre à AArch64 : à examiner
 
