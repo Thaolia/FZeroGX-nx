@@ -15,6 +15,8 @@ the probe. MWCC's PowerPC ABI forgave most of them; AArch64's does not:
 - float_int: a floating-point type against an integer (different register files);
 - arg_count: fewer parameters declared than defined (the rest is whatever the registers hold);
 - unprototyped: `T f();` called with arguments the definition does not take;
+- pointer_storage: a pointer (or array of pointers) declared over a definition that reserves 4
+  bytes per element (u32, s32, f32, u8[4]): storing an 8-byte pointer overwrites the next object;
 - data: an object declared with another type than its definition (sizes or layouts may differ);
 - benign: integer widths, signedness, enums, qualifiers, array bounds.
 
@@ -177,14 +179,42 @@ def classify(log: str) -> list[dict]:
     return out
 
 
-SEVERITY = ["struct_by_value", "pointer", "float_double", "float_int", "arg_count", "unprototyped", "data",
+SEVERITY = ["pointer_storage", "struct_by_value", "pointer", "float_double", "float_int", "arg_count", "unprototyped", "data",
             "unparsed", "benign"]
+
+
+FOUR_BYTES = {"u32", "s32", "int", "unsigned", "f32", "float", "BOOL", "vu32", "vs32"}
+DATA_DECL = re.compile(r"^\s*(?:extern\s+)?(?:const\s+|volatile\s+|struct\s+)*(?P<type>[A-Za-z_]\w*)\s*(?P<ptr>[*\s]*)"
+                       r"\s*(?:const\s+)?(?P<name>[A-Za-z_]\w*)\s*(?P<array>\[[^\]]*\])?")
+
+
+def data_decl(text: str) -> tuple[str, bool, str | None] | None:
+    """(element type, element is a pointer, array bound or None) of a one-line object declaration
+    or definition; __declspec(...) and __attribute__((...)) are left out."""
+    text = re.sub(r"__declspec\s*\([^)]*\)", "", text)
+    text = re.sub(r"__attribute__\s*\(\(.*?\)\)", "", text)
+    m = DATA_DECL.match(text)
+    if not m:
+        return None
+    return m["type"], "*" in m["ptr"], (m["array"][1:-1].strip() if m["array"] else None)
+
+
+def judge_data(r: dict) -> str:
+    d, f = data_decl(r["decl_text"]), data_decl(r["def_text"])
+    if not d or not f or not d[1] or f[1]:
+        return "data"
+    ftype, _, fbound = f
+    if fbound is None or d[2] is not None:  # element for element: a scalar, or an array of pointers
+        return "pointer_storage" if ftype in FOUR_BYTES else "data"
+    if ftype in ("u8", "s8", "char") and fbound.isdigit() and int(fbound) < 8:  # one pointer over a few bytes
+        return "pointer_storage"
+    return "data"
 
 
 def judge(r: dict) -> str:
     """The most dangerous difference over the whole signature: GCC's note names only the first."""
     if "(" not in r["decl_text"] and r["decl_text"]:
-        return "data"
+        return judge_data(r)
     d, f = params(r["decl_text"]), params(r["def_text"])
     if not d or not f:
         return "benign" if "bounds" in r["what"] else "unparsed"
@@ -203,9 +233,12 @@ def judge(r: dict) -> str:
 
 
 def rel(path: str, decomp: Path) -> str:
+    """A source under src/ as the decomp's own paths name it; a header from the decomp's root."""
     p = str(path)
-    root = str(decomp / "src") + "/"
-    return p[len(root):] if p.startswith(root) else p
+    for root in (str(decomp / "src") + "/", str(decomp) + "/"):
+        if p.startswith(root):
+            return p[len(root):]
+    return p
 
 
 def report(recs: list[dict], decomp: Path, head: str) -> str:

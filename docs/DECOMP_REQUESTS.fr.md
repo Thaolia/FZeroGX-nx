@@ -10,8 +10,9 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `6416ee51c`
-- fichiers concernés : 0, sites : 0
+- HEAD de la décomp : `b58578e00`
+- fichiers concernés : 25, sites : 71
+  - `ptr_int_cast`: 71
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
 ## Entrées manuelles
@@ -724,7 +725,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
 ### M-036 · Déclarations qui contredisent la définition d'un autre fichier (ABI AArch64)
 
-- HEAD de la décomp : `6416ee51c` · Statut : ouverte
+- HEAD de la décomp : `6416ee51c` · Statut : corrigée en partie dans `8b84a42c5` (première passe : le plantage du démarrage a disparu ; il reste 321 incohérences dangereuses, voir plus bas)
 - Catégorie : ABI (trouvée sur Ryujinx, puis listée en entier avec la fusion de types de GCC à
   l'édition de liens)
 - Symptôme : le jeu lié s'arrête en 0xFFFFF000 dans le démarrage de `fn_80071D30`
@@ -751,13 +752,284 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ;
   `make abi-check` du port ne signale plus de structure par valeur, de pointeur, de flottant ni de
   nombre d'arguments.
+- Reste à `b58578e00` ([abi_b58578e00.md](abi_b58578e00.md)) : 1 724 incohérences sur 1 309 symboles ;
+  structure par valeur contre pointeur 38, pointeur contre entier 32 bits 188, f32 contre f64 2,
+  flottant contre entier 5, paramètres manquants 79, sans prototype 2. La passe a aussi changé des
+  appels en casts d'entiers 32 bits vers des pointeurs : les 75 avertissements `ptr_int_cast` des
+  entrées automatiques ci-dessous sont nouveaux à cette HEAD (aucun à `6416ee51c`).
 
+### M-037 · Des pointeurs rangés dans des objets de 4 octets
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : disposition des données (trouvée sur Ryujinx ; listée par `make abi-check` du port,
+  genre `pointer_storage`)
+- Symptôme : après la première passe de M-036, le jeu passe `fn_80071D30` et s'arrête sur un accès
+  NULL dans `fn_80070774` (`dol/av/avsystem.c`), juste après `fn_800744F8`. `avdisp_head.c:72`
+  déclare `extern AvDispEntry8 *lbl_801A6D2C;` et `fn_80071D30` y range un pointeur (`:166`), mais
+  `dol/data/lbl_801A6D28.c:9` définit `u8 lbl_801A6D2C[4]`. L'écriture de 8 octets écrase l'objet
+  suivant, `lbl_801A6D30` (la table des frame buffers que `fn_80070774` lit aussitôt), avec la moitié
+  haute du pointeur : 0. L'objet touché dépend de la disposition de l'édition de liens (un build
+  tracé ne plantait pas), donc chacune de ces définitions est une corruption mémoire en attente.
+  `abi_b58578e00.md` en liste 34 (section `pointer_storage`) : un pointeur, ou un tableau de
+  pointeurs, déclaré sur un stockage `u32`/`s32`/`f32` ou `u8[4]`.
+- Correction proposée : donner à chacune de ces définitions le type pointeur déclaré (ou `uptr`),
+  pour que l'objet ait la taille d'un pointeur ; `fzgx data-import` pourrait émettre `uptr` pour les
+  mots dont les relocations montrent qu'ils tiennent des adresses. Les objets que tous les fichiers
+  déclarent `u32` et castent en pointeur ne sont pas dans la liste (GCC n'y voit aucune
+  incohérence) ; les entrées automatiques `ptr_int_cast` ci-dessous en couvrent une partie.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ;
+  `make abi-check` du port ne signale plus de `pointer_storage`.
 <!-- manual:end -->
 
 ## Entrées automatiques
 
 <!-- auto:begin -->
-Aucune.
+
+### P-eb6f4c · `src/rel/story/story_mode.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×12
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/story/story_mode.c:4107` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/story/story_mode.c:4108` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/story/story_mode.c:4306` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/story/story_mode.c:4405` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/story/story_mode.c:4412` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/story/story_mode.c:4434` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/story/story_mode.c:4476` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/story/story_mode.c:4552` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/story/story_mode.c:4603` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/story/story_mode.c:4611` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/story/story_mode.c:4624` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/story/story_mode.c:5673` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-06ee2d · `src/rel/main_rel/phys.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×6
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/main_rel/phys.c:1678` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 's32' (aka 'int')
+  - `src/rel/main_rel/phys.c:1679` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 's32' (aka 'int')
+  - `src/rel/main_rel/phys.c:1680` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 's32' (aka 'int')
+  - `src/rel/main_rel/phys.c:1681` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 's32' (aka 'int')
+  - `src/rel/main_rel/phys.c:1682` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 's32' (aka 'int')
+  - `src/rel/main_rel/phys.c:2203` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-56ffd1 · `src/rel/main_rel/ptclput.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×6
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/main_rel/ptclput.c:69` `ptr_int_cast` (warning): cast to smaller integer type 'u32' (aka 'unsigned int') from 'void *'
+  - `src/rel/main_rel/ptclput.c:71` `ptr_int_cast` (warning): cast to smaller integer type 'u32' (aka 'unsigned int') from 'void *'
+  - `src/rel/main_rel/ptclput.c:73` `ptr_int_cast` (warning): cast to smaller integer type 'u32' (aka 'unsigned int') from 'void *'
+  - `src/rel/main_rel/ptclput.c:87` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/ptclput.c:88` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/ptclput.c:89` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-8a8328 · `src/rel/main_rel/sound.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×6
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/main_rel/sound.c:568` `ptr_int_cast` (warning): cast to smaller integer type 'u32' (aka 'unsigned int') from 'ADXTHandle *' (aka 'struct ADXTHandle *')
+  - `src/rel/main_rel/sound.c:571` `ptr_int_cast` (warning): cast to smaller integer type 'u32' (aka 'unsigned int') from 'ADXTHandle *' (aka 'struct ADXTHandle *')
+  - `src/rel/main_rel/sound.c:844` `ptr_int_cast` (warning): cast to smaller integer type 'u32' (aka 'unsigned int') from 'ADXTHandle *' (aka 'struct ADXTHandle *')
+  - `src/rel/main_rel/sound.c:847` `ptr_int_cast` (warning): cast to smaller integer type 'u32' (aka 'unsigned int') from 'ADXTHandle *' (aka 'struct ADXTHandle *')
+  - `src/rel/main_rel/sound.c:1005` `ptr_int_cast` (warning): cast to smaller integer type 'u32' (aka 'unsigned int') from 'ADXTHandle *' (aka 'struct ADXTHandle *')
+  - `src/rel/main_rel/sound.c:1009` `ptr_int_cast` (warning): cast to smaller integer type 'u32' (aka 'unsigned int') from 'ADXTHandle *' (aka 'struct ADXTHandle *')
+
+### P-96cac5 · `src/dol/av/avload.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×5
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/dol/av/avload.c:91` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/dol/av/avload.c:112` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/dol/av/avload.c:131` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/dol/av/avload.c:311` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/dol/av/avload.c:426` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-c7feb0 · `src/dol/av/avfile.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×4
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/dol/av/avfile.c:53` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/dol/av/avfile.c:133` `ptr_int_cast` (warning): cast to 'void (*)(s32, struct DVDFileInfo *)' (aka 'void (*)(int, struct DVDFileInfo *)') from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/dol/av/avfile.c:133` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/dol/av/avfile.c:200` `ptr_int_cast` (warning): cast to 'char *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-410926 · `src/rel/car_colchg/car_colchg.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×4
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/car_colchg/car_colchg.c:203` `ptr_int_cast` (warning): cast to 'u8 *' (aka 'unsigned char *') from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/car_colchg/car_colchg.c:205` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/car_colchg/car_colchg.c:215` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/car_colchg/car_colchg.c:260` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-9298ee · `src/rel/winning/winning.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×4
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/winning/winning.c:1888` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/winning/winning.c:2275` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/winning/winning.c:2276` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/winning/winning.c:2277` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-90e022 · `src/rel/main_rel/cloth.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×3
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/main_rel/cloth.c:505` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/cloth.c:506` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/cloth.c:507` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-7e4a88 · `src/rel/main_rel/screen_effect.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×3
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/main_rel/screen_effect.c:395` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/screen_effect.c:1846` `ptr_int_cast` (warning): cast to smaller integer type 'u32' (aka 'unsigned int') from 'void *'
+  - `src/rel/main_rel/screen_effect.c:1937` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-50b1f7 · `src/dol/trk/targimpl.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×2
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/dol/trk/targimpl.c:616` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/dol/trk/targimpl.c:631` `ptr_int_cast` (warning): cast to 'u8 *' (aka 'unsigned char *') from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-3f1fbf · `src/rel/customize/editor.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×2
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/customize/editor.c:494` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/customize/editor.c:504` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-d00b54 · `src/rel/customize/emblem.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×2
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/customize/emblem.c:219` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/customize/emblem.c:300` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-ab77da · `src/dol/adx/adx_errs.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×1
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/dol/adx/adx_errs.c:242` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-ad70e4 · `src/dol/av/avdisp_mat.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×1
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/dol/av/avdisp_mat.c:1367` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-c27de2 · `src/dol/av/avdisp_tail.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×1
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/dol/av/avdisp_tail.c:215` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-ebd489 · `src/dol/fn_800206FC.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×1
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/dol/fn_800206FC.c:119` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-f927e9 · `src/dol/fn_8004ED18.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×1
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/dol/fn_8004ED18.c:18` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-1f00bb · `src/dol/fn_80070E1C.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×1
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/dol/fn_80070E1C.c:44` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-40627d · `src/rel/customize/_prolog.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×1
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/customize/_prolog.c:486` `ptr_int_cast` (warning): cast to 'uptr *' (aka 'unsigned long *') from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-317344 · `src/rel/customize/customize.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×1
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/customize/customize.c:982` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-b28723 · `src/rel/customize/toolkit.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×1
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/customize/toolkit.c:1287` `ptr_int_cast` (warning): cast to 'u8 *' (aka 'unsigned char *') from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-178c16 · `src/rel/movie_module/sfd_mpv.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×1
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/movie_module/sfd_mpv.c:3231` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-a112c8 · `src/rel/replay/replay_mode.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×1
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/replay/replay_mode.c:511` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+
+### P-3cd004 · `src/rel/sel/sel_b.c`
+
+- HEAD de la décomp : `b58578e00` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×1
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/sel/sel_b.c:11031` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
 <!-- auto:end -->
 
 ## Corrigées (plus signalées par le probe)

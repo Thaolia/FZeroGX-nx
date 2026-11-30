@@ -644,9 +644,12 @@ against hand-worked values and projects frustum corners to the texture's corners
   type merging compare every declaration with its definition in another file; the report sorts
   them by what AArch64's ABI makes of them (structure by value against a pointer, pointer against a
   32-bit integer, f32 against f64, missing parameters...).
-- On Ryujinx with the USA disc (`6416ee51c`): `main` gets past its set-up, keeps a 64-bit arena
-  (M-033 fixed) and runs the whole of `GXInit`; it stops at 0xFFFFF000 in `fn_80071D30`
-  (`avdisp_head.c`), which passes a colour by value to a function that takes a pointer (M-036).
+  The kind `pointer_storage` is a pointer declared over a definition of 4 bytes per element.
+- On Ryujinx with the USA disc (`b58578e00`): `main` gets past its set-up, keeps a 64-bit arena
+  (M-033 fixed), runs the whole of `GXInit` and the display set-up of `fn_80071D30` (M-036, first
+  pass); it stops on a NULL access in `fn_80070774`, because a pointer stored in the 4-byte
+  `lbl_801A6D2C` zeroes the next object (M-037). Such a crash moves with the link's layout: a
+  `make trace-nro` build did not stop there.
 
 ## Run-time data flow
 

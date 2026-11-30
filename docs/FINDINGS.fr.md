@@ -1,9 +1,10 @@
 > English version: [FINDINGS.md](FINDINGS.md)
 
-# Ce qui bloque un portage natif — résultats du probe (décomp `6416ee51c`, 2026-11-30)
+# Ce qui bloque un portage natif — résultats du probe (décomp `b58578e00`, 2026-12-01)
 
-Chiffres bruts : [probe_6416ee51c.md](probe_6416ee51c.md), avec src/compat :
-[probe_compat_6416ee51c.md](probe_compat_6416ee51c.md) (runs précédents : [probe_dbd185ab7.md](probe_dbd185ab7.md),
+Chiffres bruts : [probe_b58578e00.md](probe_b58578e00.md), avec src/compat :
+[probe_compat_b58578e00.md](probe_compat_b58578e00.md) (runs précédents : [probe_6416ee51c.md](probe_6416ee51c.md),
+[probe_dbd185ab7.md](probe_dbd185ab7.md),
 [probe_a1779196a.md](probe_a1779196a.md),
 [probe_046ddbe03.md](probe_046ddbe03.md),
 [probe_54e34b508.md](probe_54e34b508.md),
@@ -22,7 +23,8 @@ Chiffres bruts : [probe_6416ee51c.md](probe_6416ee51c.md), avec src/compat :
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Analyse au niveau de l'édition de liens : [link_6416ee51c.md](link_6416ee51c.md) (précédentes :
+Analyse au niveau de l'édition de liens : [link_b58578e00.md](link_b58578e00.md) (précédentes :
+[link_6416ee51c.md](link_6416ee51c.md),
 [link_dbd185ab7.md](link_dbd185ab7.md),
 [link_a1779196a.md](link_a1779196a.md),
 [link_046ddbe03.md](link_046ddbe03.md),
@@ -67,14 +69,17 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 2. **Erreurs propres à AArch64 : aucune.** Les deux cibles signalent maintenant les mêmes erreurs.
    Les 21 dernières étaient des tables de portée fichier initialisées avec `(u32)&symbole`
    (demande M-002, corrigée dans `4939c80ae` ; 22 à `29f94a5a2`).
-3. **Casts entier → pointeur : aucun** à `6416ee51c`. Les 16 que `c1b08c4b8` avait ramenés (des
+3. **Casts entier → pointeur : 75 avertissements dans 25 fichiers** à `b58578e00`, tous nouveaux : la
+   première passe de M-036 (`8b84a42c5`) a accordé des appels à leur définition en castant en
+   pointeurs (et inversement) des entiers 32 bits qui tiennent des adresses, alors que ces entiers
+   devraient eux-mêmes être des `uptr` ou des pointeurs ; `DECOMP_REQUESTS.fr.md` les liste en
+   entrées automatiques. Il n'y en avait aucun à `6416ee51c`. Les 16 que `c1b08c4b8` avait ramenés (des
    tables typées `u32 *` dont les mots contiennent des adresses) sont corrigés dans `1165c6cf3`
    (M-019) : chaque table est faite d'emplacements de la largeur d'un pointeur, ou de mots fixes de
    32 bits écrits par `FZGX_MMU_HANDLE` et lus par `FZGX_MMU_ADDR`. Décomptes précédents : 27 à
    `200ed9bb9` (tous dans `OSLink.c`, que le port remplace et que le probe ne compile plus), 110 à
    `d23526cd5`, 237 à `cfd21e501`, 343 à `4f39d395e`, 453 à `5515fbcce`, 587 à `cc36288dc`, 841 à
-   `3b7f98a9a`, 881 à `02a6d0302`, 985 à `29f94a5a2`, 1 467 à `f7b3333`. `DECOMP_REQUESTS.fr.md` ne
-   liste aucune entrée automatique.
+   `3b7f98a9a`, 881 à `02a6d0302`, 985 à `29f94a5a2`, 1 467 à `f7b3333`.
 4. **Erreurs communes aux deux cibles : 51 sites distincts** (552 à `046ddbe03`, 558 à `54e34b508`, 972 à
    `871ba8e22`, 11 270 à `143202a`). Depuis `66b895148`, les sources SDK, MSL et MetroTRK
    compilent aussi (3 881 fichiers sur 3 898 sont propres sur les deux cibles). Les 17 qui ne le
@@ -126,7 +131,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     et copie ses octets depuis le `main.dol` du disque de l'utilisateur au démarrage, pour la
     version dont le code est compilé (GFZE01) ; il n'intègre jamais de données du disque à
     l'exécutable.
-12. **Édition de liens** ([link_6416ee51c.md](link_6416ee51c.md)), sur les 3 876 objets et ceux du port :
+12. **Édition de liens** ([link_b58578e00.md](link_b58578e00.md)), sur les 3 876 objets et ceux du port :
     - Les objets du port définissent 204 symboles de 43 sources de la décomp (le SDK qu'il
       remplace, laissé hors de l'édition de liens) et newlib 44 symboles de 24 sources (le runtime
       MSL et fdlibm).
@@ -137,24 +142,27 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
       (42 remplacées par le port, 22 de plus par newlib), et l'édition de liens prend ce
       qu'atteignent le `main` du jeu et les points d'entrée de ses quinze modules, sans symbole
       non défini ni doublon.
-13. **Déclarations qui contredisent une définition d'un autre fichier** ([abi_6416ee51c.md](abi_6416ee51c.md),
+13. **Déclarations qui contredisent une définition d'un autre fichier** ([abi_b58578e00.md](abi_b58578e00.md),
     `make abi-check`) : la fusion de types de GCC à l'édition de liens sur l'archive du jeu en trouve
-    2 476 (1 909 symboles), dont 1 060 d'un genre que l'ABI AArch64 casse : structure par valeur
-    contre pointeur 62, pointeur contre entier 32 bits 486, f32 contre f64 3, flottant contre entier
-    27, paramètres manquants 482. MWCC passait les structures par valeur via un pointeur et laissait
-    les registres en place, donc le build retail ne s'en souciait pas. La première sur le chemin de
-    démarrage arrête le jeu (M-036).
+    1 724 (1 309 symboles ; 2 476 à `6416ee51c`, avant la première passe de M-036), dont 348 d'un
+    genre qu'AArch64 casse : pointeurs rangés dans des objets de 4 octets 34 (M-037), structure par
+    valeur contre pointeur 38 (62), pointeur contre entier 32 bits 188 (486), f32 contre f64 2 (3),
+    flottant contre entier 5 (27), paramètres manquants 79 (482), sans prototype 2 (4). MWCC passait les structures par valeur via un pointeur et laissait
+    les registres en place, donc le build retail ne s'en souciait pas. Un pointeur rangé dans un objet
+    de 4 octets écrase le suivant, quel qu'il soit selon l'édition de liens : un tel bogue se déplace
+    ou disparaît quand la disposition change.
 
 ## Conséquence pour le port Switch
 
 1. Le jeu se lie dans le NRO (`make game-nro`) et démarre sur Ryujinx avec le disque USA : le
    launcher monte le disque, lance l'audio et le renderer, et entre dans le `main` du jeu, qui passe
    sa mise en place (M-030 à M-032), garde son arène 64 bits (M-033 à M-035, `94a17a97d`) et
-   exécute `OSInit`, `DVDInit`, `VIInit`, `VIConfigure` et tout `GXInit`.
-2. Ce qui l'arrête maintenant, ce sont des déclarations qui contredisent leur définition dans un
-   autre fichier, que le probe ne peut pas voir : une couleur passée par valeur à une fonction qui
-   prend un pointeur (`avdisp_head.c` contre `avdisp_state.c`) arrête le jeu en 0xFFFFF000 dans
-   `fn_80071D30`. Le point 13 liste toutes ces incohérences (M-036).
+   exécute `OSInit`, `DVDInit`, `VIInit`, `VIConfigure`, tout `GXInit` et, depuis la première passe
+   de M-036, la mise en place de l'affichage de `fn_80071D30`.
+2. Ce qui l'arrête maintenant, c'est un pointeur rangé dans un objet que la décomp définit sur
+   4 octets : `lbl_801A6D2C` (`u8[4]`) reçoit un pointeur dont la moitié haute met à zéro
+   `lbl_801A6D30`, que `fn_80070774` lit aussitôt (accès NULL, M-037). Le point 13 liste les 34 objets
+   de ce genre et les incohérences que M-036 a laissées ; le probe ne voit ni les uns ni les autres.
 3. R1 (TU collapse) descend à 51 sites communs, tous dans du code SDK que le port remplace.
 4. Le code du jeu est compilé avec `-fcommon` (les définitions provisoires de MWCC). Le port fournit
    `src/compat/` (intrinsics, hooks `fzgx_platform_*` de la décomp, runtime CodeWarrior).

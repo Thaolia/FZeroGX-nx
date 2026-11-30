@@ -704,9 +704,13 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   fusion de types de GCC comparer chaque déclaration à sa définition dans un autre fichier ; le
   rapport les trie selon ce qu'en fait l'ABI AArch64 (structure par valeur contre pointeur, pointeur
   contre entier 32 bits, f32 contre f64, paramètres manquants...).
-- Sur Ryujinx avec le disque USA (`6416ee51c`) : `main` passe sa mise en place, garde une arène
-  64 bits (M-033 corrigée) et exécute tout `GXInit` ; il s'arrête en 0xFFFFF000 dans `fn_80071D30`
-  (`avdisp_head.c`), qui passe une couleur par valeur à une fonction qui prend un pointeur (M-036).
+  Le genre `pointer_storage` est un pointeur déclaré sur une définition de 4 octets par élément.
+- Sur Ryujinx avec le disque USA (`b58578e00`) : `main` passe sa mise en place, garde une arène
+  64 bits (M-033 corrigée), exécute tout `GXInit` et la mise en place de l'affichage de
+  `fn_80071D30` (M-036, première passe) ; il s'arrête sur un accès NULL dans `fn_80070774`, parce
+  qu'un pointeur rangé dans `lbl_801A6D2C`, de 4 octets, met à zéro l'objet suivant (M-037). Un tel
+  plantage bouge avec la disposition de l'édition de liens : un build `make trace-nro` ne s'arrêtait
+  pas là.
 
 ## Flux de données à l'exécution
 

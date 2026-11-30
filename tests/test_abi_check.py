@@ -60,6 +60,21 @@ class AbiCheckTests(unittest.TestCase):
         self.assertEqual(kinds["m"], "arg_count")
         self.assertEqual(kinds["tbl"], "data")
 
+    def test_pointer_over_four_bytes(self):
+        def data(sym, decl, defn):
+            return (f"a.h:1:11: warning: type of '{sym}' does not match original declaration [-Wlto-type-mismatch]\n"
+                    f"    1 | {decl}\n      |           ^\n"
+                    f"d.c:9:33: note: '{sym}' was previously declared here\n    9 | {defn}\n")
+        log = (data("p", "extern Entry *p;", '__declspec(section ".sdata") u8 p[4] __attribute__((aligned(4)));')
+               + data("q", "extern void *q[];", "u32 q[6];")
+               + data("r", "extern Entry *r;", "u8 r[8];")
+               + data("s", "extern u32 s;", "Entry *s;"))
+        kinds = self.kinds(log)
+        self.assertEqual(kinds["p"], "pointer_storage")
+        self.assertEqual(kinds["q"], "pointer_storage")
+        self.assertEqual(kinds["r"], "data")  # room for the pointer
+        self.assertEqual(kinds["s"], "data")
+
     def test_multiline_declaration(self):
         log = block("a.c", 1, "n", "extern void n(void *stream, const char *name, int offset,", "b.c", 2,
                     "type mismatch in parameter 1", "void n(uptr a, u32 b, u32 c, u32 d) {")
