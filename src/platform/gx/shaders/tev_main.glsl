@@ -84,4 +84,8 @@ void main()
     }
     if (tev_run() == 0) discard;
     o_color = vec4(tev_o0, tev_o1, tev_o2, tev_o3) / 255.0;
+#ifdef TEV_ZTEX
+    // Only the tev_z_fsh variant writes the depth: a shader that writes it loses early depth tests.
+    gl_FragDepth = float(tev_z) / 16777215.0;
+#endif
 }

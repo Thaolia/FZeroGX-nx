@@ -83,7 +83,7 @@ static int run(uint8_t out[4])
 {
     fzgx_tev_uniforms u;
     fzgx_tev_pack(&u, bp, &regs);
-    return fzgx_tev_eval(&u, &in, out);
+    return fzgx_tev_eval(&u, &in, out, NULL);
 }
 
 static void set_rgba(uint8_t *dst, int r, int g, int b, int a)
@@ -103,9 +103,9 @@ static int eq(const uint8_t *o, int r, int g, int b, int a)
 
 static void test_layout(void)
 {
-    CHECK(sizeof(fzgx_tev_uniforms) == 496); /* std140: uvec4 cfg[23], ivec4 reg[4], konst[4] */
-    CHECK(offsetof(fzgx_tev_uniforms, reg) == 368);
-    CHECK(offsetof(fzgx_tev_uniforms, konst) == 432);
+    CHECK(sizeof(fzgx_tev_uniforms) == 512); /* std140: uvec4 cfg[24], ivec4 reg[4], konst[4] */
+    CHECK(offsetof(fzgx_tev_uniforms, reg) == 384);
+    CHECK(offsetof(fzgx_tev_uniforms, konst) == 448);
 
     reset();
     for (unsigned i = 0; i < 256; i++) bp[i] = 0x10000u | i; /* register number marks each word */
@@ -125,6 +125,7 @@ static void test_layout(void)
     CHECK(u.cfg[81] == (0x10000u | 0x25) && u.cfg[82] == (0x10000u | 0x26) && u.cfg[83] == (0x10000u | 0x27));
     CHECK(u.cfg[84] == (0x10000u | 0x88) && u.cfg[87] == (0x10000u | 0x8B));
     CHECK(u.cfg[88] == (0x10000u | 0xA8) && u.cfg[91] == (0x10000u | 0xAB));
+    CHECK(u.cfg[92] == (0x10000u | 0xF4) && u.cfg[93] == (0x10000u | 0xF5) && u.cfg[94] == 0 && u.cfg[95] == 0);
     bp[0xF1] = 1u << 20 | 5u << 21;
     fzgx_tev_pack(&u, bp, &regs);
     CHECK(u.cfg[54] == (1u | 5u << 1));
@@ -386,18 +387,66 @@ static void test_sixteen_stages(void)
     CHECK(run(o) && eq(o, 128, 128, 128, 255));
 }
 
-static void test_unsupported(void)
+static uint32_t run_depth(void)
+{
+    fzgx_tev_uniforms u;
+    uint8_t o[4];
+    uint32_t z = 0xDEADBEEFu;
+    fzgx_tev_pack(&u, bp, &regs);
+    fzgx_tev_eval(&u, &in, o, &z);
+    return z;
+}
+
+static int ztex_flag(void)
+{
+    fzgx_tev_uniforms u;
+    fzgx_tev_pack(&u, bp, &regs);
+    return fzgx_tev_ztex(&u);
+}
+
+/* ZTEX0 (0xF4) bias, ZTEX1 (0xF5) format | operation << 2, as GXSetZTexture writes them */
+static void test_ztex(void)
 {
     reset();
-    CHECK(fzgx_tev_unsupported(bp) == 0);
-    bp[0x00] |= 1u << 16; /* indirect stages and bump alpha are implemented */
+    in.depth = 0x800000;
+    set_order(0, 0, 0, 1, 0);
+    set_rgba(in.tex[0], 0x34, 0xCD, 0xEF, 0x12);
+    for (unsigned op = 0; op < 4; op++) {
+        bp[0xF5] = op << 2;
+        CHECK(ztex_flag() == (op == 1 || op == 2));
+    }
+    bp[0xF5] = 0;
+    CHECK(run_depth() == 0x800000); /* disabled: the rasterised depth */
+
+    bp[0xF4] = 0xFFFF80;            /* -128 modulo 2^24 */
+    bp[0xF5] = 0u | 1u << 2;        /* 8 bits (alpha), add */
+    CHECK(run_depth() == 0x800000 + 0x12 - 0x80);
+    bp[0xF4] = 5;
+    bp[0xF5] = 1u | 2u << 2;        /* 16 bits (alpha, red), replace */
+    CHECK(run_depth() == 0x1234 + 5);
+    bp[0xF4] = 0x100000;
+    bp[0xF5] = 2u | 2u << 2;        /* 24 bits (red, green, blue), replace */
+    CHECK(run_depth() == 0x34CDEF + 0x100000);
+    in.depth = 0xFFFFFF;
+    bp[0xF4] = 0;
+    set_rgba(in.tex[0], 0, 0, 2, 0);
+    bp[0xF5] = 2u | 1u << 2;        /* add wraps modulo 2^24 */
+    CHECK(run_depth() == 1);
+
+    /* the last stage's texel, before its swap table; a disabled texture reads 0 */
+    reset();
+    in.depth = 0x400000;
     set_stages(2);
-    set_order(1, 0, 0, 0, 5);
-    CHECK(fzgx_tev_unsupported(bp) == 0);
-    bp[0xF1] = 2u << 21; /* fog is implemented */
-    CHECK(fzgx_tev_unsupported(bp) == 0);
-    bp[0xF5] = 1u << 2;
-    CHECK(fzgx_tev_unsupported(bp) == FZGX_TEV_UNSUP_ZTEX);
+    set_order(0, 0, 0, 1, 0);
+    set_order(1, 1, 0, 1, 0);
+    set_rgba(in.tex[0], 0x11, 0x11, 0x11, 0x11);
+    set_rgba(in.tex[1], 0x01, 0x02, 0x03, 0x04);
+    set_swap(1, 3, 2, 1, 0);
+    bp[0xC1 + 2] |= 1u << 2;        /* stage 1 texture swap table 1 */
+    bp[0xF5] = 2u | 2u << 2;
+    CHECK(run_depth() == 0x010203);
+    set_order(1, 1, 0, 0, 0);
+    CHECK(run_depth() == 0);
 }
 
 /* Fog registers as the SDK writes them: A and C as the top 20 bits of a float. */
@@ -633,7 +682,7 @@ int main(void)
     test_compare();
     test_alpha_test();
     test_sixteen_stages();
-    test_unsupported();
+    test_ztex();
     test_fog();
     test_indirect_static();
     test_indirect_dynamic_wrap_prev_bump();

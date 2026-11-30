@@ -228,11 +228,16 @@ TEV_GLSL   := src/platform/gx/shaders/tev_pre.glsl src/platform/gx/gx_tev_core.i
               src/platform/gx/shaders/tev_main.glsl
 XF_GLSL    := src/platform/gx/shaders/xf_pre.glsl src/platform/gx/gx_xf_core.inc \
               src/platform/gx/shaders/xf_main.glsl
-SHADERS    := tev_fsh.dksh xf_vsh.dksh dbg_vsh.dksh dbg_fsh.dksh dbg_ubo_fsh.dksh dbg_tex_fsh.dksh
+SHADERS    := tev_fsh.dksh tev_z_fsh.dksh xf_vsh.dksh dbg_vsh.dksh dbg_fsh.dksh dbg_ubo_fsh.dksh dbg_tex_fsh.dksh
 
 $(SHADER_DIR)/tev.frag: $(TEV_GLSL)
 	@mkdir -p $(@D)
 	cat $^ > $@
+
+# The variant that writes the depth (z texturing), used only by states that need it.
+$(SHADER_DIR)/tev_z.frag: $(TEV_GLSL)
+	@mkdir -p $(@D)
+	cat $^ | sed '1a #define TEV_ZTEX' > $@
 
 $(SHADER_DIR)/xf.vert: $(XF_GLSL)
 	@mkdir -p $(@D)

@@ -26,7 +26,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: the rest of GX (z texturing, bump texgens, texture
+Planned, in this order: the rest of GX (bump texgens, texture
 copy formats and depth copies, the port's GX functions that take pointers), then
 `src/platform/{pad,ax}` (step 4).
 
@@ -208,8 +208,16 @@ shaders for the frequent combinations can come later as an optimisation, never a
 - Covered: 1 to 16 stages, colour and alpha combiners (all inputs, bias, subtract, scale, clamp,
   destination register), the eight compare modes, konstant colours and fractions, the four swap
   tables, TEV orders (texture map, coordinate, colour channel), the alpha test with its two
-  comparisons and logic op, fog, indirect texturing and bump alpha. Not yet: z texturing;
-  `fzgx_tev_unsupported` reports it so the renderer can log it once.
+  comparisons and logic op, fog, indirect texturing, bump alpha and z texturing.
+- Z texturing (`tev_ztex`, words 92-93, BP 0xF4-0xF5; encoding from the decomp's
+  `GXSetZTexture`): the last stage's texel, plus the 24-bit bias, replaces the pixel's depth or
+  is added to it, modulo 2^24. As an 8-bit depth the texel is its alpha (I8 / Z8 have the value in
+  every component), as 16 bits alpha then red (Z16 stored like IA8), as 24 bits red, green, blue
+  (Z24X8 like RGBA8): a model to check against console captures. Fog still uses the rasterised
+  depth. A shader that writes `gl_FragDepth` loses early depth tests, so the build makes a second
+  variant of the ubershader with `TEV_ZTEX` defined (`tev_z_fsh.dksh`, 138 registers) and the
+  renderer binds it only for states whose z texturing is on (`fzgx_tev_ztex`). The game itself
+  never enables z texturing (only `GXInit` disables it).
 - Indirect texturing (`tev_texcoord`): each stage's coordinate is fixed point in 1/128 texel of
   its map (the size comes from TX_SETIMAGE0, words 84-91), as on the hardware. A stage whose
   indirect command (BP 0x10 + stage, words 65-80) is zero reads its map directly. Otherwise:
@@ -240,8 +248,8 @@ shaders for the frequent combinations can come later as an optimisation, never a
   the last stage's result (whatever its destination) reduced to its low 8 bits. The rounding of
   intermediate fractions, a disabled texture reading 0 and the 8-bit output are the model's
   choices, to be checked against console captures.
-- `fzgx_tev_pack` copies the BP registers into the uniform block (`fzgx_tev_uniforms`, 496 bytes,
-  std140: 92 configuration words, then the colour and konstant registers). The colour and konstant registers share BP addresses 0xE0-0xE7 (bit 23 picks one), so
+- `fzgx_tev_pack` copies the BP registers into the uniform block (`fzgx_tev_uniforms`, 512 bytes,
+  std140: 96 configuration words, then the colour and konstant registers). The colour and konstant registers share BP addresses 0xE0-0xE7 (bit 23 picks one), so
   `fzgx_tev_regs_bp` tracks them from the decoder's `bp_written` callback.
 - No array is indexed by a run-time value in the shader: a first version did so and needed 18 KiB
   of scratch memory per warp, which deko3d never checks for a graphics shader. Registers are now
@@ -332,14 +340,16 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   whole path (vertex colours, an RGB565 texture times vertex colour, a konstant colour, 50 % blending,
   back-face culling, a texture copy of the coloured triangle drawn back as a thumbnail, a fogged
   quad, a line strip, points, a square under a perspective projection, the checkerboard shifted
-  by an indirect stage in bands) for 90 frames and writes
+  by an indirect stage in bands, a quad whose depth comes from a z texture in front of another)
+  for 90 frames and writes
   captures to `gx_selftest*.ppm`: the normal frame, the same frame in 16:9 and
   frames with diagnostic shaders (`fzgx_dk_debug`: texture alone, constant red, position from the
   attribute, and a dump of both uniform blocks as the GPU reads them, 16 bits per 8x8 cell). The
   log carries the C reference of the first vertex and the words the dump must show. On Ryujinx
   the normal frame shows every shape as expected, the 16:9 frame keeps the perspective square's
   width while the orthographic shapes widen, the indirect bands are where the C model puts them,
-  and the dump matches all 920 words.
+  the z-textured quad shows in the stripes its texture puts in front, and the dump matches all
+  924 words.
 
 ## Run-time data flow
 

@@ -1,10 +1,10 @@
 #version 460
 // Diagnostic fragment shader: writes the TEV and XF uniform blocks as the GPU reads them, 16 bits
 // per 8x8 cell of the EFB render target (red = low byte, green = high byte, blue = 0x5A marker),
-// cells in rows of 160: words 0-91 the TEV block (cfg), then the 828 words of the XF block.
+// cells in rows of 160: words 0-95 the TEV block (cfg), then the 828 words of the XF block.
 // The word is read as the ubershaders read it (tev_word/xf_word in tev_pre.glsl/xf_pre.glsl).
 layout(std140, binding = 0) uniform TevUniforms {
-    uvec4 cfg[23];
+    uvec4 cfg[24];
     ivec4 reg[4];
     ivec4 konst[4];
 } u_tev;
@@ -25,10 +25,10 @@ void main()
     int cell = (int(gl_FragCoord.y) / 8) * 160 + int(gl_FragCoord.x) / 8;
     int i = cell >> 1;
     uint w = 0u;
-    if (i < 92) {
+    if (i < 96) {
         w = pick(u_tev.cfg[i >> 2], i & 3);
-    } else if (i < 92 + 828) {
-        int j = i - 92;
+    } else if (i < 96 + 828) {
+        int j = i - 96;
         w = pick(u_xf.w[j >> 2], j & 3);
     }
     uint h = (cell & 1) != 0 ? (w >> 16) : (w & 0xFFFFu);

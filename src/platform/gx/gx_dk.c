@@ -58,7 +58,7 @@ static struct {
     DkMemBlock image_mem, data_mem, code_mem, cmd_mem;
     DkImage screen[2], efb, depth;
     DkSwapchain swapchain;
-    DkShader vsh, fsh, dbg_vsh, dbg_fsh, dbg_ubo_fsh, dbg_tex_fsh;
+    DkShader vsh, fsh, zfsh, dbg_vsh, dbg_fsh, dbg_ubo_fsh, dbg_tex_fsh;
     volatile unsigned debug;     /* FZGX_DK_DEBUG_* */
     volatile int wide;
     slot slots[SLOTS];
@@ -225,6 +225,7 @@ static int gpu_init(void)
     uint32_t code_off = 0;
     if (load_shader(&g.vsh, "romfs:/shaders/xf_vsh.dksh", &code_off) ||
         load_shader(&g.fsh, "romfs:/shaders/tev_fsh.dksh", &code_off) ||
+        load_shader(&g.zfsh, "romfs:/shaders/tev_z_fsh.dksh", &code_off) ||
         load_shader(&g.dbg_vsh, "romfs:/shaders/dbg_vsh.dksh", &code_off) ||
         load_shader(&g.dbg_fsh, "romfs:/shaders/dbg_fsh.dksh", &code_off) ||
         load_shader(&g.dbg_ubo_fsh, "romfs:/shaders/dbg_ubo_fsh.dksh", &code_off) ||
@@ -460,14 +461,22 @@ static void bind_raster(DkCmdBuf cmd, const fzgx_fr_raster *r)
     dkCmdBufSetScissors(cmd, 0, &sc, 1);
 }
 
-static void bind_fixed(DkCmdBuf cmd, unsigned debug)
+/* The TEV fragment shader, or the variant that writes the depth for a state with z texturing;
+ * the debug modes replace them. */
+static void bind_shaders(DkCmdBuf cmd, unsigned debug, int ztex)
 {
     const DkShader *shaders[2] = {(debug & (FZGX_DK_DEBUG_VERTEX | FZGX_DK_DEBUG_UBO)) ? &g.dbg_vsh : &g.vsh,
                                   (debug & FZGX_DK_DEBUG_TEX)      ? &g.dbg_tex_fsh
                                   : (debug & FZGX_DK_DEBUG_UBO)    ? &g.dbg_ubo_fsh
                                   : (debug & FZGX_DK_DEBUG_FRAGMENT) ? &g.dbg_fsh
+                                  : ztex                             ? &g.zfsh
                                                                      : &g.fsh};
     dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, shaders, 2);
+}
+
+static void bind_fixed(DkCmdBuf cmd, unsigned debug)
+{
+    bind_shaders(cmd, debug, 0);
     static DkVtxAttribState attribs[13];
     attribs[0] = (DkVtxAttribState){0, 0, offsetof(fzgx_xf_vertex, pos), DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0};
     attribs[1] = (DkVtxAttribState){0, 0, offsetof(fzgx_xf_vertex, nrm), DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0};
@@ -623,7 +632,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
             if (f->s[i].tex_used & (1u << m)) tex_ids[i * 8 + m] = texture_id(cmd, s, &f->s[i].tex[m]);
     }
     if (unsupported && !(g.logged_unsupported & unsupported)) {
-        logf_("gx_dk: unsupported GX features in use: 0x%x (TEV low byte, XF << 8)", unsupported);
+        logf_("gx_dk: unsupported GX features in use: 0x%x (FZGX_XF_UNSUP_*)", unsupported);
         g.logged_unsupported |= unsupported;
     }
     dkCmdBufBarrier(cmd, DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors);
@@ -639,6 +648,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     bind_efb(cmd);
     dkCmdBufBindVtxBuffer(cmd, 0, gpu + s->data_off, (uint32_t)vbytes ? (uint32_t)vbytes : 4);
     uint32_t bound = UINT32_MAX;
+    int zbound = 0;
     int screen = -1;
     bool capture = capture_path[0] != 0;
     unsigned draws = 0;
@@ -649,6 +659,11 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 bound = k->state;
                 const fzgx_fr_state *st = &f->s[bound];
                 bind_raster(cmd, &st->raster);
+                int ztex = fzgx_tev_ztex(&st->tev);
+                if (ztex != zbound) {
+                    bind_shaders(cmd, debug, ztex);
+                    zbound = ztex;
+                }
                 DkGpuAddr u = gpu + ubo + bound * (XF_UBO_SIZE + TEV_UBO_SIZE);
                 dkCmdBufBindUniformBuffer(cmd, DkStage_Vertex, 0, u, XF_UBO_SIZE);
                 dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 0, u + XF_UBO_SIZE, TEV_UBO_SIZE);

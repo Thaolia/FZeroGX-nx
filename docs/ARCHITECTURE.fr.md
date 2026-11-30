@@ -26,7 +26,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : le reste de GX (z texturing, texgens bump, formats
+Prévu, dans cet ordre : le reste de GX (texgens bump, formats
 des copies vers texture et copies de profondeur, les fonctions GX du port qui prennent des
 pointeurs), puis `src/platform/{pad,ax}` (étape 4).
 
@@ -230,8 +230,17 @@ jamais comme condition.
   échelle, clamp, registre de destination), les huit modes de comparaison, couleurs et fractions
   konstantes, les quatre tables de swap, ordres TEV (texture map, coordonnée, canal de couleur),
   l'alpha test avec ses deux comparaisons et son opération logique, le brouillard, le texturage
-  indirect et le bump alpha. Pas encore : z texturing ; `fzgx_tev_unsupported` le signale pour que
-  le renderer le logue une fois.
+  indirect, le bump alpha et le z texturing.
+- Z texturing (`tev_ztex`, mots 92-93, BP 0xF4-0xF5 ; encodage tiré de `GXSetZTexture` dans la
+  décomp) : le texel du dernier étage, plus le biais sur 24 bits, remplace la profondeur du pixel
+  ou s'y ajoute, modulo 2^24. Comme profondeur 8 bits, le texel est son alpha (I8 / Z8 ont la
+  valeur dans chaque composante), sur 16 bits alpha puis rouge (Z16 stocké comme IA8), sur 24 bits
+  rouge, vert, bleu (Z24X8 comme RGBA8) : un modèle à vérifier sur des captures console. Le
+  brouillard utilise toujours la profondeur rasterisée. Un shader qui écrit `gl_FragDepth` perd
+  les tests de profondeur anticipés : le build fait donc une seconde variante de l'ubershader avec
+  `TEV_ZTEX` défini (`tev_z_fsh.dksh`, 138 registres), que le renderer ne lie que pour les états
+  dont le z texturing est actif (`fzgx_tev_ztex`). Le jeu lui-même n'active jamais le z texturing
+  (seul `GXInit` le désactive).
 - Texturage indirect (`tev_texcoord`) : la coordonnée de chaque étage est en virgule fixe, en
   1/128 de texel de sa map (la taille vient de TX_SETIMAGE0, mots 84 à 91), comme sur le
   matériel. Un étage dont la commande indirecte (BP 0x10 + étage, mots 65 à 80) est nulle lit sa
@@ -265,8 +274,8 @@ jamais comme condition.
   garde le résultat du dernier étage (quelle que soit sa destination) réduit à ses 8 bits bas.
   L'arrondi des fractions intermédiaires, la texture désactivée qui lit 0 et la sortie 8 bits sont
   des choix du modèle, à vérifier contre des captures sur console.
-- `fzgx_tev_pack` copie les registres BP dans l'uniform block (`fzgx_tev_uniforms`, 496 octets,
-  std140 : 92 mots de configuration, puis les registres de couleur et konstants). Les registres de couleur et konstants partagent les adresses BP 0xE0-0xE7 (le bit 23
+- `fzgx_tev_pack` copie les registres BP dans l'uniform block (`fzgx_tev_uniforms`, 512 octets,
+  std140 : 96 mots de configuration, puis les registres de couleur et konstants). Les registres de couleur et konstants partagent les adresses BP 0xE0-0xE7 (le bit 23
   choisit), donc `fzgx_tev_regs_bp` les suit depuis le callback `bp_written` du décodeur.
 - Aucun tableau n'est indexé par une valeur connue à l'exécution dans le shader : une première
   version le faisait et demandait 18 Kio de mémoire scratch par warp, ce que deko3d ne vérifie
@@ -368,15 +377,16 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   tout le chemin (couleurs de sommets, une texture RGB565 multipliée par la couleur, une couleur
   konstante, un blend à 50 %, élimination des faces arrière, une copie vers texture du triangle
   coloré redessinée en vignette, un quad dans le brouillard, un line strip, des points, un carré
-  sous une projection perspective, le damier décalé par bandes par un étage indirect) pendant 90
-  frames et écrit des captures `gx_selftest*.ppm` :
+  sous une projection perspective, le damier décalé par bandes par un étage indirect, un quad dont
+  la profondeur vient d'une texture z devant un autre) pendant 90 frames et écrit des captures `gx_selftest*.ppm` :
   la frame normale, la même frame en 16:9 et des frames avec shaders de diagnostic
   (`fzgx_dk_debug` : texture seule, rouge constant, position tirée de l'attribut, et un dump des
   deux uniform blocks tels que le GPU les lit, 16 bits par case de 8x8). Le log donne la
   référence C du premier sommet et les mots que le dump doit montrer. Sur Ryujinx la frame
   normale montre chaque forme comme attendu, la frame 16:9 garde la largeur du carré en
   perspective pendant que les formes orthographiques s'élargissent, les bandes indirectes sont là
-  où le modèle C les place, et le dump correspond sur les 920 mots.
+  où le modèle C les place, le quad en z texturing apparaît dans les rayures que sa texture met
+  devant, et le dump correspond sur les 924 mots.
 
 ## Flux de données à l'exécution
 

@@ -3,7 +3,7 @@
 // ../gx_tev_core.inc and tev_main.glsl to make tev.frag.
 
 layout(std140, binding = 0) uniform TevUniforms {
-    uvec4 cfg[23];
+    uvec4 cfg[24];
     ivec4 reg[4];
     ivec4 konst[4];
 } u_tev;

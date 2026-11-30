@@ -50,7 +50,7 @@ typedef struct fzgx_fr_state {
     fzgx_fr_raster raster;
     fzgx_fr_texture tex[8];
     uint32_t tex_used;      /* maps read by the active TEV stages */
-    uint32_t unsupported;   /* FZGX_TEV_UNSUP_* | FZGX_XF_UNSUP_* << 8 */
+    uint32_t unsupported;   /* FZGX_XF_UNSUP_* */
 } fzgx_fr_state;
 
 /* DRAW is a triangle list, LINES a line list, POINTS a point list. */

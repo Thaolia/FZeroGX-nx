@@ -21,7 +21,11 @@
  *   - bottom row (y 465): five cyan points of 6 pixels;
  *   - left of the fog quad (x 200-330, y 275-325): the checkerboard through an indirect stage
  *     whose 8x8 I8 texture is 0 and 8 on alternate rows, with a matrix of 1.0 from S: every other
- *     band of 12.5 pixels is shifted by one square (8 texels), a brick pattern.
+ *     band of 12.5 pixels is shifted by one square (8 texels), a brick pattern;
+ *   - top strip right (x 370-600, y 6-34): a red quad written to the depth buffer, then a green
+ *     one at the same depth with z texturing (8 bits, add, bias -128) from an 8x8 I8 texture of
+ *     vertical stripes 0 and 255, depth test less or equal: green where the texel is 0 (depth
+ *     - 128), red where it is 255 (depth + 127): green, red, green, red from the left.
  * In 16:9 (one capture) everything orthographic is stretched to the whole width while the
  * perspective square keeps its width.
  */
@@ -39,10 +43,12 @@
 #define TEX_ADDR 0x00100000u
 #define COPY_ADDR 0x00200000u
 #define IND_ADDR 0x00300000u
+#define ZTEX_ADDR 0x00380000u
 #define FRAMES 90
 
 static uint8_t g_checker[32 * 32 * 2] __attribute__((aligned(32)));
 static uint8_t g_ind[8 * 8] __attribute__((aligned(32)));
+static uint8_t g_ztex[8 * 8] __attribute__((aligned(32)));
 static fzgx_fq g_q;
 static fzgx_frame g_frames[2];
 
@@ -51,6 +57,7 @@ static const uint8_t *resolve(void *user, uint32_t address, uint32_t size)
     (void)user;
     if (address == TEX_ADDR && size <= sizeof g_checker) return g_checker;
     if (address == IND_ADDR && size <= sizeof g_ind) return g_ind;
+    if (address == ZTEX_ADDR && size <= sizeof g_ztex) return g_ztex;
     return NULL;
 }
 
@@ -233,6 +240,11 @@ static void setup(void)
     bp(0x8A, 7u | 7u << 10 | 1u << 20);
     bp(0x96, IND_ADDR >> 5);
 
+    /* texture map 3: the z texture's stripes, I8 8x8, repeat, nearest */
+    bp(0x83, 1u | 1u << 2);
+    bp(0x8B, 7u | 7u << 10 | 1u << 20);
+    bp(0x97, ZTEX_ADDR >> 5);
+
     /* indirect matrix 0: S offset = 0.5 x 2^1 x S (exponent 1, stored 18: 2, 0, 1 in the three
      * registers); indirect stage 0 reads map 2 at texture coordinate 0, unscaled */
     bp(0x06, 512u | 2u << 22);
@@ -286,6 +298,28 @@ static void scene(int dump)
     vtx(200, 325, 0xFFFFFFFFu, 0, 0.5f);
     bp(0x10, 0);
     bp(0x00, 1u | 1u << 4 | 1u << 14);
+
+    /* z texturing: red written to the depth buffer (always, update), then green at the same
+     * depth (less or equal, no update) whose depth gets the texel - 128 added */
+    bp(0x40, 1u | 7u << 1 | 1u << 4);
+    tev(ZERO, ZERO, ZERO, RASC, AZERO, AZERO, AZERO, ARAS, 0);
+    begin(0x80, 4);
+    vtx(370, 6, 0xFF0000FFu, 0, 0);
+    vtx(600, 6, 0xFF0000FFu, 0, 0);
+    vtx(600, 34, 0xFF0000FFu, 0, 0);
+    vtx(370, 34, 0xFF0000FFu, 0, 0);
+    bp(0x40, 1u | 3u << 1);
+    bp(0xF4, 0xFFFF80u);
+    bp(0xF5, 0u | 1u << 2);
+    tev_map(ZERO, ZERO, ZERO, RASC, AZERO, AZERO, AZERO, ARAS, 1, 3);
+    begin(0x80, 4);
+    vtx(370, 6, 0x00FF00FFu, 0, 0);
+    vtx(600, 6, 0x00FF00FFu, 1, 0);
+    vtx(600, 34, 0x00FF00FFu, 1, 1);
+    vtx(370, 34, 0x00FF00FFu, 0, 1);
+    bp(0xF5, 0);
+    bp(0xF4, 0);
+    bp(0x40, 0);
 
     /* the copied triangle, drawn back small */
     tev_map(ZERO, TEXC, RASC, ZERO, AZERO, AZERO, AZERO, ARAS, 1, 1);
@@ -381,7 +415,10 @@ static void make_checker(void)
 {
     /* I8 tiles of 8x4 texels, 32 bytes each: rows alternately 0 and 8 */
     for (unsigned y = 0; y < 8; y++)
-        for (unsigned x = 0; x < 8; x++) g_ind[(y / 4) * 32 + (y % 4) * 8 + x] = (y & 1) ? 8 : 0;
+        for (unsigned x = 0; x < 8; x++) {
+            g_ind[(y / 4) * 32 + (y % 4) * 8 + x] = (y & 1) ? 8 : 0;
+            g_ztex[(y / 4) * 32 + (y % 4) * 8 + x] = (x / 2) & 1 ? 255 : 0;
+        }
 
     for (unsigned y = 0; y < 32; y++) {
         for (unsigned x = 0; x < 32; x++) {

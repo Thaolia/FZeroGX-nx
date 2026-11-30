@@ -33,6 +33,8 @@ TEV_GLOBAL int tev_c0, tev_c1, tev_c2, tev_c3;  /* rasterised colour, RGBA */
 TEV_GLOBAL int tev_o0, tev_o1, tev_o2, tev_o3;  /* output */
 TEV_GLOBAL int tev_prev_s, tev_prev_t;          /* previous stage's texture coordinate (fixed point) */
 TEV_GLOBAL int tev_bump;                        /* bump alpha of the current stage */
+TEV_GLOBAL int tev_zr, tev_zg, tev_zb, tev_za;  /* the stage's texel before its swap table */
+TEV_GLOBAL int tev_z;                           /* the pixel's depth after z texturing, 24 bits */
 
 TEV_FN int tev_bits(int w, int shift, int mask)
 {
@@ -321,6 +323,10 @@ TEV_FN void tev_stage(int s)
         tev_t2 = 0;
         tev_t3 = 0;
     }
+    tev_zr = tev_t0;
+    tev_zg = tev_t1;
+    tev_zb = tev_t2;
+    tev_za = tev_t3;
     /* channels 5 and 6 are the bump alpha (6 with its top bits copied below: 0-248 -> 0-255) in
      * all four components, a model still to be checked against console captures */
     int chan = tev_bits(tref, 7, 7);
@@ -435,8 +441,28 @@ TEV_FN void tev_fog(void)
     tev_o2 = (tev_o2 * (256 - f) + tev_bits(col, 0, 255) * f) >> 8;
 }
 
+/* Z texturing (words 92-93, BP 0xF4-0xF5, encoding from the decomp's GXSetZTexture): the last
+ * stage's texel read as a depth, plus the bias, replaces the pixel's depth (operation 2) or is
+ * added to it (operation 1), modulo 2^24. The texel as an 8-bit depth is its alpha (an I8 / Z8
+ * texture has the value in every component), as 16 bits alpha then red (Z16 is stored like IA8,
+ * high byte first), as 24 bits red, green, blue (Z24X8 like RGBA8): a model to be checked against
+ * console captures. Fog still uses the rasterised depth. */
+TEV_FN void tev_ztex(void)
+{
+    int mode = TEV_CFG(93);
+    int op = tev_bits(mode, 2, 3);
+    int fmt = tev_bits(mode, 0, 3);
+    tev_z = TEV_DEPTH;
+    if (op != 1 && op != 2) return;
+    int zt = tev_za;
+    if (fmt == 1) zt = tev_za * 256 + tev_zr;
+    else if (fmt >= 2) zt = tev_zr * 65536 + tev_zg * 256 + tev_zb;
+    tev_z = ((op == 1 ? tev_z : 0) + zt + TEV_CFG(92)) & 16777215;
+}
+
 /* Runs the active stages; tev_o0-3 get the last stage's result, whatever register it was written
- * to, reduced to its low 8 bits, then fogged. Returns 1 when the pixel passes the alpha test. */
+ * to, reduced to its low 8 bits, then fogged; tev_z the depth after z texturing. Returns 1 when
+ * the pixel passes the alpha test. */
 TEV_FN int tev_run(void)
 {
     int n = tev_bits(TEV_CFG(0), 10, 15) + 1;
@@ -457,5 +483,6 @@ TEV_FN int tev_run(void)
     else if (logic == 1) pass = p0 | p1;
     else if (logic == 2) pass = p0 ^ p1;
     tev_fog();
+    tev_ztex();
     return pass;
 }

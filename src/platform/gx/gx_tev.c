@@ -50,15 +50,16 @@ void fzgx_tev_pack(fzgx_tev_uniforms *u, const uint32_t bp[256], const fzgx_tev_
     u->cfg[82] = bp[0x26] & 0xFFFFFFu;
     u->cfg[83] = bp[0x27] & 0xFFFFFFu;
     for (int n = 0; n < 8; n++) u->cfg[84 + n] = bp[(n < 4 ? 0x88 + n : 0xA8 + n - 4)] & 0xFFFFFFu;
+    u->cfg[92] = bp[0xF4] & 0xFFFFFFu;
+    u->cfg[93] = bp[0xF5] & 0xFFFFFFu;
     memcpy(u->reg, r->reg, sizeof u->reg);
     memcpy(u->konst, r->konst, sizeof u->konst);
 }
 
-unsigned fzgx_tev_unsupported(const uint32_t bp[256])
+int fzgx_tev_ztex(const fzgx_tev_uniforms *u)
 {
-    unsigned flags = 0;
-    if ((bp[0xF5] >> 2) & 3) flags |= FZGX_TEV_UNSUP_ZTEX;
-    return flags;
+    unsigned op = (u->cfg[93] >> 2) & 3;
+    return op == 1 || op == 2;
 }
 
 /* --- reference evaluation: the shared core, with C definitions of its hooks --- */
@@ -119,7 +120,7 @@ static void tev_fetch_ras(int chan)
     tev_c3 = c[3];
 }
 
-int fzgx_tev_eval(const fzgx_tev_uniforms *u, const fzgx_tev_inputs *in, uint8_t out[4])
+int fzgx_tev_eval(const fzgx_tev_uniforms *u, const fzgx_tev_inputs *in, uint8_t out[4], uint32_t *depth)
 {
     g_u = u;
     g_in = in;
@@ -134,5 +135,6 @@ int fzgx_tev_eval(const fzgx_tev_uniforms *u, const fzgx_tev_inputs *in, uint8_t
     out[1] = (uint8_t)tev_o1;
     out[2] = (uint8_t)tev_o2;
     out[3] = (uint8_t)tev_o3;
+    if (depth) *depth = (uint32_t)tev_z;
     return pass;
 }
