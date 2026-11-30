@@ -16,3 +16,4 @@ __pycache__/
 *.rvz
 *.dol
 *.rel
+.claude/settings.local.json

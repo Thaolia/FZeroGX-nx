@@ -14,6 +14,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `third_party/fzero-gx-decomp/` | decomp submodule, pinned commit, **read only** |
 | `src/launcher/` | NRO entry point: menu, settings, disc scan, deko3d text screen, log, abort handler |
 | `src/compat/` | what game code needs from any non-CodeWarrior build: MWCC intrinsics, the decomp's `fzgx_platform_*` hooks |
+| `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`) |
 | `src/platform/card/` | memory card: Dolphin-compatible `.raw` image (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | PC tool: disc image → file tree, little-endian conversion |
 | `src/tools/check_third_party.sh` | fails if the submodule is modified or not at the pinned commit |
@@ -21,7 +22,8 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: `src/platform/{os,dvd,vi,gx,pad,ax}` (step 4).
+Planned, in this order: OS threads, alarms and modules, then `src/platform/{dvd,vi,gx,pad,ax}`
+(step 4).
 
 ## The decomp is read only
 
@@ -53,6 +55,25 @@ deterministic: running it twice gives the same bytes.
   `-Wno-everything` hides them, and an implicit `int` truncates a returned pointer on LP64).
   The asm blocks are not covered here: the SDK ones go away with the platform layer, the game
   ones need C in the decomp.
+
+## OS core (`src/platform/os/os_core.c`)
+
+The SDK OS functions the game calls that do not involve threads, with the SDK's types (the
+decomp's `os.h` lacks several prototypes; the game's own ones are wrong on LP64, request M-006):
+
+- Arena: `OSGetArenaLo/Hi`, `OSSetArenaLo/Hi`, `OSAllocFromArenaLo/Hi`. `fzgx_os_init()` hands
+  the OS a block of host memory (the console's MEM1 arena). Allocations round both the start and
+  the size to the alignment, as the SDK does; running out is an `OSPanic`.
+- Time: `OSGetTime` is the 40.5 MHz time base plus an offset that makes it count from
+  2000-01-01 00:00 local time (given to `fzgx_os_init`, as the console's IPL set it from the
+  RTC); `OSGetTick` its low 32 bits. `OSTicksToCalendarTime` converts with the SDK's
+  conventions (months 0-11, days of the year from 0, Sunday = 0, msec/usec), tested against the
+  C library from 1990 to 2090.
+- `OSReport` and `OSPanic` go through a hook (`fzgx_os_set_report`, default stderr); after a
+  panic another hook stops the game (`fzgx_os_set_exit`, default `abort`).
+- `OSGet/SetProgressiveMode` (set by the launcher), `OSGetSoundMode` (stereo), `OSGetResetCode`
+  (0: always a cold start), `OSSetSaveRegion` (nothing survives a restart), `OSResetSystem`
+  (reset hook, default `exit`).
 
 ## Run-time data flow
 

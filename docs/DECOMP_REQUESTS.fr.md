@@ -99,6 +99,26 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `fn_*`/`lbl_*`). 33 autres fichiers dans `src/dol` (SDK, remplacé par le port).
 - Correction proposée : inclure le header SDK ou ajouter le prototype dont chaque appel a besoin.
 - Vérification : comme M-004.
+
+### M-006 · fonctions d'arène déclarées avec des types entiers
+
+- HEAD de la décomp : `29f94a5a2` · Statut : ouverte
+- Catégorie : `conflicting_decl` (prototypes locaux ; invisibles au probe)
+- Symptôme : des fichiers de jeu déclarent eux-mêmes les fonctions d'arène du SDK avec `u32` là
+  où le SDK prend ou renvoie un pointeur : `extern u32 OSGetArenaHi(void);`,
+  `extern u32 OSGetArenaLo(void);`, `extern void OSSetArenaHi(u32);`, `extern void OSSetArenaLo(u32);`,
+  `extern u32 OSAllocFromArenaLo(u32, u32);` (`uptr` et un pointeur de struct ailleurs). En LP64
+  l'arène du port est une adresse 64 bits : chacun de ces appels la tronque. Fichiers de jeu :
+  `src/rel/main_rel/_prolog.c:6-8`, `:572`, `:576`, `:714`, `bitmap.c:30-33`, `font.c:283-288`,
+  `bg_lig.c:136`, `src/rel/sample/_prolog.c:18` ; dans `src/dol` (remplacé par le port, cité pour
+  être complet) : `av/avdisp_mat.c`, `av/avsystem.c`, `av/game_main.c`, `av/game_main_disc.c`,
+  `av/mmu.c`, `exit.c`, `runtime/GCN_Mem_Alloc.c`.
+- Correction proposée : une seule déclaration de chacune dans `include/dolphin/os.h` avec les
+  types du SDK (`void *OSGetArenaLo(void)`, `void OSSetArenaLo(void *)`, `void
+  *OSAllocFromArenaLo(u32 size, u32 align)`, idem pour `Hi`), les déclarations locales retirées,
+  et les variables qui reçoivent les résultats retypées en `void *`/`uptr` quand elles portent
+  l'adresse.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
 <!-- manual:end -->
 
 ## Entrées automatiques

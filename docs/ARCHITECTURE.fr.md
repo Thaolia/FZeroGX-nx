@@ -14,6 +14,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `third_party/fzero-gx-decomp/` | sous-module de la décomp, commit épinglé, **lecture seule** |
 | `src/launcher/` | point d'entrée NRO : menu, réglages, scan des disques, écran texte deko3d, log, handler d'abort |
 | `src/compat/` | ce dont le code du jeu a besoin hors CodeWarrior : intrinsics MWCC, hooks `fzgx_platform_*` de la décomp |
+| `src/platform/os/` | bibliothèque OS du SDK : arène, heure et calendrier, reports/panics, modes, reset (`os_core.c`) |
 | `src/platform/card/` | carte mémoire : image `.raw` compatible Dolphin (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | outil PC : image disque → arborescence, conversion little-endian |
 | `src/tools/check_third_party.sh` | échoue si le sous-module est modifié ou pas au commit épinglé |
@@ -21,7 +22,8 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : `src/platform/{os,dvd,vi,gx,pad,ax}` (étape 4).
+Prévu, dans cet ordre : threads, alarmes et modules de l'OS, puis `src/platform/{dvd,vi,gx,pad,ax}`
+(étape 4).
 
 ## La décomp est en lecture seule
 
@@ -54,6 +56,26 @@ déterministe : deux runs donnent les mêmes octets.
   probe simple les cache, et un `int` implicite tronque un pointeur renvoyé en LP64). Les blocs
   asm ne sont pas couverts ici : ceux du SDK disparaissent avec la couche plateforme, ceux du jeu
   demandent du C dans la décomp.
+
+## Cœur de l'OS (`src/platform/os/os_core.c`)
+
+Les fonctions OS du SDK qu'appelle le jeu et qui ne touchent pas aux threads, avec les types du
+SDK (le `os.h` de la décomp n'a pas plusieurs prototypes ; ceux du jeu sont faux en LP64,
+demande M-006) :
+
+- Arène : `OSGetArenaLo/Hi`, `OSSetArenaLo/Hi`, `OSAllocFromArenaLo/Hi`. `fzgx_os_init()` donne à
+  l'OS un bloc de mémoire du host (l'arène MEM1 de la console). Les allocations arrondissent le
+  début et la taille à l'alignement, comme le SDK ; un manque de place est un `OSPanic`.
+- Heure : `OSGetTime` est la time base à 40,5 MHz plus un décalage qui la fait compter depuis le
+  2000-01-01 00:00 heure locale (donnée à `fzgx_os_init`, comme l'IPL de la console la réglait
+  depuis la RTC) ; `OSGetTick` ses 32 bits bas. `OSTicksToCalendarTime` convertit avec les
+  conventions du SDK (mois 0-11, jours de l'année depuis 0, dimanche = 0, msec/usec), testé contre
+  la bibliothèque C de 1990 à 2090.
+- `OSReport` et `OSPanic` passent par un hook (`fzgx_os_set_report`, stderr par défaut) ; après
+  un panic un autre hook arrête le jeu (`fzgx_os_set_exit`, `abort` par défaut).
+- `OSGet/SetProgressiveMode` (réglé par le launcher), `OSGetSoundMode` (stéréo), `OSGetResetCode`
+  (0 : toujours un démarrage à froid), `OSSetSaveRegion` (rien ne survit à un redémarrage),
+  `OSResetSystem` (hook de reset, `exit` par défaut).
 
 ## Flux de données à l'exécution
 
