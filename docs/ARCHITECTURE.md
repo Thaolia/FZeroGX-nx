@@ -94,12 +94,29 @@ between the Switch and Dolphin in both directions.
 - Written from the public description of the format, not from Dolphin's code (GPL), so that the
   port stays MIT.
 
-Still to write: the SDK API the game calls (`CARDMountAsync`, `CARDOpen`, `CARDCreateAsync`,
-`CARDReadAsync`, `CARDWriteAsync`, `CARDGetStatus`/`CARDSetStatusAsync`, `CARDDeleteAsync`,
-`CARDFastDeleteAsync`, `CARDRenameAsync`, `CARDCheck`, `CARDFreeBlocks`, `CARDGetSerialNo`,
-`CARDProbeEx`, `CARDGetResultCode`, `CARDUnmount`, `CARDFormatAsync`; the list comes from the
-calls in `src/rel`). Async calls complete on the next poll or frame, never inside the call, since
-the game may still be setting up its state when the call returns.
+### CARD API (`src/platform/card/card_api.c`)
+
+The SDK functions the game calls (list taken from `src/rel`), with the prototypes of the decomp's
+`dolphin/card.h`, implemented over `gcmc`: mount/unmount, probe, check (frees orphan blocks and
+writes the card back), format, free blocks, serial number, result code, open/close, create,
+read/write, get/set status (banner, icon and data offsets computed from the formats), delete by
+name or number, rename.
+
+- `fzgx_card_configure(chan, path, game, maker, encoding)` plugs an image into slot A or B
+  (`card_port.h`); the game's files are those of the disc's game and maker codes. Another game's
+  file is visible to `CARDGetStatus` only if public, and never opened or deleted.
+- Every change is written back to the file at once (`gcmc_save`).
+- Asynchronous calls do the work at once, then read `BUSY` until `fzgx_card_pump()` (once a
+  frame, and from `CARDGetResultCode`) completes them and calls their callback, never inside the
+  call that started them. A call made while one is pending returns `BUSY`.
+- A file that is not a card image mounts as `BROKEN` and stays untouched until the game formats
+  it (251 blocks). An image with the other encoding mounts as `ENCODING`.
+- Argument checks as in the SDK: names of at most 32 bytes (`NAMETOOLONG`), sizes in whole
+  sectors, reads aligned on 512 bytes and writes on 8 KiB (`FATAL_ERROR`), past the end `LIMIT`.
+- Directory times are UTC seconds since 2000 (`fzgx_card_set_clock` replaces the clock).
+- The game declares many CARD functions itself, with prototypes that are wrong on LP64
+  (request M-003 in `DECOMP_REQUESTS.md`); until the decomp fixes them, the game cannot call this
+  layer safely.
 
 ## Disc tool (`src/tools/fzgx_disc.py`)
 

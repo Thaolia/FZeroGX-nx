@@ -95,12 +95,33 @@ il se copie entre la Switch et Dolphin dans les deux sens.
 - Écrit d'après la description publique du format, pas d'après le code de Dolphin (GPL), pour que
   le port reste sous MIT.
 
-Reste à écrire : l'API SDK qu'appelle le jeu (`CARDMountAsync`, `CARDOpen`, `CARDCreateAsync`,
-`CARDReadAsync`, `CARDWriteAsync`, `CARDGetStatus`/`CARDSetStatusAsync`, `CARDDeleteAsync`,
-`CARDFastDeleteAsync`, `CARDRenameAsync`, `CARDCheck`, `CARDFreeBlocks`, `CARDGetSerialNo`,
-`CARDProbeEx`, `CARDGetResultCode`, `CARDUnmount`, `CARDFormatAsync` ; liste tirée des appels de
-`src/rel`). Les appels async se terminent au prochain poll ou à la prochaine frame, jamais dans
-l'appel, car le jeu peut encore préparer son état quand l'appel revient.
+### API CARD (`src/platform/card/card_api.c`)
+
+Les fonctions SDK qu'appelle le jeu (liste tirée de `src/rel`), avec les prototypes du
+`dolphin/card.h` de la décomp, implémentées au-dessus de `gcmc` : montage/démontage, probe,
+vérification (libère les blocs orphelins et réécrit la carte), formatage, blocs libres, numéro de
+série, code résultat, open/close, création, lecture/écriture, lecture/écriture du statut (offsets
+de bannière, d'icônes et de données calculés depuis les formats), suppression par nom ou par
+numéro, renommage.
+
+- `fzgx_card_configure(chan, chemin, jeu, éditeur, encodage)` branche une image dans le slot A ou
+  B (`card_port.h`) ; les fichiers du jeu sont ceux des codes jeu et éditeur du disque. Le fichier
+  d'un autre jeu n'est visible par `CARDGetStatus` que s'il est public, et n'est jamais ouvert ni
+  supprimé.
+- Chaque changement est réécrit tout de suite dans le fichier (`gcmc_save`).
+- Les appels asynchrones font le travail tout de suite, puis lisent `BUSY` jusqu'à ce que
+  `fzgx_card_pump()` (une fois par frame, et depuis `CARDGetResultCode`) les termine et appelle
+  leur callback, jamais dans l'appel qui les a lancés. Un appel fait pendant qu'un autre est en
+  attente renvoie `BUSY`.
+- Un fichier qui n'est pas une image de carte se monte en `BROKEN` et reste intact jusqu'à ce que
+  le jeu le formate (251 blocs). Une image dans l'autre encodage se monte en `ENCODING`.
+- Contrôles d'arguments comme le SDK : noms de 32 octets au plus (`NAMETOOLONG`), tailles en
+  secteurs entiers, lectures alignées sur 512 octets et écritures sur 8 Kio (`FATAL_ERROR`),
+  au-delà de la fin `LIMIT`.
+- Les dates du directory sont en secondes UTC depuis 2000 (`fzgx_card_set_clock` remplace l'horloge).
+- Le jeu déclare lui-même beaucoup de fonctions CARD, avec des prototypes faux en LP64 (demande
+  M-003 dans `DECOMP_REQUESTS.fr.md`) ; tant que la décomp ne les corrige pas, le jeu ne peut pas
+  appeler cette couche sans risque.
 
 ## Outil disque (`src/tools/fzgx_disc.py`)
 

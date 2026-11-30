@@ -48,6 +48,27 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   table, ou dans `typedefs.json` pour les headers générés ; `ptrglobals.py` ne traite que les
   scalaires, les tableaux sont écartés exprès.
 - Vérification : comme M-001.
+
+### M-003 · prototypes CARD locaux qui contredisent le SDK (`memcard_regional.c`, `memcard.c`)
+
+- HEAD de la décomp : `f7b3333` · Statut : ouverte
+- Catégorie : `conflicting_decl` (invisible au probe : chaque prototype n'est comparé qu'aux
+  appels de son propre bloc)
+- Symptôme : `src/rel/main_rel/memcard_regional.c:9-34`, `:284`, `:305`, `:396`, `:423-434`,
+  `:460`, `:481`, `:605-606` et `src/rel/main_rel/memcard.c:2904` déclarent eux-mêmes une
+  vingtaine de fonctions CARD, avec d'autres types que `include/dolphin/card.h` : résultats
+  `void` au lieu de `s32`, canaux en `u8`, `int` là où le SDK prend un `CARDCallback`, `void *`
+  pour des longueurs et des offsets (`CARDReadAsync`, `CARDWriteAsync`, `CARDCreateAsync`),
+  `CARDMountAsync(u8, u32, void (*)(void), s32)`. En PPC32 chaque argument est un registre
+  32 bits, donc les appels fonctionnent. En LP64 un `int` 0 passé à la place d'un pointeur laisse
+  la moitié haute du registre indéfinie : la couche CARD du port appellerait un callback
+  aléatoire. Les résultats que le jeu ignore (`void`) sont aussi perdus.
+- Correction proposée : supprimer les déclarations locales et inclure `<dolphin/card.h>` ; y
+  ajouter le `s32 CARDFormatAsync(s32 chan, CARDCallback callback);` qui manque. Là où l'appel
+  passe `0` comme callback, écrire `NULL` ; donner aux arguments longueur/offset leur type `s32`
+  à l'appel.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent (les
+  appels passent les mêmes valeurs 32 bits ; seuls les types C changent).
 <!-- manual:end -->
 
 ## Entrées automatiques

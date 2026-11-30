@@ -29,8 +29,15 @@ $(BUILD_DIR)/tests/test_launcher: src/launcher/config.c src/launcher/discscan.c 
 	$(HOST_CC) $(HOST_CFLAGS) -D_DEFAULT_SOURCE -Isrc/launcher src/launcher/config.c src/launcher/discscan.c \
 		tests/test_launcher.c -o $@
 
-test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher
+$(BUILD_DIR)/tests/test_card_api: src/platform/card/gcmc.c src/platform/card/card_api.c \
+                                  src/platform/card/gcmc.h src/platform/card/card_port.h tests/test_card_api.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS:-std=c99=-std=gnu11) -Isrc/platform/card -I$(FZGX_DECOMP)/include \
+		src/platform/card/gcmc.c src/platform/card/card_api.c tests/test_card_api.c -o $@
+
+test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api
 	$(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests
+	$(BUILD_DIR)/tests/test_card_api $(BUILD_DIR)/tests
 	rm -rf $(BUILD_DIR)/tests/scan
 	$(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests
 	python3 -I tests/test_fzgx_disc.py
@@ -48,7 +55,7 @@ NX_ARCH   := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 # -fsigned-char: GameCube code assumes a signed plain char, AArch64's is unsigned.
 NX_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsigned-char -ffunction-sections $(NX_ARCH) \
              -D__SWITCH__ -I$(DEVKITPRO)/libnx/include -I$(DEVKITPRO)/portlibs/switch/include \
-             -Isrc/launcher -Isrc/platform/card
+             -Isrc/launcher -Isrc/platform/card -I$(FZGX_DECOMP)/include
 NX_LDFLAGS := -specs=$(DEVKITPRO)/libnx/switch.specs -g $(NX_ARCH) -Wl,-Map,$(NX_DIR)/fzerogx.map \
               -L$(DEVKITPRO)/libnx/lib -L$(DEVKITPRO)/portlibs/switch/lib
 ifeq ($(DEBUG),1)
@@ -56,7 +63,7 @@ NX_LIBS   := -ldeko3dd -lnx -lm
 else
 NX_LIBS   := -ldeko3d -lnx -lm
 endif
-NX_SRC    := $(wildcard src/launcher/*.c) src/platform/card/gcmc.c
+NX_SRC    := $(wildcard src/launcher/*.c) src/platform/card/gcmc.c src/platform/card/card_api.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_SRC))
 APP_TITLE   := FZeroGX-nx
 APP_AUTHOR  := FZeroGX-nx contributors
