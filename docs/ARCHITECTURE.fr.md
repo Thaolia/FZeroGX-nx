@@ -17,7 +17,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/platform/os/` | bibliothèque OS du SDK : arène, heure et calendrier, reports/panics, modes, reset (`os_core.c`) ; threads (`os_thread.c`) ; modules REL (`os_module.c`) |
 | `src/platform/dvd/` | bibliothèque DVD du SDK : FST et chemins, lectures depuis un dossier extrait ou une ISO, thread d'E/S (`dvd_fs.c`, `dvd.c`) |
 | `src/platform/vi/` | bibliothèque VI du SDK : cadence des retraces, état du frame buffer pour le renderer (`vi.c`) |
-| `src/platform/gx/` | GX : réceptacle FIFO, décodeur du flux de commandes, décodeur de textures (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`) |
+| `src/platform/gx/` | GX : réceptacle FIFO, décodeur du flux de commandes, décodeur de textures, ubershader TEV (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `shaders/`) |
 | `src/platform/card/` | carte mémoire : image `.raw` compatible Dolphin (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | outil PC : image disque → arborescence, conversion little-endian |
 | `src/tools/check_third_party.sh` | échoue si le sous-module est modifié ou pas au commit épinglé |
@@ -25,8 +25,8 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : état GX vers deko3d (shaders TEV, thread de rendu), puis
-`src/platform/{pad,ax}` (étape 4).
+Prévu, dans cet ordre : GX vers deko3d (transformation des sommets et génération des coordonnées
+de texture, thread de rendu), puis `src/platform/{pad,ax}` (étape 4).
 
 ## La décomp est en lecture seule
 
@@ -206,6 +206,41 @@ draws décodés.
   textures n'ont pas besoin de conversion little-endian. Les composantes s'élargissent en répétant
   leurs bits hauts, comme le matériel. Les tests vérifient chaque format contre un encodeur
   indépendant, y compris des tailles qui ne tombent pas sur des tuiles entières.
+
+### TEV : un seul ubershader
+
+deko3d n'a pas de compilateur de shaders à l'exécution : uam compile le GLSL au build du port. Les
+combinaisons TEV que le jeu posera ne sont pas connues à ce moment-là, donc le fragment shader est
+un **ubershader** qui lit les registres TEV dans un uniform block et les interprète par pixel. Des
+shaders spécialisés pour les combinaisons fréquentes pourront venir plus tard comme optimisation,
+jamais comme condition.
+
+- `gx_tev_core.inc` contient l'évaluation, écrite dans le sous-ensemble commun à C99 et GLSL 4.60
+  (entiers et fonctions). `gx_tev.c` l'inclut comme modèle de référence que vérifient les tests
+  host (`fzgx_tev_eval`) ; le build le concatène entre `shaders/tev_pre.glsl` et
+  `shaders/tev_main.glsl` pour produire `tev.frag`. Le shader et le modèle testé sont donc le même
+  code.
+- Couvert : 1 à 16 étages, combineurs couleur et alpha (toutes les entrées, bias, soustraction,
+  échelle, clamp, registre de destination), les huit modes de comparaison, couleurs et fractions
+  konstantes, les quatre tables de swap, ordres TEV (texture map, coordonnée, canal de couleur),
+  l'alpha test avec ses deux comparaisons et son opération logique. Pas encore : texturage
+  indirect, bump alpha, brouillard, z texturing ; `fzgx_tev_unsupported` les signale pour que le
+  renderer les logue une fois.
+- Modèle arithmétique : a, b et c sur 8 bits, d et les registres sur 11 bits signés ; la sortie
+  garde le résultat du dernier étage (quelle que soit sa destination) réduit à ses 8 bits bas.
+  L'arrondi des fractions intermédiaires, la texture désactivée qui lit 0 et la sortie 8 bits sont
+  des choix du modèle, à vérifier contre des captures sur console.
+- `fzgx_tev_pack` copie les registres BP dans l'uniform block (`fzgx_tev_uniforms`, 352 octets,
+  std140). Les registres de couleur et konstants partagent les adresses BP 0xE0-0xE7 (le bit 23
+  choisit), donc `fzgx_tev_regs_bp` les suit depuis le callback `bp_written` du décodeur.
+- Aucun tableau n'est indexé par une valeur connue à l'exécution dans le shader : une première
+  version le faisait et demandait 18 Kio de mémoire scratch par warp, ce que deko3d ne vérifie
+  jamais pour un shader graphique. Les registres sont maintenant des scalaires derrière des
+  chaînes de if. `make shaders` lance uam sans randomisation d'adresses (sa sortie est alors
+  identique d'un build à l'autre) et `src/tools/dksh_info.py --max-scratch 0` fait échouer le build
+  si du scratch revient. Le shader utilise 128 registres, le prix d'un ubershader ; l'occupation
+  sera mesurée quand le renderer dessinera.
+- `romfs:/shaders/tev.dksh` est livré dans le NRO.
 
 ## Flux de données à l'exécution
 

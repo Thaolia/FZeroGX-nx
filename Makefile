@@ -3,6 +3,7 @@
 #   make check    verify the vendored decomp is untouched
 #   make probe    re-run the LP64 probe (plain and with src/compat) and refresh docs/DECOMP_REQUESTS*.md
 #   make nro      Switch build: $(BUILD_DIR)/nx/fzerogx.nro (DEBUG=1 links the validating deko3dd)
+#   make shaders  compile the deko3d shaders (uam, devkitPro) into $(BUILD_DIR)/shaders
 # Build trees go to BUILD_DIR, on ext4 by default: building on /mnt/c (9p) is several times slower.
 
 BUILD_DIR   ?= $(HOME)/build/fzero-gx-port
@@ -13,7 +14,7 @@ HOST_CC     ?= gcc
 HOST_CFLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
 HOST_GNU_CFLAGS := $(subst -std=c99,-std=gnu11,$(HOST_CFLAGS))
 
-.PHONY: all test check probe nro clean
+.PHONY: all test check probe nro shaders clean
 
 all: check test nro
 
@@ -98,6 +99,11 @@ $(BUILD_DIR)/tests/test_gx_gp: src/platform/gx/gx_gp.c src/platform/gx/gx_gp.h s
 		-lm -o $@
 
 # The scheduler test runs under ThreadSanitizer (it cannot be combined with ASan).
+$(BUILD_DIR)/tests/test_gx_tev: src/platform/gx/gx_tev.c src/platform/gx/gx_tev.h src/platform/gx/gx_tev_core.inc \
+                                tests/test_gx_tev.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_tev.c tests/test_gx_tev.c -o $@
+
 $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/os_core.c src/platform/os/os_port.h \
                                    src/compat/fzgx_platform.c tests/test_os_thread.c
 	@mkdir -p $(@D)
@@ -109,7 +115,7 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
       $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread \
       $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
-      $(BUILD_DIR)/tests/test_gx_texture $(BUILD_DIR)/tests/test_gx_gp
+      $(BUILD_DIR)/tests/test_gx_texture $(BUILD_DIR)/tests/test_gx_gp $(BUILD_DIR)/tests/test_gx_tev
 	$(BUILD_DIR)/tests/test_compat
 	$(BUILD_DIR)/tests/test_os
 	$(BUILD_DIR)/tests/test_os_thread
@@ -120,6 +126,7 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
 	$(BUILD_DIR)/tests/test_vi_tsan
 	$(BUILD_DIR)/tests/test_gx_texture
 	$(BUILD_DIR)/tests/test_gx_gp
+	$(BUILD_DIR)/tests/test_gx_tev
 	$(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests
 	$(BUILD_DIR)/tests/test_card_api $(BUILD_DIR)/tests
 	rm -rf $(BUILD_DIR)/tests/scan
@@ -152,7 +159,8 @@ endif
 NX_SRC    := $(wildcard src/launcher/*.c) src/platform/card/gcmc.c src/platform/card/card_api.c \
              src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_thread.c \
              src/platform/os/os_module.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
-             src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c
+             src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
+             src/platform/gx/gx_tev.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_SRC))
 APP_TITLE   := FZeroGX-nx
 APP_AUTHOR  := FZeroGX-nx contributors
@@ -174,11 +182,33 @@ $(NX_DIR)/romfs/build.txt: FORCE
 	@printf '%s, linked %s\n' "$$(git describe --always --dirty 2>/dev/null || echo nogit)" "$$(date -u +%Y-%m-%dT%H:%MZ)" > $@.tmp
 	@if cmp -s $@.tmp $@; then rm $@.tmp; else mv $@.tmp $@; fi
 
+# Shaders: the TEV ubershader is the shared core between its GLSL interface and entry point.
+# uam's output depends on its heap addresses: run it without address randomisation.
+SHADER_DIR := $(BUILD_DIR)/shaders
+UAM        := $(DEVKITPRO)/tools/bin/uam
+TEV_GLSL   := src/platform/gx/shaders/tev_pre.glsl src/platform/gx/gx_tev_core.inc \
+              src/platform/gx/shaders/tev_main.glsl
+
+$(SHADER_DIR)/tev.frag: $(TEV_GLSL)
+	@mkdir -p $(@D)
+	cat $^ > $@
+
+$(SHADER_DIR)/%.dksh: $(SHADER_DIR)/%.frag src/tools/dksh_info.py
+	setarch $$(uname -m) -R $(UAM) -s frag -o $@ $<
+	python3 -I src/tools/dksh_info.py --max-scratch 0 $@
+
+$(NX_DIR)/romfs/shaders/%.dksh: $(SHADER_DIR)/%.dksh
+	@mkdir -p $(@D)
+	cp $< $@
+
+shaders: $(SHADER_DIR)/tev.dksh
+
 $(NX_DIR)/fzerogx.nacp:
 	@mkdir -p $(@D)
 	$(DEVKITPRO)/tools/bin/nacptool --create "$(APP_TITLE)" "$(APP_AUTHOR)" "$(APP_VERSION)" $@
 
-$(NX_DIR)/fzerogx.nro: $(NX_DIR)/fzerogx.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt
+$(NX_DIR)/fzerogx.nro: $(NX_DIR)/fzerogx.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt \
+                       $(NX_DIR)/romfs/shaders/tev.dksh
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(NX_DIR)/fzerogx.nacp --romfsdir=$(NX_DIR)/romfs \
 		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
 

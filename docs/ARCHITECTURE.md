@@ -17,7 +17,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`); threads (`os_thread.c`); REL modules (`os_module.c`) |
 | `src/platform/dvd/` | SDK DVD library: FST and paths, reads from an extracted folder or an ISO, I/O thread (`dvd_fs.c`, `dvd.c`) |
 | `src/platform/vi/` | SDK VI library: retrace pacing, frame buffer state for the renderer (`vi.c`) |
-| `src/platform/gx/` | GX: FIFO sink, command stream decoder, texture decoder (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`) |
+| `src/platform/gx/` | GX: FIFO sink, command stream decoder, texture decoder, TEV ubershader (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `shaders/`) |
 | `src/platform/card/` | memory card: Dolphin-compatible `.raw` image (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | PC tool: disc image → file tree, little-endian conversion |
 | `src/tools/check_third_party.sh` | fails if the submodule is modified or not at the pinned commit |
@@ -25,8 +25,8 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: GX state to deko3d (TEV shaders, render thread), then
-`src/platform/{pad,ax}` (step 4).
+Planned, in this order: GX to deko3d (vertex transform and texture coordinate generation, render
+thread), then `src/platform/{pad,ax}` (step 4).
 
 ## The decomp is read only
 
@@ -190,6 +190,37 @@ through; the renderer (TEV shaders, deko3d, its own thread) will consume the dec
   data is read as stored on the console (tiles, big-endian), so textures need no little-endian
   conversion. Components widen by repeating their high bits, as the hardware does. The tests check
   every format against an independent encoder, sizes that are not whole tiles included.
+
+### TEV: one ubershader
+
+deko3d has no run-time shader compiler: uam compiles GLSL when the port is built. The TEV
+combinations the game will set are not known then, so the fragment shader is an **ubershader**
+that reads the TEV registers from a uniform block and interprets them per pixel. Specialised
+shaders for the frequent combinations can come later as an optimisation, never as a requirement.
+
+- `gx_tev_core.inc` holds the evaluation, written in the subset common to C99 and GLSL 4.60 (ints
+  and functions). `gx_tev.c` includes it as the reference model the host tests check
+  (`fzgx_tev_eval`); the build appends it to `shaders/tev_pre.glsl` and `shaders/tev_main.glsl`
+  to make `tev.frag`. The shader and the tested model are therefore the same code.
+- Covered: 1 to 16 stages, colour and alpha combiners (all inputs, bias, subtract, scale, clamp,
+  destination register), the eight compare modes, konstant colours and fractions, the four swap
+  tables, TEV orders (texture map, coordinate, colour channel), the alpha test with its two
+  comparisons and logic op. Not yet: indirect texturing, bump alpha, fog, z texturing;
+  `fzgx_tev_unsupported` reports them so the renderer can log them once.
+- Arithmetic model: a, b and c are 8 bits, d and the registers signed 11 bits; the output keeps
+  the last stage's result (whatever its destination) reduced to its low 8 bits. The rounding of
+  intermediate fractions, a disabled texture reading 0 and the 8-bit output are the model's
+  choices, to be checked against console captures.
+- `fzgx_tev_pack` copies the BP registers into the uniform block (`fzgx_tev_uniforms`, 352 bytes,
+  std140). The colour and konstant registers share BP addresses 0xE0-0xE7 (bit 23 picks one), so
+  `fzgx_tev_regs_bp` tracks them from the decoder's `bp_written` callback.
+- No array is indexed by a run-time value in the shader: a first version did so and needed 18 KiB
+  of scratch memory per warp, which deko3d never checks for a graphics shader. Registers are now
+  scalars behind if-chains. `make shaders` runs uam without address randomisation (its output is
+  then the same from build to build) and `src/tools/dksh_info.py --max-scratch 0` fails the build
+  if scratch comes back. The shader uses 128 registers, the price of an ubershader; occupancy is
+  measured once the renderer draws.
+- `romfs:/shaders/tev.dksh` ships in the NRO.
 
 ## Run-time data flow
 
