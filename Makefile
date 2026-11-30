@@ -2,6 +2,7 @@
 #   make test     host tests (gcc, sanitizers)
 #   make check    verify the vendored decomp is untouched
 #   make probe    re-run the LP64 probe and refresh docs/DECOMP_REQUESTS*.md
+#   make nro      Switch build: $(BUILD_DIR)/nx/fzerogx.nro (DEBUG=1 links the validating deko3dd)
 # Build trees go to BUILD_DIR, on ext4 by default: building on /mnt/c (9p) is several times slower.
 
 BUILD_DIR   ?= $(HOME)/build/fzero-gx-port
@@ -11,9 +12,9 @@ export FZGX_DECOMP
 HOST_CC     ?= gcc
 HOST_CFLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
 
-.PHONY: all test check probe clean
+.PHONY: all test check probe nro clean
 
-all: check test
+all: check test nro
 
 check:
 	@sh src/tools/check_third_party.sh
@@ -22,13 +23,74 @@ $(BUILD_DIR)/tests/test_memcard: src/platform/card/gcmc.c src/platform/card/gcmc
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/card src/platform/card/gcmc.c tests/test_memcard.c -o $@
 
-test: $(BUILD_DIR)/tests/test_memcard
+$(BUILD_DIR)/tests/test_launcher: src/launcher/config.c src/launcher/discscan.c src/launcher/config.h \
+                                  src/launcher/discscan.h tests/test_launcher.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -D_DEFAULT_SOURCE -Isrc/launcher src/launcher/config.c src/launcher/discscan.c \
+		tests/test_launcher.c -o $@
+
+test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher
 	$(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests
+	rm -rf $(BUILD_DIR)/tests/scan
+	$(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests
 	python3 -I tests/test_fzgx_disc.py
 
 probe: check
 	python3 src/probe_build.py --decomp $(FZGX_DECOMP)
 	python3 src/probe_build.py --requests
+
+# --- Switch (devkitA64 + libnx) -----------------------------------------------------------
+DEVKITPRO ?= /opt/devkitpro
+NX_PREFIX := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-
+NX_CC     := $(NX_PREFIX)gcc
+NX_DIR    := $(BUILD_DIR)/nx
+NX_ARCH   := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
+# -fsigned-char: GameCube code assumes a signed plain char, AArch64's is unsigned.
+NX_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsigned-char -ffunction-sections $(NX_ARCH) \
+             -D__SWITCH__ -I$(DEVKITPRO)/libnx/include -I$(DEVKITPRO)/portlibs/switch/include \
+             -Isrc/launcher -Isrc/platform/card
+NX_LDFLAGS := -specs=$(DEVKITPRO)/libnx/switch.specs -g $(NX_ARCH) -Wl,-Map,$(NX_DIR)/fzerogx.map \
+              -L$(DEVKITPRO)/libnx/lib -L$(DEVKITPRO)/portlibs/switch/lib
+ifeq ($(DEBUG),1)
+NX_LIBS   := -ldeko3dd -lnx -lm
+else
+NX_LIBS   := -ldeko3d -lnx -lm
+endif
+NX_SRC    := $(wildcard src/launcher/*.c) src/platform/card/gcmc.c
+NX_OBJ    := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_SRC))
+APP_TITLE   := FZeroGX-nx
+APP_AUTHOR  := FZeroGX-nx contributors
+APP_VERSION := 0.1.0
+
+$(NX_DIR)/obj/%.o: src/%.c
+	@mkdir -p $(@D)
+	$(NX_CC) $(NX_CFLAGS) -MMD -MP -c $< -o $@
+
+-include $(NX_OBJ:.o=.d)
+
+$(NX_DIR)/fzerogx.elf: $(NX_OBJ)
+	$(NX_CC) $(NX_LDFLAGS) $^ $(NX_LIBS) -o $@
+	@if $(NX_PREFIX)objdump -d $@ | grep -q cntvct_el0; then echo "error: cntvct_el0 traps on the console" >&2; exit 1; fi
+
+# The build stamp lives in romfs, never in a compile definition (it would defeat ccache).
+$(NX_DIR)/romfs/build.txt: FORCE
+	@mkdir -p $(@D)
+	@printf '%s, linked %s\n' "$$(git describe --always --dirty 2>/dev/null || echo nogit)" "$$(date -u +%Y-%m-%dT%H:%MZ)" > $@.tmp
+	@if cmp -s $@.tmp $@; then rm $@.tmp; else mv $@.tmp $@; fi
+
+$(NX_DIR)/fzerogx.nacp:
+	@mkdir -p $(@D)
+	$(DEVKITPRO)/tools/bin/nacptool --create "$(APP_TITLE)" "$(APP_AUTHOR)" "$(APP_VERSION)" $@
+
+$(NX_DIR)/fzerogx.nro: $(NX_DIR)/fzerogx.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt
+	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(NX_DIR)/fzerogx.nacp --romfsdir=$(NX_DIR)/romfs \
+		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
+
+nro: check $(NX_DIR)/fzerogx.nro
+
+FORCE:
+
+.PHONY: FORCE
 
 clean:
 	rm -rf $(BUILD_DIR)

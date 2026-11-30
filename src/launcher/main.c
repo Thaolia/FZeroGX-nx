@@ -1,0 +1,295 @@
+/* FZeroGX-nx launcher: pick a disc and the display settings, make sure the memory card
+ * exists, then hand over to the game in the same process. */
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+
+#include <switch.h>
+
+#include "config.h"
+#include "discscan.h"
+#include "gcmc.h"
+#include "launch.h"
+#include "log.h"
+#include "ui.h"
+
+#define ROOT "sdmc:/switch/fzerogx"
+#define CONFIG_PATH ROOT "/config.ini"
+#define LOG_PATH ROOT "/fzerogx.log"
+#define SKIP_MENU_PATH ROOT "/skip_menu"
+
+#define GC_TICKS_PER_SEC 40500000ull  /* GameCube OS timer: bus clock / 4 */
+#define SECS_1970_TO_2000 946684800ull
+
+enum { ROW_DISC, ROW_ASPECT, ROW_REFRESH, ROW_CARD_SIZE, ROW_START, ROW_COUNT };
+
+static const int CARD_SIZES[] = { 59, 123, 251, 507, 1019, 2043 };
+#define CARD_SIZE_COUNT ((int)(sizeof CARD_SIZES / sizeof CARD_SIZES[0]))
+
+typedef struct menu {
+    fzgx_config cfg;
+    fzgx_disc discs[FZGX_MAX_DISCS];
+    int ndiscs;
+    int disc;
+    int row;
+    char card_path[FZGX_PATH_MAX];
+    int card_state;     /* 1 present and valid, 0 missing, <0 GCMC_E_* */
+    int card_blocks, card_free;
+    char message[160];
+} menu;
+
+/* Both buffers are FZGX_PATH_MAX long; a plain bounded copy keeps gcc's -Wrestrict quiet when
+ * source and destination are fields of the same struct. */
+static void copy_path(char dst[FZGX_PATH_MAX], const char *src)
+{
+    size_t n = strnlen(src, FZGX_PATH_MAX - 1);
+    memcpy(dst, src, n);
+    dst[n] = 0;
+}
+
+static int is_pal(const fzgx_disc *d) { return d->game_id[3] == 'P'; }
+
+static void card_refresh(menu *m)
+{
+    m->card_state = 0;
+    m->card_path[0] = 0;
+    if (m->ndiscs == 0) return;
+    snprintf(m->card_path, sizeof m->card_path, ROOT "/MemoryCardA.%s.raw", fzgx_region(m->discs[m->disc].game_id));
+    gcmc mc;
+    int rc = gcmc_load(&mc, m->card_path, NULL);
+    if (rc == GCMC_E_IO && errno == ENOENT) return;
+    if (rc != GCMC_OK) {
+        m->card_state = rc;
+        return;
+    }
+    m->card_state = 1;
+    m->card_blocks = gcmc_size_mbits(&mc) * 16 - 5;
+    gcmc_free_blocks(&mc, &m->card_free, NULL);
+    gcmc_free(&mc);
+}
+
+static int card_create(const menu *m)
+{
+    gcmc mc;
+    uint64_t secs = (uint64_t)time(NULL);
+    uint64_t gc_time = (secs > SECS_1970_TO_2000 ? secs - SECS_1970_TO_2000 : 0) * GC_TICKS_PER_SEC;
+    uint16_t encoding = m->discs[m->disc].game_id[3] == 'J' ? 1 : 0;
+    int rc = gcmc_format(&mc, (uint16_t)fzgx_memcard_mbits(m->cfg.memcard_blocks), encoding, gc_time);
+    if (rc == GCMC_OK) rc = gcmc_save(&mc, m->card_path);
+    gcmc_free(&mc);
+    fzgx_log("memcard: created %s (%d blocks): %d", m->card_path, m->cfg.memcard_blocks, rc);
+    return rc;
+}
+
+static void draw(const menu *m)
+{
+    printf(CONSOLE_ESC(2J) CONSOLE_ESC(0m));
+    printf(CONSOLE_ESC(2;3H) CONSOLE_WHITE "FZeroGX-nx" CONSOLE_RESET "  native port launcher");
+    printf(CONSOLE_ESC(3;3H) "Up/Down: select   Left/Right: change   A: confirm   +: quit");
+
+    const char *labels[ROW_COUNT] = { "Disc", "Aspect", "Refresh", "New card size", "Start" };
+    char value[ROW_COUNT][200];
+    if (m->ndiscs == 0) {
+        snprintf(value[ROW_DISC], sizeof value[0], "none found in " ROOT);
+    } else {
+        const fzgx_disc *d = &m->discs[m->disc];
+        snprintf(value[ROW_DISC], sizeof value[0], "%s %s rev %u  (%s%s)  %d/%d", d->game_id,
+                 fzgx_region(d->game_id), d->revision, d->kind == FZGX_DISC_FOLDER ? "folder" : "image",
+                 d->has_le ? ", LE data" : "", m->disc + 1, m->ndiscs);
+    }
+    snprintf(value[ROW_ASPECT], sizeof value[0], "%s", m->cfg.aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9");
+    if (m->ndiscs && is_pal(&m->discs[m->disc]))
+        snprintf(value[ROW_REFRESH], sizeof value[0], "%d Hz", m->cfg.refresh_hz);
+    else
+        snprintf(value[ROW_REFRESH], sizeof value[0], "60 Hz (NTSC disc)");
+    snprintf(value[ROW_CARD_SIZE], sizeof value[0], "%d blocks%s", m->cfg.memcard_blocks,
+             m->card_state == 1 ? " (card exists, not used)" : "");
+    snprintf(value[ROW_START], sizeof value[0], "%s", m->ndiscs ? "press A" : "no disc");
+
+    for (int i = 0; i < ROW_COUNT; i++) {
+        printf(CONSOLE_ESC(%d;3H), 6 + 2 * i);
+        if (i == m->row) printf(CONSOLE_ESC(7m));
+        printf(" %-14s ", labels[i]);
+        printf(CONSOLE_RESET "  %s", value[i]);
+    }
+
+    printf(CONSOLE_ESC(18;3H) "Memory card A: ");
+    if (!m->card_path[0]) printf("-");
+    else if (m->card_state == 1) printf("%s  %d blocks, %d free", m->card_path, m->card_blocks, m->card_free);
+    else if (m->card_state == 0) printf("%s  missing, created at start", m->card_path);
+    else printf(CONSOLE_RED "%s  unreadable (error %d), not touched" CONSOLE_RESET, m->card_path, m->card_state);
+
+    printf(CONSOLE_ESC(20;3H) "Discs: " ROOT "/disc/<ID>/ (fzgx_disc.py extract) or *.iso / *.gcm");
+    if (m->message[0]) printf(CONSOLE_ESC(23;3H) CONSOLE_YELLOW "%s" CONSOLE_RESET, m->message);
+    fzgx_ui_present();
+}
+
+static void change(menu *m, int dir)
+{
+    switch (m->row) {
+    case ROW_DISC:
+        if (m->ndiscs > 1) {
+            m->disc = (m->disc + dir + m->ndiscs) % m->ndiscs;
+            card_refresh(m);
+        }
+        break;
+    case ROW_ASPECT:
+        m->cfg.aspect = m->cfg.aspect == FZGX_ASPECT_16_9 ? FZGX_ASPECT_4_3 : FZGX_ASPECT_16_9;
+        break;
+    case ROW_REFRESH:
+        if (m->ndiscs && is_pal(&m->discs[m->disc])) m->cfg.refresh_hz = m->cfg.refresh_hz == 60 ? 50 : 60;
+        break;
+    case ROW_CARD_SIZE: {
+        int i = 0;
+        while (i < CARD_SIZE_COUNT && CARD_SIZES[i] != m->cfg.memcard_blocks) i++;
+        i = i == CARD_SIZE_COUNT ? 2 : (i + dir + CARD_SIZE_COUNT) % CARD_SIZE_COUNT;
+        m->cfg.memcard_blocks = CARD_SIZES[i];
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+/* Returns 1 if the game ran (or was attempted), 0 if nothing could start. */
+static int start(menu *m)
+{
+    if (m->ndiscs == 0) return 0;
+    const fzgx_disc *d = &m->discs[m->disc];
+    copy_path(m->cfg.disc, d->path);
+    if (fzgx_config_save(&m->cfg, CONFIG_PATH) != 0) fzgx_log("config: cannot write " CONFIG_PATH);
+
+    if (m->card_state < 0) {
+        snprintf(m->message, sizeof m->message, "Memory card unreadable (error %d): fix or move it away first.",
+                 m->card_state);
+        return 0;
+    }
+    if (m->card_state == 0 && card_create(m) != GCMC_OK) {
+        snprintf(m->message, sizeof m->message, "Cannot create %s", m->card_path);
+        return 0;
+    }
+    card_refresh(m);
+
+    fzgx_launch l;
+    memset(&l, 0, sizeof l);
+    l.disc = *d;
+    l.aspect = m->cfg.aspect;
+    l.refresh_hz = is_pal(d) ? m->cfg.refresh_hz : 60;
+    copy_path(l.memcard_a, m->card_path);
+    fzgx_log("launch: %s (%s), %s, %d Hz, card %s", d->game_id, d->path,
+             l.aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9", l.refresh_hz, l.memcard_a);
+
+    fzgx_ui_close();
+    int rc = fzgx_game_run(&l);
+    fzgx_log("launch: game returned %d", rc);
+    fzgx_ui_open();
+    if (rc < 0) snprintf(m->message, sizeof m->message, "The game could not start (%d). This build has no game code yet.", rc);
+    return 1;
+}
+
+static void log_build(void)
+{
+    FILE *f = fopen("romfs:/build.txt", "r");
+    char line[128] = "unknown build";
+    if (f) {
+        if (!fgets(line, sizeof line, f)) snprintf(line, sizeof line, "unknown build");
+        fclose(f);
+        line[strcspn(line, "\r\n")] = 0;
+    }
+    fzgx_log("FZeroGX-nx launcher, %s", line);
+}
+
+static int wait_quit(PadState *pad)
+{
+    while (appletMainLoop()) {
+        padUpdate(pad);
+        if (padGetButtonsDown(pad) & HidNpadButton_Plus) return 1;
+        svcSleepThread(16000000LL);
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    mkdir("sdmc:/switch", 0777);
+    mkdir(ROOT, 0777);
+    fzgx_log_open(LOG_PATH);
+    bool romfs = R_SUCCEEDED(romfsInit());
+    log_build();
+
+    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    PadState pad;
+    padInitializeDefault(&pad);
+
+    if (!fzgx_ui_open()) {
+        fzgx_log("fatal: no display");
+        fzgx_log_close();
+        return 1;
+    }
+
+    AppletType type = appletGetAppletType();
+    if (type != AppletType_Application && type != AppletType_SystemApplication) {
+        fzgx_log("applet mode (%d): refusing to start", (int)type);
+        printf(CONSOLE_ESC(2;3H) "FZeroGX-nx needs the memory of application mode.");
+        printf(CONSOLE_ESC(4;3H) "Start it by holding R while launching a game, not from the album.");
+        printf(CONSOLE_ESC(6;3H) "Press + to quit.");
+        fzgx_ui_present();
+        wait_quit(&pad);
+        fzgx_ui_close();
+        fzgx_log_close();
+        return 0;
+    }
+
+    menu m;
+    memset(&m, 0, sizeof m);
+    if (fzgx_config_load(&m.cfg, CONFIG_PATH) < 0) fzgx_log("config: cannot read " CONFIG_PATH);
+    m.ndiscs = fzgx_scan_discs(ROOT, m.discs, FZGX_MAX_DISCS);
+    for (int i = 0; i < m.ndiscs; i++) {
+        fzgx_log("disc %d: %s %s", i, m.discs[i].game_id, m.discs[i].path);
+        if (!strcmp(m.discs[i].path, m.cfg.disc)) m.disc = i;
+    }
+    card_refresh(&m);
+    m.row = m.ndiscs ? ROW_START : ROW_DISC;
+
+    FILE *skip = fopen(SKIP_MENU_PATH, "rb");
+    if (skip) {
+        fclose(skip);
+        fzgx_log("skip_menu present: starting directly");
+        start(&m);
+    }
+
+    bool dirty = true;
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        u64 down = padGetButtonsDown(&pad);
+        if (down & HidNpadButton_Plus) break;
+        if (down & (HidNpadButton_AnyUp)) { m.row = (m.row + ROW_COUNT - 1) % ROW_COUNT; dirty = true; }
+        if (down & (HidNpadButton_AnyDown)) { m.row = (m.row + 1) % ROW_COUNT; dirty = true; }
+        if (down & (HidNpadButton_AnyLeft)) { change(&m, -1); dirty = true; }
+        if (down & (HidNpadButton_AnyRight)) { change(&m, 1); dirty = true; }
+        if (down & HidNpadButton_A) {
+            m.message[0] = 0;
+            if (m.row == ROW_START) start(&m);
+            else change(&m, 1);
+            dirty = true;
+        }
+        if (dirty) {
+            draw(&m);
+            dirty = false;
+        } else {
+            svcSleepThread(16000000LL);
+        }
+    }
+
+    copy_path(m.cfg.disc, m.ndiscs ? m.discs[m.disc].path : "");
+    fzgx_config_save(&m.cfg, CONFIG_PATH);
+    fzgx_ui_close();
+    if (romfs) romfsExit();
+    fzgx_log("Shutdown complete");
+    fzgx_log_close();
+    return 0;
+}

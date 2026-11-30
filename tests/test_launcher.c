@@ -1,0 +1,152 @@
+/* Host tests for the launcher's settings and disc scan (src/launcher/config.c, discscan.c). */
+#include "config.h"
+#include "discscan.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+static int failures;
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c); failures++; } } while (0)
+#define EQ(a, b) do { long _a = (long)(a), _b = (long)(b); if (_a != _b) { fprintf(stderr, "%s:%d: %s == %ld, expected %ld\n", __FILE__, __LINE__, #a, _a, _b); failures++; } } while (0)
+
+static void make_boot(uint8_t *boot, const char *id, uint8_t rev)
+{
+    memset(boot, 0, 0x440);
+    memcpy(boot, id, 6);
+    boot[7] = rev;
+    boot[0x1C] = 0xC2; boot[0x1D] = 0x33; boot[0x1E] = 0x9F; boot[0x1F] = 0x3D;
+}
+
+static void write_file(const char *path, const void *data, size_t n)
+{
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (!f) return;
+    fwrite(data, 1, n, f);
+    fclose(f);
+}
+
+static void test_config(const char *dir)
+{
+    fzgx_config c;
+    fzgx_config_defaults(&c);
+    EQ(c.aspect, FZGX_ASPECT_16_9);
+    EQ(c.refresh_hz, 60);
+    EQ(c.memcard_blocks, 251);
+
+    EQ(fzgx_config_parse(&c, "aspect = 4:3\r\nrefresh=50\n# comment\n\n  memcard_blocks = 2043  \ndisc = sdmc:/x y\n"), 0);
+    EQ(c.aspect, FZGX_ASPECT_4_3);
+    EQ(c.refresh_hz, 50);
+    EQ(c.memcard_blocks, 2043);
+    CHECK(!strcmp(c.disc, "sdmc:/x y"));
+
+    fzgx_config d;
+    fzgx_config_defaults(&d);
+    EQ(fzgx_config_parse(&d, "aspect = 21:9\nrefresh = 75\nmemcard_blocks = 250\nbogus\nunknown = 1\nrefresh = 6x\n"), 6);
+    EQ(d.aspect, FZGX_ASPECT_16_9);
+    EQ(d.refresh_hz, 60);
+    EQ(d.memcard_blocks, 251);
+
+    char buf[1024];
+    CHECK(fzgx_config_format(&c, buf, sizeof buf) > 0);
+    fzgx_config e;
+    fzgx_config_defaults(&e);
+    EQ(fzgx_config_parse(&e, buf), 0);
+    CHECK(!memcmp(&e, &c, sizeof c));
+    EQ(fzgx_config_format(&c, buf, 10), -1);
+
+    char path[512];
+    snprintf(path, sizeof path, "%s/config.ini", dir);
+    remove(path);
+    EQ(fzgx_config_load(&e, path), 1);
+    EQ(e.memcard_blocks, 251);
+    EQ(fzgx_config_save(&c, path), 0);
+    EQ(fzgx_config_load(&e, path), 0);
+    CHECK(!memcmp(&e, &c, sizeof c));
+
+    EQ(fzgx_memcard_mbits(59), 4);
+    EQ(fzgx_memcard_mbits(251), 16);
+    EQ(fzgx_memcard_mbits(2043), 128);
+    EQ(fzgx_memcard_mbits(252), 0);
+}
+
+static void test_boot(void)
+{
+    uint8_t boot[0x440];
+    char id[7];
+    uint8_t rev;
+    make_boot(boot, "GFZE01", 0);
+    EQ(fzgx_parse_boot(boot, sizeof boot, id, &rev), 1);
+    CHECK(!strcmp(id, "GFZE01"));
+    EQ(fzgx_parse_boot(boot, 0x43F, id, &rev), 0);
+    make_boot(boot, "GALE01", 0);
+    EQ(fzgx_parse_boot(boot, sizeof boot, id, &rev), 0);
+    make_boot(boot, "GFZP01", 2);
+    boot[0x1F] ^= 1;
+    EQ(fzgx_parse_boot(boot, sizeof boot, id, &rev), 0);
+    CHECK(!strcmp(fzgx_region("GFZJ01"), "JAP"));
+    CHECK(fzgx_region("GFZX01") == NULL);
+}
+
+static void test_scan(const char *dir)
+{
+    char root[512], p[700];
+    snprintf(root, sizeof root, "%s/scan", dir);
+    mkdir(root, 0777);
+    snprintf(p, sizeof p, "%s/disc", root); mkdir(p, 0777);
+    snprintf(p, sizeof p, "%s/disc/GFZE01", root); mkdir(p, 0777);
+    snprintf(p, sizeof p, "%s/disc/GFZE01/sys", root); mkdir(p, 0777);
+    snprintf(p, sizeof p, "%s/disc/GFZE01/le", root); mkdir(p, 0777);
+    snprintf(p, sizeof p, "%s/disc/junk", root); mkdir(p, 0777);
+    uint8_t boot[0x440];
+    make_boot(boot, "GFZE01", 0);
+    snprintf(p, sizeof p, "%s/disc/GFZE01/sys/boot.bin", root);
+    write_file(p, boot, sizeof boot);
+    snprintf(p, sizeof p, "%s/disc/GFZE01/le/manifest.json", root);
+    write_file(p, "{}", 2);
+    make_boot(boot, "GFZP01", 1);
+    snprintf(p, sizeof p, "%s/F-Zero GX.ISO", root);
+    write_file(p, boot, sizeof boot);
+    make_boot(boot, "GALE01", 0);
+    snprintf(p, sizeof p, "%s/other.iso", root);
+    write_file(p, boot, sizeof boot);
+    snprintf(p, sizeof p, "%s/short.gcm", root);
+    write_file(p, boot, 0x100);
+
+    fzgx_disc discs[FZGX_MAX_DISCS];
+    int n = fzgx_scan_discs(root, discs, FZGX_MAX_DISCS);
+    EQ(n, 2);
+    int folder = -1, image = -1;
+    for (int i = 0; i < n; i++) {
+        if (discs[i].kind == FZGX_DISC_FOLDER) folder = i;
+        else image = i;
+    }
+    CHECK(folder >= 0 && image >= 0);
+    if (folder >= 0) {
+        CHECK(!strcmp(discs[folder].game_id, "GFZE01"));
+        EQ(discs[folder].has_le, 1);
+    }
+    if (image >= 0) {
+        CHECK(!strcmp(discs[image].game_id, "GFZP01"));
+        EQ(discs[image].revision, 1);
+    }
+    EQ(fzgx_scan_discs(root, discs, 1), 1);
+    snprintf(p, sizeof p, "%s/nothing-here", dir);
+    EQ(fzgx_scan_discs(p, discs, FZGX_MAX_DISCS), 0);
+}
+
+int main(int argc, char **argv)
+{
+    const char *dir = argc > 1 ? argv[1] : ".";
+    test_config(dir);
+    test_boot();
+    test_scan(dir);
+    if (failures) {
+        fprintf(stderr, "test_launcher: %d failure(s)\n", failures);
+        return 1;
+    }
+    printf("test_launcher: OK\n");
+    return 0;
+}

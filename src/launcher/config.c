@@ -1,0 +1,135 @@
+#include "config.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void fzgx_config_defaults(fzgx_config *c)
+{
+    memset(c, 0, sizeof *c);
+    c->aspect = FZGX_ASPECT_16_9;
+    c->refresh_hz = 60;
+    c->memcard_blocks = 251;
+}
+
+int fzgx_memcard_mbits(int blocks)
+{
+    /* A card of N Mbit has N*16 blocks, 5 of them reserved for the system. */
+    static const int mbits[] = { 4, 8, 16, 32, 64, 128 };
+    for (size_t i = 0; i < sizeof mbits / sizeof mbits[0]; i++)
+        if (blocks == mbits[i] * 16 - 5) return mbits[i];
+    return 0;
+}
+
+static char *trim(char *s)
+{
+    while (isspace((unsigned char)*s)) s++;
+    char *e = s + strlen(s);
+    while (e > s && isspace((unsigned char)e[-1])) *--e = 0;
+    return s;
+}
+
+static int parse_int(const char *v, int *out)
+{
+    char *end;
+    long n = strtol(v, &end, 10);
+    if (end == v || *end || n < 0 || n > 100000) return 0;
+    *out = (int)n;
+    return 1;
+}
+
+static int apply(fzgx_config *c, const char *key, const char *val)
+{
+    int n;
+    if (!strcmp(key, "disc")) {
+        if (strlen(val) >= sizeof c->disc) return 0;
+        strcpy(c->disc, val);
+        return 1;
+    }
+    if (!strcmp(key, "aspect")) {
+        if (!strcmp(val, "16:9")) c->aspect = FZGX_ASPECT_16_9;
+        else if (!strcmp(val, "4:3")) c->aspect = FZGX_ASPECT_4_3;
+        else return 0;
+        return 1;
+    }
+    if (!strcmp(key, "refresh")) {
+        if (!parse_int(val, &n) || (n != 50 && n != 60)) return 0;
+        c->refresh_hz = n;
+        return 1;
+    }
+    if (!strcmp(key, "memcard_blocks")) {
+        if (!parse_int(val, &n) || !fzgx_memcard_mbits(n)) return 0;
+        c->memcard_blocks = n;
+        return 1;
+    }
+    return 0;
+}
+
+int fzgx_config_parse(fzgx_config *c, const char *text)
+{
+    int ignored = 0;
+    char line[FZGX_PATH_MAX + 64];
+    while (*text) {
+        size_t len = strcspn(text, "\r\n");
+        if (len >= sizeof line) {
+            ignored++;
+        } else {
+            memcpy(line, text, len);
+            line[len] = 0;
+            char *s = trim(line);
+            if (*s && *s != '#' && *s != ';') {
+                char *eq = strchr(s, '=');
+                if (!eq) {
+                    ignored++;
+                } else {
+                    *eq = 0;
+                    if (!apply(c, trim(s), trim(eq + 1))) ignored++;
+                }
+            }
+        }
+        text += len;
+        while (*text == '\r' || *text == '\n') text++;
+    }
+    return ignored;
+}
+
+int fzgx_config_format(const fzgx_config *c, char *buf, size_t size)
+{
+    int n = snprintf(buf, size,
+                     "# FZeroGX-nx launcher settings\n"
+                     "disc = %s\n"
+                     "aspect = %s\n"
+                     "refresh = %d\n"
+                     "memcard_blocks = %d\n",
+                     c->disc, c->aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9", c->refresh_hz,
+                     c->memcard_blocks);
+    return (n < 0 || (size_t)n >= size) ? -1 : n;
+}
+
+int fzgx_config_load(fzgx_config *c, const char *path)
+{
+    fzgx_config_defaults(c);
+    FILE *f = fopen(path, "rb");
+    if (!f) return 1;
+    char buf[4096];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    int err = ferror(f);
+    fclose(f);
+    if (err) return -1;
+    buf[n] = 0;
+    fzgx_config_parse(c, buf);
+    return 0;
+}
+
+int fzgx_config_save(const fzgx_config *c, const char *path)
+{
+    char buf[FZGX_PATH_MAX + 256];
+    int n = fzgx_config_format(c, buf, sizeof buf);
+    if (n < 0) return -1;
+    FILE *f = fopen(path, "wb");
+    if (!f) return -1;
+    size_t put = fwrite(buf, 1, (size_t)n, f);
+    if (fclose(f) != 0 || put != (size_t)n) return -1;
+    return 0;
+}

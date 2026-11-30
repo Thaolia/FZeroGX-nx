@@ -16,7 +16,7 @@ This repository contains no game code and no game data. The decomp is a git subm
 |---|---|
 | 0. Repository, decomp submodule, LP64 probe, requests to the decomp | done |
 | 1. Build tree, disc tool (ISO/GCM/RVZ → files) | done |
-| 2. Launcher (deko3d menu: disc, 16:9 / 4:3, 60 / 50 Hz, memory card) | next |
+| 2. Launcher (deko3d menu: disc, 16:9 / 4:3, 60 / 50 Hz, memory card) | done: menu, card creation and launch-and-return checked on Ryujinx 1.1.1375 |
 | 3. Memory card in Dolphin's `.raw` format | image library done; CARD API to do |
 | 4. Platform layer (OS, DVD, VI, GX → deko3d, PAD, AX) | not started |
 
@@ -34,7 +34,8 @@ git submodule update --init
 ## Usage
 
 ```sh
-make test        # host tests: memory card image, disc tool
+make test        # host tests: memory card image, launcher settings and disc scan, disc tool
+make nro         # Switch build: $BUILD_DIR/nx/fzerogx.nro, copy it to sdmc:/switch/
 make check       # the decomp submodule is unmodified and at the pinned commit
 make probe       # LP64 probe of the decomp (~3 min), then refresh docs/DECOMP_REQUESTS*.md
 ```

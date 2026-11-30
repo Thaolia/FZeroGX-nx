@@ -16,7 +16,7 @@ Ce dépôt ne contient ni code ni données du jeu. La décomp est un sous-module
 |---|---|
 | 0. Dépôt, sous-module de la décomp, probe LP64, demandes à la décomp | fait |
 | 1. Arborescence de build, outil disque (ISO/GCM/RVZ → fichiers) | fait |
-| 2. Launcher (menu deko3d : disque, 16:9 / 4:3, 60 / 50 Hz, carte mémoire) | suivant |
+| 2. Launcher (menu deko3d : disque, 16:9 / 4:3, 60 / 50 Hz, carte mémoire) | fait : menu, création de carte et aller-retour vers le jeu vérifiés sur Ryujinx 1.1.1375 |
 | 3. Carte mémoire au format `.raw` de Dolphin | bibliothèque d'image faite ; API CARD à faire |
 | 4. Couche plateforme (OS, DVD, VI, GX → deko3d, PAD, AX) | pas commencée |
 
@@ -34,7 +34,8 @@ git submodule update --init
 ## Utilisation
 
 ```sh
-make test        # tests host : image de carte mémoire, outil disque
+make test        # tests host : image de carte mémoire, réglages et scan du launcher, outil disque
+make nro         # build Switch : $BUILD_DIR/nx/fzerogx.nro, à copier dans sdmc:/switch/
 make check       # le sous-module de la décomp est intact et au commit épinglé
 make probe       # probe LP64 de la décomp (~3 min), puis mise à jour de docs/DECOMP_REQUESTS*.md
 ```

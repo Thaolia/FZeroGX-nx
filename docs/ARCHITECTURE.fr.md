@@ -12,6 +12,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | Chemin | Contenu |
 |---|---|
 | `third_party/fzero-gx-decomp/` | sous-module de la décomp, commit épinglé, **lecture seule** |
+| `src/launcher/` | point d'entrée NRO : menu, réglages, scan des disques, écran texte deko3d, log, handler d'abort |
 | `src/platform/card/` | carte mémoire : image `.raw` compatible Dolphin (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | outil PC : image disque → arborescence, conversion little-endian |
 | `src/tools/check_third_party.sh` | échoue si le sous-module est modifié ou pas au commit épinglé |
@@ -19,8 +20,8 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : `src/launcher/` (étape 2), `src/compat/` (intrinsics MWCC, C pour les
-blocs asm), `src/platform/{os,dvd,vi,gx,pad,ax}` (étape 4).
+Prévu, dans cet ordre : `src/compat/` (intrinsics MWCC, C pour les blocs asm),
+`src/platform/{os,dvd,vi,gx,pad,ax}` (étape 4).
 
 ## La décomp est en lecture seule
 
@@ -44,6 +45,31 @@ launcher (NRO) --choisit un disque, écrit config.ini--> jeu (même process)
 appels DVD du jeu --> platform/dvd : copie le/ si le manifest liste le fichier, sinon files/ (swappé au chargement)
 appels CARD du jeu --> platform/card --> sdmc:/switch/fzerogx/MemoryCardA.<USA|EUR|JAP>.raw
 ```
+
+## Launcher (`src/launcher/`)
+
+`make nro` produit `$(BUILD_DIR)/nx/fzerogx.nro` (`DEBUG=1` lie `deko3dd`, la version qui valide
+les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
+
+| Fichier | Rôle |
+|---|---|
+| `disc/<GAMEID>/` | disque extrait par `fzgx_disc.py` (`sys/boot.bin` l'identifie) ; les `*.iso`/`*.gcm` posés à côté de `config.ini` sont trouvés aussi |
+| `config.ini` | `disc`, `aspect` (`16:9` par défaut, `4:3`), `refresh` (`60` par défaut, `50` pour un disque PAL seulement), `memcard_blocks` (taille d'une carte créée par le launcher : 59 … 2043, 251 par défaut) |
+| `MemoryCardA.<USA\|EUR\|JAP>.raw` | la carte de sauvegarde, créée formatée au démarrage si elle manque ; une carte illisible est signalée et jamais écrasée |
+| `fzerogx.log` | le log (envoyé aussi à `svcOutputDebugString`) ; sa première ligne donne le commit et l'heure de link tirés de `romfs:/build.txt` |
+| `skip_menu` | s'il existe, le launcher démarre tout de suite le disque configuré (runs Ryujinx scriptés) |
+
+- Écran : la console libnx (stdio et séquences ANSI) dessinée par `ui.c`, qui écrit les glyphes
+  dans un buffer RGBA8 linéaire et le copie dans l'image du swapchain (1280×720, intervalle de swap
+  1). Aucun shader, donc le launcher n'a pas besoin de sortie uam. Sur `Start`, le renderer est
+  démonté (fenêtre et GPU libérés, stdout/stderr rendus à leurs devices) avant l'appel de
+  `fzgx_game_run()` dans le même process.
+- `fzgx_game_run()` a une définition faible dans `game_stub.c` qui logge et renvoie -1 tant que
+  le code du jeu n'est pas lié (étape 4) ; le launcher affiche alors l'erreur et reste au menu.
+- Refuse le mode applet (album) avec un message : le mode application est nécessaire pour la mémoire.
+- `nx_abort.c` remplace le `diagAbortWithResult` faible de libnx pour logger le résultat et la
+  chaîne de frame records (offsets depuis `__start__`) avant le break.
+- L'étape de link échoue si l'ELF contient `cntvct_el0`.
 
 ## Carte mémoire (`src/platform/card/gcmc.c`)
 

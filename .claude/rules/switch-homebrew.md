@@ -315,3 +315,9 @@ Rules for any Switch 1 homebrew project built with devkitPro + libnx, verified o
   ASR's 8x8 groups store past the right edge, which Vulkan drops, and Ryujinx's GPU command stream broke a few seconds
   later (`IndexOutOfRangeException` in `GPFifoClass.LoadMmeInstructionRam`); 856x480 ran (BO-Zombies_switch,
   2026-11-24).
+- libnx's `consoleInit` hooks stdout/stderr to the console only the **first** time. After `consoleExit` (and putting
+  back the saved devoptabs), a second `consoleInit` draws its clear but leaves `devoptab_list[STD_OUT]` on `stdnull`:
+  every later `printf` vanishes and the screen stays blank (Ryujinx, FZeroGX-nx launcher returning from the game,
+  2026-11-30). Remember the console's devoptabs after the first `consoleInit` and install them again after each later
+  one. To tell this from a renderer bug, count the glyphs drawn per frame: only the full-screen clears (3600 cells
+  each at 80×45) means stdout is not reaching the console.
