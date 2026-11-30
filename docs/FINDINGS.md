@@ -1,9 +1,10 @@
 > Version française : [FINDINGS.fr.md](FINDINGS.fr.md)
 
-# What blocks a native port — probe findings (decomp `62b2be4de`, 2026-11-30)
+# What blocks a native port — probe findings (decomp `871ba8e22`, 2026-11-30)
 
-Raw numbers: [probe_62b2be4de.md](probe_62b2be4de.md), with src/compat:
-[probe_compat_62b2be4de.md](probe_compat_62b2be4de.md) (previous runs: [probe_e0b5ac7bf.md](probe_e0b5ac7bf.md),
+Raw numbers: [probe_871ba8e22.md](probe_871ba8e22.md), with src/compat:
+[probe_compat_871ba8e22.md](probe_compat_871ba8e22.md) (previous runs: [probe_62b2be4de.md](probe_62b2be4de.md),
+[probe_e0b5ac7bf.md](probe_e0b5ac7bf.md),
 [probe_200ed9bb9.md](probe_200ed9bb9.md),
 [probe_d23526cd5.md](probe_d23526cd5.md),
 [probe_cfd21e501.md](probe_cfd21e501.md),
@@ -15,7 +16,8 @@ Raw numbers: [probe_62b2be4de.md](probe_62b2be4de.md), with src/compat:
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Link-level analysis: [link_62b2be4de.md](link_62b2be4de.md) (previous: [link_e0b5ac7bf.md](link_e0b5ac7bf.md)).
+Link-level analysis: [link_871ba8e22.md](link_871ba8e22.md) (previous: [link_62b2be4de.md](link_62b2be4de.md),
+[link_e0b5ac7bf.md](link_e0b5ac7bf.md)).
 Per-file requests to the decomp: [DECOMP_REQUESTS.md](DECOMP_REQUESTS.md).
 Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`).
 
@@ -83,14 +85,14 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 8. **Seen only with `--compat`** (undeclared calls as errors): MWCC varargs builtins (request
    M-004) and game functions called without a prototype (request M-005), whose implicit `int`
    truncates returned pointers on LP64. Both are fixed for game code at `02a6d0302`; what
-   remains (136 calls in 33 files at `62b2be4de`) is in the SDK code the port replaces.
+   remains (136 calls in 33 files at `871ba8e22`) is in the SDK code the port replaces.
 9. **Found by reading, not by the probe**: `CARDGetResultCode` retyped `sptr` (M-001, fixed);
    local CARD prototypes (M-003, fixed); arena functions declared with `u32` (M-006), local thread
    prototypes (M-007), REL entry points read from the loaded image (M-008), the frame buffer
    passed as `u32` (M-009), the GX FIFO writes (M-010), FIFO writes through the hardware address
    `GX_FIFO_BASE` in 11 game files (M-011: `GX_FIFO_LITERAL_*`/`PLAIN_*`/`PTR_*` keep the retail
    stores under MWCC and go through `GX_WRITE_*` elsewhere) and data units that contradicted
-   retyped headers (M-012): all fixed at `4f39d395e` and still at `62b2be4de`. The car data table
+   retyped headers (M-012): all fixed at `4f39d395e` and still at `871ba8e22`. The car data table
    the game maps through the MMU at virtual 0x23800000 is read through `FZGX_MMU_ADDR`
    (`include/mmu_addr.h`, `4939c80ae`), which the port implements; the direct read and the VM
    prototypes (M-013) are fixed in `e0b5ac7bf`. The car descriptors keep their retail layout on
@@ -113,18 +115,18 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     collapse), an undeclared interior reference in `_prolog_b.c` (1), the extracted asset `.inc`
     (1), and `EXIUart.c` and `bg_san.c`, already counted by the probe. The one error only GCC
     reported, `return;` in an `s32` function (M-015), is fixed in `c1b08c4b8`.
-12. **Link level** ([link_62b2be4de.md](link_62b2be4de.md)), over the 3,776 objects:
+12. **Link level** ([link_871ba8e22.md](link_871ba8e22.md)), over the 3,776 objects:
     - Undefined references: 985 symbols belong to the 122 sources that do not compile yet
-      (625 to game code in `rel/`, the rest to `dol/`, `av` first with 103), 344 are interior
-      references `OWNER__fzgx_offset_HEX` that only the matching build's object-level pool binding
-      resolves (M-016), 67 are retail data objects no C unit owns yet, 12 are asm units, 13 are
-      matching-tooling primers and sinks (M-017). 60 are what the port already provides
-      (`src/platform`, `src/compat`), 10 newlib provides. No function is referenced without a C
-      unit. (`e0b5ac7bf`: 1,127, 324, 70, 12, 12, 57.)
-    - Duplicate definitions: 31 initialised objects defined both in a source and in its data unit
-      (M-018), five primer names defined in several modules (M-017), and the per-module REL entry
-      points, which the port renames. 40 more uninitialised objects are defined twice: they link
-      once game code is compiled with `-fcommon`, MWCC's rule for tentative definitions.
+      (625 to game code in `rel/`, the rest to `dol/`, `av` first with 103), 69 are known to
+      `symbols.txt` but defined by no unit (M-021: 22 entry labels inside `mathutil.c`, 46 data
+      objects, `_dtors`), 12 are asm units. 60 are what the port already provides (`src/platform`,
+      `src/compat`), 10 newlib provides. No function is referenced without a C unit.
+    - Interior references (344 at `62b2be4de`, M-016), matching-tooling primers and sinks (13
+      undefined, five defined in several modules, M-017) and initialised data defined twice (31,
+      M-018): none left, fixed in `7fe857060`.
+    - Duplicate definitions: only the per-module REL entry points, which the port renames, and,
+      without `-fcommon`, uninitialised objects defined twice (40 at `e0b5ac7bf`; MWCC's rule for
+      tentative definitions merges them).
     - The decomp's runtime defines 33 symbols newlib also has (`string.c`, `mem.c`, `qsort.c`,
       `exit.c`, the fdlibm math), and 10 the port defines (`OSArena.c`, `OSRtc.c`,
       `CARDGetSerialNo.c`): the port's link keeps one of each, the decomp's runtime or newlib.
@@ -133,8 +135,8 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 
 1. The decomp fixes M-019 (`DECOMP_REQUESTS.md`): each of those 16 casts truncates a host pointer
    at run time; the port cannot widen a 32-bit word back into an address.
-2. M-016 to M-018 and M-020 are what keeps the objects that compile from linking, or the game
-   libraries the port keeps from compiling.
+2. M-021 is what keeps the objects that compile from linking, M-020 the game libraries the port
+   keeps from compiling.
 3. R1 (TU collapse) continues in the decomp for the 972 common sites.
 4. Game code is compiled with `-fcommon` (MWCC's tentative definitions). The port supplies
    `src/compat/` (done: intrinsics and the decomp's `fzgx_platform_*` hooks); the

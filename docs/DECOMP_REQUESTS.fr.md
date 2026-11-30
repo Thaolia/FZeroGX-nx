@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `62b2be4de`
+- HEAD de la décomp : `871ba8e22`
 - fichiers concernés : 10, sites : 17
   - `ptr_int_cast`: 16
   - `ptr_width`: 1
@@ -318,7 +318,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-016 · références intérieures `OWNER__fzgx_offset_HEX` : 324 symboles qu'aucun C ne définit
 
-- HEAD de la décomp : `e0b5ac7bf` · Statut : ouverte
+- HEAD de la décomp : `e0b5ac7bf` · Statut : **corrigée dans `7fe857060`** (`FZGX_OWNER` de `include/fzgx_interior.h` écrit OWNER + 0xHEX hors MWCC ; `phys.c` lit une table de noms ; les points d'entrée de rotation sont des fonctions C)
 - Catégorie : link (construction propre au système de build ; trouvée par `make link-game` dans le
   port)
 - Symptôme : 17 fichiers déclarent `extern` des symboles nommés `OWNER__fzgx_offset_HEX` (par
@@ -346,7 +346,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-017 · amorces et puits de pool de littéraux : symboles en double et non définis
 
-- HEAD de la décomp : `e0b5ac7bf` · Statut : ouverte
+- HEAD de la décomp : `e0b5ac7bf` · Statut : **corrigée dans `7fe857060`** (amorces, puits et sections `.fzgxpool` réservés à MWCC)
 - Catégorie : link (outillage de matching dans les sources du jeu)
 - Symptôme : les amorces que le build matching compile dans `.fzgxpool` (une section que mwld
   ignore) sont des fonctions globales, et deux noms sont définis dans plusieurs fichiers :
@@ -367,7 +367,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-018 · données initialisées définies à la fois dans une source et dans son unité de données
 
-- HEAD de la décomp : `e0b5ac7bf` · Statut : ouverte
+- HEAD de la décomp : `e0b5ac7bf` · Statut : **corrigée dans `7fe857060`** (les données restent dans le bloc sous MWCC et sont `extern` ailleurs)
 - Catégorie : link (R3, propriété des données)
 - Symptôme : 31 objets initialisés (`.data`/`.rodata`) sont définis deux fois dans le même module :
   - `rel/title/operation_c.c` et `rel/title/data/lbl_8_rodata_0.c` : 23 (`lbl_8_rodata_408`,
@@ -432,6 +432,30 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   remplace.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; les trois
   fichiers compilent avec `aarch64-none-elf-gcc -c`.
+
+### M-021 · 69 symboles référencés qu'aucun C ne définit : labels d'entrée de mathutil et données sans propriétaire
+
+- HEAD de la décomp : `871ba8e22` · Statut : ouverte
+- Catégorie : link (trouvé par le `make link-game` du port)
+- Symptôme : les objets compilés référencent 69 symboles que `symbols.txt` connaît mais qu'aucune
+  unité ne définit :
+  - 22 labels de code à l'intérieur de `dol/av/mathutil.c` (0x8006CFF8-0x8006FCB4), de
+    `lbl_8006D1BC`, `fn_8006E294`, `fn_8006E2B0` à `mathutil_mtxA_rotate_z_s_c` : des seconds
+    points d'entrée de ses fonctions asm, appelés par `bg_cas_d.c`, `bg_for.c`, `coli.c`,
+    `camera_b.c`, `shadowmap.c`... ;
+  - 46 objets de données qu'aucune unité de données ne définit : 24 objets `.bss` de `main_rel`
+    (`lbl_1_bss_25BA0`, `lbl_1_bss_3C30`, `lbl_1_bss_7167C`...), 8 objets `.bss` et un mot `.sbss`
+    utilisés par `dol/sasnd/sasnd_fx.c` et `sasnd_ctrl.c`, 4 objets `.data` et 4 `.rodata` de
+    `main_rel` (`coli.c`, `coli_b.c`, `car_test.c`, `camera_b.c`...), 4 objets `.data` de
+    `customize` (`customize.c`), `lbl_8015AB70` (`dol/av/avload.c`) ;
+  - `_dtors`, le label d'éditeur de liens de la table des destructeurs, que le démarrage propre au
+    port remplace.
+- Correction proposée : une fonction C pour chaque point d'entrée de mathutil que du code C appelle
+  (comme M-016 l'a fait pour `mathutil_mtxA_rotate_x`/`_z` + 0xC), et une définition dans une unité
+  de données (ou la TU propriétaire) pour chaque objet de données.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; le
+  `make link-game` du port ne liste plus aucun symbole « retail data with no C unit » hormis
+  `_dtors`.
 <!-- manual:end -->
 
 ## Entrées automatiques
@@ -440,20 +464,20 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-b5c559 · `src/rel/main_rel/bg_for.c`
 
-- HEAD de la décomp : `62b2be4de` · Statut : ouverte
+- HEAD de la décomp : `871ba8e22` · Statut : ouverte
 - Catégorie : `ptr_int_cast` ×6
 - Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
-  - `src/rel/main_rel/bg_for.c:1381` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_for.c:1382` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_for.c:1383` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_for.c:1384` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_for.c:1394` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_for.c:1395` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/bg_for.c:1385` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/bg_for.c:1386` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/bg_for.c:1387` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/bg_for.c:1388` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/bg_for.c:1398` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/bg_for.c:1399` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
 
 ### P-50d0e7 · `src/rel/main_rel/bg_common.c`
 
-- HEAD de la décomp : `62b2be4de` · Statut : ouverte
+- HEAD de la décomp : `871ba8e22` · Statut : ouverte
 - Catégorie : `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -462,7 +486,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-024381 · `src/rel/main_rel/screen_effect_b.c`
 
-- HEAD de la décomp : `62b2be4de` · Statut : ouverte
+- HEAD de la décomp : `871ba8e22` · Statut : ouverte
 - Catégorie : `ptr_int_cast` ×2
 - Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -471,7 +495,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-176ea7 · `src/dol/adx/lsc_err.c`
 
-- HEAD de la décomp : `62b2be4de` · Statut : ouverte
+- HEAD de la décomp : `871ba8e22` · Statut : ouverte
 - Catégorie : `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -479,7 +503,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-33aade · `src/rel/main_rel/_prolog_b.c`
 
-- HEAD de la décomp : `62b2be4de` · Statut : ouverte
+- HEAD de la décomp : `871ba8e22` · Statut : ouverte
 - Catégorie : `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -487,7 +511,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-250bcf · `src/rel/main_rel/driver.c`
 
-- HEAD de la décomp : `62b2be4de` · Statut : ouverte
+- HEAD de la décomp : `871ba8e22` · Statut : ouverte
 - Catégorie : `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -495,7 +519,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-a76ad2 · `src/rel/main_rel/sel_static_disp.c`
 
-- HEAD de la décomp : `62b2be4de` · Statut : ouverte
+- HEAD de la décomp : `871ba8e22` · Statut : ouverte
 - Catégorie : `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -503,7 +527,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-d1584b · `src/rel/movie_module/mpv_cdec.c`
 
-- HEAD de la décomp : `62b2be4de` · Statut : ouverte
+- HEAD de la décomp : `871ba8e22` · Statut : ouverte
 - Catégorie : `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -511,7 +535,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-708467 · `src/rel/movie_module/mpv_umc.c`
 
-- HEAD de la décomp : `62b2be4de` · Statut : ouverte
+- HEAD de la décomp : `871ba8e22` · Statut : ouverte
 - Catégorie : `ptr_int_cast` ×1
 - Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -519,7 +543,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-54178f · `src/rel/movie_module/sfd_lib.c`
 
-- HEAD de la décomp : `62b2be4de` · Statut : ouverte
+- HEAD de la décomp : `871ba8e22` · Statut : ouverte
 - Catégorie : `ptr_width` ×1
 - Correction proposée (`ptr_width`) : la cible d'un pointeur fait 64 bits (`uptr`/`sptr`) d'un côté et 32 bits (`u32`/`s32`) de l'autre : en LP64 les accès lisent ou écrivent des mots de 8 octets sur des données de 4 (ou l'inverse) ; donner au pointeur la largeur des données qu'il parcourt, `u32 *` sur des mots de 32 bits et `uptr *` seulement sur de vrais emplacements d'adresse
 

@@ -1,9 +1,10 @@
 > English version: [FINDINGS.md](FINDINGS.md)
 
-# Ce qui bloque un portage natif — résultats du probe (décomp `62b2be4de`, 2026-11-30)
+# Ce qui bloque un portage natif — résultats du probe (décomp `871ba8e22`, 2026-11-30)
 
-Chiffres bruts : [probe_62b2be4de.md](probe_62b2be4de.md), avec src/compat :
-[probe_compat_62b2be4de.md](probe_compat_62b2be4de.md) (runs précédents : [probe_e0b5ac7bf.md](probe_e0b5ac7bf.md),
+Chiffres bruts : [probe_871ba8e22.md](probe_871ba8e22.md), avec src/compat :
+[probe_compat_871ba8e22.md](probe_compat_871ba8e22.md) (runs précédents : [probe_62b2be4de.md](probe_62b2be4de.md),
+[probe_e0b5ac7bf.md](probe_e0b5ac7bf.md),
 [probe_200ed9bb9.md](probe_200ed9bb9.md),
 [probe_d23526cd5.md](probe_d23526cd5.md),
 [probe_cfd21e501.md](probe_cfd21e501.md),
@@ -15,7 +16,8 @@ Chiffres bruts : [probe_62b2be4de.md](probe_62b2be4de.md), avec src/compat :
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Analyse au niveau de l'édition de liens : [link_62b2be4de.md](link_62b2be4de.md) (précédente : [link_e0b5ac7bf.md](link_e0b5ac7bf.md)).
+Analyse au niveau de l'édition de liens : [link_871ba8e22.md](link_871ba8e22.md) (précédentes :
+[link_62b2be4de.md](link_62b2be4de.md), [link_e0b5ac7bf.md](link_e0b5ac7bf.md)).
 Demandes par fichier à la décomp : [DECOMP_REQUESTS.fr.md](DECOMP_REQUESTS.fr.md).
 Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests`).
 
@@ -90,7 +92,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 8. **Visibles seulement avec `--compat`** (appels non déclarés en erreur) : builtins varargs MWCC
    (demande M-004) et fonctions du jeu appelées sans prototype (demande M-005), dont l'`int`
    implicite tronque les pointeurs renvoyés en LP64. Les deux sont corrigées pour le code du jeu à
-   `02a6d0302` ; ce qui reste (136 appels dans 33 fichiers à `62b2be4de`) est dans le code SDK que
+   `02a6d0302` ; ce qui reste (136 appels dans 33 fichiers à `871ba8e22`) est dans le code SDK que
    le port remplace.
 9. **Trouvé à la lecture, pas par le probe** : `CARDGetResultCode` retypée en `sptr` (M-001,
    corrigée) ; prototypes CARD locaux (M-003, corrigée) ; fonctions d'arène déclarées en `u32`
@@ -99,7 +101,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
    FIFO via l'adresse matérielle `GX_FIFO_BASE` dans 11 fichiers du jeu (M-011 :
    `GX_FIFO_LITERAL_*`/`PLAIN_*`/`PTR_*` gardent les stores retail sous MWCC et passent par
    `GX_WRITE_*` ailleurs) et unités de données qui contredisaient des en-têtes retypés (M-012) :
-   toutes corrigées à `4f39d395e` et toujours à `62b2be4de`. La table des voitures que le jeu
+   toutes corrigées à `4f39d395e` et toujours à `871ba8e22`. La table des voitures que le jeu
    mappe par la MMU à l'adresse virtuelle 0x23800000 se lit par `FZGX_MMU_ADDR`
    (`include/mmu_addr.h`, `4939c80ae`), que le port implémente ; la lecture directe et les
    prototypes VM (M-013) sont corrigés dans `e0b5ac7bf`. Les descripteurs de voiture gardent leur
@@ -125,20 +127,19 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     dans `_prolog_b.c` (1), le `.inc` d'asset extrait (1), et `EXIUart.c` et `bg_san.c`, déjà
     comptés par le probe. La seule erreur que GCC était seul à signaler, `return;` dans une fonction
     `s32` (M-015), est corrigée dans `c1b08c4b8`.
-12. **Édition de liens** ([link_62b2be4de.md](link_62b2be4de.md)), sur les 3 776 objets :
+12. **Édition de liens** ([link_871ba8e22.md](link_871ba8e22.md)), sur les 3 776 objets :
     - Références non définies : 985 symboles appartiennent aux 122 sources qui ne compilent pas
-      encore (625 au code de jeu de `rel/`, le reste à `dol/`, `av` en tête avec 103), 344 sont des
-      références intérieures `OWNER__fzgx_offset_HEX` que seul le pool binding au niveau objet du
-      build matching résout (M-016), 67 sont des objets de données retail qu'aucune unité C ne
-      possède encore, 12 sont des unités asm, 13 sont des amorces et puits de l'outillage de
-      matching (M-017). 60 sont ce que le port fournit déjà (`src/platform`, `src/compat`), 10 ce
-      que fournit newlib. Aucune fonction n'est référencée sans unité C. (`e0b5ac7bf` : 1 127, 324,
-      70, 12, 12, 57.)
-    - Définitions en double : 31 objets initialisés définis à la fois dans une source et dans son
-      unité de données (M-018), cinq noms d'amorce définis dans plusieurs modules (M-017), et les
-      points d'entrée REL de chaque module, que le port renomme. 40 objets non initialisés de plus
-      sont définis deux fois : ils se lient dès que le code du jeu est compilé avec `-fcommon`, la
-      règle de MWCC pour les définitions provisoires.
+      encore (625 au code de jeu de `rel/`, le reste à `dol/`, `av` en tête avec 103), 69 sont
+      connus de `symbols.txt` mais définis par aucune unité (M-021 : 22 labels d'entrée dans
+      `mathutil.c`, 46 objets de données, `_dtors`), 12 sont des unités asm. 60 sont ce que le port
+      fournit déjà (`src/platform`, `src/compat`), 10 ce que fournit newlib. Aucune fonction n'est
+      référencée sans unité C.
+    - Références intérieures (344 à `62b2be4de`, M-016), amorces et puits de l'outillage de
+      matching (13 non définis, cinq définis dans plusieurs modules, M-017) et données initialisées
+      définies deux fois (31, M-018) : il n'en reste aucune, corrigées dans `7fe857060`.
+    - Définitions en double : seulement les points d'entrée REL de chaque module, que le port
+      renomme, et, sans `-fcommon`, des objets non initialisés définis deux fois (40 à `e0b5ac7bf` ;
+      la règle de MWCC pour les définitions provisoires les fusionne).
     - Le runtime de la décomp définit 33 symboles que newlib a aussi (`string.c`, `mem.c`,
       `qsort.c`, `exit.c`, les maths fdlibm), et 10 que le port définit (`OSArena.c`, `OSRtc.c`,
       `CARDGetSerialNo.c`) : l'édition de liens du port garde un seul des deux, le runtime de la
@@ -148,8 +149,8 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 
 1. La décomp corrige M-019 (`DECOMP_REQUESTS.fr.md`) : chacun de ces 16 casts tronque un pointeur
    hôte à l'exécution ; le port ne peut pas réélargir un mot de 32 bits en adresse.
-2. M-016 à M-018 et M-020 sont ce qui empêche de lier les objets qui compilent, ou de compiler les
-   bibliothèques du jeu que le port garde.
+2. M-021 est ce qui empêche de lier les objets qui compilent, M-020 de compiler les bibliothèques
+   du jeu que le port garde.
 3. R1 (TU collapse) continue dans la décomp pour les 972 sites communs.
 4. Le code du jeu est compilé avec `-fcommon` (les définitions provisoires de MWCC). Le port
    fournit `src/compat/` (fait : intrinsics et hooks `fzgx_platform_*` de la décomp) ; la
