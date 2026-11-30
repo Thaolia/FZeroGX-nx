@@ -17,7 +17,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/platform/os/` | bibliothèque OS du SDK : arène, heure et calendrier, reports/panics, modes, reset (`os_core.c`) ; threads (`os_thread.c`) ; modules REL (`os_module.c`) |
 | `src/platform/dvd/` | bibliothèque DVD du SDK : FST et chemins, lectures depuis un dossier extrait ou une ISO, thread d'E/S (`dvd_fs.c`, `dvd.c`) |
 | `src/platform/vi/` | bibliothèque VI du SDK : cadence des retraces, état du frame buffer pour le renderer (`vi.c`) |
-| `src/platform/gx/` | GX : réceptacle FIFO, décodeur du flux de commandes, décodeur de textures, ubershader TEV (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `shaders/`) |
+| `src/platform/gx/` | GX : réceptacle FIFO, décodeur du flux de commandes, décodeur de textures, ubershaders TEV et XF (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `gx_xf.c`, `shaders/`) |
 | `src/platform/card/` | carte mémoire : image `.raw` compatible Dolphin (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | outil PC : image disque → arborescence, conversion little-endian |
 | `src/tools/check_third_party.sh` | échoue si le sous-module est modifié ou pas au commit épinglé |
@@ -25,8 +25,8 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : GX vers deko3d (transformation des sommets et génération des coordonnées
-de texture, thread de rendu), puis `src/platform/{pad,ax}` (étape 4).
+Prévu, dans cet ordre : GX vers deko3d (thread de rendu : pipelines, textures, copies), puis
+`src/platform/{pad,ax}` (étape 4).
 
 ## La décomp est en lecture seule
 
@@ -198,7 +198,8 @@ draws décodés.
   et les quatre chargements XF indexés, appels de display lists, primitives (quads, triangles,
   strips, fans, lignes, points). Les sommets sont décodés d'après le VCD et les huit formats VAT :
   position, normale (N, NBT, NBT à trois index), deux couleurs (565, 888, 888x, 4444, 6666, 8888),
-  huit coordonnées de texture, index de matrices ; en direct ou indexés (8 ou 16 bits) ; formats
+  huit coordonnées de texture, index de matrices (depuis CP MATINDEX_A/B quand le sommet n'en
+  envoie pas) ; en direct ou indexés (8 ou 16 bits) ; formats
   entiers mis à l'échelle par leurs bits de fraction. Les bases de tableaux sont des pointeurs host
   fournis par le port, jamais les adresses 32 bits de la console. Une commande incomplète en fin de
   données est laissée pour l'appel suivant, puisque la FIFO arrive par morceaux. Une commande
@@ -243,7 +244,38 @@ jamais comme condition.
   identique d'un build à l'autre) et `src/tools/dksh_info.py --max-scratch 0` fait échouer le build
   si du scratch revient. Le shader utilise 128 registres, le prix d'un ubershader ; l'occupation
   sera mesurée quand le renderer dessinera.
-- `romfs:/shaders/tev.dksh` est livré dans le NRO.
+- `romfs:/shaders/tev_fsh.dksh` est livré dans le NRO.
+
+### XF : l'ubershader de sommets
+
+Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensemble C/GLSL,
+`gx_xf.c` l'inclut comme référence (`fzgx_xf_eval`), le build le concatène entre
+`shaders/xf_pre.glsl` et `shaders/xf_main.glsl` pour produire `xf.vert`.
+
+- Couvert : position par la matrice de position du sommet (XF 0x000-0x0FF), normale par sa
+  matrice de normales (XF 0x400, normalisée), projection perspective et orthographique (registres
+  0x1020-0x1026 ; la sortie est l'espace de clipping GX, w = -z en perspective), les deux canaux de
+  couleur avec contrôles couleur et alpha séparés (matériau et ambiante depuis les registres ou le
+  sommet, huit lumières avec diffus none/sign/clamp, atténuations spot et spéculaire), les huit
+  texgens (ST ou STQ, AB11 ou ABC1, sources position, normale, coordonnées de texture 0-7,
+  texgens de couleur) avec la double transformation de texture (normalisation, matrices post à
+  XF 0x500).
+- Pas encore : le décalage de lumière des texgens bump (emboss) (leurs coordonnées source sont
+  copiées) et les sources binormales (0) ; `fzgx_xf_unsupported` les signale. L'éclairage est
+  calculé en flottants, pas dans la virgule fixe de la console.
+- Choix du modèle, à vérifier contre des captures sur console : une couleur que le sommet ne
+  porte pas se lit en blanc ; la normale est normalisée après la matrice de normales.
+- Un index de matrice que le sommet n'envoie pas vient de CP MATINDEX_A/B (`gx_gp.c` le
+  remplit), donc le shader lit toujours des index par sommet (`fzgx_xf_vertex.idx`).
+- `fzgx_xf_pack` construit l'uniform block (`fzgx_xf_uniforms`, 3 312 octets : les quatre plages
+  de la mémoire XF, les registres, le VCD bas du CP et le nombre de lumières). `fzgx_xf_vertex`
+  (108 octets) est le format de sommet que lit le shader.
+- Les boucles de lumières et de texgens prennent leurs bornes dans l'uniform block : avec des
+  bornes constantes, le compilateur de shaders les déroulait et le vertex shader atteignait 200 Ko
+  de code ; il fait 63 Ko, 52 registres, sans mémoire scratch.
+- Le fragment shader TEV reçoit maintenant S, T et Q et divise par Q avant d'échantillonner.
+- `romfs:/shaders/xf_vsh.dksh` et `tev_fsh.dksh` sont livrés dans le NRO (`*_vsh` sommets,
+  `*_fsh` fragments).
 
 ## Flux de données à l'exécution
 

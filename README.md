@@ -18,7 +18,7 @@ This repository contains no game code and no game data. The decomp is a git subm
 | 1. Build tree, disc tool (ISO/GCM/RVZ → files) | done |
 | 2. Launcher (deko3d menu: disc, 16:9 / 4:3, 60 / 50 Hz, memory card) | done: menu, card creation and launch-and-return checked on Ryujinx 1.1.1375 |
 | 3. Memory card in Dolphin's `.raw` format | done: image library and CARD API (host tests) |
-| 4. Platform layer (OS, DVD, VI, GX → deko3d, PAD, AX) | started: `src/compat` (MWCC intrinsics, decomp hooks) OS core (arena, time, reports) threads (GameCube priority scheduling) REL modules, DVD (folder or ISO, I/O thread) VI (retrace pacing), GX decoding (command stream, textures) and the TEV ubershader done; vertex stage and deko3d renderer next |
+| 4. Platform layer (OS, DVD, VI, GX → deko3d, PAD, AX) | started: `src/compat` (MWCC intrinsics, decomp hooks) OS core (arena, time, reports) threads (GameCube priority scheduling) REL modules, DVD (folder or ISO, I/O thread) VI (retrace pacing), GX decoding (command stream, textures), the TEV and XF (vertex) ubershaders done; deko3d render thread next |
 
 Probe findings: [docs/FINDINGS.md](docs/FINDINGS.md). What the decomp has to change:
 [docs/DECOMP_REQUESTS.md](docs/DECOMP_REQUESTS.md). Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

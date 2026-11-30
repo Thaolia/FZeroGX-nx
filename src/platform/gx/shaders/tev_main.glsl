@@ -3,7 +3,9 @@
 
 void tev_fetch_tex(int map, int coord)
 {
-    ivec4 t = ivec4(round(clamp(texture(u_tex[map], v_tex[coord]), 0.0, 1.0) * 255.0));
+    vec3 stq = v_tex[coord];
+    vec2 st = stq.xy / (stq.z != 0.0 ? stq.z : 1.0);
+    ivec4 t = ivec4(round(clamp(texture(u_tex[map], st), 0.0, 1.0) * 255.0));
     tev_t0 = t.r;
     tev_t1 = t.g;
     tev_t2 = t.b;

@@ -205,6 +205,11 @@ static const uint8_t *attr_data(fzgx_gp *gp, const attr_fmt *a, unsigned slot, c
 static int decode_vertex(fzgx_gp *gp, const vtx_fmt *f, const uint8_t **cur, fzgx_gp_vertex *v)
 {
     memset(v, 0, sizeof *v);
+    /* A matrix index the vertex does not carry comes from CP MATINDEX_A (0x30: position, texture
+     * 0-3) and MATINDEX_B (0x40: texture 4-7), 6 bits each. */
+    v->pnmtx = (uint8_t)bits(gp->cp[0x30], 0, 6);
+    for (int i = 0; i < 4; i++) v->texmtx[i] = (uint8_t)bits(gp->cp[0x30], 6 + 6 * i, 6);
+    for (int i = 0; i < 4; i++) v->texmtx[4 + i] = (uint8_t)bits(gp->cp[0x40], 6 * i, 6);
     if (f->pnmtx) v->pnmtx = *(*cur)++;
     for (int i = 0; i < 8; i++)
         if (f->texmtx[i]) v->texmtx[i] = *(*cur)++;

@@ -167,6 +167,31 @@ static void test_matrix_indices_and_xf_index(fzgx_gp *gp)
     run_fifo(gp);
     CHECK(g_prim == FZGX_GP_QUADS && g_v[0].pnmtx == 9 && g_v[0].texmtx[0] == 30);
 
+    /* Indices the vertex does not carry come from CP MATINDEX_A/B. */
+    cp(0x30, 21u | 33u << 6 | 36u << 12 | 39u << 18 | 42u << 24);
+    cp(0x40, 45u | 48u << 6 | 51u << 12 | 54u << 18);
+    cp(0x50, 1u << 9);
+    run_fifo(gp);
+    fzgx_platform_gx_write_u8(0x80 | 2);
+    fzgx_platform_gx_write_u16(1);
+    for (int i = 0; i < 3; i++) fzgx_platform_gx_write_f32(1.0f);
+    run_fifo(gp);
+    CHECK(g_prim == FZGX_GP_QUADS && g_v[0].pnmtx == 21);
+    for (int i = 0; i < 8; i++) CHECK(g_v[0].texmtx[i] == 33 + 3 * i);
+    /* a vertex that sends its tex0 index still takes the others from MATINDEX */
+    cp(0x50, 2u | (1u << 9));
+    run_fifo(gp);
+    fzgx_platform_gx_write_u8(0x80 | 2);
+    fzgx_platform_gx_write_u16(1);
+    fzgx_platform_gx_write_u8(12);
+    for (int i = 0; i < 3; i++) fzgx_platform_gx_write_f32(1.0f);
+    run_fifo(gp);
+    CHECK(g_v[0].pnmtx == 21 && g_v[0].texmtx[0] == 12 && g_v[0].texmtx[1] == 36);
+    cp(0x30, 0);
+    cp(0x40, 0);
+    cp(0x50, 1u | 2u | (1u << 9));
+    run_fifo(gp);
+
     /* XF indexed load A: 4 words of entry 2 of array 12 into XF 0x30. */
     static const uint8_t mtx[3][16] = { { 0 }, { 0 }, { 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4 } };
     fzgx_gp_set_array(gp, 12, mtx, 16);

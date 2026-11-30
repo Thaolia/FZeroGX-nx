@@ -17,7 +17,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`); threads (`os_thread.c`); REL modules (`os_module.c`) |
 | `src/platform/dvd/` | SDK DVD library: FST and paths, reads from an extracted folder or an ISO, I/O thread (`dvd_fs.c`, `dvd.c`) |
 | `src/platform/vi/` | SDK VI library: retrace pacing, frame buffer state for the renderer (`vi.c`) |
-| `src/platform/gx/` | GX: FIFO sink, command stream decoder, texture decoder, TEV ubershader (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `shaders/`) |
+| `src/platform/gx/` | GX: FIFO sink, command stream decoder, texture decoder, TEV and XF ubershaders (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `gx_xf.c`, `shaders/`) |
 | `src/platform/card/` | memory card: Dolphin-compatible `.raw` image (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | PC tool: disc image → file tree, little-endian conversion |
 | `src/tools/check_third_party.sh` | fails if the submodule is modified or not at the pinned commit |
@@ -25,8 +25,8 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: GX to deko3d (vertex transform and texture coordinate generation, render
-thread), then `src/platform/{pad,ax}` (step 4).
+Planned, in this order: GX to deko3d (render thread: pipelines, textures, copies), then
+`src/platform/{pad,ax}` (step 4).
 
 ## The decomp is read only
 
@@ -182,7 +182,7 @@ through; the renderer (TEV shaders, deko3d, its own thread) will consume the dec
   and the four indexed XF loads, display list calls, primitives (quads, triangles, strips, fans,
   lines, points). Vertices are decoded from the VCD and the eight VAT formats: position, normal
   (N, NBT, NBT with three indices), two colours (565, 888, 888x, 4444, 6666, 8888), eight texture
-  coordinates, matrix indices; direct or indexed (8 or 16 bits); integer formats scaled by their
+  coordinates, matrix indices (from CP MATINDEX_A/B when the vertex sends none); direct or indexed (8 or 16 bits); integer formats scaled by their
   fraction bits. Array bases are host pointers set by the port, never the console's 32-bit
   addresses. An incomplete command at the end of the data is left for the next call, since the
   FIFO arrives in pieces. An unknown command or a missing array stops decoding with an error.
@@ -221,7 +221,37 @@ shaders for the frequent combinations can come later as an optimisation, never a
   then the same from build to build) and `src/tools/dksh_info.py --max-scratch 0` fails the build
   if scratch comes back. The shader uses 128 registers, the price of an ubershader; occupancy is
   measured once the renderer draws.
-- `romfs:/shaders/tev.dksh` ships in the NRO.
+- `romfs:/shaders/tev_fsh.dksh` ships in the NRO.
+
+### XF: the vertex ubershader
+
+Same construction as the TEV: `gx_xf_core.inc` is written in the C/GLSL subset, `gx_xf.c`
+includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/xf_pre.glsl` and
+`shaders/xf_main.glsl` to make `xf.vert`.
+
+- Covered: position through the vertex's position matrix (XF 0x000-0x0FF), normal through its
+  normal matrix (XF 0x400, normalised), perspective and orthographic projection (registers
+  0x1020-0x1026; the output is GX clip space, perspective w = -z), both colour channels with
+  separate colour and alpha controls (material and ambient from registers or the vertex, eight
+  lights with diffuse none/sign/clamp, spot and specular attenuation), the eight texgens (ST or
+  STQ, AB11 or ABC1, sources position, normal, texture coordinates 0-7, colour texgens) with the
+  dual texture transform (normalise, post matrices at XF 0x500).
+- Not yet: the light offset of bump (emboss) texgens (their source coordinates are copied) and
+  binormal sources (0); `fzgx_xf_unsupported` reports them. Lighting is computed in floats, not
+  in the console's fixed point.
+- Choices of the model, to check against console captures: a vertex colour the vertex does not
+  carry reads as white; the normal is normalised after the normal matrix.
+- A matrix index the vertex does not send comes from CP MATINDEX_A/B (`gx_gp.c` fills it in), so
+  the shader always reads per-vertex indices (`fzgx_xf_vertex.idx`).
+- `fzgx_xf_pack` builds the uniform block (`fzgx_xf_uniforms`, 3,312 bytes: the four XF memory
+  ranges, the registers, CP VCD low and the light count). `fzgx_xf_vertex` (108 bytes) is the
+  vertex layout the shader reads.
+- The light and texgen loops take their bounds from the uniform block: with constant bounds the
+  shader compiler unrolled them and the vertex shader reached 200 KB of code; it is 63 KB, 52
+  registers, no scratch memory.
+- The TEV fragment shader now receives S, T and Q and divides by Q before sampling.
+- `romfs:/shaders/xf_vsh.dksh` and `tev_fsh.dksh` ship in the NRO (`*_vsh` vertex, `*_fsh`
+  fragment).
 
 ## Run-time data flow
 

@@ -115,6 +115,11 @@ $(BUILD_DIR)/tests/test_gx_tev: src/platform/gx/gx_tev.c src/platform/gx/gx_tev.
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_tev.c tests/test_gx_tev.c -o $@
 
+$(BUILD_DIR)/tests/test_gx_xf: src/platform/gx/gx_xf.c src/platform/gx/gx_xf.h src/platform/gx/gx_xf_core.inc \
+                               src/platform/gx/gx_gp.h tests/test_gx_xf.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_xf.c tests/test_gx_xf.c -lm -o $@
+
 $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/os_core.c src/platform/os/os_port.h \
                                    src/compat/fzgx_platform.c tests/test_os_thread.c
 	@mkdir -p $(@D)
@@ -126,7 +131,8 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
       $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread \
       $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
-      $(BUILD_DIR)/tests/test_gx_texture $(BUILD_DIR)/tests/test_gx_gp $(BUILD_DIR)/tests/test_gx_tev
+      $(BUILD_DIR)/tests/test_gx_texture $(BUILD_DIR)/tests/test_gx_gp $(BUILD_DIR)/tests/test_gx_tev \
+      $(BUILD_DIR)/tests/test_gx_xf
 	$(BUILD_DIR)/tests/test_compat
 	$(BUILD_DIR)/tests/test_os
 	$(BUILD_DIR)/tests/test_os_thread
@@ -138,6 +144,7 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
 	$(BUILD_DIR)/tests/test_gx_texture
 	$(BUILD_DIR)/tests/test_gx_gp
 	$(BUILD_DIR)/tests/test_gx_tev
+	$(BUILD_DIR)/tests/test_gx_xf
 	$(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests
 	$(BUILD_DIR)/tests/test_card_api $(BUILD_DIR)/tests
 	rm -rf $(BUILD_DIR)/tests/scan
@@ -171,7 +178,7 @@ NX_SRC    := $(wildcard src/launcher/*.c) src/platform/card/gcmc.c src/platform/
              src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_thread.c \
              src/platform/os/os_module.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
              src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
-             src/platform/gx/gx_tev.c
+             src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_SRC))
 $(NX_OBJ): | $(SDK_ADDR)
 APP_TITLE   := FZeroGX-nx
@@ -194,33 +201,45 @@ $(NX_DIR)/romfs/build.txt: FORCE
 	@printf '%s, linked %s\n' "$$(git describe --always --dirty 2>/dev/null || echo nogit)" "$$(date -u +%Y-%m-%dT%H:%MZ)" > $@.tmp
 	@if cmp -s $@.tmp $@; then rm $@.tmp; else mv $@.tmp $@; fi
 
-# Shaders: the TEV ubershader is the shared core between its GLSL interface and entry point.
-# uam's output depends on its heap addresses: run it without address randomisation.
+# Shaders: each ubershader is its shared core (also the C reference model) between its GLSL
+# interface and entry point. uam's output depends on its heap addresses: run it without address
+# randomisation. *_vsh.dksh are vertex programs, *_fsh.dksh fragment programs.
 SHADER_DIR := $(BUILD_DIR)/shaders
 UAM        := $(DEVKITPRO)/tools/bin/uam
 TEV_GLSL   := src/platform/gx/shaders/tev_pre.glsl src/platform/gx/gx_tev_core.inc \
               src/platform/gx/shaders/tev_main.glsl
+XF_GLSL    := src/platform/gx/shaders/xf_pre.glsl src/platform/gx/gx_xf_core.inc \
+              src/platform/gx/shaders/xf_main.glsl
+SHADERS    := tev_fsh.dksh xf_vsh.dksh
 
 $(SHADER_DIR)/tev.frag: $(TEV_GLSL)
 	@mkdir -p $(@D)
 	cat $^ > $@
 
-$(SHADER_DIR)/%.dksh: $(SHADER_DIR)/%.frag src/tools/dksh_info.py
+$(SHADER_DIR)/xf.vert: $(XF_GLSL)
+	@mkdir -p $(@D)
+	cat $^ > $@
+
+$(SHADER_DIR)/%_fsh.dksh: $(SHADER_DIR)/%.frag src/tools/dksh_info.py
 	setarch $$(uname -m) -R $(UAM) -s frag -o $@ $<
+	python3 -I src/tools/dksh_info.py --max-scratch 0 $@
+
+$(SHADER_DIR)/%_vsh.dksh: $(SHADER_DIR)/%.vert src/tools/dksh_info.py
+	setarch $$(uname -m) -R $(UAM) -s vert -o $@ $<
 	python3 -I src/tools/dksh_info.py --max-scratch 0 $@
 
 $(NX_DIR)/romfs/shaders/%.dksh: $(SHADER_DIR)/%.dksh
 	@mkdir -p $(@D)
 	cp $< $@
 
-shaders: $(SHADER_DIR)/tev.dksh
+shaders: $(addprefix $(SHADER_DIR)/,$(SHADERS))
 
 $(NX_DIR)/fzerogx.nacp:
 	@mkdir -p $(@D)
 	$(DEVKITPRO)/tools/bin/nacptool --create "$(APP_TITLE)" "$(APP_AUTHOR)" "$(APP_VERSION)" $@
 
 $(NX_DIR)/fzerogx.nro: $(NX_DIR)/fzerogx.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt \
-                       $(NX_DIR)/romfs/shaders/tev.dksh
+                       $(addprefix $(NX_DIR)/romfs/shaders/,$(SHADERS))
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(NX_DIR)/fzerogx.nacp --romfsdir=$(NX_DIR)/romfs \
 		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
 
