@@ -27,6 +27,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/tools/fzgx_disc.py` | outil PC : image disque → arborescence, conversion little-endian |
 | `src/tools/check_third_party.sh` | échoue si le sous-module est modifié ou pas au commit épinglé |
 | `src/tools/compile_game.py`, `link_game.py`, `game_archive.py` | toutes les sources de la décomp compilées pour la Switch, l'analyse d'édition de liens, l'archive du jeu pour `make game-nro` |
+| `src/tools/abi_check.py`, `wrap_trace.py` | incohérences de déclarations d'un fichier à l'autre (`make abi-check`) ; le traceur d'appels de `make trace-nro` |
 | `src/probe_build.py` | probe LP64 de la décomp, écrit `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
@@ -149,7 +150,8 @@ console n'a plus rien à faire :
   comme une image CMPR 640x480. Le port le définit à zéro, et le launcher copie ses octets depuis le
   `main.dol` de l'utilisateur quand le disque est la version dont le code est compilé (GFZE01) ;
   l'unité de la décomp, construite depuis l'asset extrait, n'est jamais compilée.
-- `src/compat/mwcc_runtime.c` : les helpers CodeWarrior (`__cvt_fp2unsigned` saturant, `__div2i`,
+- `src/compat/mwcc_runtime.c` : les helpers CodeWarrior (`__cvt_fp2unsigned` saturant, qui prend un
+  double comme le déclare la décomp, `__div2i`,
   `__shl2i`, `__cvt_sll_dbl`) et les fonctions MSL que le jeu appelle par adresse (`vsprintf`,
   `atof`, `fread`) au-dessus de newlib.
 - `tests/test_os_sdk.c` (ThreadSanitizer) : interruptions face à un thread de callback,
@@ -692,9 +694,19 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   logue la cause, l'adresse fautive, PC, LR, les registres et la chaîne de frames en offsets ELF.
   Ryujinx 1.1.1375 ne lui transmet pas les exceptions de l'invité (il signale
   `InvalidAccessHandler` et s'arrête) : là, la trace de démarrage (`trace_boot`) localise un crash.
-- Sur Ryujinx avec le disque USA (`dbd185ab7`) : `main` passe sa mise en place (M-030 corrigée),
-  exécute `OSInit`, `DVDInit`, `VIInit` et `VIConfigure`, puis l'arène revient coupée à 32 bits
-  (`OSSetArenaLo(0xdc0)`, demande M-033) et le jeu s'arrête en 0xFFFFF000 pendant `GXInit`.
+- Localiser un plantage sur Ryujinx : la trace de démarrage, puis
+  `make trace-nro TRACE_FUNCS="f g ..."`, qui lie le jeu en faisant passer chaque appel aux
+  fonctions nommées depuis un autre objet par une enveloppe qui logue `trace: call <nom>` et saute
+  à la vraie fonction avec ses registres d'arguments intacts (`src/tools/wrap_trace.py`,
+  `-Wl,--wrap`). Lire la trace dans le log de Ryujinx lui-même (`svcOutputDebugString`) : la SD
+  virtuelle perd les dernières lignes quand le process meurt.
+- `make abi-check` (`src/tools/abi_check.py`) compile l'archive du jeu en `-flto` et laisse la
+  fusion de types de GCC comparer chaque déclaration à sa définition dans un autre fichier ; le
+  rapport les trie selon ce qu'en fait l'ABI AArch64 (structure par valeur contre pointeur, pointeur
+  contre entier 32 bits, f32 contre f64, paramètres manquants...).
+- Sur Ryujinx avec le disque USA (`6416ee51c`) : `main` passe sa mise en place, garde une arène
+  64 bits (M-033 corrigée) et exécute tout `GXInit` ; il s'arrête en 0xFFFFF000 dans `fn_80071D30`
+  (`avdisp_head.c`), qui passe une couleur par valeur à une fonction qui prend un pointeur (M-036).
 
 ## Flux de données à l'exécution
 

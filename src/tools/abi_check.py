@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""Declarations that disagree across translation units, as GCC's link-time type merging sees them
+(make abi-check).
+
+Every object of the game's archive (make game-nro: the compile-game objects less the sources the
+port or newlib replaces) is compiled again with -flto, and an LTO partial link (`gcc -flto -r`)
+reports each symbol whose declaration in one file does not match its definition in another
+(-Wlto-type-mismatch). The decomp checks each file on its own, so these are invisible to it and to
+the probe. MWCC's PowerPC ABI forgave most of them; AArch64's does not:
+
+- pointer: a pointer on one side, a 32-bit integer on the other (the high half is lost);
+- struct_by_value: a structure passed by value on one side, a pointer on the other (MWCC passes
+  structures by value through a pointer to a copy; AArch64 passes small ones in registers);
+- float_double: f32 against f64 (s0 against d0: the bits are reinterpreted);
+- float_int: a floating-point type against an integer (different register files);
+- arg_count: fewer parameters declared than defined (the rest is whatever the registers hold);
+- unprototyped: `T f();` called with arguments the definition does not take;
+- data: an object declared with another type than its definition (sizes or layouts may differ);
+- benign: integer widths, signedness, enums, qualifiers, array bounds.
+
+Writes a Markdown report (the dangerous ones listed, the benign ones counted). Read only on the
+decomp; objects go to --work.
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import concurrent.futures
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(HERE / "src" / "tools"))
+sys.path.insert(0, str(HERE / "src"))
+import compile_game  # noqa: E402
+
+GAME_MAIN = "dol/av/game_main.c"
+ENTRY_POINTS = ("_prolog", "_epilog", "_unresolved")
+POINTER_INTS = {"uptr", "sptr", "uintptr_t", "intptr_t", "size_t", "long", "unsigned long", "ptrdiff_t"}
+FLOATS = {"f32": "f32", "float": "f32", "f64": "f64", "double": "f64"}
+SCALAR_WORDS = {"u8", "u16", "u32", "u64", "s8", "s16", "s32", "s64", "int", "char", "short", "long",
+                "unsigned", "signed", "BOOL", "GXBool", "uptr", "sptr", "size_t", "void", "f32", "f64",
+                "float", "double", "vu8", "vu16", "vu32", "vs32", "OSPriority", "OSTime", "OSTick"}
+
+WARN = re.compile(r"^(?P<file>\S+?):(?P<line>\d+):\d+: warning: type of '(?P<sym>[^']+)' does not match "
+                  r"original declaration \[-Wlto-type-mismatch\]")
+NOTE = re.compile(r"^(?P<file>\S+?):(?P<line>\d+):\d+: note: (?P<what>.*)$")
+SRC = re.compile(r"^\s*\d+ \| (?P<text>.*)$")
+
+
+def compile_lto(decomp: Path, game: Path, work: Path, jobs: int) -> list[Path]:
+    flags = [f for f in compile_game.gcc_flags(decomp, game / "include") if f != "-w"] + ["-flto"]
+    compiled = json.loads((game / "compile_game.json").read_text())
+    link = json.loads((game / "link_game.json").read_text())
+    left_out = (set(link["port_clash"]) | set(link["libc_clash"])) - {GAME_MAIN}
+    sources = [e["source"] for e in compiled if e["ok"] and e["source"] not in left_out]
+    work.mkdir(parents=True, exist_ok=True)
+
+    def one(rel: str) -> Path | None:
+        obj = work / (rel[:-2].replace("/", "__") + ".o")
+        extra = []
+        if rel == GAME_MAIN:
+            extra = ["-Dmain=fzgx_game_main"]
+        if rel.startswith("rel/"):  # one link: each module's entry points need their own names
+            module = rel.split("/")[1]
+            extra = [f"-D{e}=fzgx_rel_{module}_{e}" for e in ENTRY_POINTS]
+        r = subprocess.run([*compile_game.LAUNCHER, str(compile_game.GCC), *flags, *extra, "-c",
+                            str(decomp / "src" / rel), "-o", str(obj)], capture_output=True)
+        return obj if r.returncode == 0 else None
+
+    with concurrent.futures.ThreadPoolExecutor(jobs) as ex:
+        objs = [o for o in ex.map(one, sources) if o]
+    if len(objs) != len(sources):
+        print(f"warning: {len(sources) - len(objs)} sources did not compile with -flto", file=sys.stderr)
+    return objs
+
+
+def lto_log(objs: list[Path], work: Path, jobs: int) -> str:
+    rsp = work / "objs.rsp"
+    rsp.write_text("\n".join(map(str, objs)) + "\n")
+    r = subprocess.run([str(compile_game.GCC), f"-flto={jobs}", "-r", "-nostdlib", "-march=armv8-a+crc+crypto",
+                        "-fPIE", "-Wlto-type-mismatch", f"@{rsp}", "-o", str(work / "lto_all.o")],
+                       capture_output=True, text=True, errors="replace")
+    return r.stderr
+
+
+def params(text: str) -> tuple[str, list[str]] | None:
+    """(return type, parameter types) of a one-line declaration or definition head."""
+    m = re.match(r"^\s*(?:extern\s+|static\s+|inline\s+)*(?P<ret>.+?)\b(?P<name>\w+)\s*\((?P<args>.*)$", text)
+    if not m:
+        return None
+    args, depth = "", 1  # up to the closing parenthesis, or the end of a declaration cut by a line break
+    for ch in m["args"]:
+        depth += ch == "("
+        depth -= ch == ")"
+        if depth == 0:
+            break
+        args += ch
+    args = args.strip()
+    parts, depth, cur = [], 0, ""
+    for ch in args:
+        depth += ch == "("
+        depth -= ch == ")"
+        if ch == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        parts.append(cur)
+    return m["ret"].strip(), [p.strip() for p in parts]
+
+
+def base_type(t: str) -> tuple[str, bool]:
+    """(type words without the parameter name, is a pointer/array/function pointer)."""
+    ptr = "*" in t or "[" in t or "(" in t
+    words = [w for w in re.findall(r"[A-Za-z_]\w*", t) if w not in ("const", "volatile", "register", "struct", "enum")]
+    if len(words) > 1 and not ptr and words[-1] not in SCALAR_WORDS:
+        words = words[:-1]  # drop the parameter name
+    elif ptr and len(words) > 1 and words[-1] not in SCALAR_WORDS:
+        words = words[:-1]
+    return " ".join(words), ptr
+
+
+def kind_of(a: str, b: str) -> str:
+    ta, pa = base_type(a)
+    tb, pb = base_type(b)
+    if pa != pb:
+        other = tb if pa else ta
+        if other in POINTER_INTS:
+            return "benign"
+        is_struct = other and all(w not in SCALAR_WORDS for w in other.split()) and other not in FLOATS
+        return "struct_by_value" if is_struct else "pointer"
+    fa, fb = FLOATS.get(ta), FLOATS.get(tb)
+    if fa and fb and fa != fb:
+        return "float_double"
+    if bool(fa) != bool(fb) and not pa:
+        return "float_int"
+    return "benign"
+
+
+def classify(log: str) -> list[dict]:
+    lines = log.splitlines()
+    out = []
+    i = 0
+    while i < len(lines):
+        w = WARN.match(lines[i])
+        if not w:
+            i += 1
+            continue
+        rec = {"sym": w["sym"], "decl": f"{w['file']}:{w['line']}", "decl_text": "", "def": "", "def_text": "",
+               "what": ""}
+        j = i + 1
+        if j < len(lines) and SRC.match(lines[j]):
+            rec["decl_text"] = SRC.match(lines[j])["text"]
+        previous = None  # the "previously declared here" note: the definition when nothing else names it
+        while j < len(lines) and not WARN.match(lines[j]):
+            n = NOTE.match(lines[j])
+            text = SRC.match(lines[j + 1])["text"] if j + 1 < len(lines) and SRC.match(lines[j + 1]) else ""
+            if n and ("mismatch" in n["what"] or "should match" in n["what"] or "bounds" in n["what"]) and not rec["def"]:
+                rec["def"] = f"{n['file']}:{n['line']}"
+                rec["what"] = n["what"]
+                rec["def_text"] = text
+            elif n and "previously declared here" in n["what"]:
+                previous = (f"{n['file']}:{n['line']}", text)
+            j += 1
+        if previous and (not rec["def"] or not rec["def_text"]):
+            rec["def"], rec["def_text"] = previous
+        out.append(rec)
+        i = j
+    for r in out:
+        r["kind"] = judge(r)
+    return out
+
+
+SEVERITY = ["struct_by_value", "pointer", "float_double", "float_int", "arg_count", "unprototyped", "data",
+            "unparsed", "benign"]
+
+
+def judge(r: dict) -> str:
+    """The most dangerous difference over the whole signature: GCC's note names only the first."""
+    if "(" not in r["decl_text"] and r["decl_text"]:
+        return "data"
+    d, f = params(r["decl_text"]), params(r["def_text"])
+    if not d or not f:
+        return "benign" if "bounds" in r["what"] else "unparsed"
+    (dret, dargs), (fret, fargs) = d, f
+    dvoid, fvoid = dargs in ([], ["void"]), fargs in ([], ["void"])
+    kinds = [kind_of(dret, fret)]
+    if not dargs and not fvoid:
+        kinds.append("unprototyped")
+    elif not dvoid and not fvoid:
+        kinds += [kind_of(a, b) for a, b in zip(dargs, fargs)]
+        if len(dargs) < len(fargs) and "..." not in dargs:
+            kinds.append("arg_count")
+    elif dvoid != fvoid:
+        kinds.append("arg_count")
+    return min(kinds, key=SEVERITY.index)
+
+
+def rel(path: str, decomp: Path) -> str:
+    p = str(path)
+    root = str(decomp / "src") + "/"
+    return p[len(root):] if p.startswith(root) else p
+
+
+def report(recs: list[dict], decomp: Path, head: str) -> str:
+    order = SEVERITY
+    by = collections.defaultdict(list)
+    for r in recs:
+        by[r["kind"]].append(r)
+    syms = {r["sym"] for r in recs}
+    md = [f"# Cross-file declaration mismatches — fzero-gx-decomp `{head}`", "",
+          f"GCC's LTO type merging over the game archive's objects (`make abi-check`, `src/tools/abi_check.py`): "
+          f"{len(recs)} mismatching declarations of {len(syms)} symbols, each listed with the file and line of the "
+          f"declaration and of the definition it contradicts (GCC's own messages, with the source lines, are in "
+          f"`lto.log` of the work directory). Kinds are explained in the tool; it does not resolve typedefs, so a "
+          f"typedef of a scalar can read as a structure: the list is for triage. `unparsed` is to read by hand.", "",
+          "| Kind | declarations | symbols |", "|---|---|---|"]
+    for k in order:
+        if by[k]:
+            md.append(f"| {k} | {len(by[k])} | {len({r['sym'] for r in by[k]})} |")
+    for k in order[:-1]:
+        if not by[k]:
+            continue
+        md += ["", f"## {k}", "", "| Symbol | declared | defined |", "|---|---|---|"]
+        for r in sorted(by[k], key=lambda r: (r["sym"], r["decl"])):
+            md.append(f"| `{r['sym']}` | `{rel(r['decl'], decomp)}` | `{rel(r['def'], decomp)}` |")
+    return "\n".join(md) + "\n"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--decomp", type=Path, required=True)
+    ap.add_argument("--game", type=Path, required=True, help="make compile-game's output (with link_game.json)")
+    ap.add_argument("--work", type=Path, required=True)
+    ap.add_argument("--md", type=Path, required=True)
+    ap.add_argument("--jobs", type=int, default=os.cpu_count())
+    args = ap.parse_args()
+    decomp = args.decomp.resolve()
+    head = subprocess.run(["git", "-C", str(decomp), "rev-parse", "--short=9", "HEAD"], capture_output=True,
+                          text=True).stdout.strip()
+    objs = compile_lto(decomp, args.game, args.work, args.jobs)
+    log = lto_log(objs, args.work, args.jobs)
+    (args.work / "lto.log").write_text(log)
+    recs = classify(log)
+    args.md.write_text(report(recs, decomp, head))
+    counts = collections.Counter(r["kind"] for r in recs)
+    print(f"{len(recs)} mismatches: " + ", ".join(f"{k} {n}" for k, n in counts.most_common()))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

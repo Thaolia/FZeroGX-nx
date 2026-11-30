@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-uint32_t __cvt_fp2unsigned(float x);
+uint32_t __cvt_fp2unsigned(double x);
 int64_t __div2i(int64_t a, int64_t b);
 uint64_t __shl2i(uint32_t hi, uint32_t lo, int32_t n);
 double fn_80079D74(int64_t x);
@@ -17,11 +17,12 @@ int fn_8008077C(char *s, const char *format, va_list arg);
 double fn_80083E84(const unsigned char *text);
 int fn_8007F48C(void *dst, unsigned long size, unsigned long count, FILE *file);
 
-/* Float to unsigned, saturating: negative and NaN give 0, 2^32 and above all ones. */
-uint32_t __cvt_fp2unsigned(float x)
+/* Floating point to unsigned, saturating: negative and NaN give 0, 2^32 and above all ones. The
+ * argument is a double, as the PowerPC passes every float argument (the decomp declares f64). */
+uint32_t __cvt_fp2unsigned(double x)
 {
-    if (!(x > 0.0f)) return 0;
-    if (x >= 4294967296.0f) return 0xFFFFFFFFu;
+    if (!(x > 0.0)) return 0;
+    if (x >= 4294967296.0) return 0xFFFFFFFFu;
     return (uint32_t)x;
 }
 

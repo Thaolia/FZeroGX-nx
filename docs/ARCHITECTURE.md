@@ -27,6 +27,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/tools/dksh_info.py`, `dksh_mesa_schedule.py` | DKSH program headers and scratch check; control words rewritten to Mesa's issue rules |
 | `src/tools/check_third_party.sh` | fails if the submodule is modified or not at the pinned commit |
 | `src/tools/compile_game.py`, `link_game.py`, `game_archive.py` | every decomp source compiled for the Switch, the link analysis, the game's archive for `make game-nro` |
+| `src/tools/abi_check.py`, `wrap_trace.py` | cross-file declaration mismatches (`make abi-check`); the call tracer of `make trace-nro` |
 | `src/probe_build.py` | LP64 probe of the decomp, writes `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
@@ -143,7 +144,8 @@ hardware has nothing left to do:
   CMPR image. The port defines it zeroed, and the launcher copies its bytes from the user's own
   `main.dol` when the disc is the version the code is built from (GFZE01); the decomp's unit,
   built from the extracted asset, is never compiled.
-- `src/compat/mwcc_runtime.c`: the CodeWarrior helpers (`__cvt_fp2unsigned` saturating,
+- `src/compat/mwcc_runtime.c`: the CodeWarrior helpers (`__cvt_fp2unsigned` saturating, taking a
+  double as the decomp declares it,
   `__div2i`, `__shl2i`, `__cvt_sll_dbl`) and the MSL functions the game calls by address
   (`vsprintf`, `atof`, `fread`) on top of newlib.
 - `tests/test_os_sdk.c` (ThreadSanitizer): interrupts against a callback thread, nesting, handlers,
@@ -633,9 +635,18 @@ against hand-worked values and projects frustum corners to the texture's corners
   cause, the faulting address, PC, LR, the registers and the frame chain as ELF offsets. Ryujinx
   1.1.1375 does not deliver guest exceptions to it (it reports `InvalidAccessHandler` and stops):
   there, the boot trace (`trace_boot`) locates a crash.
-- On Ryujinx with the USA disc (`dbd185ab7`): `main` gets past its set-up (M-030 fixed), runs
-  `OSInit`, `DVDInit`, `VIInit` and `VIConfigure`, then the arena comes back cut to 32 bits
-  (`OSSetArenaLo(0xdc0)`, request M-033) and the game stops at 0xFFFFF000 during `GXInit`.
+- Locating a crash on Ryujinx: the boot trace, then `make trace-nro TRACE_FUNCS="f g ..."`, which
+  links the game with every call to the named functions from another object going through a
+  wrapper that logs `trace: call <name>` and jumps to the real function with its argument
+  registers intact (`src/tools/wrap_trace.py`, `-Wl,--wrap`). Read the trace in Ryujinx's own log
+  (`svcOutputDebugString`): the virtual SD loses the last lines when the process dies.
+- `make abi-check` (`src/tools/abi_check.py`) compiles the game archive with `-flto` and lets GCC's
+  type merging compare every declaration with its definition in another file; the report sorts
+  them by what AArch64's ABI makes of them (structure by value against a pointer, pointer against a
+  32-bit integer, f32 against f64, missing parameters...).
+- On Ryujinx with the USA disc (`6416ee51c`): `main` gets past its set-up, keeps a 64-bit arena
+  (M-033 fixed) and runs the whole of `GXInit`; it stops at 0xFFFFF000 in `fn_80071D30`
+  (`avdisp_head.c`), which passes a colour by value to a function that takes a pointer (M-036).
 
 ## Run-time data flow
 

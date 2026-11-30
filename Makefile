@@ -4,8 +4,10 @@
 #   make probe    re-run the LP64 probe (plain and with src/compat) and refresh docs/DECOMP_REQUESTS*.md
 #   make compile-game  compile every decomp C source with devkitA64 GCC, failures sorted by cause
 #   make link-game     link-level analysis of those objects (duplicates, undefined references)
+#   make abi-check     declarations that disagree across files (GCC LTO type merging), by danger
 #   make nro      Switch build: $(BUILD_DIR)/nx/fzerogx.nro (DEBUG=1 links the validating deko3dd)
 #   make game-nro the same with the decomp's game linked in: $(BUILD_DIR)/nx/fzerogx_game.nro
+#   make trace-nro TRACE_FUNCS="f g" the game NRO with calls to f and g traced (fzerogx_trace.nro)
 #   make shaders  compile the deko3d shaders (uam, devkitPro) into $(BUILD_DIR)/shaders
 # Build trees go to BUILD_DIR, on ext4 by default: building on /mnt/c (9p) is several times slower.
 
@@ -23,7 +25,7 @@ HOST_CC     ?= gcc
 HOST_CFLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
 HOST_GNU_CFLAGS := $(subst -std=c99,-std=gnu11,$(HOST_CFLAGS))
 
-.PHONY: all test check probe compile-game link-game nro game-nro shaders clean
+.PHONY: all test check probe compile-game link-game abi-check nro game-nro trace-nro shaders clean
 
 all: check test nro
 
@@ -254,6 +256,7 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
 	python3 -I tests/test_fzgx_disc.py
 	python3 -I tests/test_dksh_tools.py
 	python3 -I tests/test_probe_classify.py
+	python3 -I tests/test_abi_check.py
 
 probe: check
 	python3 src/probe_build.py --decomp $(FZGX_DECOMP)
@@ -311,6 +314,13 @@ link-game: compile-game $(NX_OBJ) $(NX_GAME_OBJ)
 	python3 src/tools/link_game.py --decomp $(FZGX_DECOMP) --objs $(BUILD_DIR)/game --port-objs $(NX_DIR)/obj \
 		--md $(BUILD_DIR)/game/link_summary.md > /dev/null
 	@echo "link analysis: $(BUILD_DIR)/game/link_summary.md"
+
+# The archive's objects again with -flto, and an LTO partial link: GCC's type merging reports every
+# declaration that disagrees with the definition in another file, which AArch64's ABI does not forgive.
+abi-check: link-game
+	python3 src/tools/abi_check.py --decomp $(FZGX_DECOMP) --game $(BUILD_DIR)/game \
+		--work $(BUILD_DIR)/game/lto --md $(BUILD_DIR)/game/abi_summary.md
+	@echo "ABI mismatches: $(BUILD_DIR)/game/abi_summary.md"
 
 $(NX_DIR)/fzerogx.elf: $(NX_OBJ)
 	$(NX_CC) $(NX_LDFLAGS) $^ $(NX_LIBS) -o $@
@@ -408,6 +418,28 @@ $(NX_DIR)/fzerogx_game.nro: $(NX_DIR)/fzerogx_game.elf $(NX_DIR)/fzerogx.nacp $(
 		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
 
 game-nro: check $(NX_DIR)/fzerogx_game.nro
+
+# Bring-up: every call to TRACE_FUNCS from another object reports "trace: call <name>" (with the
+# SD file trace_boot present), then runs the real function (src/tools/wrap_trace.py).
+TRACE_FUNCS ?=
+$(NX_DIR)/trace_wrap.S: FORCE
+	@mkdir -p $(@D)
+	python3 -I src/tools/wrap_trace.py $(TRACE_FUNCS) > $@.tmp
+	@if cmp -s $@.tmp $@; then rm $@.tmp; else mv $@.tmp $@; fi
+
+$(NX_DIR)/trace_wrap.o: $(NX_DIR)/trace_wrap.S
+	$(NX_CC) $(NX_ARCH) -c $< -o $@
+
+$(NX_DIR)/fzerogx_trace.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB) $(NX_DIR)/trace_wrap.o
+	$(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_trace.map) $(NX_OBJ) $(NX_GAME_OBJ) $(NX_DIR)/trace_wrap.o \
+		$(foreach f,$(TRACE_FUNCS),-Wl,--wrap=$(f) -Wl,-u,$(f)) $(GAME_LIB) $(NX_LIBS) -o $@
+
+$(NX_DIR)/fzerogx_trace.nro: $(NX_DIR)/fzerogx_trace.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt \
+                             $(addprefix $(NX_DIR)/romfs/shaders/,$(SHADERS))
+	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(NX_DIR)/fzerogx.nacp --romfsdir=$(NX_DIR)/romfs \
+		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
+
+trace-nro: check $(NX_DIR)/fzerogx_trace.nro
 
 FORCE:
 

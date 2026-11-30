@@ -20,6 +20,14 @@
 
 #include "gx_addr.h"
 
+/* The OS layer's boot trace (os_core.c); weak, so host tests that link GX alone need no OS. */
+void fzgx_os_trace(int *seen, const char *fmt, ...) __attribute__((weak, format(printf, 2, 3)));
+#define TRACE_ONCE(...)                                         \
+    do {                                                        \
+        static int seen_;                                       \
+        if (fzgx_os_trace) fzgx_os_trace(&seen_, __VA_ARGS__);  \
+    } while (0)
+
 /* The register bases GXInit sets (the decomp's data units define them pointer-wide). */
 extern uptr __cpReg, __peReg, __piReg, __memReg;
 
@@ -33,16 +41,26 @@ static struct {
 
 u32 fzgx_platform_gx_address(const void *p)
 {
-    return fzgx_gx_addr(p, 1);
+    u32 a = fzgx_gx_addr(p, 1);
+    if (fzgx_os_trace) { /* the first calls only: the game makes many a frame */
+        static int calls;
+        if (calls < 64) {
+            calls++;
+            fzgx_os_trace(NULL, "fzgx_platform_gx_address(%p) = 0x%x", p, (unsigned)a);
+        }
+    }
+    return a;
 }
 
 void *fzgx_platform_gx_pointer(u32 phys)
 {
+    TRACE_ONCE("fzgx_platform_gx_pointer(0x%x) (first)", (unsigned)phys);
     return fzgx_gx_addr_host(phys, 0);
 }
 
 void fzgx_platform_gx_map_registers(void)
 {
+    TRACE_ONCE("fzgx_platform_gx_map_registers");
     memset(&g_regs, 0, sizeof g_regs);
     __cpReg = (uptr)g_regs.cp;
     __peReg = (uptr)g_regs.pe;

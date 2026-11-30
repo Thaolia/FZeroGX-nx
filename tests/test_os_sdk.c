@@ -15,7 +15,7 @@
 
 u32 LCStoreBlocks(void *dest, void *src, u32 nBlocks);
 __OSInterruptHandler __OSSetInterruptHandler(__OSInterrupt interrupt, __OSInterruptHandler handler);
-uint32_t __cvt_fp2unsigned(float x);
+uint32_t __cvt_fp2unsigned(double x);
 int64_t __div2i(int64_t a, int64_t b);
 uint64_t __shl2i(uint32_t hi, uint32_t lo, int32_t n);
 double fn_80079D74(int64_t x);
@@ -97,10 +97,11 @@ static int fmt(char *out, const char *f, ...)
 
 static void test_runtime(void)
 {
-    EQ(__cvt_fp2unsigned(-1.0f), 0);
-    EQ(__cvt_fp2unsigned(3.9f), 3);
-    EQ(__cvt_fp2unsigned(3e9f), 3000000000u);
-    EQ(__cvt_fp2unsigned(5e9f), 0xFFFFFFFFu);
+    EQ(__cvt_fp2unsigned(-1.0), 0);
+    EQ(__cvt_fp2unsigned(3.9), 3);
+    EQ(__cvt_fp2unsigned(3e9), 3000000000u);
+    EQ(__cvt_fp2unsigned(4294967295.5), 0xFFFFFFFFu);
+    EQ(__cvt_fp2unsigned(5e9), 0xFFFFFFFFu);
     EQ(__div2i(-7, 2), -3);
     EQ(__div2i(INT64_C(1) << 40, 1000), (INT64_C(1) << 40) / 1000);
     EQ(__div2i(5, 0), 0);

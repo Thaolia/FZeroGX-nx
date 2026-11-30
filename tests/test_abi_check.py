@@ -1,0 +1,86 @@
+"""Host tests for src/tools/abi_check.py (classifying GCC's -Wlto-type-mismatch output) and
+src/tools/wrap_trace.py (the call tracer's assembly)."""
+import io
+import sys
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE / "src" / "tools"))
+sys.path.insert(0, str(HERE / "src"))
+import abi_check  # noqa: E402
+import wrap_trace  # noqa: E402
+
+
+def block(decl_file, decl_line, sym, decl_text, def_file, def_line, note, def_text):
+    return (f"{decl_file}:{decl_line}:13: warning: type of '{sym}' does not match original declaration "
+            f"[-Wlto-type-mismatch]\n   {decl_line} | {decl_text}\n      |             ^\n"
+            f"{def_file}:{def_line}:6: note: {note}\n   {def_line} | {def_text}\n      |      ^\n"
+            f"{def_file}:{def_line}:6: note: '{sym}' was previously declared here\n")
+
+
+class AbiCheckTests(unittest.TestCase):
+    def kinds(self, log):
+        return {r["sym"]: r["kind"] for r in abi_check.classify(log)}
+
+    def test_struct_by_value_against_pointer(self):
+        log = block("a.c", 95, "f", "extern void f(Color);", "b.c", 37, "type mismatch in parameter 1",
+                    "void f(u32 *arg0) {")
+        self.assertEqual(self.kinds(log)["f"], "struct_by_value")
+
+    def test_first_note_is_not_the_worst(self):
+        # GCC names the return type only; the parameters hold the real breakage.
+        log = block("a.c", 97, "fog", "extern u32 fog(u32, void *, f32, f32);", "b.c", 11,
+                    "return value type mismatch",
+                    "void fog(GXFogType type, f32 startz, f32 endz, f32 nearz, f32 farz, GXColor color) {")
+        self.assertEqual(self.kinds(log)["fog"], "pointer")
+
+    def test_pointer_against_pointer_wide_integer_is_benign(self):
+        log = block("a.c", 1, "g", "extern void g(uptr);", "b.c", 2, "type mismatch in parameter 1",
+                    "void g(void *p) {")
+        self.assertEqual(self.kinds(log)["g"], "benign")
+
+    def test_float_double_and_widths(self):
+        log = (block("a.c", 1, "h", "extern f64 h(f32);", "b.c", 2, "type mismatch in parameter 1",
+                     "f64 h(f64 angle) {")
+               + block("a.c", 3, "k", "extern void k(u16);", "b.c", 4, "type mismatch in parameter 1",
+                       "void k(u32 v) {"))
+        kinds = self.kinds(log)
+        self.assertEqual(kinds["h"], "float_double")
+        self.assertEqual(kinds["k"], "benign")
+
+    def test_missing_arguments_and_data(self):
+        log = (block("a.c", 1, "m", "extern void m(int a);", "b.c", 2, "type mismatch in parameter 2",
+                     "void m(int a, int b) {")
+               + "t.h:107:11: warning: type of 'tbl' does not match original declaration [-Wlto-type-mismatch]\n"
+                 "  107 | extern u8 tbl[0x18];\n      |           ^\n"
+                 "d.c:188:50: note: 'tbl' was previously declared here\n  188 | Data_tbl tbl = {\n")
+        kinds = self.kinds(log)
+        self.assertEqual(kinds["m"], "arg_count")
+        self.assertEqual(kinds["tbl"], "data")
+
+    def test_multiline_declaration(self):
+        log = block("a.c", 1, "n", "extern void n(void *stream, const char *name, int offset,", "b.c", 2,
+                    "type mismatch in parameter 1", "void n(uptr a, u32 b, u32 c, u32 d) {")
+        self.assertEqual(self.kinds(log)["n"], "pointer")  # const char * against u32
+
+
+class WrapTraceTests(unittest.TestCase):
+    def test_one_wrapper_per_name(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(wrap_trace.main(["GXSetFog fn_800725DC", "GXSetFog"]), 0)
+        text = out.getvalue()
+        self.assertEqual(text.count("\nWRAP "), 2)
+        self.assertIn("WRAP fn_800725DC", text)
+        self.assertIn("b __real_\\name", text)
+
+    def test_rejects_bad_names(self):
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(wrap_trace.main(["bad-name"]), 2)
+            self.assertEqual(wrap_trace.main([]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

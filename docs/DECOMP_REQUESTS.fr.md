@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `dbd185ab7`
+- HEAD de la décomp : `6416ee51c`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -683,7 +683,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
 ### M-033 · Bornes de l'arène gardées dans des mots de 32 bits : l'arène du jeu lié est coupée à 32 bits au démarrage
 
-- HEAD de la décomp : `dbd185ab7` · Statut : ouverte
+- HEAD de la décomp : `dbd185ab7` · Statut : **corrigée dans `94a17a97d`**
 - Catégorie : `type_mismatch` (trouvée sur Ryujinx avec la trace de démarrage du port)
 - Symptôme : des prototypes locaux que contredit `dolphin/os/OSArena.h` de la décomp :
   `dol/av/avsystem.c:151-153` (`u32 OSGetArenaHi(void)`, `void OSSetArenaLo(u32)`,
@@ -701,7 +701,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-034 · `game_main.c` appelle le point d'entrée REL lu dans l'image comme un pointeur host
 
-- HEAD de la décomp : `dbd185ab7` · Statut : ouverte
+- HEAD de la décomp : `dbd185ab7` · Statut : **corrigée dans `94a17a97d`**
 - Catégorie : `ptr_width` (trouvée en suivant le chemin de démarrage)
 - Symptôme : `dol/av/game_main.c:13-16` pose `struct Module { u8 pad[0x34]; void *(*entry)(void); }`
   sur l'image REL et `fn_8000591C` appelle `((Module *)module)->entry()` (`:307`). Le mot en 0x34 est
@@ -714,7 +714,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-035 · `mpv_lib.c` copie une table 32 bits qui contient un pointeur de fonction dans un tableau `uptr`
 
-- HEAD de la décomp : `dbd185ab7` · Statut : ouverte
+- HEAD de la décomp : `dbd185ab7` · Statut : **corrigée dans `94a17a97d`**
 - Catégorie : `ptr_width` (trouvée à la lecture ; le module vidéo n'est pas encore atteint)
 - Symptôme : `rel/movie_module/mpv_lib.c:140` copie 16 mots `u32` de `lbl_12_rodata_8E4` (qui
   contient un pointeur de fonction, `at_20`) dans `uptr lbl_12_bss_528C[25]` via des casts `u32 *` :
@@ -722,6 +722,35 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   (`[17]`-`[23]`) et le pointeur de fonction sont faux.
 - Correction proposée : copier champ par champ (ou donner à la table rodata les mêmes cases `uptr`).
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+### M-036 · Déclarations qui contredisent la définition d'un autre fichier (ABI AArch64)
+
+- HEAD de la décomp : `6416ee51c` · Statut : ouverte
+- Catégorie : ABI (trouvée sur Ryujinx, puis listée en entier avec la fusion de types de GCC à
+  l'édition de liens)
+- Symptôme : le jeu lié s'arrête en 0xFFFFF000 dans le démarrage de `fn_80071D30`
+  (`dol/av/avdisp_head.c`). `avdisp_head.c:95-96` déclarent `fn_800725DC`/`fn_80072614` prenant un
+  `AvDispColor` **par valeur** ; `dol/av/avdisp_state.c:37/65` les définissent avec `u32 *` et lisent
+  `*arg0`. MWCC passe une structure par valeur via un pointeur vers une copie, donc les deux côtés
+  concordaient sur PowerPC ; AArch64 passe une structure de 4 octets dans `w0`, et l'appelé
+  déréférence la couleur comme une adresse. Dans le même fichier : `GXSetFog` (`fn_800377F8`) est
+  déclarée `u32 (u32, void *, f32, f32)` (`:97`) contre `void (GXFogType, f32, f32, f32, f32, GXColor)`
+  (`dol/gx/GXPixel.c:11`), et `GXSetProjectionv` est déclarée sans prototype (`:99`) et appelée sans
+  son argument (`:383` ; ça ne marche aujourd'hui que parce que GCC laisse par hasard l'adresse du
+  tableau dans `x0`).
+  `make abi-check` du port (`src/tools/abi_check.py`) compile l'archive du jeu en `-flto` et laisse
+  GCC comparer chaque déclaration à sa définition d'un fichier à l'autre : 2 476 incohérences sur
+  1 909 symboles à `6416ee51c` ([abi_6416ee51c.md](abi_6416ee51c.md)), par genre : structure par valeur contre
+  pointeur 62, pointeur contre entier 32 bits 486, f32 contre f64 3, flottant contre entier 27, moins
+  de paramètres déclarés que définis 482, sans prototype 4, objets déclarés avec un autre type 864,
+  non lues 33, bénignes 515 (largeurs, signe, enums). Chaque cas dangereux est un plantage ou une
+  valeur fausse qui attend sur son chemin ; le probe ne peut pas les voir (chaque fichier est
+  cohérent à lui seul).
+- Correction proposée : un seul prototype par fonction, dans un en-tête que les deux côtés incluent
+  (les `extern` locaux retirés), pour que le compilateur vérifie chaque appel ; au moins pour les
+  genres dangereux. `make abi-check` dans le port liste ce qui reste.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ;
+  `make abi-check` du port ne signale plus de structure par valeur, de pointeur, de flottant ni de
+  nombre d'arguments.
 
 <!-- manual:end -->
 

@@ -130,6 +130,7 @@ OSInterruptMask __OSMaskInterrupts(OSInterruptMask global)
 
 OSInterruptMask __OSUnmaskInterrupts(OSInterruptMask global)
 {
+    FZGX_TRACE("__OSUnmaskInterrupts(0x%x)", (unsigned)global);
     OSInterruptMask old = g_mask;
     g_mask &= ~global;
     return old;
@@ -258,6 +259,7 @@ void OSRegisterVersion(const char *id)
 /* The port's reset ends the game: there is no hardware to quiesce first. */
 void OSRegisterResetFunction(OSResetFunctionInfo *info)
 {
+    FZGX_TRACE("OSRegisterResetFunction(%p)", (void *)info);
     (void)info;
 }
 

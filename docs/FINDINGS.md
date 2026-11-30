@@ -1,9 +1,10 @@
 > Version française : [FINDINGS.fr.md](FINDINGS.fr.md)
 
-# What blocks a native port — probe findings (decomp `dbd185ab7`, 2026-11-30)
+# What blocks a native port — probe findings (decomp `6416ee51c`, 2026-11-30)
 
-Raw numbers: [probe_dbd185ab7.md](probe_dbd185ab7.md), with src/compat:
-[probe_compat_dbd185ab7.md](probe_compat_dbd185ab7.md) (previous runs: [probe_a1779196a.md](probe_a1779196a.md),
+Raw numbers: [probe_6416ee51c.md](probe_6416ee51c.md), with src/compat:
+[probe_compat_6416ee51c.md](probe_compat_6416ee51c.md) (previous runs: [probe_dbd185ab7.md](probe_dbd185ab7.md),
+[probe_a1779196a.md](probe_a1779196a.md),
 [probe_046ddbe03.md](probe_046ddbe03.md),
 [probe_54e34b508.md](probe_54e34b508.md),
 [probe_76d4bf790.md](probe_76d4bf790.md),
@@ -21,7 +22,8 @@ Raw numbers: [probe_dbd185ab7.md](probe_dbd185ab7.md), with src/compat:
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Link-level analysis: [link_dbd185ab7.md](link_dbd185ab7.md) (previous: [link_a1779196a.md](link_a1779196a.md),
+Link-level analysis: [link_6416ee51c.md](link_6416ee51c.md) (previous: [link_dbd185ab7.md](link_dbd185ab7.md),
+[link_a1779196a.md](link_a1779196a.md),
 [link_046ddbe03.md](link_046ddbe03.md),
 [link_54e34b508.md](link_54e34b508.md),
 [link_76d4bf790.md](link_76d4bf790.md),
@@ -63,7 +65,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 2. **AArch64-only errors: none.** Both targets now report the same errors. The last 21 were
    file-scope tables initialised with `(u32)&symbol` (request M-002, fixed in `4939c80ae`; 22 at
    `29f94a5a2`).
-3. **Integer-to-pointer casts: none** at `dbd185ab7`. The 16 that `c1b08c4b8` brought back (tables
+3. **Integer-to-pointer casts: none** at `6416ee51c`. The 16 that `c1b08c4b8` brought back (tables
    typed `u32 *` whose words hold addresses) are fixed in `1165c6cf3` (M-019): each table is
    pointer-width slots, or fixed 32-bit words written with `FZGX_MMU_HANDLE` and read with
    `FZGX_MMU_ADDR`. Earlier counts: 27 at `200ed9bb9` (all in `OSLink.c`, which the port
@@ -95,7 +97,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
    passed as `u32` (M-009), the GX FIFO writes (M-010), FIFO writes through the hardware address
    `GX_FIFO_BASE` in 11 game files (M-011: `GX_FIFO_LITERAL_*`/`PLAIN_*`/`PTR_*` keep the retail
    stores under MWCC and go through `GX_WRITE_*` elsewhere) and data units that contradicted
-   retyped headers (M-012): all fixed at `4f39d395e` and still at `dbd185ab7`. The car data table
+   retyped headers (M-012): all fixed at `4f39d395e` and still at `6416ee51c`. The car data table
    the game maps through the MMU at virtual 0x23800000 is read through `FZGX_MMU_ADDR`
    (`include/mmu_addr.h`, `4939c80ae`), which the port implements; the direct read and the VM
    prototypes (M-013) are fixed in `e0b5ac7bf`. The car descriptors keep their retail layout on
@@ -113,7 +115,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     image `game_main.c` draws: the port defines it and copies its bytes from the user's own
     `main.dol` at start, for the version the code is built from (GFZE01); it never builds disc data
     into the executable.
-12. **Link level** ([link_dbd185ab7.md](link_dbd185ab7.md)), over the 3,876 objects and the port's own:
+12. **Link level** ([link_6416ee51c.md](link_6416ee51c.md)), over the 3,876 objects and the port's own:
     - The port's objects define 204 symbols of 43 decomp sources (the SDK it replaces, left out of
       the link) and newlib 44 symbols of 24 sources (the MSL runtime and fdlibm).
     - The undefined references of the whole object set (18 linker-script register blocks and
@@ -122,16 +124,23 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
       holds 3,812 objects, 64 sources being left out (42 replaced by the port, 22 more by newlib),
       and the link takes what the game's main and its fifteen module entry points reach, with no
       undefined symbol and no duplicate.
+13. **Declarations that contradict a definition in another file** ([abi_6416ee51c.md](abi_6416ee51c.md),
+    `make abi-check`): GCC's link-time type merging over the game archive finds 2,476 of them (1,909
+    symbols), 1,060 of a kind AArch64's ABI breaks: structure by value against pointer 62, pointer
+    against 32-bit integer 486, f32 against f64 3, floating point against integer 27, missing
+    parameters 482. MWCC passed structures by value through a pointer and left registers in place,
+    so the retail build did not care. The first one on the start-up path stops the game (M-036).
+
 ## Consequence for the Switch port
 
 1. The game links into the NRO (`make game-nro`) and, on Ryujinx with the USA disc, starts: the
    launcher mounts the disc, starts audio and the renderer and enters the game's `main`, which
-   gets past its set-up since `5bf1d64bf` (M-030 to M-032 fixed) and runs `OSInit`, `DVDInit`,
-   `VIInit`, `VIConfigure`.
-2. What stops it now are pointers kept in 32-bit words, which the probe cannot see (each file is
-   consistent on its own): the arena bounds come back cut to 32 bits from `avsystem.c` and the game
-   stops at 0xFFFFF000 during `GXInit` (M-033). M-034 (the REL entry point read from the image) and
-   M-035 (a function pointer copied as 32-bit words) are next on the same path.
+   gets past its set-up (M-030 to M-032), keeps its 64-bit arena (M-033 to M-035, `94a17a97d`) and
+   runs `OSInit`, `DVDInit`, `VIInit`, `VIConfigure` and the whole of `GXInit`.
+2. What stops it now are declarations that contradict their definition in another file, which the
+   probe cannot see: a colour passed by value to a function that takes a pointer
+   (`avdisp_head.c` against `avdisp_state.c`) stops the game at 0xFFFFF000 in `fn_80071D30`. Item
+   13 lists every such mismatch (M-036).
 3. R1 (TU collapse) is down to 51 common sites, all in SDK code the port replaces.
 4. Game code is compiled with `-fcommon` (MWCC's tentative definitions). The port supplies
    `src/compat/` (intrinsics, the decomp's `fzgx_platform_*` hooks, the CodeWarrior runtime).
