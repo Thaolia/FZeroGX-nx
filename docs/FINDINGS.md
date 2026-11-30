@@ -66,7 +66,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
    at `29f94a5a2`, 1,467 at `f7b3333`. `DECOMP_REQUESTS.md` lists no automatic entry.
 4. **Errors common to both targets: 558 distinct sites** (560 at `76d4bf790`, 972 at `871ba8e22`, 973 at `e0b5ac7bf`,
    1,001 at `02a6d0302`, 11,270 at `143202a`). `conflicting_decl` is gone (6,502 diagnostics in 58
-   files at `143202a`, 87 in 22 at `871ba8e22`), `other` is down to 388 in 67 files. What is left:
+   files at `143202a`, 87 in 22 at `871ba8e22`), `other` is down to 386 in 66 files. What is left:
    parse errors (97 + 80), undeclared identifiers (91), lvalue casts (67), `static` after a
    non-static declaration (23), nearly all in SDK sources the port replaces.
 5. **Inline assembly: 178 errors in 17 files** (306 in 26 at `871ba8e22`). The probe counts 1,963
@@ -76,8 +76,8 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
    `src/compat/mwcc_intrinsics.h`: with it, `probe_build.py --compat` reports no undeclared
    intrinsic), 384 paired-single uses in 6 files, 41 hardware-register literals in 16 files.
    `__declspec(section)` (14,183) and `#pragma` (24,350) are placement and optimizer settings:
-   ignored by clang. The Gekko locked cache is the one hardware address game code still
-   dereferences: `LC_BASE` (M-023).
+   ignored by clang. The Gekko locked cache, the one hardware address game code dereferenced
+   (`LC_BASE`), is a port buffer outside MWCC since `e6fcd3cc5` (M-023).
 7. **Data units are clean but one** (3,428/3,429): it includes an extracted asset `.inc`. The two
    that defined as `u32` globals their headers declare `uptr` are fixed (M-012).
 8. **Seen only with `--compat`** (undeclared calls as errors): MWCC varargs builtins (request
@@ -104,12 +104,11 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     (AX/MIX/AXFX), M-028 (GX calls).
 11. **Full compile with devkitA64 GCC: 3,824 of 3,898 files** (74 fail, all in `main.dol`; 75 at
     `76d4bf790`, 122 at `871ba8e22`, 138 at `e0b5ac7bf`). Every game source compiles. By first error: MWCC
-    absolute-address declarations `T x : ADDR;` (34), MWCC `asm` (16), implicit declarations (16),
+    absolute-address declarations `T x : ADDR;` (33), MWCC `asm` (16), implicit declarations (16),
     lvalue casts (4), conflicting declarations (3), the extracted asset `.inc` (1), `EXIUart.c` (1):
     SDK code the port replaces, MSL code newlib stands for (`printf.c`, `__mem.c`), and three that
     still matter: `GXInit.c`/`GXMisc.c` (M-027), `dol/mtx/mtx.c` (the SDK's MTX library, paired-single
-    asm: the port needs C for it) and `dol/lg/lg.c` (the steering wheel library, an absolute
-    address).
+    asm: the port needs C for it); `dol/lg/lg.c` compiles since `e6fcd3cc5`.
 12. **Link level** ([link_54e34b508.md](link_54e34b508.md)), over the 3,824 objects and the port's
     own objects:
     - Undefined references: 188 symbols belong to the 74 sources that do not compile (none in

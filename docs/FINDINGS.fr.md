@@ -69,8 +69,8 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
    liste aucune entrée automatique.
 4. **Erreurs communes aux deux cibles : 558 sites distincts** (560 à `76d4bf790`, 972 à `871ba8e22`, 973 à
    `e0b5ac7bf`, 1 001 à `02a6d0302`, 11 270 à `143202a`). `conflicting_decl` a disparu (6 502
-   diagnostics dans 58 fichiers à `143202a`, 87 dans 22 à `871ba8e22`), `other` descend à 388 dans
-   67 fichiers. Ce qui reste : erreurs de parsing (97 + 80), identifiants non déclarés (91), casts en
+   diagnostics dans 58 fichiers à `143202a`, 87 dans 22 à `871ba8e22`), `other` descend à 386 dans
+   66 fichiers. Ce qui reste : erreurs de parsing (97 + 80), identifiants non déclarés (91), casts en
    lvalue (67), `static` après une déclaration non statique (23), presque tous dans des sources du
    SDK que le port remplace.
 5. **Assembleur inline : 178 erreurs dans 17 fichiers** (306 dans 26 à `871ba8e22`). Le probe
@@ -80,8 +80,9 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
    couverts par `src/compat/mwcc_intrinsics.h` : avec lui, `probe_build.py --compat` ne signale
    plus aucune intrinsic non déclarée), 384 usages paired-single dans 6 fichiers, 41 littéraux de
    registres matériels dans 16 fichiers. `__declspec(section)` (14 183) et `#pragma` (24 350)
-   règlent le placement et l'optimiseur : ignorés par clang. Le locked cache du Gekko est la seule
-   adresse matérielle que le code du jeu déréférence encore : `LC_BASE` (M-023).
+   règlent le placement et l'optimiseur : ignorés par clang. Le locked cache du Gekko, la seule
+   adresse matérielle que le code du jeu déréférençait (`LC_BASE`), est un buffer du port hors MWCC
+   depuis `e6fcd3cc5` (M-023).
 7. **Les unités de données sont propres sauf une** (3 428/3 429) : elle inclut un `.inc` d'asset
    extrait. Les deux qui définissaient en `u32` des globales que leurs en-têtes déclarent `uptr`
    sont corrigées (M-012).
@@ -113,12 +114,12 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     (appels GX).
 11. **Compilation totale avec le GCC de devkitA64 : 3 824 fichiers sur 3 898** (74 échouent, tous
     dans `main.dol` ; 75 à `76d4bf790`, 122 à `871ba8e22`, 138 à `e0b5ac7bf`). Toutes les sources du jeu compilent.
-    Par première erreur : déclarations MWCC à adresse fixe `T x : ADDR;` (34), `asm` MWCC (16),
+    Par première erreur : déclarations MWCC à adresse fixe `T x : ADDR;` (33), `asm` MWCC (16),
     déclarations implicites (16), casts en lvalue (4), déclarations contradictoires (3), le `.inc`
     d'asset extrait (1), `EXIUart.c` (1) : du code SDK que le port remplace, du code MSL que newlib
     remplace (`printf.c`, `__mem.c`), et trois qui comptent encore : `GXInit.c`/`GXMisc.c` (M-027),
     `dol/mtx/mtx.c` (la bibliothèque MTX du SDK, en assembleur paired-single : le port doit en fournir
-    une version C) et `dol/lg/lg.c` (la bibliothèque du volant, une adresse fixe).
+    une version C) ; `dol/lg/lg.c` compile depuis `e6fcd3cc5`.
 12. **Édition de liens** ([link_54e34b508.md](link_54e34b508.md)), sur les 3 824 objets et ceux du
     port :
     - Références non définies : 188 symboles appartiennent aux 74 sources qui ne compilent pas
