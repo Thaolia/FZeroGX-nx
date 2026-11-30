@@ -1,0 +1,133 @@
+/*
+ * Frame recording: what the game thread hands to the render thread. The recorder sits on the
+ * command stream decoder (gx_gp.c): every primitive becomes a triangle list in the XF vertex
+ * layout plus the state it was drawn with (TEV and XF uniform blocks, raster state, texture
+ * maps), deduplicated against the previous draw; EFB copies and clears are commands of their own,
+ * and a display copy ends the frame. Nothing here touches the GPU, so all of it is tested on PC.
+ *
+ * Addresses (textures, palettes, copy destinations) are recorded as the console's registers hold
+ * them; the renderer resolves them to host memory.
+ */
+#ifndef FZGX_GX_FRAME_H
+#define FZGX_GX_FRAME_H
+
+#include <pthread.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "gx_gp.h"
+#include "gx_tev.h"
+#include "gx_xf.h"
+
+/* EFB size in pixels; viewport and scissor are clamped to it. */
+enum { FZGX_EFB_W = 640, FZGX_EFB_H = 528 };
+
+typedef struct fzgx_fr_raster {
+    uint8_t cull;          /* GENMODE value: 0 none, 1 back, 2 front, 3 all (GX: clockwise is front) */
+    uint8_t z_test, z_func, z_write;              /* z_func: GX compare 0 never ... 7 always */
+    uint8_t blend, logic, color_write, alpha_write;
+    uint8_t src_factor, dst_factor, subtract, logic_op;
+    uint8_t pad[4];
+    float vp_x, vp_y, vp_w, vp_h;  /* EFB pixels, top-left origin (w, h > 0 for the SDK's viewports) */
+    float vp_near, vp_far;         /* depth range 0-1 for NDC z + 1 (see fzgx_fr_raster_from) */
+    int32_t sc_x, sc_y, sc_w, sc_h; /* scissor in EFB pixels, clamped to the EFB */
+} fzgx_fr_raster;
+
+typedef struct fzgx_fr_texture {
+    uint32_t address;      /* image address as the register holds it (base >> 5 << 5) */
+    uint32_t tlut_address; /* palette source of the last TLUT load into this map's TMEM offset */
+    uint16_t width, height;
+    uint16_t tlut_entries;
+    uint8_t format, tlut_format;
+    uint8_t wrap_s, wrap_t;  /* 0 clamp, 1 repeat, 2 mirror */
+    uint8_t mag_linear, min_filter; /* min_filter: GX 0-5 (near, near-mip-near, ...) */
+} fzgx_fr_texture;
+
+typedef struct fzgx_fr_state {
+    fzgx_tev_uniforms tev;
+    fzgx_xf_uniforms xf;
+    fzgx_fr_raster raster;
+    fzgx_fr_texture tex[8];
+    uint32_t tex_used;      /* maps read by the active TEV stages */
+    uint32_t unsupported;   /* FZGX_TEV_UNSUP_* | FZGX_XF_UNSUP_* << 8 */
+} fzgx_fr_state;
+
+enum { FZGX_FR_DRAW = 1, FZGX_FR_COPY = 2 };
+
+typedef struct fzgx_fr_copy {
+    uint16_t x, y, w, h;   /* EFB source rectangle */
+    uint32_t dest;         /* destination address as the register holds it */
+    uint32_t control;      /* BP 0x52 as written */
+    uint8_t display;       /* 1: copy to the external frame buffer (ends the frame) */
+    uint8_t clear;         /* clear the EFB rectangle after the copy */
+    uint8_t clear_rgba[4];
+    uint32_t clear_z;      /* 24 bits */
+} fzgx_fr_copy;
+
+typedef struct fzgx_fr_cmd {
+    uint32_t type;
+    uint32_t state;        /* draw: index into states */
+    uint32_t first, count; /* draw: triangle-list vertices */
+    fzgx_fr_copy copy;     /* copy */
+} fzgx_fr_cmd;
+
+typedef struct fzgx_frame {
+    fzgx_xf_vertex *v;
+    size_t nv, cap_v;
+    fzgx_fr_state *s;
+    size_t ns, cap_s;
+    fzgx_fr_cmd *c;
+    size_t nc, cap_c;
+    unsigned dropped_lines, dropped_points; /* not drawn yet */
+    int oom;                                /* a draw was lost to an allocation failure */
+} fzgx_frame;
+
+void fzgx_frame_reset(fzgx_frame *f);   /* keeps the buffers */
+void fzgx_frame_free(fzgx_frame *f);
+
+/* Raster state of the current registers (pure; exposed for tests). The viewport comes from XF
+ * 0x101A-0x101F: the vertex shader flips Y and maps GX's NDC depth -1..0 to 0..1, so near and far
+ * here are the GX z range (oz - sz and oz) over 2^24 - 1. */
+void fzgx_fr_raster_from(const fzgx_gp *gp, fzgx_fr_raster *out);
+
+typedef struct fzgx_recorder fzgx_recorder;
+struct fzgx_recorder {
+    fzgx_gp *gp;
+    fzgx_tev_regs regs;
+    uint32_t tlut_src[1024];      /* TMEM palette offset -> source address of the last load */
+    uint16_t tlut_entries[1024];
+    fzgx_frame *frame;
+    /* Called on a display copy with the finished frame; returns the frame to record into next. */
+    fzgx_frame *(*frame_done)(void *user, fzgx_frame *finished);
+    void *user;
+    fzgx_fr_state scratch;        /* the state being compared with the last recorded one */
+};
+
+/* Installs the recorder's draw and BP callbacks on gp (gp->user becomes the recorder; keep
+ * gp->resolve for display lists). frame is the first frame to record into. */
+void fzgx_recorder_init(fzgx_recorder *r, fzgx_gp *gp, fzgx_frame *frame,
+                        fzgx_frame *(*frame_done)(void *, fzgx_frame *), void *user);
+
+/* Frames in flight between the game thread (acquire, submit) and the render thread (next,
+ * release). Waits of the game thread go through wait_begin/wait_end when set (the OS layer's
+ * blocking hooks, so other game threads run meanwhile). */
+enum { FZGX_FQ_MAX = 4 };
+typedef struct fzgx_fq {
+    pthread_mutex_t lock;
+    pthread_cond_t cond;
+    fzgx_frame *free_list[FZGX_FQ_MAX];
+    fzgx_frame *ready[FZGX_FQ_MAX];
+    int nfree, nready, closed;
+    void (*wait_begin)(void);
+    void (*wait_end)(void);
+} fzgx_fq;
+
+void fzgx_fq_init(fzgx_fq *q, fzgx_frame *frames, int n);
+void fzgx_fq_destroy(fzgx_fq *q);
+fzgx_frame *fzgx_fq_acquire(fzgx_fq *q);          /* NULL once closed */
+void fzgx_fq_submit(fzgx_fq *q, fzgx_frame *f);
+fzgx_frame *fzgx_fq_next(fzgx_fq *q);             /* oldest submitted frame; NULL once closed and empty */
+void fzgx_fq_release(fzgx_fq *q, fzgx_frame *f);
+void fzgx_fq_close(fzgx_fq *q);
+
+#endif

@@ -108,16 +108,21 @@ static void test_layout(void)
     CHECK(offsetof(fzgx_tev_uniforms, konst) == 288);
 
     reset();
-    for (unsigned i = 0; i < 256; i++) bp[i] = 0x1000000u | i; /* register number marks each word */
+    for (unsigned i = 0; i < 256; i++) bp[i] = 0x10000u | i; /* register number marks each word */
     fzgx_tev_uniforms u;
     fzgx_tev_pack(&u, bp, &regs);
-    CHECK(u.cfg[0] == (0x1000000u | 0x00));
-    CHECK(u.cfg[1] == (0x1000000u | 0xC0) && u.cfg[16] == (0x1000000u | 0xDE));
-    CHECK(u.cfg[17] == (0x1000000u | 0xC1) && u.cfg[32] == (0x1000000u | 0xDF));
-    CHECK(u.cfg[33] == (0x1000000u | 0x28) && u.cfg[40] == (0x1000000u | 0x2F));
-    CHECK(u.cfg[41] == (0x1000000u | 0xF6) && u.cfg[48] == (0x1000000u | 0xFD));
-    CHECK(u.cfg[49] == (0x1000000u | 0xF3));
+    CHECK(u.cfg[0] == (0x10000u | 0x00));
+    CHECK(u.cfg[1] == (0x10000u | 0xC0) && u.cfg[16] == (0x10000u | 0xDE));
+    CHECK(u.cfg[17] == (0x10000u | 0xC1) && u.cfg[32] == (0x10000u | 0xDF));
+    CHECK(u.cfg[33] == (0x10000u | 0x28) && u.cfg[40] == (0x10000u | 0x2F));
+    CHECK(u.cfg[41] == (0x10000u | 0xF6) && u.cfg[48] == (0x10000u | 0xFD));
+    CHECK(u.cfg[49] == (0x10000u | 0xF3));
     for (unsigned i = 50; i < FZGX_TEV_CFG_WORDS; i++) CHECK(u.cfg[i] == 0);
+
+    /* the decoder's register file keeps the register number in the top byte: not packed */
+    for (unsigned i = 0; i < 256; i++) bp[i] = i << 24 | 0xABCDEFu;
+    fzgx_tev_pack(&u, bp, &regs);
+    for (unsigned i = 0; i < 50; i++) CHECK(u.cfg[i] == 0xABCDEFu);
 }
 
 static void test_regs(void)

@@ -36,12 +36,13 @@ int xv_idx(int n)
     return int((w >> uint(8 * (n & 3))) & 255u);
 }
 
-// gl_Position is GX clip space for now; the render thread adds the conversion to deko3d's clip
-// space (depth range, 16:9) when it lands.
+// GX clip space to deko3d's (device defaults: depth 0..1, origin upper left): GX's NDC depth runs
+// -1..0, so z + w maps it to 0..1 (the viewport's near/far then give GX's z range, see
+// fzgx_fr_raster_from), and Y is flipped because GX's viewport has a negative Y scale.
 void main()
 {
     xf_run();
-    gl_Position = vec4(xo_px, xo_py, xo_pz, xo_pw);
+    gl_Position = vec4(xo_px, -xo_py, xo_pz + xo_pw, xo_pw);
     v_color0 = vec4(xo_c0r, xo_c0g, xo_c0b, xo_c0a);
     v_color1 = vec4(xo_c1r, xo_c1g, xo_c1b, xo_c1a);
     v_tex[0] = vec3(xo_s0, xo_t0, xo_q0);

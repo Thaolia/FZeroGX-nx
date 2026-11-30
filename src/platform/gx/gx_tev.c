@@ -24,17 +24,18 @@ int fzgx_tev_regs_bp(fzgx_tev_regs *r, unsigned reg, uint32_t value)
 
 void fzgx_tev_pack(fzgx_tev_uniforms *u, const uint32_t bp[256], const fzgx_tev_regs *r)
 {
+    /* Only the 24 data bits: the decoder keeps the register number in the top byte. */
     memset(u, 0, sizeof *u);
-    u->cfg[0] = bp[0x00];
+    u->cfg[0] = bp[0x00] & 0xFFFFFFu;
     for (int s = 0; s < 16; s++) {
-        u->cfg[1 + s] = bp[0xC0 + 2 * s];
-        u->cfg[17 + s] = bp[0xC1 + 2 * s];
+        u->cfg[1 + s] = bp[0xC0 + 2 * s] & 0xFFFFFFu;
+        u->cfg[17 + s] = bp[0xC1 + 2 * s] & 0xFFFFFFu;
     }
     for (int i = 0; i < 8; i++) {
-        u->cfg[33 + i] = bp[0x28 + i];
-        u->cfg[41 + i] = bp[0xF6 + i];
+        u->cfg[33 + i] = bp[0x28 + i] & 0xFFFFFFu;
+        u->cfg[41 + i] = bp[0xF6 + i] & 0xFFFFFFu;
     }
-    u->cfg[49] = bp[0xF3];
+    u->cfg[49] = bp[0xF3] & 0xFFFFFFu;
     memcpy(u->reg, r->reg, sizeof u->reg);
     memcpy(u->konst, r->konst, sizeof u->konst);
 }

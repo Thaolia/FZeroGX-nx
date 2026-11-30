@@ -115,6 +115,20 @@ $(BUILD_DIR)/tests/test_gx_tev: src/platform/gx/gx_tev.c src/platform/gx/gx_tev.
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_tev.c tests/test_gx_tev.c -o $@
 
+FRAME_SRC := src/platform/gx/gx_frame.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c src/platform/gx/gx_tev.c \
+             src/platform/gx/gx_xf.c
+FRAME_DEPS := $(FRAME_SRC) src/platform/gx/gx_frame.h src/platform/gx/gx_gp.h src/platform/gx/gx_tev.h \
+              src/platform/gx/gx_xf.h src/platform/gx/gx_tev_core.inc src/platform/gx/gx_xf_core.inc tests/test_gx_frame.c
+FRAME_FLAGS := -std=gnu11 -O1 -g -Wall -Wextra -Werror -Isrc/platform/gx $(DECOMP_INC)
+
+$(BUILD_DIR)/tests/test_gx_frame_asan: $(FRAME_DEPS) | $(SDK_ADDR)
+	@mkdir -p $(@D)
+	$(HOST_CC) $(FRAME_FLAGS) -fsanitize=address,undefined $(FRAME_SRC) tests/test_gx_frame.c -lm -lpthread -o $@
+
+$(BUILD_DIR)/tests/test_gx_frame_tsan: $(FRAME_DEPS) | $(SDK_ADDR)
+	@mkdir -p $(@D)
+	$(HOST_CC) $(FRAME_FLAGS) -fsanitize=thread $(FRAME_SRC) tests/test_gx_frame.c -lm -lpthread -o $@
+
 $(BUILD_DIR)/tests/test_gx_xf: src/platform/gx/gx_xf.c src/platform/gx/gx_xf.h src/platform/gx/gx_xf_core.inc \
                                src/platform/gx/gx_gp.h tests/test_gx_xf.c
 	@mkdir -p $(@D)
@@ -132,7 +146,7 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
       $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
       $(BUILD_DIR)/tests/test_gx_texture $(BUILD_DIR)/tests/test_gx_gp $(BUILD_DIR)/tests/test_gx_tev \
-      $(BUILD_DIR)/tests/test_gx_xf
+      $(BUILD_DIR)/tests/test_gx_xf $(BUILD_DIR)/tests/test_gx_frame_asan $(BUILD_DIR)/tests/test_gx_frame_tsan
 	$(BUILD_DIR)/tests/test_compat
 	$(BUILD_DIR)/tests/test_os
 	$(BUILD_DIR)/tests/test_os_thread
@@ -145,11 +159,14 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
 	$(BUILD_DIR)/tests/test_gx_gp
 	$(BUILD_DIR)/tests/test_gx_tev
 	$(BUILD_DIR)/tests/test_gx_xf
+	$(BUILD_DIR)/tests/test_gx_frame_asan
+	$(BUILD_DIR)/tests/test_gx_frame_tsan
 	$(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests
 	$(BUILD_DIR)/tests/test_card_api $(BUILD_DIR)/tests
 	rm -rf $(BUILD_DIR)/tests/scan
 	$(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests
 	python3 -I tests/test_fzgx_disc.py
+	python3 -I tests/test_dksh_tools.py
 
 probe: check
 	python3 src/probe_build.py --decomp $(FZGX_DECOMP)
@@ -178,7 +195,7 @@ NX_SRC    := $(wildcard src/launcher/*.c) src/platform/card/gcmc.c src/platform/
              src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_thread.c \
              src/platform/os/os_module.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
              src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
-             src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c
+             src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_SRC))
 $(NX_OBJ): | $(SDK_ADDR)
 APP_TITLE   := FZeroGX-nx
@@ -203,7 +220,8 @@ $(NX_DIR)/romfs/build.txt: FORCE
 
 # Shaders: each ubershader is its shared core (also the C reference model) between its GLSL
 # interface and entry point. uam's output depends on its heap addresses: run it without address
-# randomisation. *_vsh.dksh are vertex programs, *_fsh.dksh fragment programs.
+# randomisation. Its control words are then rewritten to Mesa's issue rules (no dual issue:
+# src/tools/dksh_mesa_schedule.py). *_vsh.dksh are vertex programs, *_fsh.dksh fragment programs.
 SHADER_DIR := $(BUILD_DIR)/shaders
 UAM        := $(DEVKITPRO)/tools/bin/uam
 TEV_GLSL   := src/platform/gx/shaders/tev_pre.glsl src/platform/gx/gx_tev_core.inc \
@@ -220,12 +238,14 @@ $(SHADER_DIR)/xf.vert: $(XF_GLSL)
 	@mkdir -p $(@D)
 	cat $^ > $@
 
-$(SHADER_DIR)/%_fsh.dksh: $(SHADER_DIR)/%.frag src/tools/dksh_info.py
+$(SHADER_DIR)/%_fsh.uam: $(SHADER_DIR)/%.frag
 	setarch $$(uname -m) -R $(UAM) -s frag -o $@ $<
-	python3 -I src/tools/dksh_info.py --max-scratch 0 $@
 
-$(SHADER_DIR)/%_vsh.dksh: $(SHADER_DIR)/%.vert src/tools/dksh_info.py
+$(SHADER_DIR)/%_vsh.uam: $(SHADER_DIR)/%.vert
 	setarch $$(uname -m) -R $(UAM) -s vert -o $@ $<
+
+$(SHADER_DIR)/%.dksh: $(SHADER_DIR)/%.uam src/tools/dksh_mesa_schedule.py src/tools/dksh_info.py
+	python3 -I src/tools/dksh_mesa_schedule.py $< $@
 	python3 -I src/tools/dksh_info.py --max-scratch 0 $@
 
 $(NX_DIR)/romfs/shaders/%.dksh: $(SHADER_DIR)/%.dksh

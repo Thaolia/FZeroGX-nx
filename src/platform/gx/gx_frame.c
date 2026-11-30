@@ -1,0 +1,358 @@
+#include "gx_frame.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#define GX_OFFSET 342 /* the raster adds 342 to window coordinates */
+
+static uint32_t bits(uint32_t v, unsigned lo, unsigned n) { return (v >> lo) & ((1u << n) - 1); }
+
+static float xf_float(const fzgx_gp *gp, unsigned reg)
+{
+    float f;
+    memcpy(&f, &gp->xf[reg], sizeof f);
+    return f;
+}
+
+static int grow(void **p, size_t *cap, size_t need, size_t elem)
+{
+    if (need <= *cap) return 0;
+    size_t n = *cap ? *cap : 256;
+    while (n < need) n *= 2;
+    void *q = realloc(*p, n * elem);
+    if (!q) return -1;
+    *p = q;
+    *cap = n;
+    return 0;
+}
+
+void fzgx_frame_reset(fzgx_frame *f)
+{
+    f->nv = f->ns = f->nc = 0;
+    f->dropped_lines = f->dropped_points = 0;
+    f->oom = 0;
+}
+
+void fzgx_frame_free(fzgx_frame *f)
+{
+    free(f->v);
+    free(f->s);
+    free(f->c);
+    memset(f, 0, sizeof *f);
+}
+
+static int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+static float clampf(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
+
+void fzgx_fr_raster_from(const fzgx_gp *gp, fzgx_fr_raster *o)
+{
+    memset(o, 0, sizeof *o);
+    const uint32_t *bp = gp->bp;
+    o->cull = (uint8_t)bits(bp[0x00], 14, 2);
+    o->z_test = (uint8_t)bits(bp[0x40], 0, 1);
+    o->z_func = (uint8_t)bits(bp[0x40], 1, 3);
+    o->z_write = (uint8_t)bits(bp[0x40], 4, 1);
+    o->blend = (uint8_t)bits(bp[0x41], 0, 1);
+    o->logic = (uint8_t)bits(bp[0x41], 1, 1);
+    o->color_write = (uint8_t)bits(bp[0x41], 3, 1);
+    o->alpha_write = (uint8_t)bits(bp[0x41], 4, 1);
+    o->dst_factor = (uint8_t)bits(bp[0x41], 5, 3);
+    o->src_factor = (uint8_t)bits(bp[0x41], 8, 3);
+    o->subtract = (uint8_t)bits(bp[0x41], 11, 1);
+    o->logic_op = (uint8_t)bits(bp[0x41], 12, 4);
+
+    /* GX maps x_ndc to ox - 342 + x_ndc * sx (sx = w / 2) and y_ndc to oy - 342 + y_ndc * sy
+     * (sy = -h / 2); with the shader's Y flip that is a viewport at (c - s) of size 2s for X and
+     * (c + sy) of size -2 sy for Y. Depth: z_window = oz + z_ndc * sz over z_ndc in -1..0. */
+    float sx = xf_float(gp, 0x101A), sy = xf_float(gp, 0x101B), sz = xf_float(gp, 0x101C);
+    float ox = xf_float(gp, 0x101D) - GX_OFFSET, oy = xf_float(gp, 0x101E) - GX_OFFSET, oz = xf_float(gp, 0x101F);
+    o->vp_x = ox - sx;
+    o->vp_w = 2.0f * sx;
+    o->vp_y = oy + sy;
+    o->vp_h = -2.0f * sy;
+    o->vp_near = clampf((oz - sz) / 16777215.0f);
+    o->vp_far = clampf(oz / 16777215.0f);
+
+    /* Scissor corners carry +342; the offset register holds (offset + 342) / 2. */
+    int32_t x0 = (int32_t)bits(bp[0x20], 12, 11), y0 = (int32_t)bits(bp[0x20], 0, 11);
+    int32_t x1 = (int32_t)bits(bp[0x21], 12, 11), y1 = (int32_t)bits(bp[0x21], 0, 11);
+    int32_t offx = (int32_t)bits(bp[0x59], 0, 10) * 2, offy = (int32_t)bits(bp[0x59], 10, 10) * 2;
+    int32_t l = clampi(x0 - offx, 0, FZGX_EFB_W), t = clampi(y0 - offy, 0, FZGX_EFB_H);
+    int32_t r = clampi(x1 - offx + 1, 0, FZGX_EFB_W), b = clampi(y1 - offy + 1, 0, FZGX_EFB_H);
+    o->sc_x = l;
+    o->sc_y = t;
+    o->sc_w = r > l ? r - l : 0;
+    o->sc_h = b > t ? b - t : 0;
+}
+
+/* BP registers of texture map n: maps 0-3 at 0x80 + n ..., maps 4-7 at 0xA0 + (n - 4) ... */
+static unsigned tex_reg(unsigned base, unsigned n) { return base + (n < 4 ? n : 0x20 + (n - 4)); }
+
+static void texture_from(const fzgx_recorder *r, unsigned n, fzgx_fr_texture *t)
+{
+    const uint32_t *bp = r->gp->bp;
+    uint32_t mode0 = bp[tex_reg(0x80, n)];
+    uint32_t image0 = bp[tex_reg(0x88, n)];
+    uint32_t image3 = bp[tex_reg(0x94, n)];
+    uint32_t tlut = bp[tex_reg(0x98, n)];
+    memset(t, 0, sizeof *t);
+    t->address = bits(image3, 0, 24) << 5;
+    t->width = (uint16_t)(bits(image0, 0, 10) + 1);
+    t->height = (uint16_t)(bits(image0, 10, 10) + 1);
+    t->format = (uint8_t)bits(image0, 20, 4);
+    t->wrap_s = (uint8_t)bits(mode0, 0, 2);
+    t->wrap_t = (uint8_t)bits(mode0, 2, 2);
+    t->mag_linear = (uint8_t)bits(mode0, 4, 1);
+    t->min_filter = (uint8_t)bits(mode0, 5, 3);
+    unsigned tmem = bits(tlut, 0, 10);
+    t->tlut_format = (uint8_t)bits(tlut, 10, 2);
+    t->tlut_address = r->tlut_src[tmem];
+    t->tlut_entries = r->tlut_entries[tmem];
+}
+
+static void state_from(fzgx_recorder *r, fzgx_fr_state *s)
+{
+    const fzgx_gp *gp = r->gp;
+    memset(s, 0, sizeof *s);
+    fzgx_tev_pack(&s->tev, gp->bp, &r->regs);
+    fzgx_xf_pack(&s->xf, gp->xf, gp->cp[0x50]);
+    fzgx_fr_raster_from(gp, &s->raster);
+    unsigned stages = bits(gp->bp[0x00], 10, 4) + 1;
+    for (unsigned st = 0; st < stages; st++) {
+        uint32_t order = bits(gp->bp[0x28 + st / 2], (st & 1) * 12, 12);
+        if (bits(order, 6, 1)) s->tex_used |= 1u << bits(order, 0, 3);
+    }
+    for (unsigned n = 0; n < 8; n++)
+        if (s->tex_used & (1u << n)) texture_from(r, n, &s->tex[n]);
+    s->unsupported = fzgx_tev_unsupported(gp->bp) | fzgx_xf_unsupported(gp->xf) << 8;
+}
+
+/* Vertex indices of the triangle list for a primitive of count vertices; returns the count. */
+static size_t triangulate(unsigned prim, unsigned count, unsigned *idx)
+{
+    size_t n = 0;
+    switch (prim) {
+    case FZGX_GP_QUADS:
+        for (unsigned q = 0; q + 3 < count; q += 4) {
+            idx[n++] = q; idx[n++] = q + 1; idx[n++] = q + 2;
+            idx[n++] = q; idx[n++] = q + 2; idx[n++] = q + 3;
+        }
+        break;
+    case FZGX_GP_TRIANGLES:
+        for (unsigned i = 0; i + 2 < count; i += 3) {
+            idx[n++] = i; idx[n++] = i + 1; idx[n++] = i + 2;
+        }
+        break;
+    case FZGX_GP_TRISTRIP:
+        /* every other triangle swaps its first two vertices to keep the winding */
+        for (unsigned i = 0; i + 2 < count; i++) {
+            idx[n++] = (i & 1) ? i + 1 : i;
+            idx[n++] = (i & 1) ? i : i + 1;
+            idx[n++] = i + 2;
+        }
+        break;
+    case FZGX_GP_TRIFAN:
+        for (unsigned i = 1; i + 1 < count; i++) {
+            idx[n++] = 0; idx[n++] = i; idx[n++] = i + 1;
+        }
+        break;
+    default:
+        break;
+    }
+    return n;
+}
+
+static void on_draw(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, const fzgx_gp_vertex *v,
+                    unsigned count)
+{
+    (void)gp;
+    (void)vat;
+    fzgx_recorder *r = user;
+    fzgx_frame *f = r->frame;
+    if (!f) return;
+    if (prim == FZGX_GP_LINES || prim == FZGX_GP_LINESTRIP) {
+        f->dropped_lines++;
+        return;
+    }
+    if (prim == FZGX_GP_POINTS) {
+        f->dropped_points++;
+        return;
+    }
+    size_t max = (size_t)count * 3;
+    unsigned *idx = malloc(max * sizeof *idx);
+    if (!idx) {
+        f->oom = 1;
+        return;
+    }
+    size_t n = triangulate(prim, count, idx);
+    if (n == 0) {
+        free(idx);
+        return;
+    }
+
+    state_from(r, &r->scratch);
+    if (f->ns == 0 || memcmp(&f->s[f->ns - 1], &r->scratch, sizeof r->scratch) != 0) {
+        if (grow((void **)&f->s, &f->cap_s, f->ns + 1, sizeof *f->s)) {
+            f->oom = 1;
+            free(idx);
+            return;
+        }
+        memcpy(&f->s[f->ns++], &r->scratch, sizeof r->scratch); /* byte copy: compared with memcmp */
+    }
+    if (grow((void **)&f->v, &f->cap_v, f->nv + n, sizeof *f->v) ||
+        grow((void **)&f->c, &f->cap_c, f->nc + 1, sizeof *f->c)) {
+        f->oom = 1;
+        free(idx);
+        return;
+    }
+    size_t first = f->nv;
+    for (size_t i = 0; i < n; i++) fzgx_xf_vertex_pack(&f->v[f->nv++], &v[idx[i]]);
+    free(idx);
+
+    uint32_t state = (uint32_t)(f->ns - 1);
+    fzgx_fr_cmd *last = f->nc ? &f->c[f->nc - 1] : NULL;
+    if (last && last->type == FZGX_FR_DRAW && last->state == state && last->first + last->count == first) {
+        last->count += (uint32_t)n;
+        return;
+    }
+    fzgx_fr_cmd *c = &f->c[f->nc++];
+    memset(c, 0, sizeof *c);
+    c->type = FZGX_FR_DRAW;
+    c->state = state;
+    c->first = (uint32_t)first;
+    c->count = (uint32_t)n;
+}
+
+static void on_copy(fzgx_recorder *r, uint32_t control)
+{
+    const uint32_t *bp = r->gp->bp;
+    fzgx_frame *f = r->frame;
+    if (!f) return;
+    if (grow((void **)&f->c, &f->cap_c, f->nc + 1, sizeof *f->c)) {
+        f->oom = 1;
+    } else {
+        fzgx_fr_cmd *c = &f->c[f->nc++];
+        memset(c, 0, sizeof *c);
+        c->type = FZGX_FR_COPY;
+        fzgx_fr_copy *k = &c->copy;
+        k->x = (uint16_t)bits(bp[0x49], 0, 10);
+        k->y = (uint16_t)bits(bp[0x49], 10, 10);
+        k->w = (uint16_t)(bits(bp[0x4A], 0, 10) + 1);
+        k->h = (uint16_t)(bits(bp[0x4A], 10, 10) + 1);
+        k->dest = bits(bp[0x4B], 0, 24) << 5;
+        k->control = control;
+        k->display = (uint8_t)bits(control, 14, 1);
+        k->clear = (uint8_t)bits(control, 11, 1);
+        k->clear_rgba[0] = (uint8_t)bits(bp[0x4F], 0, 8);
+        k->clear_rgba[1] = (uint8_t)bits(bp[0x50], 8, 8);
+        k->clear_rgba[2] = (uint8_t)bits(bp[0x50], 0, 8);
+        k->clear_rgba[3] = (uint8_t)bits(bp[0x4F], 8, 8);
+        k->clear_z = bits(bp[0x51], 0, 24);
+    }
+    if (bits(control, 14, 1) && r->frame_done) {
+        r->frame = r->frame_done(r->user, f);
+        if (r->frame) fzgx_frame_reset(r->frame);
+    }
+}
+
+static void on_bp(void *user, fzgx_gp *gp, unsigned reg, uint32_t value)
+{
+    fzgx_recorder *r = user;
+    (void)gp;
+    if (fzgx_tev_regs_bp(&r->regs, reg, value)) return;
+    if (reg == 0x65) {
+        unsigned tmem = bits(value, 0, 10);
+        r->tlut_src[tmem] = bits(r->gp->bp[0x64], 0, 24) << 5;
+        r->tlut_entries[tmem] = (uint16_t)(bits(value, 10, 11) * 16);
+    } else if (reg == 0x52) {
+        on_copy(r, value);
+    }
+}
+
+void fzgx_recorder_init(fzgx_recorder *r, fzgx_gp *gp, fzgx_frame *frame,
+                        fzgx_frame *(*frame_done)(void *, fzgx_frame *), void *user)
+{
+    memset(r, 0, sizeof *r);
+    r->gp = gp;
+    r->frame = frame;
+    r->frame_done = frame_done;
+    r->user = user;
+    if (frame) fzgx_frame_reset(frame);
+    gp->draw = on_draw;
+    gp->bp_written = on_bp;
+    gp->user = r;
+}
+
+/* --- frame queue --- */
+
+void fzgx_fq_init(fzgx_fq *q, fzgx_frame *frames, int n)
+{
+    memset(q, 0, sizeof *q);
+    pthread_mutex_init(&q->lock, NULL);
+    pthread_cond_init(&q->cond, NULL);
+    if (n > FZGX_FQ_MAX) n = FZGX_FQ_MAX;
+    for (int i = 0; i < n; i++) q->free_list[q->nfree++] = &frames[i];
+}
+
+void fzgx_fq_destroy(fzgx_fq *q)
+{
+    pthread_cond_destroy(&q->cond);
+    pthread_mutex_destroy(&q->lock);
+}
+
+fzgx_frame *fzgx_fq_acquire(fzgx_fq *q)
+{
+    pthread_mutex_lock(&q->lock);
+    if (q->nfree == 0 && !q->closed && q->wait_begin) {
+        pthread_mutex_unlock(&q->lock);
+        q->wait_begin();
+        pthread_mutex_lock(&q->lock);
+        while (q->nfree == 0 && !q->closed) pthread_cond_wait(&q->cond, &q->lock);
+        pthread_mutex_unlock(&q->lock);
+        q->wait_end();
+        pthread_mutex_lock(&q->lock);
+    }
+    while (q->nfree == 0 && !q->closed) pthread_cond_wait(&q->cond, &q->lock);
+    fzgx_frame *f = q->closed ? NULL : q->free_list[--q->nfree];
+    pthread_mutex_unlock(&q->lock);
+    return f;
+}
+
+void fzgx_fq_submit(fzgx_fq *q, fzgx_frame *f)
+{
+    pthread_mutex_lock(&q->lock);
+    if (q->nready < FZGX_FQ_MAX) q->ready[q->nready++] = f;
+    pthread_cond_broadcast(&q->cond);
+    pthread_mutex_unlock(&q->lock);
+}
+
+fzgx_frame *fzgx_fq_next(fzgx_fq *q)
+{
+    pthread_mutex_lock(&q->lock);
+    while (q->nready == 0 && !q->closed) pthread_cond_wait(&q->cond, &q->lock);
+    fzgx_frame *f = NULL;
+    if (q->nready) {
+        f = q->ready[0];
+        memmove(q->ready, q->ready + 1, (size_t)(q->nready - 1) * sizeof q->ready[0]);
+        q->nready--;
+    }
+    pthread_mutex_unlock(&q->lock);
+    return f;
+}
+
+void fzgx_fq_release(fzgx_fq *q, fzgx_frame *f)
+{
+    pthread_mutex_lock(&q->lock);
+    if (q->nfree < FZGX_FQ_MAX) q->free_list[q->nfree++] = f;
+    pthread_cond_broadcast(&q->cond);
+    pthread_mutex_unlock(&q->lock);
+}
+
+void fzgx_fq_close(fzgx_fq *q)
+{
+    pthread_mutex_lock(&q->lock);
+    q->closed = 1;
+    pthread_cond_broadcast(&q->cond);
+    pthread_mutex_unlock(&q->lock);
+}
