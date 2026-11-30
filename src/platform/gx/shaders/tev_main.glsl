@@ -16,27 +16,39 @@ vec3 tev_coord(int coord)
     return v_tex[7];
 }
 
-vec4 tev_sample(int map, vec2 st)
+vec4 tev_sample(int map, vec2 st, vec2 dx, vec2 dy)
 {
-    if (map == 0) return texture(u_tex[0], st);
-    if (map == 1) return texture(u_tex[1], st);
-    if (map == 2) return texture(u_tex[2], st);
-    if (map == 3) return texture(u_tex[3], st);
-    if (map == 4) return texture(u_tex[4], st);
-    if (map == 5) return texture(u_tex[5], st);
-    if (map == 6) return texture(u_tex[6], st);
-    return texture(u_tex[7], st);
+    if (map == 0) return textureGrad(u_tex[0], st, dx, dy);
+    if (map == 1) return textureGrad(u_tex[1], st, dx, dy);
+    if (map == 2) return textureGrad(u_tex[2], st, dx, dy);
+    if (map == 3) return textureGrad(u_tex[3], st, dx, dy);
+    if (map == 4) return textureGrad(u_tex[4], st, dx, dy);
+    if (map == 5) return textureGrad(u_tex[5], st, dx, dy);
+    if (map == 6) return textureGrad(u_tex[6], st, dx, dy);
+    return textureGrad(u_tex[7], st, dx, dy);
 }
 
-void tev_fetch_tex(int map, int coord)
+vec2 tev_st(int coord)
 {
     vec3 stq = tev_coord(coord);
-    vec2 st = stq.xy / (stq.z != 0.0 ? stq.z : 1.0);
-    ivec4 t = ivec4(round(clamp(tev_sample(map, st), 0.0, 1.0) * 255.0));
-    tev_t0 = t.r;
-    tev_t1 = t.g;
-    tev_t2 = t.b;
-    tev_t3 = t.a;
+    return stq.xy / (stq.z != 0.0 ? stq.z : 1.0);
+}
+
+float tev_coord_s(int coord) { return tev_st(coord).x; }
+float tev_coord_t(int coord) { return tev_st(coord).y; }
+
+// Every read is in uniform control flow (the branches test uniform words), so the derivatives
+// are defined. The level of detail comes from the coordinate read (or from the unmodified one
+// when the indirect command asks for it), as with an implicit texture().
+void tev_fetch_tex(int map, float s, float t, float us, float ut, int lod_unmodified)
+{
+    vec2 st = vec2(s, t);
+    vec2 lod = lod_unmodified != 0 ? vec2(us, ut) : st;
+    ivec4 c = ivec4(round(clamp(tev_sample(map, st, dFdx(lod), dFdy(lod)), 0.0, 1.0) * 255.0));
+    tev_t0 = c.r;
+    tev_t1 = c.g;
+    tev_t2 = c.b;
+    tev_t3 = c.a;
 }
 
 // The pixel's depth in 24 bits: the viewport's depth range is GX's z range over 2^24 - 1.
@@ -45,7 +57,7 @@ int tev_depth()
     return int(gl_FragCoord.z * 16777215.0 + 0.5);
 }
 
-// Channel 0 is COLOR0A0, 1 COLOR1A1; 5 and 6 (bump alpha) and 7 give zero.
+// Channel 0 is COLOR0A0, 1 COLOR1A1, others zero (the core handles bump alpha, 5 and 6).
 void tev_fetch_ras(int chan)
 {
     vec4 c = chan == 0 ? v_color0 : (chan == 1 ? v_color1 : vec4(0.0));

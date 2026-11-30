@@ -18,7 +18,7 @@ Ce dépôt ne contient ni code ni données du jeu. La décomp est un sous-module
 | 1. Arborescence de build, outil disque (ISO/GCM/RVZ → fichiers) | fait |
 | 2. Launcher (menu deko3d : disque, 16:9 / 4:3, 60 / 50 Hz, carte mémoire) | fait : menu, création de carte et aller-retour vers le jeu vérifiés sur Ryujinx 1.1.1375 |
 | 3. Carte mémoire au format `.raw` de Dolphin | fait : bibliothèque d'image et API CARD (tests host) |
-| 4. Couche plateforme (OS, DVD, VI, GX → deko3d, PAD, AX) | commencée : `src/compat` (intrinsics MWCC, hooks de la décomp) cœur de l'OS (arène, heure, reports) threads (ordonnancement par priorité de la GameCube) modules REL, DVD (dossier ou ISO, thread d'E/S) VI (cadence des retraces), décodage GX (flux de commandes, textures), ubershaders TEV et XF (sommets) thread de rendu deko3d, brouillard, lignes et points, copies vers texture et 16:9 faits (auto-test GX vérifié sur Ryujinx 1.1.1375) ; texturage indirect et formats de copie ensuite |
+| 4. Couche plateforme (OS, DVD, VI, GX → deko3d, PAD, AX) | commencée : `src/compat` (intrinsics MWCC, hooks de la décomp) cœur de l'OS (arène, heure, reports) threads (ordonnancement par priorité de la GameCube) modules REL, DVD (dossier ou ISO, thread d'E/S) VI (cadence des retraces), décodage GX (flux de commandes, textures), ubershaders TEV et XF (sommets) thread de rendu deko3d, brouillard, lignes et points, copies vers texture, 16:9 et texturage indirect faits (auto-test GX vérifié sur Ryujinx 1.1.1375) ; z texturing et formats de copie ensuite |
 
 Résultats du probe : [docs/FINDINGS.fr.md](docs/FINDINGS.fr.md). Ce que la décomp doit changer :
 [docs/DECOMP_REQUESTS.fr.md](docs/DECOMP_REQUESTS.fr.md). Conception : [docs/ARCHITECTURE.fr.md](docs/ARCHITECTURE.fr.md).

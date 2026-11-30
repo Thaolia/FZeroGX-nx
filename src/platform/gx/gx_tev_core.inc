@@ -6,9 +6,12 @@
  *
  * The includer defines TEV_GLOBAL and TEV_FN (storage qualifiers), TEV_CFG(i) (word i of the
  * packed BP state, see fzgx_tev_uniforms), TEV_CFGF(i) (the same word as float bits), TEV_DEPTH
- * (the pixel's 24-bit depth), TEV_TOF(i) (int to float), TEV_EXP2(x), and the hooks tev_fetch_tex(map, coord) and
- * tev_fetch_ras(chan), which fill tev_t0-3 and tev_c0-3 with 8-bit RGBA. It sets the registers
- * (tev_set_reg, tev_set_konst) before calling tev_run.
+ * (the pixel's 24-bit depth), TEV_TOF(i) (int to float), TEV_TOI(x) (float to int, truncating),
+ * TEV_FLOORI(x) (float to int, rounding down), TEV_EXP2(x), and the hooks tev_coord_s/t(coord)
+ * (texture coordinate `coord` as S/Q, T/Q), tev_fetch_tex(map, s, t, us, ut, lod_unmodified)
+ * (texture map `map` at normalised s, t; the sampler takes its level of detail from us, ut
+ * instead when lod_unmodified is 1) and tev_fetch_ras(chan), which fill tev_t0-3 and tev_c0-3
+ * with 8-bit RGBA. It sets the registers (tev_set_reg, tev_set_konst) before calling tev_run.
  *
  * Arithmetic model: a, b and c inputs are 8 bits (the low bits of a register), d is a signed
  * 11-bit value; out = (d +/- lerp(a, b, c) + bias) * scale, rounded, then clamped to 0-255 or to
@@ -28,6 +31,8 @@ TEV_GLOBAL int tev_k8, tev_k9, tev_k10, tev_k11, tev_k12, tev_k13, tev_k14, tev_
 TEV_GLOBAL int tev_t0, tev_t1, tev_t2, tev_t3;  /* texture colour, RGBA */
 TEV_GLOBAL int tev_c0, tev_c1, tev_c2, tev_c3;  /* rasterised colour, RGBA */
 TEV_GLOBAL int tev_o0, tev_o1, tev_o2, tev_o3;  /* output */
+TEV_GLOBAL int tev_prev_s, tev_prev_t;          /* previous stage's texture coordinate (fixed point) */
+TEV_GLOBAL int tev_bump;                        /* bump alpha of the current stage */
 
 TEV_FN int tev_bits(int w, int shift, int mask)
 {
@@ -96,6 +101,111 @@ TEV_FN void tev_set_konst(int n, int comp, int v)
     else if (i == 13) tev_k13 = v;
     else if (i == 14) tev_k14 = v;
     else tev_k15 = v;
+}
+
+/* An 11-bit two's complement field at bit 0. */
+TEV_FN int tev_s11(int w)
+{
+    return ((w & 2047) ^ 1024) - 1024;
+}
+
+/* Indirect wrap of a fixed-point coordinate: 0 off, 1-5 modulo 256 ... 16 texels, 6 zero. */
+TEV_FN int tev_ind_wrap(int v, int mode)
+{
+    if (mode == 0 || mode == 7) return v;
+    if (mode == 6) return 0;
+    return v & ((256 >> (mode - 1)) * 128 - 1);
+}
+
+/* Texture coordinate of stage s and its texture read, through the stage's indirect command
+ * (word 65 + s, BP 0x10 + s). Coordinates are fixed point in 1/128 texel of the stage's texture
+ * map, as the hardware's. The indirect stage bt reads its texture map at its coordinate scaled
+ * down by 2^scale and gives three values: S from alpha, T from blue, U from green. The format
+ * keeps their low 8, 5, 4 or 3 bits; the bits above (5 at most) are the bump alpha the stage
+ * may select. Bias adds -128 (8 bits) or +1 (other formats) to S, T, U as selected. The offset
+ * is matrix x (S, T, U) with s1.10 entries (>> 3: 1/128 texel), or a dynamic matrix: the stage's
+ * coordinate times S (or T), >> 8; then scaled by 2^(exponent - 17). The stage's coordinate is
+ * wrapped, the offset and optionally the previous stage's coordinate added. Indirect stages
+ * beyond GENMODE's count read zero. Encodings from the decomp's GXBump.c. */
+TEV_FN void tev_texcoord(int s, int tref)
+{
+    int map = tref & 7;
+    int coord = tev_bits(tref, 3, 7);
+    int cmd = TEV_CFG(65 + s);
+    int size = TEV_CFG(84 + map);
+    int w128 = (tev_bits(size, 0, 1023) + 1) * 128;
+    int h128 = (tev_bits(size, 10, 1023) + 1) * 128;
+    float us = tev_coord_s(coord);
+    float ut = tev_coord_t(coord);
+    int fs = TEV_FLOORI(us * TEV_TOF(w128));
+    int ft = TEV_FLOORI(ut * TEV_TOF(h128));
+    int enable = tev_bits(tref, 6, 1);
+    tev_bump = 0;
+    if (cmd == 0) {
+        tev_prev_s = fs;
+        tev_prev_t = ft;
+        if (enable != 0) tev_fetch_tex(map, us, ut, us, ut, 0);
+        return;
+    }
+    int bt = cmd & 3;
+    int fmt = tev_bits(cmd, 2, 3);
+    int bias = tev_bits(cmd, 4, 7);
+    int bsel = tev_bits(cmd, 7, 3);
+    int mid = tev_bits(cmd, 9, 15);
+    int vs = 0;
+    int vt = 0;
+    int vu = 0;
+    if (bt < tev_bits(TEV_CFG(0), 16, 7) && ((mid & 3) != 0 || bsel != 0)) {
+        int iref = TEV_CFG(83);
+        int sc = TEV_CFG(81 + (bt >> 1));
+        int icoord = tev_bits(iref, bt * 6 + 3, 7);
+        float is = tev_coord_s(icoord) / TEV_TOF(1 << tev_bits(sc, (bt & 1) * 8, 15));
+        float it = tev_coord_t(icoord) / TEV_TOF(1 << tev_bits(sc, (bt & 1) * 8 + 4, 15));
+        tev_fetch_tex(tev_bits(iref, bt * 6, 7), is, it, is, it, 0);
+        vs = tev_t3;
+        vt = tev_t2;
+        vu = tev_t1;
+    }
+    int keep = fmt == 0 ? 255 : (fmt == 1 ? 31 : (fmt == 2 ? 15 : 7));
+    int amask = fmt == 1 ? 224 : (fmt == 2 ? 240 : 248);
+    if (bsel != 0) tev_bump = tev_pick4(bsel, 0, vs, vt, vu) & amask;
+    int b = fmt == 0 ? -128 : 1;
+    vs = (vs & keep) + ((bias & 1) != 0 ? b : 0);
+    vt = (vt & keep) + ((bias & 2) != 0 ? b : 0);
+    vu = (vu & keep) + ((bias & 4) != 0 ? b : 0);
+
+    int os = 0;
+    int ot = 0;
+    int m = mid & 3;
+    int kind = mid >> 2;
+    if (m != 0 && kind != 3) {
+        int ra = TEV_CFG(53 + 3 * m);
+        int rb = TEV_CFG(54 + 3 * m);
+        int rc = TEV_CFG(55 + 3 * m);
+        if (kind == 0) {
+            os = (tev_s11(ra) * vs + tev_s11(rb) * vt + tev_s11(rc) * vu) >> 3;
+            ot = (tev_s11(ra >> 11) * vs + tev_s11(rb >> 11) * vt + tev_s11(rc >> 11) * vu) >> 3;
+        } else {
+            int v = kind == 1 ? vs : vt;
+            os = (fs * v) >> 8;
+            ot = (ft * v) >> 8;
+        }
+        int e = tev_bits(ra, 22, 3) + tev_bits(rb, 22, 3) * 4 + tev_bits(rc, 22, 3) * 16 - 17;
+        if (e >= 0) {
+            os = os * (1 << e);
+            ot = ot * (1 << e);
+        } else {
+            os = os >> (0 - e);
+            ot = ot >> (0 - e);
+        }
+    }
+    int add = tev_bits(cmd, 20, 1);
+    int ts = tev_ind_wrap(fs, tev_bits(cmd, 13, 7)) + os + (add != 0 ? tev_prev_s : 0);
+    int tt = tev_ind_wrap(ft, tev_bits(cmd, 16, 7)) + ot + (add != 0 ? tev_prev_t : 0);
+    tev_prev_s = ts;
+    tev_prev_t = tt;
+    if (enable != 0)
+        tev_fetch_tex(map, TEV_TOF(ts) / TEV_TOF(w128), TEV_TOF(tt) / TEV_TOF(h128), us, ut, tev_bits(cmd, 19, 1));
 }
 
 TEV_FN int tev_tex(int comp)
@@ -204,15 +314,25 @@ TEV_FN void tev_stage(int s)
     int kc = ksel & 31;
     int ka = ksel >> 5;
 
-    if (tev_bits(tref, 6, 1) != 0) {
-        tev_fetch_tex(tref & 7, tev_bits(tref, 3, 7));
-    } else {
+    tev_texcoord(s, tref);
+    if (tev_bits(tref, 6, 1) == 0) {
         tev_t0 = 0;
         tev_t1 = 0;
         tev_t2 = 0;
         tev_t3 = 0;
     }
-    tev_fetch_ras(tev_bits(tref, 7, 7));
+    /* channels 5 and 6 are the bump alpha (6 with its top bits copied below: 0-248 -> 0-255) in
+     * all four components, a model still to be checked against console captures */
+    int chan = tev_bits(tref, 7, 7);
+    if (chan == 5 || chan == 6) {
+        int ba = chan == 6 ? tev_bump + (tev_bump >> 5) : tev_bump;
+        tev_c0 = ba;
+        tev_c1 = ba;
+        tev_c2 = ba;
+        tev_c3 = ba;
+    } else {
+        tev_fetch_ras(chan);
+    }
     int ts = tev_bits(ae, 2, 3);
     int rs = tev_bits(ae, 0, 3);
     int x0 = tev_tex(tev_swap_sel(ts, 0));
@@ -320,6 +440,8 @@ TEV_FN void tev_fog(void)
 TEV_FN int tev_run(void)
 {
     int n = tev_bits(TEV_CFG(0), 10, 15) + 1;
+    tev_prev_s = 0;
+    tev_prev_t = 0;
     for (int s = 0; s < n; s++) tev_stage(s);
     tev_o0 = tev_o0 & 255;
     tev_o1 = tev_o1 & 255;

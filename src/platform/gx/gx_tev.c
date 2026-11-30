@@ -44,6 +44,12 @@ void fzgx_tev_pack(fzgx_tev_uniforms *u, const uint32_t bp[256], const fzgx_tev_
     u->cfg[53] = (bp[0xF1] & 0xFFFFFu) << 12;
     u->cfg[54] = ((bp[0xF1] >> 20) & 1u) | ((bp[0xF1] >> 21) & 7u) << 1;
     u->cfg[55] = bp[0xF2] & 0xFFFFFFu;
+    for (int i = 0; i < 9; i++) u->cfg[56 + i] = bp[0x06 + i] & 0xFFFFFFu;
+    for (int s = 0; s < 16; s++) u->cfg[65 + s] = bp[0x10 + s] & 0xFFFFFFu;
+    u->cfg[81] = bp[0x25] & 0xFFFFFFu;
+    u->cfg[82] = bp[0x26] & 0xFFFFFFu;
+    u->cfg[83] = bp[0x27] & 0xFFFFFFu;
+    for (int n = 0; n < 8; n++) u->cfg[84 + n] = bp[(n < 4 ? 0x88 + n : 0xA8 + n - 4)] & 0xFFFFFFu;
     memcpy(u->reg, r->reg, sizeof u->reg);
     memcpy(u->konst, r->konst, sizeof u->konst);
 }
@@ -51,12 +57,6 @@ void fzgx_tev_pack(fzgx_tev_uniforms *u, const uint32_t bp[256], const fzgx_tev_
 unsigned fzgx_tev_unsupported(const uint32_t bp[256])
 {
     unsigned flags = 0;
-    if ((bp[0x00] >> 16) & 7) flags |= FZGX_TEV_UNSUP_INDIRECT;
-    unsigned stages = ((bp[0x00] >> 10) & 15) + 1;
-    for (unsigned s = 0; s < stages; s++) {
-        unsigned chan = (bp[0x28 + s / 2] >> ((s & 1) * 12 + 7)) & 7;
-        if (chan == 5 || chan == 6) flags |= FZGX_TEV_UNSUP_ALPHA_BUMP;
-    }
     if ((bp[0xF5] >> 2) & 3) flags |= FZGX_TEV_UNSUP_ZTEX;
     return flags;
 }
@@ -73,6 +73,7 @@ static const fzgx_tev_inputs *g_in;
 #define TEV_DEPTH ((int)(g_in->depth & 0xFFFFFFu))
 #define TEV_TOF(i) ((float)(i))
 #define TEV_TOI(x) ((int)(x))
+#define TEV_FLOORI(x) ((int)floorf(x))
 #define TEV_EXP2(x) exp2f(x)
 
 static float cfg_float(uint32_t w)
@@ -82,21 +83,32 @@ static float cfg_float(uint32_t w)
     return f;
 }
 
-static void tev_fetch_tex(int map, int coord);
+static float tev_coord_s(int coord);
+static float tev_coord_t(int coord);
+static void tev_fetch_tex(int map, float s, float t, float us, float ut, int lod_unmodified);
 static void tev_fetch_ras(int chan);
 
 #include "gx_tev_core.inc"
 
-static void tev_fetch_tex(int map, int coord)
+static float tev_coord_s(int coord) { return g_in->coord[coord][0]; }
+static float tev_coord_t(int coord) { return g_in->coord[coord][1]; }
+
+/* The level of detail (us, ut, lod_unmodified) only matters to a GPU sampler. */
+static void tev_fetch_tex(int map, float s, float t, float us, float ut, int lod_unmodified)
 {
-    (void)coord;
-    tev_t0 = g_in->tex[map][0];
-    tev_t1 = g_in->tex[map][1];
-    tev_t2 = g_in->tex[map][2];
-    tev_t3 = g_in->tex[map][3];
+    (void)us;
+    (void)ut;
+    (void)lod_unmodified;
+    uint8_t c[4];
+    if (g_in->sample) g_in->sample(g_in->user, map, s, t, c);
+    else memcpy(c, g_in->tex[map], 4);
+    tev_t0 = c[0];
+    tev_t1 = c[1];
+    tev_t2 = c[2];
+    tev_t3 = c[3];
 }
 
-/* Channel 0 is COLOR0A0, 1 COLOR1A1; 5 and 6 (bump alpha) and 7 give zero. */
+/* Channel 0 is COLOR0A0, 1 COLOR1A1, others zero (the core handles bump alpha, 5 and 6). */
 static void tev_fetch_ras(int chan)
 {
     const uint8_t zero[4] = {0, 0, 0, 0};

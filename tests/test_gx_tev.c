@@ -103,9 +103,9 @@ static int eq(const uint8_t *o, int r, int g, int b, int a)
 
 static void test_layout(void)
 {
-    CHECK(sizeof(fzgx_tev_uniforms) == 352);
-    CHECK(offsetof(fzgx_tev_uniforms, reg) == 224);
-    CHECK(offsetof(fzgx_tev_uniforms, konst) == 288);
+    CHECK(sizeof(fzgx_tev_uniforms) == 496); /* std140: uvec4 cfg[23], ivec4 reg[4], konst[4] */
+    CHECK(offsetof(fzgx_tev_uniforms, reg) == 368);
+    CHECK(offsetof(fzgx_tev_uniforms, konst) == 432);
 
     reset();
     for (unsigned i = 0; i < 256; i++) bp[i] = 0x10000u | i; /* register number marks each word */
@@ -120,6 +120,11 @@ static void test_layout(void)
     CHECK(u.cfg[50] == ((0x10000u | 0xEE) << 12) && u.cfg[51] == (0x10000u | 0xEF));
     CHECK(u.cfg[52] == ((0x10000u | 0xF0) & 0x1F) && u.cfg[53] == ((0x10000u | 0xF1) << 12));
     CHECK(u.cfg[54] == 0 && u.cfg[55] == (0x10000u | 0xF2));
+    CHECK(u.cfg[56] == (0x10000u | 0x06) && u.cfg[64] == (0x10000u | 0x0E));
+    CHECK(u.cfg[65] == (0x10000u | 0x10) && u.cfg[80] == (0x10000u | 0x1F));
+    CHECK(u.cfg[81] == (0x10000u | 0x25) && u.cfg[82] == (0x10000u | 0x26) && u.cfg[83] == (0x10000u | 0x27));
+    CHECK(u.cfg[84] == (0x10000u | 0x88) && u.cfg[87] == (0x10000u | 0x8B));
+    CHECK(u.cfg[88] == (0x10000u | 0xA8) && u.cfg[91] == (0x10000u | 0xAB));
     bp[0xF1] = 1u << 20 | 5u << 21;
     fzgx_tev_pack(&u, bp, &regs);
     CHECK(u.cfg[54] == (1u | 5u << 1));
@@ -385,13 +390,9 @@ static void test_unsupported(void)
 {
     reset();
     CHECK(fzgx_tev_unsupported(bp) == 0);
-    bp[0x00] |= 1u << 16;
-    CHECK(fzgx_tev_unsupported(bp) == FZGX_TEV_UNSUP_INDIRECT);
-    reset();
+    bp[0x00] |= 1u << 16; /* indirect stages and bump alpha are implemented */
     set_stages(2);
     set_order(1, 0, 0, 0, 5);
-    CHECK(fzgx_tev_unsupported(bp) == FZGX_TEV_UNSUP_ALPHA_BUMP);
-    set_stages(1); /* stage 1 inactive */
     CHECK(fzgx_tev_unsupported(bp) == 0);
     bp[0xF1] = 2u << 21; /* fog is implemented */
     CHECK(fzgx_tev_unsupported(bp) == 0);
@@ -464,6 +465,162 @@ static void test_fog(void)
     in.depth = 0;
 }
 
+/* --- indirect texturing --- */
+
+static struct {
+    int n;
+    int map[4];
+    float s[4], t[4];
+} g_calls;
+static uint8_t g_ind[4]; /* what the indirect map (2) returns, RGBA */
+
+static void sampler(void *user, int map, float s, float t, uint8_t out[4])
+{
+    (void)user;
+    if (g_calls.n < 4) {
+        g_calls.map[g_calls.n] = map;
+        g_calls.s[g_calls.n] = s;
+        g_calls.t[g_calls.n] = t;
+    }
+    g_calls.n++;
+    memcpy(out, map == 2 ? g_ind : in.tex[map], 4);
+}
+
+/* IND_CMD of a TEV stage (GXSetTevIndirect's fields) */
+static uint32_t indcmd(unsigned bt, unsigned fmt, unsigned bias, unsigned bsel, unsigned mid, unsigned ws, unsigned wt,
+                       unsigned lod, unsigned add)
+{
+    return bt | fmt << 2 | bias << 4 | bsel << 7 | mid << 9 | ws << 13 | wt << 16 | lod << 19 | add << 20;
+}
+
+/* indirect matrix id: rows (m00 m01 m02) and (m10 m11 m12) in s1.10, exponent stored + 17 */
+static void indmtx(unsigned id, const int m[2][3], int exponent)
+{
+    unsigned e = (unsigned)(exponent + 17);
+    for (unsigned j = 0; j < 3; j++)
+        bp[0x06 + 3 * id + j] = ((unsigned)m[0][j] & 0x7FF) | ((unsigned)m[1][j] & 0x7FF) << 11 | ((e >> (2 * j)) & 3) << 22;
+}
+
+static void ind_reset(void)
+{
+    reset();
+    in.sample = sampler;
+    memset(&g_calls, 0, sizeof g_calls);
+    bp[0x88] = 31u | 31u << 10;      /* texture map 0: 32x32 */
+    bp[0x27] = 2u | 1u << 3;         /* indirect stage 0: map 2, coordinate 1 */
+    bp[0x00] |= 1u << 16;            /* one indirect stage */
+}
+
+static void test_indirect_static(void)
+{
+    ind_reset();
+    bp[0x25] = 1u | 2u << 4; /* indirect stage 0: S / 2, T / 4 */
+    const int m[2][3] = {{512, 0, 0}, {0, -256, 0}}; /* 0.5, -0.25 */
+    indmtx(0, m, 0);
+    bp[0x10] = indcmd(0, 0, 0, 0, 1, 0, 0, 0, 0);
+    set_order(0, 0, 0, 1, 0);
+    set_stage(0, cenv(ZERO, ZERO, ZERO, TEXC, 0, 0, 1, 0, PREV), aenv(AZERO, AZERO, AZERO, ATEX, 0, 0, 1, 0, PREV, 0, 0));
+    in.coord[0][0] = 0.25f;
+    in.coord[0][1] = 0.5f;
+    in.coord[1][0] = 0.5f;
+    in.coord[1][1] = 0.5f;
+    set_rgba(g_ind, 0, 30, 40, 16); /* U 30 (green), T 40 (blue), S 16 (alpha) */
+    set_rgba(in.tex[0], 1, 2, 3, 4);
+    uint8_t o[4];
+    CHECK(run(o) && eq(o, 1, 2, 3, 4));
+    CHECK(g_calls.n == 2);
+    CHECK(g_calls.map[0] == 2 && g_calls.s[0] == 0.25f && g_calls.t[0] == 0.125f);
+    /* (S, T) = (1024, 2048) / 128 texels; offset (0.5 * 16, -0.25 * 40) texels = (1024, -1280) */
+    CHECK(g_calls.map[1] == 0 && g_calls.s[1] == 2048.0f / 4096.0f && g_calls.t[1] == 768.0f / 4096.0f);
+
+    /* exponent -5 (stored 12: its middle bits in the second register): offset (1024, -1280) >> 5 */
+    indmtx(0, m, -5);
+    memset(&g_calls, 0, sizeof g_calls);
+    run(o);
+    CHECK(g_calls.n == 2 && g_calls.s[1] == 1056.0f / 4096.0f && g_calls.t[1] == 2008.0f / 4096.0f);
+
+    /* an indirect stage beyond GENMODE's count reads zero: no read, no offset */
+    ind_reset();
+    bp[0x00] &= ~(7u << 16);
+    const int m2[2][3] = {{512, 0, 0}, {0, 0, 0}};
+    indmtx(0, m2, 0);
+    bp[0x10] = indcmd(0, 0, 0, 0, 1, 0, 0, 0, 0);
+    set_order(0, 0, 0, 1, 0);
+    in.coord[0][0] = 0.25f;
+    set_rgba(g_ind, 0, 0, 0, 16);
+    run(o);
+    CHECK(g_calls.n == 1 && g_calls.map[0] == 0 && g_calls.s[0] == 0.25f);
+}
+
+static void test_indirect_dynamic_wrap_prev_bump(void)
+{
+    ind_reset();
+    const int zero[2][3] = {{0, 0, 0}, {0, 0, 0}};
+    indmtx(0, zero, -1);
+    /* stage 0: 5-bit format, bias S (+1), bump alpha from S, dynamic S matrix 0, wrap S at 64
+     * texels, T to zero; rasterised colour = bump alpha */
+    bp[0x10] = indcmd(0, 1, 1, 1, 5, 3, 6, 0, 0);
+    set_order(0, 0, 0, 1, 5);
+    set_stage(0, cenv(ZERO, ZERO, ZERO, RASC, 0, 0, 1, 0, PREV), aenv(AZERO, AZERO, AZERO, ARAS, 0, 0, 1, 0, PREV, 0, 0));
+    /* stage 1: add the previous coordinate, no matrix */
+    set_stages(2);
+    bp[0x11] = indcmd(0, 0, 0, 0, 0, 0, 0, 0, 1);
+    set_order(1, 0, 0, 1, 0);
+    set_stage(1, cenv(ZERO, ZERO, ZERO, CPREV, 0, 0, 1, 0, PREV), aenv(AZERO, AZERO, AZERO, AA_PREV, 0, 0, 1, 0, PREV, 0, 0));
+    in.coord[0][0] = 2.5f;
+    in.coord[0][1] = 0.3f;
+    set_rgba(g_ind, 0, 0, 0, 0x77);
+    uint8_t o[4];
+    CHECK(run(o));
+    /* S = 0x77: coordinate bits 23 + 1 = 24, bump alpha 0x77 & 0xE0 = 96 */
+    CHECK(eq(o, 96, 96, 96, 96));
+    CHECK(g_calls.n == 3 && g_calls.map[0] == 2 && g_calls.map[1] == 0 && g_calls.map[2] == 0);
+    /* fixed (10240, 1228); offset (10240 * 24 >> 8, 1228 * 24 >> 8) >> 1 = (480, 57);
+     * wrapped (10240 & 8191, 0) = (2048, 0) */
+    CHECK(g_calls.s[1] == 2528.0f / 4096.0f && g_calls.t[1] == 57.0f / 4096.0f);
+    /* stage 1: (10240, 1228) + (2528, 57) */
+    CHECK(g_calls.s[2] == 12768.0f / 4096.0f && g_calls.t[2] == 1285.0f / 4096.0f);
+
+    /* channel 6: the bump alpha with its top bits below, 96 -> 99 */
+    set_order(0, 0, 0, 1, 6);
+    memset(&g_calls, 0, sizeof g_calls);
+    CHECK(run(o) && eq(o, 99, 99, 99, 99));
+}
+
+static void test_indirect_formats(void)
+{
+    /* format 8 bits: bias -128; dynamic T; exponent +2. Indirect T = blue = 200 -> 72 */
+    ind_reset();
+    const int zero[2][3] = {{0, 0, 0}, {0, 0, 0}};
+    indmtx(1, zero, 2);
+    bp[0x10] = indcmd(0, 0, 2, 2, 10, 0, 0, 0, 0);
+    set_order(0, 0, 0, 1, 5);
+    set_stage(0, cenv(ZERO, ZERO, ZERO, RASC, 0, 0, 1, 0, PREV), aenv(AZERO, AZERO, AZERO, ARAS, 0, 0, 1, 0, PREV, 0, 0));
+    in.coord[0][0] = 0.5f;
+    in.coord[0][1] = 0.25f;
+    set_rgba(g_ind, 0, 0, 200, 0);
+    uint8_t o[4];
+    CHECK(run(o) && eq(o, 200 & 0xF8, 200 & 0xF8, 200 & 0xF8, 200 & 0xF8));
+    /* (2048 * 72 >> 8, 1024 * 72 >> 8) << 2 = (2304, 1152) */
+    CHECK(g_calls.n == 2 && g_calls.s[1] == (2048.0f + 2304.0f) / 4096.0f && g_calls.t[1] == (1024.0f + 1152.0f) / 4096.0f);
+
+    /* formats 4 and 3 bits: the coordinate keeps 4 / 3 bits, bump alpha the bits above. Matrix 0
+     * maps U to an S offset of U texels (0.5 x 2^1); the stage's own coordinate is 0. */
+    ind_reset();
+    const int u_to_s[2][3] = {{0, 0, 512}, {0, 0, 0}};
+    indmtx(0, u_to_s, 1);
+    bp[0x10] = indcmd(0, 2, 0, 3, 1, 0, 0, 0, 0);
+    set_order(0, 0, 0, 1, 5);
+    set_stage(0, cenv(ZERO, ZERO, ZERO, RASC, 0, 0, 1, 0, PREV), aenv(AZERO, AZERO, AZERO, ARAS, 0, 0, 1, 0, PREV, 0, 0));
+    set_rgba(g_ind, 0, 0xAB, 0, 0);
+    CHECK(run(o) && eq(o, 0xA0, 0xA0, 0xA0, 0xA0));
+    CHECK(g_calls.n == 2 && g_calls.s[1] == 11.0f * 128.0f / 4096.0f && g_calls.t[1] == 0.0f);
+    bp[0x10] = indcmd(0, 3, 0, 3, 1, 0, 0, 0, 0);
+    memset(&g_calls, 0, sizeof g_calls);
+    CHECK(run(o) && eq(o, 0xA8, 0xA8, 0xA8, 0xA8));
+    CHECK(g_calls.n == 2 && g_calls.s[1] == 3.0f * 128.0f / 4096.0f && g_calls.t[1] == 0.0f);
+}
+
 int main(void)
 {
     test_layout();
@@ -478,6 +635,9 @@ int main(void)
     test_sixteen_stages();
     test_unsupported();
     test_fog();
+    test_indirect_static();
+    test_indirect_dynamic_wrap_prev_bump();
+    test_indirect_formats();
     if (g_fail) return 1;
     puts("test_gx_tev: OK");
     return 0;

@@ -26,7 +26,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : le reste de GX (texturage indirect, z texturing, texgens bump, formats
+Prévu, dans cet ordre : le reste de GX (z texturing, texgens bump, formats
 des copies vers texture et copies de profondeur, les fonctions GX du port qui prennent des
 pointeurs), puis `src/platform/{pad,ax}` (étape 4).
 
@@ -229,9 +229,30 @@ jamais comme condition.
 - Couvert : 1 à 16 étages, combineurs couleur et alpha (toutes les entrées, bias, soustraction,
   échelle, clamp, registre de destination), les huit modes de comparaison, couleurs et fractions
   konstantes, les quatre tables de swap, ordres TEV (texture map, coordonnée, canal de couleur),
-  l'alpha test avec ses deux comparaisons et son opération logique, le brouillard. Pas encore :
-  texturage indirect, bump alpha, z texturing ; `fzgx_tev_unsupported` les signale pour que le
-  renderer les logue une fois.
+  l'alpha test avec ses deux comparaisons et son opération logique, le brouillard, le texturage
+  indirect et le bump alpha. Pas encore : z texturing ; `fzgx_tev_unsupported` le signale pour que
+  le renderer le logue une fois.
+- Texturage indirect (`tev_texcoord`) : la coordonnée de chaque étage est en virgule fixe, en
+  1/128 de texel de sa map (la taille vient de TX_SETIMAGE0, mots 84 à 91), comme sur le
+  matériel. Un étage dont la commande indirecte (BP 0x10 + étage, mots 65 à 80) est nulle lit sa
+  map directement. Sinon :
+  - l'étage indirect qu'il désigne lit sa propre map et sa coordonnée (IREF, BP 0x27) divisée
+    par 2^n (BP 0x25-0x26), et donne S tiré de l'alpha, T du bleu et U du vert ;
+  - le format en garde les 8, 5, 4 ou 3 bits bas ; les bits au-dessus (5 au plus) sont le bump
+    alpha que l'étage peut choisir ;
+  - le biais ajoute -128 (8 bits) ou +1 (autres formats) ;
+  - le décalage est une matrice statique fois (S, T, U) (coefficients s1.10, BP 0x06-0x0E) ou une
+    matrice dynamique (la coordonnée de l'étage fois S ou T, >> 8), mis à l'échelle de
+    2^(exposant - 17) ;
+  - la coordonnée de l'étage est repliée (256 à 16 texels, ou zéro), puis on ajoute le décalage
+    et, au choix, la coordonnée de l'étage précédent. Avec `utcLod` l'échantillonneur prend son
+    niveau de détail sur la coordonnée non modifiée (`textureGrad`).
+
+  Les étages indirects au-delà du nombre de GENMODE lisent zéro, et l'enregistreur lie leurs maps
+  avec celles des étages. Les encodages des champs ont été vérifiés dans `GXBump.c` et les enums
+  de la décomp. Choix du modèle à vérifier sur des captures console : le bump alpha va dans les
+  quatre composantes de la couleur rasterisée (le canal 6 recopie ses 3 bits hauts en dessous),
+  et un étage indirect n'est lu que si son résultat sert (une matrice ou un bump alpha).
 - Le brouillard (`tev_fog`, après l'alpha test, couleur seulement) lit BP 0xEE-0xF2 dans les mots
   50 à 55 du bloc : A et C comme les 20 bits hauts d'un float, la mantisse et le décalage de B,
   la projection et la fonction, la couleur. L'encodage vient de `GXSetFog` du SDK : en
@@ -244,16 +265,16 @@ jamais comme condition.
   garde le résultat du dernier étage (quelle que soit sa destination) réduit à ses 8 bits bas.
   L'arrondi des fractions intermédiaires, la texture désactivée qui lit 0 et la sortie 8 bits sont
   des choix du modèle, à vérifier contre des captures sur console.
-- `fzgx_tev_pack` copie les registres BP dans l'uniform block (`fzgx_tev_uniforms`, 352 octets,
-  std140). Les registres de couleur et konstants partagent les adresses BP 0xE0-0xE7 (le bit 23
+- `fzgx_tev_pack` copie les registres BP dans l'uniform block (`fzgx_tev_uniforms`, 496 octets,
+  std140 : 92 mots de configuration, puis les registres de couleur et konstants). Les registres de couleur et konstants partagent les adresses BP 0xE0-0xE7 (le bit 23
   choisit), donc `fzgx_tev_regs_bp` les suit depuis le callback `bp_written` du décodeur.
 - Aucun tableau n'est indexé par une valeur connue à l'exécution dans le shader : une première
   version le faisait et demandait 18 Kio de mémoire scratch par warp, ce que deko3d ne vérifie
   jamais pour un shader graphique. Les registres sont maintenant des scalaires derrière des
   chaînes de if. `make shaders` lance uam sans randomisation d'adresses (sa sortie est alors
   identique d'un build à l'autre) et `src/tools/dksh_info.py --max-scratch 0` fait échouer le build
-  si du scratch revient. Le shader utilise 128 registres, le prix d'un ubershader ; l'occupation
-  sera mesurée quand le renderer dessinera.
+  si du scratch revient. Le shader utilise 134 registres et 65 Ko de code (128 et 56 Ko avant le
+  texturage indirect), le prix d'un ubershader ; l'occupation reste à mesurer sur console.
 - `romfs:/shaders/tev_fsh.dksh` est livré dans le NRO.
 
 ### XF : l'ubershader de sommets
@@ -347,14 +368,15 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   tout le chemin (couleurs de sommets, une texture RGB565 multipliée par la couleur, une couleur
   konstante, un blend à 50 %, élimination des faces arrière, une copie vers texture du triangle
   coloré redessinée en vignette, un quad dans le brouillard, un line strip, des points, un carré
-  sous une projection perspective) pendant 90 frames et écrit des captures `gx_selftest*.ppm` :
+  sous une projection perspective, le damier décalé par bandes par un étage indirect) pendant 90
+  frames et écrit des captures `gx_selftest*.ppm` :
   la frame normale, la même frame en 16:9 et des frames avec shaders de diagnostic
   (`fzgx_dk_debug` : texture seule, rouge constant, position tirée de l'attribut, et un dump des
   deux uniform blocks tels que le GPU les lit, 16 bits par case de 8x8). Le log donne la
   référence C du premier sommet et les mots que le dump doit montrer. Sur Ryujinx la frame
   normale montre chaque forme comme attendu, la frame 16:9 garde la largeur du carré en
-  perspective pendant que les formes orthographiques s'élargissent, et le dump correspond sur les
-  884 mots.
+  perspective pendant que les formes orthographiques s'élargissent, les bandes indirectes sont là
+  où le modèle C les place, et le dump correspond sur les 920 mots.
 
 ## Flux de données à l'exécution
 

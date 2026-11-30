@@ -18,7 +18,10 @@
  *     green square drawn with a perspective projection;
  *   - bottom middle (x 190-330, y 330-440, under the culled triangle): a white quad with linear
  *     orthographic fog at half density towards red, i.e. pink;
- *   - bottom row (y 465): five cyan points of 6 pixels.
+ *   - bottom row (y 465): five cyan points of 6 pixels;
+ *   - left of the fog quad (x 200-330, y 275-325): the checkerboard through an indirect stage
+ *     whose 8x8 I8 texture is 0 and 8 on alternate rows, with a matrix of 1.0 from S: every other
+ *     band of 12.5 pixels is shifted by one square (8 texels), a brick pattern.
  * In 16:9 (one capture) everything orthographic is stretched to the whole width while the
  * perspective square keeps its width.
  */
@@ -35,9 +38,11 @@
 
 #define TEX_ADDR 0x00100000u
 #define COPY_ADDR 0x00200000u
+#define IND_ADDR 0x00300000u
 #define FRAMES 90
 
 static uint8_t g_checker[32 * 32 * 2] __attribute__((aligned(32)));
+static uint8_t g_ind[8 * 8] __attribute__((aligned(32)));
 static fzgx_fq g_q;
 static fzgx_frame g_frames[2];
 
@@ -45,6 +50,7 @@ static const uint8_t *resolve(void *user, uint32_t address, uint32_t size)
 {
     (void)user;
     if (address == TEX_ADDR && size <= sizeof g_checker) return g_checker;
+    if (address == IND_ADDR && size <= sizeof g_ind) return g_ind;
     return NULL;
 }
 
@@ -82,12 +88,13 @@ static void log_expected(const fzgx_frame *f)
     if (f->nc < 2) return;
     const fzgx_fr_state *s = &f->s[f->c[f->nc - 2].state];
     char line[200];
-    for (int base = 0; base < 56 + FZGX_XF_WORDS; base += 8) {
+    const int tw = FZGX_TEV_CFG_WORDS;
+    for (int base = 0; base < tw + FZGX_XF_WORDS; base += 8) {
         int n = 0, any = 0;
         n += snprintf(line + n, sizeof line - (size_t)n, "gx_selftest: expect %4d:", base);
-        for (int i = base; i < base + 8 && i < 56 + FZGX_XF_WORDS; i++) {
-            uint32_t w = i < 56 ? s->tev.cfg[i] : s->xf.w[i - 56];
-            if (i == 56 + 827) {
+        for (int i = base; i < base + 8 && i < tw + FZGX_XF_WORDS; i++) {
+            uint32_t w = i < tw ? s->tev.cfg[i] : s->xf.w[i - tw];
+            if (i == tw + 827) {
                 const float p = fzgx_dk_point_pixels(&s->raster);
                 memcpy(&w, &p, sizeof w);
             }
@@ -221,6 +228,19 @@ static void setup(void)
     bp(0x89, 119u | 89u << 10 | 6u << 20);
     bp(0x95, COPY_ADDR >> 5);
 
+    /* texture map 2: the indirect stripes, I8 8x8, repeat, nearest */
+    bp(0x82, 1u | 1u << 2);
+    bp(0x8A, 7u | 7u << 10 | 1u << 20);
+    bp(0x96, IND_ADDR >> 5);
+
+    /* indirect matrix 0: S offset = 0.5 x 2^1 x S (exponent 1, stored 18: 2, 0, 1 in the three
+     * registers); indirect stage 0 reads map 2 at texture coordinate 0, unscaled */
+    bp(0x06, 512u | 2u << 22);
+    bp(0x07, 0);
+    bp(0x08, 1u << 22);
+    bp(0x27, 2u);
+    bp(0x25, 0);
+
     /* konstant colour 1: orange */
     bp(0xE2, 1u << 23 | 255u | 255u << 12);
     bp(0xE3, 1u << 23 | 0u | 128u << 12);
@@ -254,6 +274,18 @@ static void scene(int dump)
     vtx(600, 40, 0xFFFFFFFFu, 2, 0);
     vtx(600, 220, 0xFFFFFFFFu, 2, 2);
     vtx(360, 220, 0xFFFFFFFFu, 0, 2);
+
+    /* the checkerboard through indirect stage 0 (matrix 0, 8-bit format, no bias): rows of the
+     * I8 texture at 8 shift it by 8 texels */
+    bp(0x00, 1u | 1u << 4 | 1u << 14 | 1u << 16);
+    bp(0x10, 1u << 9);
+    begin(0x80, 4);
+    vtx(200, 275, 0xFFFFFFFFu, 0, 0);
+    vtx(330, 275, 0xFFFFFFFFu, 2, 0);
+    vtx(330, 325, 0xFFFFFFFFu, 2, 0.5f);
+    vtx(200, 325, 0xFFFFFFFFu, 0, 0.5f);
+    bp(0x10, 0);
+    bp(0x00, 1u | 1u << 4 | 1u << 14);
 
     /* the copied triangle, drawn back small */
     tev_map(ZERO, TEXC, RASC, ZERO, AZERO, AZERO, AZERO, ARAS, 1, 1);
@@ -347,6 +379,10 @@ static void scene(int dump)
 
 static void make_checker(void)
 {
+    /* I8 tiles of 8x4 texels, 32 bytes each: rows alternately 0 and 8 */
+    for (unsigned y = 0; y < 8; y++)
+        for (unsigned x = 0; x < 8; x++) g_ind[(y / 4) * 32 + (y % 4) * 8 + x] = (y & 1) ? 8 : 0;
+
     for (unsigned y = 0; y < 32; y++) {
         for (unsigned x = 0; x < 32; x++) {
             uint16_t c = ((x / 8) ^ (y / 8)) & 1 ? 0xFFE0 : 0xF800; /* yellow : red */

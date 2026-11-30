@@ -3,7 +3,7 @@
 // ../gx_tev_core.inc and tev_main.glsl to make tev.frag.
 
 layout(std140, binding = 0) uniform TevUniforms {
-    uvec4 cfg[14];
+    uvec4 cfg[23];
     ivec4 reg[4];
     ivec4 konst[4];
 } u_tev;
@@ -31,9 +31,12 @@ uint tev_word(int i)
 #define TEV_DEPTH tev_depth()
 #define TEV_TOF(i) float(i)
 #define TEV_TOI(x) int(x)
+#define TEV_FLOORI(x) int(floor(x))
 #define TEV_EXP2(x) exp2(x)
 int tev_depth();
 
-void tev_fetch_tex(int map, int coord);
+float tev_coord_s(int coord);
+float tev_coord_t(int coord);
+void tev_fetch_tex(int map, float s, float t, float us, float ut, int lod_unmodified);
 void tev_fetch_ras(int chan);
 

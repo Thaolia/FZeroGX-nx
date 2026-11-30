@@ -125,6 +125,8 @@ static void state_from(fzgx_recorder *r, fzgx_fr_state *s)
         uint32_t order = bits(gp->bp[0x28 + st / 2], (st & 1) * 12, 12);
         if (bits(order, 6, 1)) s->tex_used |= 1u << bits(order, 0, 3);
     }
+    unsigned ind = bits(gp->bp[0x00], 16, 3); /* indirect stages read their maps too */
+    for (unsigned n = 0; n < ind && n < 4; n++) s->tex_used |= 1u << bits(gp->bp[0x27], n * 6, 3);
     for (unsigned n = 0; n < 8; n++)
         if (s->tex_used & (1u << n)) texture_from(r, n, &s->tex[n]);
     s->unsupported = fzgx_tev_unsupported(gp->bp) | fzgx_xf_unsupported(gp->xf) << 8;

@@ -191,7 +191,16 @@ static void test_textures(fzgx_gp *gp, fzgx_recorder *rec)
     CHECK(s->tex[5].width == 16 && s->tex[5].height == 8 && s->tex[5].format == 9);
     CHECK(s->tex[5].address == 0x100u << 5);
     CHECK(s->tex[5].tlut_address == 0xABCDu << 5 && s->tex[5].tlut_entries == 48 && s->tex[5].tlut_format == 2);
+
+    /* two indirect stages read maps 6 and 3; a third order (map 7) is beyond the count */
+    fzgx_frame_reset(f);
+    bp(0x00, 1u << 10 | 2u << 16);
+    bp(0x27, 6u | 3u << 6 | 7u << 12);
+    prim(FZGX_GP_TRIANGLES, 3, 1);
+    run(gp);
+    CHECK(f->ns == 1 && f->s[0].tex_used == ((1u << 2) | (1u << 3) | (1u << 5) | (1u << 6)));
     bp(0x00, 0);
+    bp(0x27, 0);
     bp(0x28, 0);
     run(gp);
 }

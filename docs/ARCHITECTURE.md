@@ -26,7 +26,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: the rest of GX (indirect texturing, z texturing, bump texgens, texture
+Planned, in this order: the rest of GX (z texturing, bump texgens, texture
 copy formats and depth copies, the port's GX functions that take pointers), then
 `src/platform/{pad,ax}` (step 4).
 
@@ -208,8 +208,27 @@ shaders for the frequent combinations can come later as an optimisation, never a
 - Covered: 1 to 16 stages, colour and alpha combiners (all inputs, bias, subtract, scale, clamp,
   destination register), the eight compare modes, konstant colours and fractions, the four swap
   tables, TEV orders (texture map, coordinate, colour channel), the alpha test with its two
-  comparisons and logic op, fog. Not yet: indirect texturing, bump alpha, z texturing;
-  `fzgx_tev_unsupported` reports them so the renderer can log them once.
+  comparisons and logic op, fog, indirect texturing and bump alpha. Not yet: z texturing;
+  `fzgx_tev_unsupported` reports it so the renderer can log it once.
+- Indirect texturing (`tev_texcoord`): each stage's coordinate is fixed point in 1/128 texel of
+  its map (the size comes from TX_SETIMAGE0, words 84-91), as on the hardware. A stage whose
+  indirect command (BP 0x10 + stage, words 65-80) is zero reads its map directly. Otherwise:
+  - the indirect stage it names reads its own map and coordinate (IREF, BP 0x27) scaled down by
+    2^n (BP 0x25-0x26), and gives S from alpha, T from blue and U from green;
+  - the format keeps their low 8, 5, 4 or 3 bits; the bits above (5 at most) are the bump alpha
+    the stage may select;
+  - the bias adds -128 (8 bits) or +1 (other formats);
+  - the offset is a static matrix times (S, T, U) (s1.10 entries, BP 0x06-0x0E) or a dynamic
+    matrix (the stage's coordinate times S or T, >> 8), scaled by 2^(exponent - 17);
+  - the stage's coordinate is wrapped (256 to 16 texels, or zero), then the offset and,
+    optionally, the previous stage's coordinate are added. With `utcLod` the sampler takes its
+    level of detail from the unmodified coordinate (`textureGrad`).
+
+  Indirect stages beyond GENMODE's count read zero, and the recorder binds their maps with the
+  stages'. Field encodings were checked against the decomp's `GXBump.c` and enums. Model choices
+  to check against console captures: the bump alpha goes to all four components of the
+  rasterised colour (channel 6 adds its top 3 bits below), and an indirect stage is read only
+  when its result is used (a matrix or a bump alpha).
 - Fog (`tev_fog`, after the alpha test, colour only) reads BP 0xEE-0xF2 from words 50-55 of the
   block: A and C as the top 20 bits of a float, B's mantissa and shift, the projection and the
   function, the colour. The encoding comes from the SDK's `GXSetFog`: in perspective the depth
@@ -221,15 +240,15 @@ shaders for the frequent combinations can come later as an optimisation, never a
   the last stage's result (whatever its destination) reduced to its low 8 bits. The rounding of
   intermediate fractions, a disabled texture reading 0 and the 8-bit output are the model's
   choices, to be checked against console captures.
-- `fzgx_tev_pack` copies the BP registers into the uniform block (`fzgx_tev_uniforms`, 352 bytes,
-  std140). The colour and konstant registers share BP addresses 0xE0-0xE7 (bit 23 picks one), so
+- `fzgx_tev_pack` copies the BP registers into the uniform block (`fzgx_tev_uniforms`, 496 bytes,
+  std140: 92 configuration words, then the colour and konstant registers). The colour and konstant registers share BP addresses 0xE0-0xE7 (bit 23 picks one), so
   `fzgx_tev_regs_bp` tracks them from the decoder's `bp_written` callback.
 - No array is indexed by a run-time value in the shader: a first version did so and needed 18 KiB
   of scratch memory per warp, which deko3d never checks for a graphics shader. Registers are now
   scalars behind if-chains. `make shaders` runs uam without address randomisation (its output is
   then the same from build to build) and `src/tools/dksh_info.py --max-scratch 0` fails the build
-  if scratch comes back. The shader uses 128 registers, the price of an ubershader; occupancy is
-  measured once the renderer draws.
+  if scratch comes back. The shader uses 134 registers and 65 KB of code (128 and 56 KB before
+  indirect texturing), the price of an ubershader; occupancy is to be measured on the console.
 - `romfs:/shaders/tev_fsh.dksh` ships in the NRO.
 
 ### XF: the vertex ubershader
@@ -312,13 +331,15 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
 - Self-test: with `gx_selftest` on the SD card, the launcher draws a synthetic scene through the
   whole path (vertex colours, an RGB565 texture times vertex colour, a konstant colour, 50 % blending,
   back-face culling, a texture copy of the coloured triangle drawn back as a thumbnail, a fogged
-  quad, a line strip, points, a square under a perspective projection) for 90 frames and writes
+  quad, a line strip, points, a square under a perspective projection, the checkerboard shifted
+  by an indirect stage in bands) for 90 frames and writes
   captures to `gx_selftest*.ppm`: the normal frame, the same frame in 16:9 and
   frames with diagnostic shaders (`fzgx_dk_debug`: texture alone, constant red, position from the
   attribute, and a dump of both uniform blocks as the GPU reads them, 16 bits per 8x8 cell). The
   log carries the C reference of the first vertex and the words the dump must show. On Ryujinx
   the normal frame shows every shape as expected, the 16:9 frame keeps the perspective square's
-  width while the orthographic shapes widen, and the dump matches all 884 words.
+  width while the orthographic shapes widen, the indirect bands are where the C model puts them,
+  and the dump matches all 920 words.
 
 ## Run-time data flow
 
