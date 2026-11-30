@@ -1,0 +1,4 @@
+[submodule "third_party/fzero-gx-decomp"]
+	path = third_party/fzero-gx-decomp
+	url = https://github.com/Thaolia/fzero-gx-decomp
+	branch = port/portable-types

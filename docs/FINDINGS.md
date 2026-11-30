@@ -1,0 +1,60 @@
+> Version française : [FINDINGS.fr.md](FINDINGS.fr.md)
+
+# What blocks a native port — probe findings (decomp `f7b3333`, 2026-11-30)
+
+Raw numbers: [probe_f7b3333.md](probe_f7b3333.md) (previous run: [probe_143202a.md](probe_143202a.md)).
+Per-file requests to the decomp: [DECOMP_REQUESTS.md](DECOMP_REQUESTS.md).
+Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`).
+
+## Method and limits
+
+- Every C file the matching build compiles (3,899: unit sources, data units and the 158 TU files;
+  asm units excluded) is passed to `clang -fsyntax-only -std=gnu11 -ffreestanding -nostdinc` with
+  the decomp's include paths and defines, for `powerpc-none-eabi` (ILP32 big-endian, the
+  GameCube's data model) and `aarch64-none-elf` (LP64 little-endian, the Switch).
+- The difference between the two targets is what the change of data model alone breaks; the
+  errors common to both are CodeWarrior dialect and source-consistency issues.
+- `tu_split` files are compiled whole although the matching build still compiles them as several
+  generated units: their errors measure the distance to R1 (one TU = one unit).
+- Syntax-only: inline-asm mnemonics, endianness and link-level problems are not seen. Endianness
+  surfaces only at run time, when data from the disc is read.
+- Since `f7b3333` the probe classifies `cast to 'T *' from smaller integer type` as `ptr_int_cast`
+  (it was `other`): the 143202a cast counts are not comparable.
+
+## Findings
+
+1. **The portable types work.** On `port/portable-types`, `u32`/`s32` are `int` outside MWCC and
+   addresses go in `uptr`/`sptr`. The 15 `CHECK_SIZE`/`CHECK_OFFSET` failures and 51 negative-size
+   assertions that were AArch64-only at `143202a` are gone. One assertion remains,
+   `src/dol/runtime/strtold.c:30` (`LConvSizeCheck`): MSL runtime code that the port replaces with
+   newlib, so it does not block the port.
+2. **AArch64-only errors: 24.** 23 are file-scope tables initialised with `(u32)&symbol`, which
+   cannot be a constant once an address is 64 bits (request M-002). Every other error is common to
+   both targets.
+3. **Integer-to-pointer casts: 1,467 AArch64 warnings, against 90 on PPC32.** Most are
+   `(T *)u32_value`: an integer that holds an address and has not yet been retyped `uptr`. Each one
+   truncates a pointer at run time. They are listed per file in `DECOMP_REQUESTS.md` (138 files,
+   1,393 distinct sites) with the `tools/portable/` codemod that fits.
+4. **Errors common to both targets: 1,004 distinct sites** (11,270 at `143202a`). TU
+   collapse has removed most of them: `conflicting_decl` went from 6,502 diagnostics in 58 files to
+   100 in 24, `other` from 5,127 in 200 files to 612 in 102. What is left: undeclared identifiers
+   (155), parse errors (108 + 91), lvalue casts (69), `static` after a non-static declaration (35).
+5. **Inline assembly: 306 errors in 26 files**; 152 asm blocks in 27 source files, plus the asm
+   units the probe does not compile. Each needs a C version, or a platform-layer replacement for
+   SDK code.
+6. **Platform constructs in `src/`**: 795 MWCC intrinsic calls in 124 files, 384 paired-single uses
+   in 6 files, 43 hardware-register literals in 16 files. `__declspec(section)` (14,183) and
+   `#pragma` (24,350) are placement and optimizer settings: ignored by clang.
+7. **Data units are clean** (3,428/3,429; the last one includes an extracted asset `.inc`).
+8. **Wrong retype found by reading, not by the probe**: `CARDGetResultCode` returns `sptr` since
+   `0fe5904`, but it returns a result code (request M-001).
+
+## Consequence for the Switch port
+
+1. The decomp fixes the 24 AArch64-only errors and the pointer casts of `DECOMP_REQUESTS.md`.
+   They are the ones the port cannot work around: a truncated address crashes at run time.
+2. R1 (TU collapse) continues in the decomp for the 1,004 common sites.
+3. The port supplies `src/compat/`: portable MWCC intrinsics (`__fabs` → `fabsf`,
+   `__cntlzw` → `__builtin_clz`, `__lwbrx` → byte swap…) and C for the asm blocks of game code.
+4. Platform layer: GX → deko3d, OS/DVD/CARD/PAD/AX → libnx. The memory card is written
+   (`src/platform/card/gcmc.c`, see [ARCHITECTURE.md](ARCHITECTURE.md)).

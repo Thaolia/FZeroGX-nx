@@ -1,0 +1,67 @@
+> Version française : [README.fr.md](README.fr.md)
+
+# FZeroGX-nx
+
+Native Nintendo Switch port (libnx, deko3d) of F-Zero GX, built from the
+[fzero-gx-decomp](https://github.com/Thaolia/fzero-gx-decomp) decompilation (branch
+`port/portable-types`). No emulator is involved: the decompiled game C is compiled for AArch64
+on top of a replacement platform layer.
+
+This repository contains no game code and no game data. The decomp is a git submodule in
+`third_party/`, used read only. Game assets come only from the user's own disc.
+
+## Status
+
+| Step | State |
+|---|---|
+| 0. Repository, decomp submodule, LP64 probe, requests to the decomp | done |
+| 1. Build tree, disc tool (ISO/GCM/RVZ → files) | done |
+| 2. Launcher (deko3d menu: disc, 16:9 / 4:3, 60 / 50 Hz, memory card) | next |
+| 3. Memory card in Dolphin's `.raw` format | image library done; CARD API to do |
+| 4. Platform layer (OS, DVD, VI, GX → deko3d, PAD, AX) | not started |
+
+Probe findings: [docs/FINDINGS.md](docs/FINDINGS.md). What the decomp has to change:
+[docs/DECOMP_REQUESTS.md](docs/DECOMP_REQUESTS.md). Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Getting the sources
+
+```sh
+git clone --recurse-submodules git@github.com:Thaolia/FZeroGX-nx.git
+# or, in an existing clone:
+git submodule update --init
+```
+
+## Usage
+
+```sh
+make test        # host tests: memory card image, disc tool
+make check       # the decomp submodule is unmodified and at the pinned commit
+make probe       # LP64 probe of the decomp (~3 min), then refresh docs/DECOMP_REQUESTS*.md
+```
+
+Build trees go to `BUILD_DIR` (default `~/build/fzero-gx-port`). Under WSL2 keep them, and a
+decomp checkout used for the probe (`FZGX_DECOMP=...`), on the Linux filesystem: on `/mnt/c` the
+work is several times slower.
+
+### Preparing the disc
+
+```sh
+python3 -I src/tools/fzgx_disc.py info    "F-Zero GX (USA).iso"
+python3 -I src/tools/fzgx_disc.py extract "F-Zero GX (USA).iso" ~/fzgx-disc/GFZE01
+python3 -I src/tools/fzgx_disc.py convert-le ~/fzgx-disc/GFZE01
+```
+
+RVZ, WIA and GCZ images need Dolphin's `DolphinTool` (on `PATH`, or `FZGX_DOLPHINTOOL=/path`).
+Copy the result to `sdmc:/switch/fzerogx/disc/GFZE01/`. Supported discs: GFZE01 (reference),
+GFZP01, GFZJ01.
+
+### Saves
+
+Saves are a Dolphin memory card image, `sdmc:/switch/fzerogx/MemoryCardA.USA.raw` (`.EUR.raw`,
+`.JAP.raw` for the other regions). Copy it to Dolphin's `GC` folder, or the other way round, to
+move saves between the two.
+
+## License
+
+MIT for the code of this repository ([LICENSE](LICENSE)). The game, its code and its data are not
+covered; the decomp submodule has its own license.

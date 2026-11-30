@@ -1,0 +1,18 @@
+build/
+__pycache__/
+*.o
+*.d
+*.elf
+*.nro
+*.nacp
+*.nso
+*.map
+*.dksh
+# game data and saves never enter the repository
+*.raw
+*.gci
+*.iso
+*.gcm
+*.rvz
+*.dol
+*.rel

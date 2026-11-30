@@ -1,0 +1,67 @@
+> English version: [README.md](README.md)
+
+# FZeroGX-nx
+
+Portage natif Nintendo Switch (libnx, deko3d) de F-Zero GX, construit à partir de la
+décompilation [fzero-gx-decomp](https://github.com/Thaolia/fzero-gx-decomp) (branche
+`port/portable-types`). Aucun émulateur : le C décompilé du jeu est compilé pour AArch64
+au-dessus d'une couche plateforme de remplacement.
+
+Ce dépôt ne contient ni code ni données du jeu. La décomp est un sous-module git dans
+`third_party/`, utilisé en lecture seule. Les assets viennent uniquement du disque de l'utilisateur.
+
+## État
+
+| Étape | État |
+|---|---|
+| 0. Dépôt, sous-module de la décomp, probe LP64, demandes à la décomp | fait |
+| 1. Arborescence de build, outil disque (ISO/GCM/RVZ → fichiers) | fait |
+| 2. Launcher (menu deko3d : disque, 16:9 / 4:3, 60 / 50 Hz, carte mémoire) | suivant |
+| 3. Carte mémoire au format `.raw` de Dolphin | bibliothèque d'image faite ; API CARD à faire |
+| 4. Couche plateforme (OS, DVD, VI, GX → deko3d, PAD, AX) | pas commencée |
+
+Résultats du probe : [docs/FINDINGS.fr.md](docs/FINDINGS.fr.md). Ce que la décomp doit changer :
+[docs/DECOMP_REQUESTS.fr.md](docs/DECOMP_REQUESTS.fr.md). Conception : [docs/ARCHITECTURE.fr.md](docs/ARCHITECTURE.fr.md).
+
+## Récupérer les sources
+
+```sh
+git clone --recurse-submodules git@github.com:Thaolia/FZeroGX-nx.git
+# ou, dans un clone existant :
+git submodule update --init
+```
+
+## Utilisation
+
+```sh
+make test        # tests host : image de carte mémoire, outil disque
+make check       # le sous-module de la décomp est intact et au commit épinglé
+make probe       # probe LP64 de la décomp (~3 min), puis mise à jour de docs/DECOMP_REQUESTS*.md
+```
+
+Les arbres de build vont dans `BUILD_DIR` (par défaut `~/build/fzero-gx-port`). Sous WSL2, les
+garder, ainsi qu'un checkout de la décomp utilisé pour le probe (`FZGX_DECOMP=...`), sur le système
+de fichiers Linux : sur `/mnt/c` le travail est plusieurs fois plus lent.
+
+### Préparer le disque
+
+```sh
+python3 -I src/tools/fzgx_disc.py info    "F-Zero GX (USA).iso"
+python3 -I src/tools/fzgx_disc.py extract "F-Zero GX (USA).iso" ~/fzgx-disc/GFZE01
+python3 -I src/tools/fzgx_disc.py convert-le ~/fzgx-disc/GFZE01
+```
+
+Les images RVZ, WIA et GCZ demandent `DolphinTool` de Dolphin (dans le `PATH`, ou
+`FZGX_DOLPHINTOOL=/chemin`). Copier le résultat dans `sdmc:/switch/fzerogx/disc/GFZE01/`. Disques
+pris en charge : GFZE01 (référence), GFZP01, GFZJ01.
+
+### Sauvegardes
+
+Les sauvegardes sont une image de carte mémoire Dolphin, `sdmc:/switch/fzerogx/MemoryCardA.USA.raw`
+(`.EUR.raw`, `.JAP.raw` pour les autres régions). La copier dans le dossier `GC` de Dolphin, ou
+l'inverse, pour passer les sauvegardes de l'un à l'autre.
+
+## Licence
+
+MIT pour le code de ce dépôt ([LICENSE](LICENSE)). Le jeu, son code et ses données ne sont pas
+couverts ; le sous-module de la décomp a sa propre licence.
