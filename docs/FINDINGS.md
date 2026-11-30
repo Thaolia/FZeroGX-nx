@@ -1,8 +1,9 @@
 > Version française : [FINDINGS.fr.md](FINDINGS.fr.md)
 
-# What blocks a native port — probe findings (decomp `f7b3333`, 2026-11-30)
+# What blocks a native port — probe findings (decomp `29f94a5a2`, 2026-11-30)
 
-Raw numbers: [probe_f7b3333.md](probe_f7b3333.md) (previous run: [probe_143202a.md](probe_143202a.md)).
+Raw numbers: [probe_29f94a5a2.md](probe_29f94a5a2.md) (previous runs: [probe_f7b3333.md](probe_f7b3333.md),
+[probe_143202a.md](probe_143202a.md)).
 Per-file requests to the decomp: [DECOMP_REQUESTS.md](DECOMP_REQUESTS.md).
 Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`).
 
@@ -25,19 +26,19 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 
 1. **The portable types work.** On `port/portable-types`, `u32`/`s32` are `int` outside MWCC and
    addresses go in `uptr`/`sptr`. The 15 `CHECK_SIZE`/`CHECK_OFFSET` failures and 51 negative-size
-   assertions that were AArch64-only at `143202a` are gone. One assertion remains,
-   `src/dol/runtime/strtold.c:30` (`LConvSizeCheck`): MSL runtime code that the port replaces with
-   newlib, so it does not block the port.
-2. **AArch64-only errors: 24.** 23 are file-scope tables initialised with `(u32)&symbol`, which
-   cannot be a constant once an address is 64 bits (request M-002). Every other error is common to
-   both targets.
-3. **Integer-to-pointer casts: 1,467 AArch64 warnings, against 90 on PPC32.** Most are
-   `(T *)u32_value`: an integer that holds an address and has not yet been retyped `uptr`. Each one
-   truncates a pointer at run time. They are listed per file in `DECOMP_REQUESTS.md` (138 files,
-   1,393 distinct sites) with the `tools/portable/` codemod that fits.
-4. **Errors common to both targets: 1,004 distinct sites** (11,270 at `143202a`). TU
+   assertions that were AArch64-only at `143202a` are gone, and so is the last one
+   (`strtold.c`, fixed in `bb97a147a`).
+2. **AArch64-only errors: 22**, all file-scope tables initialised with `(u32)&symbol`, which
+   cannot be a constant once an address is 64 bits (request M-002; 23 at `f7b3333`). Every other
+   error is common to both targets.
+3. **Integer-to-pointer casts: 985 AArch64 warnings, against 64 on PPC32** (1,467 at `f7b3333`:
+   the decomp re-ran its `tools/portable/` codemods). Most are `(T *)u32_value`: an integer that
+   holds an address and has not yet been retyped `uptr`. Each one truncates a pointer at run time.
+   They are listed per file in `DECOMP_REQUESTS.md` (126 files, 935 distinct cast sites; 12 files
+   left the list since `f7b3333`) with the codemod that fits.
+4. **Errors common to both targets: 1,003 distinct sites** (11,270 at `143202a`). TU
    collapse has removed most of them: `conflicting_decl` went from 6,502 diagnostics in 58 files to
-   100 in 24, `other` from 5,127 in 200 files to 612 in 102. What is left: undeclared identifiers
+   99 in 25, `other` from 5,127 in 200 files to 612 in 102. What is left: undeclared identifiers
    (155), parse errors (108 + 91), lvalue casts (69), `static` after a non-static declaration (35).
 5. **Inline assembly: 306 errors in 26 files**; 152 asm blocks in 27 source files, plus the asm
    units the probe does not compile. Each needs a C version, or a platform-layer replacement for
@@ -46,15 +47,16 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
    in 6 files, 43 hardware-register literals in 16 files. `__declspec(section)` (14,183) and
    `#pragma` (24,350) are placement and optimizer settings: ignored by clang.
 7. **Data units are clean** (3,428/3,429; the last one includes an extracted asset `.inc`).
-8. **Wrong retype found by reading, not by the probe**: `CARDGetResultCode` returns `sptr` since
-   `0fe5904`, but it returns a result code (request M-001).
+8. **Found by reading, not by the probe**: `CARDGetResultCode` had been retyped `sptr` (request
+   M-001, fixed in `29f94a5a2`); the game's local CARD prototypes are wrong on LP64 (request M-003,
+   open): a callback passed as `int` 0 would be called at a garbage address.
 
 ## Consequence for the Switch port
 
-1. The decomp fixes the 24 AArch64-only errors and the pointer casts of `DECOMP_REQUESTS.md`.
+1. The decomp fixes the 22 AArch64-only errors, M-003 and the pointer casts of `DECOMP_REQUESTS.md`.
    They are the ones the port cannot work around: a truncated address crashes at run time.
-2. R1 (TU collapse) continues in the decomp for the 1,004 common sites.
+2. R1 (TU collapse) continues in the decomp for the 1,003 common sites.
 3. The port supplies `src/compat/`: portable MWCC intrinsics (`__fabs` → `fabsf`,
    `__cntlzw` → `__builtin_clz`, `__lwbrx` → byte swap…) and C for the asm blocks of game code.
 4. Platform layer: GX → deko3d, OS/DVD/CARD/PAD/AX → libnx. The memory card is written
-   (`src/platform/card/gcmc.c`, see [ARCHITECTURE.md](ARCHITECTURE.md)).
+   (`src/platform/card/`, see [ARCHITECTURE.md](ARCHITECTURE.md)).

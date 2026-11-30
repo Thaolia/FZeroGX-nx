@@ -15,7 +15,8 @@ if [ -n "$dirty" ]; then
     exit 1
 fi
 if [ "$decomp" = "$root/third_party/fzero-gx-decomp" ]; then
-    pinned=$(git -C "$root" ls-tree HEAD third_party/fzero-gx-decomp 2>/dev/null | awk '{print $3}')
+    # The index, not HEAD: a staged bump of the submodule is the pin being changed.
+    pinned=$(git -C "$root" ls-files -s third_party/fzero-gx-decomp 2>/dev/null | awk '{print $2}')
     actual=$(git -C "$decomp" rev-parse HEAD)
     if [ -n "$pinned" ] && [ "$pinned" != "$actual" ]; then
         echo "check_third_party: checkout is at $actual, the port pins $pinned" >&2

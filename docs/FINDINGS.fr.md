@@ -1,8 +1,9 @@
 > English version: [FINDINGS.md](FINDINGS.md)
 
-# Ce qui bloque un portage natif — résultats du probe (décomp `f7b3333`, 2026-11-30)
+# Ce qui bloque un portage natif — résultats du probe (décomp `29f94a5a2`, 2026-11-30)
 
-Chiffres bruts : [probe_f7b3333.md](probe_f7b3333.md) (run précédent : [probe_143202a.md](probe_143202a.md)).
+Chiffres bruts : [probe_29f94a5a2.md](probe_29f94a5a2.md) (runs précédents : [probe_f7b3333.md](probe_f7b3333.md),
+[probe_143202a.md](probe_143202a.md)).
 Demandes par fichier à la décomp : [DECOMP_REQUESTS.fr.md](DECOMP_REQUESTS.fr.md).
 Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests`).
 
@@ -26,19 +27,19 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 
 1. **Les types portables fonctionnent.** Sur `port/portable-types`, `u32`/`s32` sont `int` hors
    MWCC et les adresses vont dans `uptr`/`sptr`. Les 15 échecs `CHECK_SIZE`/`CHECK_OFFSET` et les
-   51 assertions de taille négative propres à AArch64 à `143202a` ont disparu. Il en reste une,
-   `src/dol/runtime/strtold.c:30` (`LConvSizeCheck`) : du code runtime MSL que le port remplace par
-   newlib, donc pas bloquant.
-2. **Erreurs propres à AArch64 : 24.** 23 sont des tables de portée fichier initialisées avec
-   `(u32)&symbole`, qui ne peut pas être constant quand une adresse fait 64 bits (demande M-002).
-   Toutes les autres erreurs sont communes aux deux cibles.
-3. **Casts entier → pointeur : 1 467 warnings AArch64, contre 90 en PPC32.** Ce sont surtout des
-   `(T *)valeur_u32` : un entier qui porte une adresse et n'est pas encore retypé `uptr`. Chacun
-   tronque un pointeur à l'exécution. Ils sont listés par fichier dans `DECOMP_REQUESTS.fr.md`
-   (138 fichiers, 1 393 sites distincts) avec le codemod de `tools/portable/` adapté.
-4. **Erreurs communes aux deux cibles : 1 004 sites distincts** (11 270 à `143202a`). Le TU
+   51 assertions de taille négative propres à AArch64 à `143202a` ont disparu, et la dernière aussi
+   (`strtold.c`, corrigée dans `bb97a147a`).
+2. **Erreurs propres à AArch64 : 22**, toutes des tables de portée fichier initialisées avec
+   `(u32)&symbole`, qui ne peut pas être constant quand une adresse fait 64 bits (demande M-002 ;
+   23 à `f7b3333`). Toutes les autres erreurs sont communes aux deux cibles.
+3. **Casts entier → pointeur : 985 warnings AArch64, contre 64 en PPC32** (1 467 à `f7b3333` : la
+   décomp a relancé ses codemods `tools/portable/`). Ce sont surtout des `(T *)valeur_u32` : un
+   entier qui porte une adresse et n'est pas encore retypé `uptr`. Chacun tronque un pointeur à
+   l'exécution. Ils sont listés par fichier dans `DECOMP_REQUESTS.fr.md` (126 fichiers, 935 sites
+   de cast distincts ; 12 fichiers sont sortis de la liste depuis `f7b3333`) avec le codemod adapté.
+4. **Erreurs communes aux deux cibles : 1 003 sites distincts** (11 270 à `143202a`). Le TU
    collapse en a retiré la plupart : `conflicting_decl` passe de 6 502 diagnostics dans 58 fichiers à
-   100 dans 24, `other` de 5 127 dans 200 fichiers à 612 dans 102. Ce qui reste : identifiants non
+   99 dans 25, `other` de 5 127 dans 200 fichiers à 612 dans 102. Ce qui reste : identifiants non
    déclarés (155), erreurs de parsing (108 + 91), casts en lvalue (69), `static` après une
    déclaration non statique (35).
 5. **Assembleur inline : 306 erreurs dans 26 fichiers** ; 152 blocs asm dans 27 fichiers sources,
@@ -49,16 +50,17 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
    `__declspec(section)` (14 183) et `#pragma` (24 350) règlent le placement et l'optimiseur :
    ignorés par clang.
 7. **Les unités de données sont propres** (3 428/3 429 ; la dernière inclut un `.inc` d'asset extrait).
-8. **Mauvais retypage trouvé à la lecture, pas par le probe** : `CARDGetResultCode` renvoie `sptr`
-   depuis `0fe5904`, alors qu'elle renvoie un code résultat (demande M-001).
+8. **Trouvé à la lecture, pas par le probe** : `CARDGetResultCode` avait été retypée en `sptr`
+   (demande M-001, corrigée dans `29f94a5a2`) ; les prototypes CARD locaux du jeu sont faux en LP64
+   (demande M-003, ouverte) : un callback passé en `int` 0 serait appelé à une adresse aléatoire.
 
 ## Conséquence pour le port Switch
 
-1. La décomp corrige les 24 erreurs propres à AArch64 et les casts de pointeurs de
+1. La décomp corrige les 22 erreurs propres à AArch64, M-003 et les casts de pointeurs de
    `DECOMP_REQUESTS.fr.md`. Ce sont ceux que le port ne peut pas contourner : une adresse tronquée
    plante à l'exécution.
-2. R1 (TU collapse) continue dans la décomp pour les 1 004 sites communs.
+2. R1 (TU collapse) continue dans la décomp pour les 1 003 sites communs.
 3. Le port fournit `src/compat/` : intrinsics MWCC portables (`__fabs` → `fabsf`,
    `__cntlzw` → `__builtin_clz`, `__lwbrx` → byte swap…) et du C pour les blocs asm du code de jeu.
 4. Couche plateforme : GX → deko3d, OS/DVD/CARD/PAD/AX → libnx. La carte mémoire est écrite
-   (`src/platform/card/gcmc.c`, voir [ARCHITECTURE.fr.md](ARCHITECTURE.fr.md)).
+   (`src/platform/card/`, voir [ARCHITECTURE.fr.md](ARCHITECTURE.fr.md)).

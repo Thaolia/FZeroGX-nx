@@ -299,7 +299,7 @@ s32 CARDGetSerialNo(s32 chan, u64 *serialNo)
     return finish_sync(s, FZGX_CARD_RESULT_READY);
 }
 
-sptr CARDGetResultCode(s32 chan)
+s32 CARDGetResultCode(s32 chan)
 {
     if (chan < 0 || chan >= NUM_CHANS) return FZGX_CARD_RESULT_FATAL_ERROR;
     pump_one(chan);
