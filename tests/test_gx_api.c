@@ -7,6 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <dolphin/gx_platform.h>
+
 #include "gx_addr.h"
 #include "gx_api.h"
 #include "gx_fifo.h"
@@ -489,6 +491,32 @@ static void test_arrays(void)
     fzgx_gx_fifo_consume(len);
 }
 
+/* --- platform hooks of dolphin/gx_platform.h (gx_platform.c) ----------------------------------- */
+
+/* Defined pointer-wide by the decomp's data units, which this test does not link. */
+uptr __cpReg, __peReg, __piReg, __memReg;
+
+static void test_platform_hooks(void)
+{
+    CHECK(fzgx_platform_gx_address(g_arena + 0x1240) == 0x1240); /* the arena is physical 0 */
+    CHECK(fzgx_platform_gx_address(g_arena + 0x1240) == fzgx_gx_addr(g_arena + 0x1240, 1));
+    CHECK(fzgx_platform_gx_address(NULL) == 0);
+
+    fzgx_platform_gx_map_registers();
+    uptr bases[4] = { __cpReg, __peReg, __piReg, __memReg };
+    for (int i = 0; i < 4; i++) {
+        CHECK(bases[i] != 0 && (bases[i] & 1) == 0);
+        for (int j = 0; j < i; j++) CHECK(bases[i] != bases[j]);
+    }
+    /* what GXInit writes through a base reads back, and a second init clears it */
+    *(volatile u16 *)(__cpReg + 2) = 3;
+    *(volatile u16 *)(__memReg + 0x50) = 0x1234;
+    CHECK(*(volatile u16 *)(__cpReg + 2) == 3 && *(volatile u16 *)(__memReg + 0x50) == 0x1234);
+    fzgx_platform_gx_map_registers();
+    CHECK(*(volatile u16 *)(__cpReg + 2) == 0 && *(volatile u16 *)(__memReg + 0x50) == 0);
+    fzgx_platform_gx_init_write_gather();
+}
+
 int main(void)
 {
     g_arena = aligned_alloc(32, ARENA_SIZE);
@@ -515,6 +543,7 @@ int main(void)
     test_su_scales();
     test_display_lists();
     test_arrays();
+    test_platform_hooks();
     CHECK(!fzgx_gx_fifo_overflowed());
 
     fzgx_gp_free(&g_gp);

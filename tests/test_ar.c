@@ -8,7 +8,8 @@
 #include <string.h>
 
 #include "ar_port.h"
-#include "ar_sdk.h"
+#include <dolphin/ar.h>
+#include <dolphin/arq.h>
 #include "os_port.h"
 
 static int g_fail;
@@ -112,7 +113,7 @@ static void test_arq(void)
 {
     ARQInit();
     CHECK(ARQGetChunkSize() == 4096);
-    ARQSetChunkSize(100);
+    CHECK(ARQSetChunkSize(100) == 100);
     CHECK(ARQGetChunkSize() == 128);
     ARQSetChunkSize(64);
     CHECK(ARQGetChunkSize() == 64);

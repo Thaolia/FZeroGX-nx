@@ -21,6 +21,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/platform/pad/` | SDK PAD and SI libraries: one controller state per port feeding PADRead and the raw SI calls (`pad.c`), libnx backend (`pad_nx.c`) |
 | `src/platform/ar/` | SDK AR and ARQ libraries: ARAM as a 16 MiB host buffer, stack allocator, synchronous ARQ (`ar.c`) |
 | `src/platform/ax/` | SDK AX, MIX, AXFX and AI: voice mixer in C (`ax.c`), MIX levels (`mix.c`), effects API (`axfx.c`), output thread and 32→48 kHz resampler (`ax_out.c`) |
+| `src/platform/mtx/` | the SDK's MTX functions the decomp has only in paired-single assembly: identity, scale, quaternion, light projections (`mtx.c`) |
 | `src/platform/card/` | memory card: Dolphin-compatible `.raw` image (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | PC tool: disc image → file tree, little-endian conversion |
 | `src/tools/dksh_info.py`, `dksh_mesa_schedule.py` | DKSH program headers and scratch check; control words rewritten to Mesa's issue rules |
@@ -443,8 +444,12 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   display lists (the FIFO sink writes into the list buffer, padded to 32 bytes). It shares the
   decomp's `GXData` shadow state. `GXGetTexObjAll` (`fn_80036070`) returns the GX address, which
   the game turns into a cached address and reads through `FZGX_MMU_ADDR` (`screen_effect_b.c`).
-  The rest of the decomp's GX library is kept as is; `GXSetArray`, `GXCopyTex`, `GXCopyDisp` and
-  the hardware parts of `GXInit.c`/`GXMisc.c` wait for requests M-027 and M-028.
+  The rest of the decomp's GX library is kept as is. Where retail masked a pointer into a register
+  (`GXSetArray`, `GXCopyTex`, `GXCopyDisp`, `GXCallDisplayList`) it calls
+  `fzgx_platform_gx_address` (`dolphin/gx_platform.h`), which `gx_platform.c` answers from the same
+  map; `GXInit`'s hardware set-up calls `fzgx_platform_gx_map_registers`, which points the CP, PE,
+  PI and memory-interface register bases at plain memory (the decoder reads the command stream,
+  not those registers), and `fzgx_platform_gx_init_write_gather`, which has nothing to do.
 - The decoder resolves CALL_DL and the CP array registers (0xA0-0xBF) through the same map, and
   `gx_dk` uses it when its config gives no `resolve`.
 - `tests/test_gx_api.c` (ASan and TSan): API → FIFO → decoder → recorded state round trips, the
@@ -496,8 +501,9 @@ so the two paths always see the same controller.
   spinning on a flag with no OS call in the loop (`font.c`, `ghost.c`, `load.c`, `sasnd_core.c`),
   so a callback deferred to a pump would never run. A request posted from a callback is served by
   the same drain, in priority order; one thread drains at a time.
-- Main-memory addresses are `uptr` (`ar_sdk.h`) until the decomp has one AR/ARQ header (request
-  M-025); an ARAM address is cut to 32 bits.
+- The declarations are the decomp's `dolphin/ar.h` and `dolphin/arq.h` (request M-025, fixed):
+  main-memory addresses are `uptr`, an ARAM address is 32 bits. `ARQSetChunkSize` returns the size
+  asked for.
 - `tests/test_ar.c` (ASan and TSan): allocator, DMA, ARQ order and callbacks, two posting threads.
 
 ## Audio (`src/platform/ax/`)
@@ -524,10 +530,25 @@ so the two paths always see the same controller.
   with three blocks queued, thread on core 2 above the game's priority; host: an injected sink. The
   game's AX callback therefore runs every 5 ms of audio played, whatever the game's frame rate.
   Stop joins the thread before closing audout.
-- The decomp's local AX/MIX/AXFX prototypes and `ax_rna.c`'s own `AXVPB` truncate pointers on
-  LP64: request M-026.
+- Types and the entry points the game calls by name come from the decomp's `dolphin/ax.h`,
+  `mix.h` and `axfx.h` (request M-026, fixed); `ax_sdk.h` declares the rest. Those headers are
+  included as system headers in the port's `-Werror` builds: their layout checks trip a GCC
+  warning that cannot be turned off (request M-029).
 - `tests/test_ax.c` (ASan and TSan): ADPCM against hand-computed samples, loops, PCM, pitch,
   volumes and ramps, callbacks and cadence, voice allocation, MIX, resampler, output thread.
+
+## MTX (`src/platform/mtx/mtx.c`)
+
+The SDK's MTX library (`dol/mtx/mtx.c` in the decomp) does not build outside CodeWarrior: its
+matrix routines are paired-single assembly. The port provides the whole file, written from the
+library's documented maths, for the five functions game code calls: `PSMTXIdentity`,
+`PSMTXScale`, `PSMTXQuat` (a quaternion that need not be normalised: divided by its squared
+length), and the two light projections `C_MTXLightFrustum` (`fn_80015C1C`) and
+`C_MTXLightPerspective`. These build the texture matrices of projected textures: a view-space
+point maps to (s q, t q, q) with q = -z, so after the divide s and t span [0, 1] across the frustum;
+row 2 is (0, 0, -1, 0). The rest of the library the game uses (concatenation, inverse, look-at,
+vectors) lives in other decomp sources, which compile. `tests/test_mtx.c` checks the matrices
+against hand-worked values and projects frustum corners to the texture's corners.
 
 ## Run-time data flow
 

@@ -21,7 +21,9 @@
 #include <string.h>
 
 #include "ar_port.h"
-#include "ar_sdk.h"
+
+#include <dolphin/ar.h>
+#include <dolphin/arq.h>
 
 void OSReport(const char *msg, ...);
 void OSPanic(const char *file, int line, const char *msg, ...);
@@ -118,11 +120,13 @@ void ARQInit(void)
     pthread_mutex_unlock(&g_q_lock);
 }
 
-void ARQSetChunkSize(u32 size)
+/* Returns the size asked for (retail returned it only when it had to round up). */
+u32 ARQSetChunkSize(u32 size)
 {
     pthread_mutex_lock(&g_q_lock);
     g_chunk = (size + 31u) & ~31u;
     pthread_mutex_unlock(&g_q_lock);
+    return size;
 }
 
 u32 ARQGetChunkSize(void)

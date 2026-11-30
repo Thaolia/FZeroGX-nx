@@ -10,9 +10,9 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `54e34b508`
+- HEAD de la décomp : `046ddbe03`
 - fichiers concernés : 0, sites : 0
-- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 558
+- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 552
 
 ## Entrées manuelles
 
@@ -499,7 +499,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-024 · ce qui empêche encore de lier les objets compilés à `76d4bf790`
 
-- HEAD de la décomp : `76d4bf790` · Statut : ouverte
+- HEAD de la décomp : `76d4bf790` · Statut : **corrigée dans `097e54292`** (amorces réservées à MWCC, une définition par objet, définitions hors MWCC des données du pool, C pour les 17 unités asm que le jeu appelle)
 - Catégorie : link (le `make link-game` du port ; toutes les sources du jeu compilent maintenant,
   75 sources du SDK non)
 - Symptôme :
@@ -530,7 +530,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-025 · ARAM : un seul en-tête ARQ/AR ; adresses en mémoire principale, callbacks et tampons de requête tronqués en LP64
 
-- HEAD de la décomp : `76d4bf790` · Statut : ouverte
+- HEAD de la décomp : `76d4bf790` · Statut : **corrigée dans `097e54292`** (`dolphin/arq.h` et `dolphin/ar.h` ; la couche ARAM du port les inclut)
 - Catégorie : `ptr_int_cast` (aucun diagnostic : prototypes locaux ; trouvé en écrivant la couche
   ARAM du port)
 - Symptôme : chaque appelant déclare lui-même `ARQPostRequest`, le plus souvent avec source et
@@ -556,7 +556,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-026 · AX/MIX/AXFX appelés par des prototypes locaux qui tronquent les pointeurs, et l'AXVPB propre à `ax_rna.c`
 
-- HEAD de la décomp : `76d4bf790` · Statut : ouverte
+- HEAD de la décomp : `76d4bf790` · Statut : **corrigée dans `097e54292`** (`dolphin/ax.h`, `mix.h`, `axfx.h`, un seul `AXVPB` contrôlé sur toutes les cibles ; la couche audio du port les inclut)
 - Catégorie : `ptr_int_cast` et disposition (trouvé en écrivant la couche audio du port)
 - Symptôme : `sound.c:235-237` (appels en `:531`, `:535`, `:580`, `:819-820`) déclare
   `fn_80022014(u32)` (AXRegisterCallback), `fn_80025D50(u32, u32)` (AXFXSetHooks) et
@@ -575,7 +575,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-027 · bibliothèque GX : adresses masquées depuis des pointeurs hôtes, `GXData` dimensionné pour 32 bits, accès matériels
 
-- HEAD de la décomp : `76d4bf790` · Statut : ouverte
+- HEAD de la décomp : `76d4bf790` · Statut : **corrigée dans `097e54292`** (`FZGX_GX_ADDRESS`/`FZGX_GX_POINTER` et les crochets de GXInit de `dolphin/gx_platform.h`, qu'implémente `src/platform/gx/gx_platform.c` ; `gxData` dimensionné d'après `GXData`)
 - Catégorie : frontière plateforme (trouvé en écrivant l'API GX du port ; le port garde l'essentiel
   de la bibliothèque GX de la décomp, qui ne fait qu'écrire des registres dans le FIFO)
 - Symptôme :
@@ -599,7 +599,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-028 · appels GX qui passent objets texture, images et listes d'affichage en entiers de 32 bits
 
-- HEAD de la décomp : `76d4bf790` · Statut : ouverte
+- HEAD de la décomp : `76d4bf790` · Statut : **corrigée dans `097e54292`** (les enveloppes de listes d'affichage transmettent la liste et sa taille ; objets texture et images gardent des types pointeur)
 - Catégorie : `ptr_int_cast` (aucun diagnostic : prototypes locaux)
 - Symptôme :
   - `dol/av/avdisp_head.c:101-102`, `:415`, `:419` : `fn_8003887C`/`fn_80038944`
@@ -615,6 +615,25 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `u32 GXEndDisplayList(void)`, `void GXBeginDisplayList(void *, u32)`) et des arguments transmis
   par les enveloppes.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+
+### M-029 · `CHECK_OFFSET_FIXED` n'est pas une expression constante pour GCC ni clang
+
+- HEAD de la décomp : `046ddbe03` · Statut : ouverte
+- Catégorie : build (trouvé quand la couche audio du port s'est mise à inclure `dolphin/ax.h`)
+- Symptôme : `include/layout_check.h` calcule le décalage par `(unsigned long)&((T *)0)->field`
+  (`CHECK_OFFSET_FIXED`, et `CHECK_OFFSET` là où les pointeurs font 4 octets). GCC ne le prend pas
+  pour une expression entière constante : chaque usage déclare un tableau « variably modified » à la
+  portée du fichier, un avertissement qu'aucune option ne désactive (`variably modified
+  'layout_offset_fixed_AXPB83' at file scope`), si bien que tout build en `-Werror` qui inclut
+  `dolphin/ax.h` (`:83-84`, `:129-133`) échoue. Et comme la borne n'est pas constante, un mauvais
+  décalage ne fait pas échouer la compilation : sous GCC le contrôle ne contrôle rien. En attendant,
+  le port inclut les en-têtes de la décomp avec `-isystem`.
+- Correction proposée : hors MWCC, `__builtin_offsetof(T, field)` (ou `offsetof` de
+  `<stddef.h>`), par exemple `#ifndef __MWERKS__ #define LAYOUT_OFFSETOF(T, f)
+  __builtin_offsetof(T, f)`, en gardant la forme MWCC telle quelle.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; un fichier
+  qui inclut `dolphin/ax.h` compile avec `gcc -Wall -Werror`, et un décalage volontairement faux le
+  fait échouer.
 <!-- manual:end -->
 
 ## Entrées automatiques

@@ -37,7 +37,7 @@ static AXVPB g_vpb[AX_MAX_VOICES];
 static struct { AXVoiceCallback drop; u32 stamp; } g_voice[AX_MAX_VOICES];
 static u32 g_free[AX_MAX_VOICES], g_nfree;   /* free voices, last freed first */
 static u32 g_stamp;                          /* acquisition order, for stealing the oldest */
-static AXUserCallback g_frame_cb;
+static AXCallback g_frame_cb;
 static AXAuxCallback g_aux_cb[2];
 static void *g_aux_ctx[2];
 static u32 g_mode;
@@ -168,7 +168,7 @@ void AXSetVoicePriority(AXVPB *voice, u32 priority)
     fzgx_ax_unlock();
 }
 
-void AXRegisterCallback(AXUserCallback callback)
+void AXRegisterCallback(AXCallback callback)
 {
     fzgx_ax_lock();
     g_frame_cb = callback;
@@ -208,7 +208,7 @@ u32 AXGetMode(void)
 }
 
 /* The port has no DSP timings to profile: no frame is ever recorded. */
-void AXInitProfile(void *profile, u32 maxProfiles)
+void AXInitProfile(AXPROFILE *profile, u32 maxProfiles)
 {
     (void)profile;
     (void)maxProfiles;
@@ -438,7 +438,7 @@ void fzgx_ax_render_frame(int16_t out[2 * FZGX_AX_FRAME])
         if (g_vpb[i].priority != 0 && g_vpb[i].pb.state == AX_PB_STATE_RUN) render_voice(&g_vpb[i], aram);
     AXAuxCallback aux_cb[2] = {g_aux_cb[0], g_aux_cb[1]};
     void *aux_ctx[2] = {g_aux_ctx[0], g_aux_ctx[1]};
-    AXUserCallback frame_cb = g_frame_cb;
+    AXCallback frame_cb = g_frame_cb;
     void (*enter)(void) = g_irq_enter, (*leave)(void) = g_irq_leave;
     fzgx_ax_unlock();
 
