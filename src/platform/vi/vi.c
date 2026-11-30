@@ -19,18 +19,9 @@
 
 #include <dolphin/gx/GXPriv.h>
 
-typedef void (*VIRetraceCallback)(u32 retraceCount);
+#include <dolphin/vi.h>
 
-void VIInit(void);
-void VIConfigure(const GXRenderModeObj *rm);
-void VIFlush(void);
-void VIWaitForRetrace(void);
-void VISetNextFrameBuffer(void *fb);
-void VISetBlack(BOOL black);
-u32 VIGetTvFormat(void);
-u32 VIGetNextField(void);
-u32 VIGetDTVStatus(void);
-u32 VIGetCurrentLine(void);
+/* Not in dolphin/vi.h. */
 u32 VIGetRetraceCount(void);
 VIRetraceCallback VISetPreRetraceCallback(VIRetraceCallback callback);
 VIRetraceCallback VISetPostRetraceCallback(VIRetraceCallback callback);

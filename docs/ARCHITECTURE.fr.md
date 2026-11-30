@@ -63,7 +63,7 @@ déterministe : deux runs donnent les mêmes octets.
 ## Cœur de l'OS (`src/platform/os/os_core.c`)
 
 Les fonctions OS du SDK qu'appelle le jeu et qui ne touchent pas aux threads, avec les types du
-SDK (le `os.h` de la décomp n'a pas plusieurs prototypes ; ceux du jeu sont faux en LP64,
+SDK (le `dolphin/os/OSArena.h` de la décomp déclare ceux de l'arène depuis la correction de la
 demande M-006) :
 
 - Arène : `OSGetArenaLo/Hi`, `OSSetArenaLo/Hi`, `OSAllocFromArenaLo/Hi`. `fzgx_os_init()` donne à
@@ -101,8 +101,8 @@ code de jeu ; les autres sont garés.
   termine à son réveil. Un thread détaché finit avec l'état 0, un autre avec `MORIBUND` et son
   résultat dans `val`.
 - Fonctions utilisées par le jeu : `OSCreateThread`, `OSResumeThread`, `OSCancelThread`,
-  `OSIsThreadTerminated` ; fournies en plus : `OSGetCurrentThread`, `OSYieldThread`. Leurs
-  prototypes locaux dans le jeu sont la demande M-007.
+  `OSIsThreadTerminated` ; fournies en plus : `OSGetCurrentThread`, `OSYieldThread`. La décomp
+  déclare les quatre premières dans `dolphin/os/OSThread.h` (demande M-007, corrigée).
 - `tests/test_os_thread.c` tourne sous ThreadSanitizer : ordre d'exécution par priorité, exécution
   pendant une attente plateforme, annulation avant et après le resume, réutilisation de
   l'`OSThread`, yield.
@@ -124,8 +124,9 @@ les modules dans l'exécutable.
   3 ou une image liée deux fois, mettent le bss à zéro et enregistrent l'image ; `OSUnlink`
   l'oublie.
 - `fzgx_platform_module_entry(image, which)` donne la fonction prolog, epilog ou unresolved d'une
-  image liée. Le jeu les prend aujourd'hui dans l'image, ce qui ne peut pas marcher dans un link
-  statique 64 bits : la demande M-008 demande à la décomp d'appeler ce hook hors MWCC.
+  image liée. Le jeu l'appelle hors MWCC via `FZGX_MODULE_ENTRY` (le `rel_module.h` de la
+  décomp, demande M-008, corrigée) : les champs 32 bits de l'image ne peuvent pas contenir une
+  adresse 64 bits.
 
 ## DVD (`src/platform/dvd/`)
 
@@ -177,7 +178,8 @@ les modules dans l'exécutable.
 - `VIGetDTVStatus` annonce un câble composante, donc le jeu peut proposer le balayage progressif ;
   `VIGetNextField` vaut 1 en progressif et alterne sinon ; `VIGetCurrentLine` est calculé depuis le
   temps écoulé depuis la dernière échéance (525 ou 625 lignes).
-- Le `avsystem.c` du jeu passe l'adresse du frame buffer en `u32` : demande M-009.
+- Les prototypes viennent du `dolphin/vi.h` de la décomp (demande M-009, corrigée : `avsystem.c`
+  passait l'adresse du frame buffer en `u32`).
 
 ## GX (`src/platform/gx/`), première partie
 
@@ -188,9 +190,10 @@ par où passe chaque draw ; le renderer (shaders TEV, deko3d, son propre thread)
 draws décodés.
 
 - `gx_fifo.c` : le write-gather pipe. `fzgx_platform_gx_write_u8/u16/u32/f32` ajoutent la valeur
-  en big-endian à un buffer qui grandit, comme le pipe de la console l'envoyait au GPU. Les
-  écritures de la décomp ne l'atteignent qu'une fois que la demande M-010 les y envoie hors MWCC
-  (une variable ne peut pas porter un flux).
+  en big-endian à un buffer qui grandit, comme le pipe de la console l'envoyait au GPU. Hors MWCC,
+  les `GX_WRITE_*` de la décomp les appellent (`dolphin/gx_wgpipe.h`, demande M-010, corrigée).
+  Onze fichiers du jeu écrivent encore eux-mêmes à l'adresse matérielle `GX_FIFO_BASE` :
+  demande M-011.
 - `gx_gp.c` : le décodeur de commandes. Écritures BP (avec le registre de masque `0xFE`), CP, XF
   et les quatre chargements XF indexés, appels de display lists, primitives (quads, triangles,
   strips, fans, lignes, points). Les sommets sont décodés d'après le VCD et les huit formats VAT :
@@ -325,9 +328,8 @@ numéro, renommage.
   secteurs entiers, lectures alignées sur 512 octets et écritures sur 8 Kio (`FATAL_ERROR`),
   au-delà de la fin `LIMIT`.
 - Les dates du directory sont en secondes UTC depuis 2000 (`fzgx_card_set_clock` remplace l'horloge).
-- Le jeu déclare lui-même beaucoup de fonctions CARD, avec des prototypes faux en LP64 (demande
-  M-003 dans `DECOMP_REQUESTS.fr.md`) ; tant que la décomp ne les corrige pas, le jeu ne peut pas
-  appeler cette couche sans risque.
+- Les appels CARD du jeu passent par le `dolphin/card.h` de la décomp (demande M-003, corrigée
+  dans `7cd31b32e`), avec les prototypes que cette couche implémente.
 
 ## Outil disque (`src/tools/fzgx_disc.py`)
 

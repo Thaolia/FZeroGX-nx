@@ -17,7 +17,7 @@ Ce dépôt ne contient ni code ni données du jeu. La décomp est un sous-module
 | 0. Dépôt, sous-module de la décomp, probe LP64, demandes à la décomp | fait |
 | 1. Arborescence de build, outil disque (ISO/GCM/RVZ → fichiers) | fait |
 | 2. Launcher (menu deko3d : disque, 16:9 / 4:3, 60 / 50 Hz, carte mémoire) | fait : menu, création de carte et aller-retour vers le jeu vérifiés sur Ryujinx 1.1.1375 |
-| 3. Carte mémoire au format `.raw` de Dolphin | fait : bibliothèque d'image et API CARD (tests host) ; appels du jeu bloqués par la demande M-003 |
+| 3. Carte mémoire au format `.raw` de Dolphin | fait : bibliothèque d'image et API CARD (tests host) |
 | 4. Couche plateforme (OS, DVD, VI, GX → deko3d, PAD, AX) | commencée : `src/compat` (intrinsics MWCC, hooks de la décomp) cœur de l'OS (arène, heure, reports) threads (ordonnancement par priorité de la GameCube) modules REL, DVD (dossier ou ISO, thread d'E/S) VI (cadence des retraces), décodage GX (flux de commandes, textures) et ubershader TEV faits ; étage des sommets et renderer deko3d ensuite |
 
 Résultats du probe : [docs/FINDINGS.fr.md](docs/FINDINGS.fr.md). Ce que la décomp doit changer :

@@ -524,7 +524,12 @@ def main() -> int:
     ap.add_argument("--clang", default="clang")
     ap.add_argument("--requests", action="store_true",
                     help="regenerate docs/DECOMP_REQUESTS{,.fr}.md from the last probe.json, without probing")
+    ap.add_argument("--sdk-addresses", type=Path, metavar="DIR",
+                    help="only write DIR/sdk_addresses.h (dolphin/hw_regs.h includes it) and exit")
     args = ap.parse_args()
+    if args.sdk_addresses:
+        write_sdk_addresses(args.decomp.resolve(), args.sdk_addresses)
+        return 0
     if args.out is None:
         args.out = here / ("build/probe_compat" if args.compat else "build/probe")
     if args.requests:

@@ -62,7 +62,7 @@ deterministic: running it twice gives the same bytes.
 ## OS core (`src/platform/os/os_core.c`)
 
 The SDK OS functions the game calls that do not involve threads, with the SDK's types (the
-decomp's `os.h` lacks several prototypes; the game's own ones are wrong on LP64, request M-006):
+decomp's `dolphin/os/OSArena.h` declares the arena ones since request M-006 was fixed):
 
 - Arena: `OSGetArenaLo/Hi`, `OSSetArenaLo/Hi`, `OSAllocFromArenaLo/Hi`. `fzgx_os_init()` hands
   the OS a block of host memory (the console's MEM1 arena). Allocations round both the start and
@@ -96,8 +96,8 @@ stack; the game's stack buffer is too small for 64-bit code), but only the threa
   (the game recreates its worker in the same structure); the parked host thread ends when it wakes.
   A detached thread ends with state 0, another with `MORIBUND` and its result in `val`.
 - Game functions used: `OSCreateThread`, `OSResumeThread`, `OSCancelThread`, `OSIsThreadTerminated`;
-  also provided: `OSGetCurrentThread`, `OSYieldThread`. Their local prototypes in the game are
-  request M-007.
+  also provided: `OSGetCurrentThread`, `OSYieldThread`. The decomp declares the first four in
+  `dolphin/os/OSThread.h` (request M-007, fixed).
 - `tests/test_os_thread.c` runs under ThreadSanitizer: order of execution by priority, run during a
   platform wait, cancel before and after resume, reuse of the `OSThread`, yield.
 
@@ -117,8 +117,8 @@ port links every module into the executable.
   `OSLinkFixed` read the header big-endian, refuse an unknown id, a REL version above 3 or an image
   linked twice, clear the bss buffer and record the image; `OSUnlink` forgets it.
 - `fzgx_platform_module_entry(image, which)` gives the prolog, epilog or unresolved function of a
-  linked image. The game takes them from the image today, which cannot work on a 64-bit static
-  link: request M-008 asks the decomp to call this hook outside MWCC.
+  linked image. The game calls it outside MWCC through `FZGX_MODULE_ENTRY` (the decomp's
+  `rel_module.h`, request M-008, fixed): the image's 32-bit fields cannot hold a 64-bit address.
 
 ## DVD (`src/platform/dvd/`)
 
@@ -164,7 +164,8 @@ port links every module into the executable.
 - `VIGetDTVStatus` reports a component cable, so the game may offer progressive scan;
   `VIGetNextField` is 1 in progressive mode and alternates otherwise; `VIGetCurrentLine` is
   computed from the time since the last boundary (525 or 625 lines).
-- The game's `avsystem.c` passes the frame buffer address as `u32`: request M-009.
+- The prototypes come from the decomp's `dolphin/vi.h` (request M-009, fixed: `avsystem.c` passed
+  the frame buffer address as `u32`).
 
 ## GX (`src/platform/gx/`), first part
 
@@ -174,9 +175,9 @@ console's command format. The port therefore decodes that format, the one place 
 through; the renderer (TEV shaders, deko3d, its own thread) will consume the decoded draws.
 
 - `gx_fifo.c`: the write-gather pipe. `fzgx_platform_gx_write_u8/u16/u32/f32` append the value
-  big-endian to a growing buffer, as the console's pipe sent it to the GPU. The decomp's writes
-  only reach it once request M-010 routes them there outside MWCC (a variable cannot carry a
-  stream).
+  big-endian to a growing buffer, as the console's pipe sent it to the GPU. Outside MWCC the decomp's
+  `GX_WRITE_*` call these (`dolphin/gx_wgpipe.h`, request M-010, fixed). Eleven game files
+  still store to the hardware address `GX_FIFO_BASE` themselves: request M-011.
 - `gx_gp.c`: the command decoder. BP writes (with the `0xFE` mask register), CP writes, XF writes
   and the four indexed XF loads, display list calls, primitives (quads, triangles, strips, fans,
   lines, points). Vertices are decoded from the VCD and the eight VAT formats: position, normal
@@ -300,9 +301,8 @@ name or number, rename.
 - Argument checks as in the SDK: names of at most 32 bytes (`NAMETOOLONG`), sizes in whole
   sectors, reads aligned on 512 bytes and writes on 8 KiB (`FATAL_ERROR`), past the end `LIMIT`.
 - Directory times are UTC seconds since 2000 (`fzgx_card_set_clock` replaces the clock).
-- The game declares many CARD functions itself, with prototypes that are wrong on LP64
-  (request M-003 in `DECOMP_REQUESTS.md`); until the decomp fixes them, the game cannot call this
-  layer safely.
+- The game's CARD calls go through the decomp's `dolphin/card.h` (request M-003, fixed in
+  `7cd31b32e`), with the prototypes this layer implements.
 
 ## Disc tool (`src/tools/fzgx_disc.py`)
 

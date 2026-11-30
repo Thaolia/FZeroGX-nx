@@ -9,6 +9,10 @@
 BUILD_DIR   ?= $(HOME)/build/fzero-gx-port
 FZGX_DECOMP ?= $(CURDIR)/third_party/fzero-gx-decomp
 export FZGX_DECOMP
+# dolphin/hw_regs.h includes sdk_addresses.h, which the decomp's configure.py generates from its
+# linker script; the port generates the same header into the build tree.
+SDK_ADDR    := $(BUILD_DIR)/include/sdk_addresses.h
+DECOMP_INC  := -I$(FZGX_DECOMP)/include -I$(BUILD_DIR)/include
 
 HOST_CC     ?= gcc
 HOST_CFLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
@@ -17,6 +21,13 @@ HOST_GNU_CFLAGS := $(subst -std=c99,-std=gnu11,$(HOST_CFLAGS))
 .PHONY: all test check probe nro shaders clean
 
 all: check test nro
+
+$(SDK_ADDR): $(FZGX_DECOMP)/config/GFZE01/ldscript.tpl src/probe_build.py
+	python3 src/probe_build.py --decomp $(FZGX_DECOMP) --sdk-addresses $(@D)
+
+# Everything compiled against the decomp's headers waits for it.
+$(addprefix $(BUILD_DIR)/tests/,test_card_api test_compat test_os test_os_module test_os_thread \
+    test_dvd_asan test_dvd_tsan test_vi_asan test_vi_tsan test_gx_gp): | $(SDK_ADDR)
 
 check:
 	@sh src/tools/check_third_party.sh
@@ -34,7 +45,7 @@ $(BUILD_DIR)/tests/test_launcher: src/launcher/config.c src/launcher/discscan.c 
 $(BUILD_DIR)/tests/test_card_api: src/platform/card/gcmc.c src/platform/card/card_api.c \
                                   src/platform/card/gcmc.h src/platform/card/card_port.h tests/test_card_api.c
 	@mkdir -p $(@D)
-	$(HOST_CC) $(HOST_GNU_CFLAGS) -Isrc/platform/card -I$(FZGX_DECOMP)/include \
+	$(HOST_CC) $(HOST_GNU_CFLAGS) -Isrc/platform/card $(DECOMP_INC) \
 		src/platform/card/gcmc.c src/platform/card/card_api.c tests/test_card_api.c -o $@
 
 $(BUILD_DIR)/tests/test_compat: src/compat/mwcc_intrinsics.h src/compat/fzgx_platform.h \
@@ -48,13 +59,13 @@ $(BUILD_DIR)/tests/test_os: src/platform/os/os_core.c src/platform/os/os_port.h 
                             src/compat/mwcc_intrinsics.h tests/test_os.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_GNU_CFLAGS) -include src/compat/mwcc_intrinsics.h -Isrc/compat -Isrc/platform/os \
-		-I$(FZGX_DECOMP)/include src/compat/fzgx_platform.c src/platform/os/os_core.c tests/test_os.c -o $@
+		$(DECOMP_INC) src/compat/fzgx_platform.c src/platform/os/os_core.c tests/test_os.c -o $@
 
 $(BUILD_DIR)/tests/test_os_module: src/platform/os/os_module.c src/platform/os/os_core.c src/platform/os/os_port.h \
                                    src/compat/fzgx_platform.c tests/test_os_module.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_GNU_CFLAGS) -include src/compat/mwcc_intrinsics.h -Isrc/compat -Isrc/platform/os \
-		-I$(FZGX_DECOMP)/include src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_module.c \
+		$(DECOMP_INC) src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_module.c \
 		tests/test_os_module.c -o $@
 
 # DVD: test discs built from synthetic data by the real extraction tool, then the layer under
@@ -62,7 +73,7 @@ $(BUILD_DIR)/tests/test_os_module: src/platform/os/os_module.c src/platform/os/o
 DVD_SRC := src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_thread.c \
            src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c
 DVD_FLAGS := -std=gnu11 -D_FILE_OFFSET_BITS=64 -O1 -g -Wall -Wextra -Werror -include src/compat/mwcc_intrinsics.h \
-             -Isrc/compat -Isrc/platform/os -Isrc/platform/dvd -I$(FZGX_DECOMP)/include
+             -Isrc/compat -Isrc/platform/os -Isrc/platform/dvd $(DECOMP_INC)
 
 $(BUILD_DIR)/tests/dvdfix/disc.iso: tests/make_dvd_fixture.py tests/test_fzgx_disc.py src/tools/fzgx_disc.py
 	python3 -I tests/make_dvd_fixture.py $(BUILD_DIR)/tests/dvdfix > /dev/null
@@ -78,7 +89,7 @@ $(BUILD_DIR)/tests/test_dvd_tsan: $(DVD_SRC) src/platform/dvd/dvd_fs.h src/platf
 # VI: real-time pacing, so both sanitizers and generous timing bounds.
 VI_SRC := src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_thread.c src/platform/vi/vi.c
 VI_FLAGS := -std=gnu11 -O1 -g -Wall -Wextra -Werror -include src/compat/mwcc_intrinsics.h -Isrc/compat \
-            -Isrc/platform/os -Isrc/platform/vi -I$(FZGX_DECOMP)/include
+            -Isrc/platform/os -Isrc/platform/vi $(DECOMP_INC)
 
 $(BUILD_DIR)/tests/test_vi_asan: $(VI_SRC) src/platform/vi/vi_port.h tests/test_vi.c
 	@mkdir -p $(@D)
@@ -95,8 +106,8 @@ $(BUILD_DIR)/tests/test_gx_texture: src/platform/gx/gx_texture.c src/platform/gx
 $(BUILD_DIR)/tests/test_gx_gp: src/platform/gx/gx_gp.c src/platform/gx/gx_gp.h src/platform/gx/gx_fifo.c \
                                src/platform/gx/gx_fifo.h tests/test_gx_gp.c
 	@mkdir -p $(@D)
-	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c tests/test_gx_gp.c \
-		-lm -o $@
+	$(HOST_CC) $(HOST_GNU_CFLAGS) -Isrc/platform/gx $(DECOMP_INC) src/platform/gx/gx_gp.c \
+		src/platform/gx/gx_fifo.c tests/test_gx_gp.c -lm -o $@
 
 # The scheduler test runs under ThreadSanitizer (it cannot be combined with ASan).
 $(BUILD_DIR)/tests/test_gx_tev: src/platform/gx/gx_tev.c src/platform/gx/gx_tev.h src/platform/gx/gx_tev_core.inc \
@@ -108,7 +119,7 @@ $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/o
                                    src/compat/fzgx_platform.c tests/test_os_thread.c
 	@mkdir -p $(@D)
 	$(HOST_CC) -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=thread -include src/compat/mwcc_intrinsics.h \
-		-Isrc/compat -Isrc/platform/os -I$(FZGX_DECOMP)/include src/compat/fzgx_platform.c \
+		-Isrc/compat -Isrc/platform/os $(DECOMP_INC) src/compat/fzgx_platform.c \
 		src/platform/os/os_core.c src/platform/os/os_thread.c tests/test_os_thread.c -lpthread -o $@
 
 test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
@@ -148,7 +159,7 @@ NX_ARCH   := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 NX_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsigned-char -ffunction-sections $(NX_ARCH) \
              -D__SWITCH__ -I$(DEVKITPRO)/libnx/include -I$(DEVKITPRO)/portlibs/switch/include \
              -Isrc/launcher -Isrc/platform/card -Isrc/platform/os -Isrc/platform/dvd -Isrc/platform/vi -Isrc/platform/gx -Isrc/compat \
-             -I$(FZGX_DECOMP)/include
+             $(DECOMP_INC)
 NX_LDFLAGS := -specs=$(DEVKITPRO)/libnx/switch.specs -g $(NX_ARCH) -Wl,-Map,$(NX_DIR)/fzerogx.map \
               -L$(DEVKITPRO)/libnx/lib -L$(DEVKITPRO)/portlibs/switch/lib
 ifeq ($(DEBUG),1)
@@ -162,6 +173,7 @@ NX_SRC    := $(wildcard src/launcher/*.c) src/platform/card/gcmc.c src/platform/
              src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
              src/platform/gx/gx_tev.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_SRC))
+$(NX_OBJ): | $(SDK_ADDR)
 APP_TITLE   := FZeroGX-nx
 APP_AUTHOR  := FZeroGX-nx contributors
 APP_VERSION := 0.1.0

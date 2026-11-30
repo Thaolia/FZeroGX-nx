@@ -1,5 +1,8 @@
 #include "gx_fifo.h"
 
+/* The decomp's declarations of the same functions: a mismatch with gx_fifo.h fails the build. */
+#include <dolphin/gx_wgpipe.h>
+
 #include <stdlib.h>
 #include <string.h>
 

@@ -21,12 +21,8 @@
 
 #include <dolphin/os.h>
 
-/* Prototypes the decomp's headers do not carry, with the SDK's types (request M-007 covers the
- * game's own declarations). */
-BOOL OSCreateThread(OSThread *thread, void *(*func)(void *), void *param, void *stack, u32 stackSize,
-                    OSPriority priority, u16 attr);
-s32 OSResumeThread(OSThread *thread);
-void OSCancelThread(OSThread *thread);
+/* Prototypes the decomp's headers do not carry (OSCreateThread, OSResumeThread, OSCancelThread
+ * and OSIsThreadTerminated come from dolphin/os/OSThread.h). */
 OSThread *OSGetCurrentThread(void);
 void OSYieldThread(void);
 void OSReport(const char *msg, ...);

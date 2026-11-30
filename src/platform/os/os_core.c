@@ -13,13 +13,7 @@
 
 #include <dolphin/os.h>
 
-/* Prototypes the decomp's os.h does not carry; types as in the SDK (request M-006 covers the
- * game's own declarations that use u32 for these pointers). */
-void *OSGetArenaLo(void);
-void OSSetArenaLo(void *addr);
-void OSSetArenaHi(void *addr);
-void *OSAllocFromArenaLo(u32 size, u32 align);
-void *OSAllocFromArenaHi(u32 size, u32 align);
+/* Prototypes the decomp's os.h does not carry (the arena ones come from dolphin/os/OSArena.h). */
 void OSReport(const char *msg, ...);
 u32 OSGetProgressiveMode(void);
 u32 OSGetSoundMode(void);

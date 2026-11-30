@@ -33,8 +33,10 @@ void fzgx_os_block_end(void);
 /* REL modules (os_module.c). Every module of the game is linked into the executable; the
  * build registers each one with its REL id (main_rel 1, customize 3, option 4, movie 5,
  * story 7, title 8, car_colchg 9, sel 10, movie_module 12, replay 13, pilotpoint 14,
- * winning 15, profile 16, interview 17, sample 18) and its entry points. */
-typedef void (*fzgx_module_fn)(void);
+ * winning 15, profile 16, interview 17, sample 18) and its entry points. fzgx_module_fn,
+ * FZGX_MODULE_PROLOG/EPILOG/UNRESOLVED and fzgx_platform_module_entry come from the decomp's
+ * rel_module.h (request M-008). */
+#include <rel_module.h>
 
 typedef struct fzgx_module {
     unsigned int id;
@@ -47,10 +49,7 @@ typedef struct fzgx_module {
 /* 0 on success; -1 for id 0, a full registry, or another module with the same id. */
 int fzgx_os_register_module(const fzgx_module *module);
 
-enum { FZGX_MODULE_PROLOG = 0, FZGX_MODULE_EPILOG = 1, FZGX_MODULE_UNRESOLVED = 2 };
-
-/* The entry point of a module image the game linked with OSLink/OSLinkFixed, or NULL: what the
- * decomp's portable branch calls instead of the 32-bit pointer in the image (request M-008). */
-fzgx_module_fn fzgx_platform_module_entry(const void *module_image, int which);
+/* fzgx_platform_module_entry (rel_module.h) gives the entry point of a module image the game
+ * linked with OSLink/OSLinkFixed, or NULL. */
 
 #endif

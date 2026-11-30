@@ -1,9 +1,10 @@
 > English version: [FINDINGS.md](FINDINGS.md)
 
-# Ce qui bloque un portage natif — résultats du probe (décomp `02a6d0302`, 2026-11-30)
+# Ce qui bloque un portage natif — résultats du probe (décomp `3b7f98a9a`, 2026-11-30)
 
-Chiffres bruts : [probe_02a6d0302.md](probe_02a6d0302.md), avec src/compat :
-[probe_compat_02a6d0302.md](probe_compat_02a6d0302.md) (runs précédents : [probe_29f94a5a2.md](probe_29f94a5a2.md),
+Chiffres bruts : [probe_3b7f98a9a.md](probe_3b7f98a9a.md), avec src/compat :
+[probe_compat_3b7f98a9a.md](probe_compat_3b7f98a9a.md) (runs précédents : [probe_02a6d0302.md](probe_02a6d0302.md),
+[probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
 Demandes par fichier à la décomp : [DECOMP_REQUESTS.fr.md](DECOMP_REQUESTS.fr.md).
 Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests`).
@@ -32,16 +33,17 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
    (`strtold.c`, corrigée dans `bb97a147a`).
 2. **Erreurs propres à AArch64 : 21**, toutes des tables de portée fichier initialisées avec
    `(u32)&symbole`, qui ne peut pas être constant quand une adresse fait 64 bits (demande M-002 ;
-   22 à `29f94a5a2`). Toutes les autres erreurs sont communes aux deux cibles.
-3. **Casts entier → pointeur : 881 warnings AArch64, contre 51 en PPC32** (985 à `29f94a5a2`,
-   1 467 à `f7b3333` : la décomp continue de relancer ses codemods `tools/portable/`). Ce sont surtout des `(T *)valeur_u32` : un
+   inchangé depuis `02a6d0302`, 22 à `29f94a5a2`). Toutes les autres erreurs sont communes aux deux cibles.
+3. **Casts entier → pointeur : 841 warnings AArch64, contre 45 en PPC32** (881 à `02a6d0302`,
+   985 à `29f94a5a2`, 1 467 à `f7b3333` : la décomp continue de relancer ses codemods `tools/portable/`). Ce sont surtout des `(T *)valeur_u32` : un
    entier qui porte une adresse et n'est pas encore retypé `uptr`. Chacun tronque un pointeur à
-   l'exécution. Ils sont listés par fichier dans `DECOMP_REQUESTS.fr.md` (121 fichiers, 841 sites
+   l'exécution. Ils sont listés par fichier dans `DECOMP_REQUESTS.fr.md` (119 fichiers, 805 sites
    de cast distincts) avec le codemod adapté.
-4. **Erreurs communes aux deux cibles : 1 001 sites distincts** (11 270 à `143202a`). Le TU
+4. **Erreurs communes aux deux cibles : 984 sites distincts** (1 001 à `02a6d0302`, 11 270 à
+   `143202a`). Le TU
    collapse en a retiré la plupart : `conflicting_decl` passe de 6 502 diagnostics dans 58 fichiers à
-   97 dans 25, `other` de 5 127 dans 200 fichiers à 612 dans 102. Ce qui reste : identifiants non
-   déclarés (155), erreurs de parsing (108 + 91), casts en lvalue (69), `static` après une
+   93 dans 25, `other` de 5 127 dans 200 fichiers à 600 dans 98. Ce qui reste : identifiants non
+   déclarés (155), erreurs de parsing (102 + 85), casts en lvalue (69), `static` après une
    déclaration non statique (35).
 5. **Assembleur inline : 306 erreurs dans 26 fichiers** ; 152 blocs asm dans 27 fichiers sources,
    plus les unités asm que le probe ne compile pas. Chacun demande une version C, ou un
@@ -56,18 +58,24 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 8. **Visibles seulement avec `--compat`** (appels non déclarés en erreur) : builtins varargs MWCC
    (demande M-004) et fonctions du jeu appelées sans prototype (demande M-005), dont l'`int`
    implicite tronque les pointeurs renvoyés en LP64. Les deux sont corrigées pour le code du jeu à
-   `02a6d0302` ; ce qui reste est dans le code SDK que le port remplace.
+   `02a6d0302` ; ce qui reste (136 appels dans 33 fichiers à `3b7f98a9a`) est dans le code SDK que
+   le port remplace.
 9. **Trouvé à la lecture, pas par le probe** : `CARDGetResultCode` retypée en `sptr` (M-001,
    corrigée) ; prototypes CARD locaux (M-003, corrigée) ; fonctions d'arène déclarées en `u32`
-   (M-006), prototypes de threads locaux (M-007) et points d'entrée REL lus dans l'image chargée
-   (M-008), ouvertes.
+   (M-006, corrigée dans le code du jeu, trois fichiers de `src/dol` restants), prototypes de
+   threads locaux (M-007), points d'entrée REL lus dans l'image chargée (M-008), frame buffer
+   passé en `u32` (M-009) et écritures dans la FIFO GX (M-010), toutes corrigées à `3b7f98a9a` ;
+   écritures FIFO via l'adresse matérielle `GX_FIFO_BASE` dans 11 fichiers du jeu (M-011),
+   ouverte. Le probe les compte parmi ses 43 littéraux matériels sans savoir que ce sont des
+   écritures FIFO.
 
 ## Conséquence pour le port Switch
 
-1. La décomp corrige les 21 erreurs propres à AArch64, M-006 à M-008 et les casts de pointeurs de
+1. La décomp corrige les 21 erreurs propres à AArch64, le reste de M-006, M-011 et les casts de
+   pointeurs de
    `DECOMP_REQUESTS.fr.md`. Ce sont ceux que le port ne peut pas contourner : une adresse tronquée
    plante à l'exécution.
-2. R1 (TU collapse) continue dans la décomp pour les 1 001 sites communs.
+2. R1 (TU collapse) continue dans la décomp pour les 984 sites communs.
 3. Le port fournit `src/compat/` (fait : intrinsics et hooks `fzgx_platform_*` de la décomp) ; la
    décomp fournit du C pour les blocs asm du code de jeu.
 4. Couche plateforme : GX → deko3d, OS/DVD/CARD/PAD/AX → libnx. La carte mémoire est écrite
