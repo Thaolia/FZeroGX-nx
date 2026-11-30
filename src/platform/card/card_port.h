@@ -40,9 +40,6 @@ void fzgx_card_configure(int chan, const char *path, const char game[4], const c
  * never inside the call, keeps that order. */
 void fzgx_card_pump(void);
 
-/* An SDK function the decomp's dolphin/card.h does not declare yet (request M-003). */
-int32_t CARDFormatAsync(int32_t chan, void (*callback)(int32_t chan, int32_t result));
-
 /* Seconds since 2000-01-01, the clock written into directory entries. Settable for tests. */
 void fzgx_card_set_clock(uint32_t (*now)(void));
 
