@@ -23,8 +23,8 @@ void fzgx_xf_vertex_pack(fzgx_xf_vertex *out, const fzgx_gp_vertex *v)
     memcpy(out->tex, v->tex, sizeof out->tex);
     out->idx[0] = (uint32_t)v->pnmtx | (uint32_t)v->texmtx[0] << 8 | (uint32_t)v->texmtx[1] << 16 |
                   (uint32_t)v->texmtx[2] << 24;
-    out->idx[1] = (uint32_t)v->texmtx[3] | (uint32_t)v->texmtx[4] << 8 | (uint32_t)v->texmtx[5] << 16 |
-                  (uint32_t)v->texmtx[6] << 24;
+    out->idx[1] = (uint32_t)v->texmtx[3] | (uint32_t)v->texmtx[4] << 8 |
+                  (uint32_t)v->texmtx[5] << 16 | (uint32_t)v->texmtx[6] << 24;
     out->idx[2] = v->texmtx[7];
 }
 
