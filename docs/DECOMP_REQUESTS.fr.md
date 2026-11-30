@@ -6,14 +6,13 @@ Transmission du port Switch vers [fzero-gx-decomp](https://github.com/Thaolia/fz
 
 Chaque changement doit garder le build matching : `python3 configure.py --version GFZE01 && ninja` affiche `16 files OK`, et `tools/portable/mwcc_objs.py compare AVANT APRES` rapporte 0 objet différent (voir `docs/PORTABLE_TYPES.md` dans la décomp).
 
-Généré par `python3 src/probe_build.py --requests` à partir du dernier probe. La liste automatique contient les erreurs AArch64 absentes du run PPC32, et les warnings de cast pointeur/entier : ce que le modèle de données LP64 casse. Les entrées manuelles (bugs à l'exécution, endianness) vont entre les marqueurs `manual` et survivent à la régénération.
+Généré par `python3 src/probe_build.py --requests` à partir du dernier probe. La liste automatique contient les erreurs AArch64 absentes du run PPC32, et les warnings de cast pointeur/entier : ce que le modèle de données LP64 casse. Les entrées manuelles (bugs à l'exécution, endianness) vont entre les marqueurs `manual` et survivent à la régénération. Les sources que le port remplace (`PORT_REPLACED` dans `src/probe_build.py`, par exemple `src/dol/os/OSLink.c`) ne sont pas sondées.
 
 ## Résumé
 
 - HEAD de la décomp: `200ed9bb9`
-- fichiers concernés: 1, sites: 27
-  - `ptr_int_cast`: 27
-- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici): 979
+- fichiers concernés: 0, sites: 0
+- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici): 973
 
 ## Entrées manuelles
 
@@ -278,26 +277,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 ## Entrées automatiques
 
 <!-- auto:begin -->
-
-### P-9b3ce6 · `src/dol/os/OSLink.c`
-
-- HEAD de la décomp: `200ed9bb9` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×27
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/dol/os/OSLink.c:36` `ptr_int_cast` (warning): cast to 'OSImportInfo *' (aka 'struct OSImportInfo *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/dol/os/OSLink.c:37` `ptr_int_cast` (warning): cast to 'OSImportInfo *' (aka 'struct OSImportInfo *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/dol/os/OSLink.c:45` `ptr_int_cast` (warning): cast to 'OSRel *' (aka 'struct OSRel *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/dol/os/OSLink.c:49` `ptr_int_cast` (warning): cast to 'OSSectionInfo *' (aka 'struct OSSectionInfo *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/dol/os/OSLink.c:100` `ptr_int_cast` (warning): cast to 'OSSectionInfo *' (aka 'struct OSSectionInfo *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/dol/os/OSLink.c:101` `ptr_int_cast` (warning): cast to 'u32 *' (aka 'unsigned int *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/dol/os/OSLink.c:155` `ptr_int_cast` (warning): cast to 'OSSectionInfo *' (aka 'struct OSSectionInfo *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/dol/os/OSLink.c:163` `ptr_int_cast` (warning): cast to 'OSImportInfo *' (aka 'struct OSImportInfo *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/dol/os/OSLink.c:164` `ptr_int_cast` (warning): cast to 'OSImportInfo *' (aka 'struct OSImportInfo *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/dol/os/OSLink.c:169` `ptr_int_cast` (warning): cast to 'OSSectionInfo *' (aka 'struct OSSectionInfo *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/dol/os/OSLink.c:176` `ptr_int_cast` (warning): cast to 'OSSectionInfo *' (aka 'struct OSSectionInfo *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/dol/os/OSLink.c:183` `ptr_int_cast` (warning): cast to 'OSSectionInfo *' (aka 'struct OSSectionInfo *') from smaller integer type 'u32' (aka 'unsigned int')
-  - … 15 autres sites
+Aucune.
 <!-- auto:end -->
 
 ## Corrigées (plus signalées par le probe)
@@ -440,4 +420,5 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - P-3cd004 · `src/rel/sel/sel_b.c` — corrigée à `200ed9bb9`
 - P-11c012 · `src/rel/title/_prolog.c` — corrigée à `200ed9bb9`
 - P-91f309 · `src/rel/title/operation.c` — corrigée à `200ed9bb9`
+- P-9b3ce6 · `src/dol/os/OSLink.c` — corrigée à `200ed9bb9`
 <!-- fixed:end -->

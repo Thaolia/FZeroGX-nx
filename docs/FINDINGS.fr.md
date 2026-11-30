@@ -18,8 +18,8 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 
 ## Méthode et limites
 
-- Chaque fichier C que compile le build matching (3 899 : sources d'unités, unités de données et
-  les 158 fichiers TU ; unités asm exclues) passe dans `clang -fsyntax-only -std=gnu11
+- Chaque fichier C que compile le build matching (3 898 : sources d'unités, unités de données et
+  les 158 fichiers TU ; unités asm et sources `PORT_REPLACED` exclues) passe dans `clang -fsyntax-only -std=gnu11
   -ffreestanding -nostdinc` avec les chemins d'include et les defines de la décomp, pour
   `powerpc-none-eabi` (ILP32 big-endian, le modèle de données de la GameCube) et
   `aarch64-none-elf` (LP64 little-endian, la Switch).
@@ -41,21 +41,21 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 2. **Erreurs propres à AArch64 : aucune.** Les deux cibles signalent maintenant les mêmes erreurs.
    Les 21 dernières étaient des tables de portée fichier initialisées avec `(u32)&symbole`
    (demande M-002, corrigée dans `4939c80ae` ; 22 à `29f94a5a2`).
-3. **Casts entier → pointeur : 27 warnings AArch64, aucun en PPC32, tous dans
-   `src/dol/os/OSLink.c`**, que le port remplace (`src/platform/os/os_module.c`) (110 à
-   `d23526cd5`, 237 à `cfd21e501`,
+3. **Casts entier → pointeur : il n'en reste aucun.** Les 27 derniers warnings AArch64 étaient
+   tous dans `src/dol/os/OSLink.c`, que le port remplace (`src/platform/os/os_module.c`) ; le probe
+   ne compile plus les sources listées dans `PORT_REPLACED` (`src/probe_build.py`) (27 à
+   `200ed9bb9` avant cette exclusion, 110 à `d23526cd5`, 237 à `cfd21e501`,
    343 à `4f39d395e` et `2282402c0`, 453 à `5515fbcce`,
    587 à `cc36288dc`,
    841 à `3b7f98a9a`,
    881 à `02a6d0302`, 985 à `29f94a5a2`, 1 467 à `f7b3333` : la décomp continue de relancer ses codemods `tools/portable/`). Ce sont surtout des `(T *)valeur_u32` : un
    entier qui porte une adresse et n'est pas encore retypé `uptr`. Chacun tronque un pointeur à
-   l'exécution. Ils sont listés par fichier dans `DECOMP_REQUESTS.fr.md` (1 fichier, 27 sites
-   de cast distincts) avec le codemod adapté.
-4. **Erreurs communes aux deux cibles : 979 sites distincts** (980 à `cfd21e501`, 984 à `4f39d395e`, 990 à `2282402c0`, 984 à `cc36288dc`, 1 001 à
+   l'exécution. `DECOMP_REQUESTS.fr.md` ne liste plus aucune entrée automatique.
+4. **Erreurs communes aux deux cibles : 973 sites distincts** (979 à `200ed9bb9` avec `OSLink.c`, 980 à `cfd21e501`, 984 à `4f39d395e`, 990 à `2282402c0`, 984 à `cc36288dc`, 1 001 à
    `02a6d0302`, 11 270 à
    `143202a`). Le TU
    collapse en a retiré la plupart : `conflicting_decl` passe de 6 502 diagnostics dans 58 fichiers à
-   88 dans 23 (99 dans 27 pendant la régression M-012, corrigée), `other` de 5 127 dans 200 fichiers à 600 dans 98. Ce qui reste : identifiants non
+   88 dans 23 (99 dans 27 pendant la régression M-012, corrigée), `other` de 5 127 dans 200 fichiers à 594 dans 97. Ce qui reste : identifiants non
    déclarés (155), erreurs de parsing (102 + 85), casts en lvalue (69), `static` après une
    déclaration non statique (35).
 5. **Assembleur inline : 306 erreurs dans 26 fichiers** ; 152 blocs asm dans 27 fichiers sources,

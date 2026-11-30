@@ -1,10 +1,11 @@
 # Port probe with src/compat — fzero-gx-decomp `200ed9bb9`
 
-3899 C files (asm units excluded). Counts are clang diagnostics; a file with a fatal error stops early, so later errors in it are hidden.
+3898 C files (asm units excluded). Counts are clang diagnostics; a file with a fatal error stops early, so later errors in it are hidden.
+Not probed, replaced by the port: `dol/os/OSLink.c` (`src/platform/os/os_module.c`).
 
 ## a64 (`aarch64-none-elf`)
 
-Files without errors: **3778/3899**
+Files without errors: **3778/3898**
 
 | Kind | clean / files |
 |---|---|
@@ -12,11 +13,11 @@ Files without errors: **3778/3899**
 | data | 3428 / 3429 |
 | tu_split | 93 / 117 |
 | tu_whole | 39 / 41 |
-| unit | 18 / 33 |
+| unit | 18 / 32 |
 
 | Error category | diagnostics | distinct sites | files affected |
 |---|---|---|---|
-| other | 607 | 590 | 100 |
+| other | 601 | 584 | 99 |
 | inline_asm | 306 | 306 | 26 |
 | implicit_function | 136 | 136 | 33 |
 | conflicting_decl | 88 | 88 | 23 |
@@ -27,11 +28,10 @@ Files without errors: **3778/3899**
 | Warning category | diagnostics |
 |---|---|
 | pragma | 24339 |
-| ptr_int_cast | 27 |
 
 | Module | files | clean | errors |
 |---|---|---|---|
-| main | 960 | 867 | 992 |
+| main | 959 | 867 | 986 |
 | main_rel | 2589 | 2576 | 116 |
 | movie_module | 145 | 135 | 80 |
 | customize | 77 | 74 | 15 |
@@ -42,8 +42,8 @@ Files without errors: **3778/3899**
 | profile | 26 | 26 | 0 |
 | pilotpoint | 1 | 1 | 0 |
 | replay | 1 | 1 | 0 |
-| sample | 1 | 1 | 0 |
 | sel | 17 | 17 | 0 |
+| sample | 1 | 1 | 0 |
 | story | 2 | 2 | 0 |
 | title | 62 | 62 | 0 |
 | winning | 1 | 1 | 0 |
@@ -51,9 +51,9 @@ Files without errors: **3778/3899**
 Most frequent uncategorised errors:
 
 - 155 × `use of undeclared identifier '…'`
-- 102 × `expected identifier or '…'`
-- 85 × `expected '…' after top level declarator`
-- 69 × `assignment to cast is illegal, lvalue casts are not supported`
+- 100 × `expected identifier or '…'`
+- 83 × `expected '…' after top level declarator`
+- 67 × `assignment to cast is illegal, lvalue casts are not supported`
 - 36 × `expected '…', '…', '…', or '…'`
 - 35 × `static declaration of '…' follows non-static declaration`
 - 33 × `member reference base type '…' (aka '…') is not a structure or union`
