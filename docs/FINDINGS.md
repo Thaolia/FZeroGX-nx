@@ -1,9 +1,10 @@
 > Version française : [FINDINGS.fr.md](FINDINGS.fr.md)
 
-# What blocks a native port — probe findings (decomp `d23526cd5`, 2026-11-30)
+# What blocks a native port — probe findings (decomp `200ed9bb9`, 2026-11-30)
 
-Raw numbers: [probe_d23526cd5.md](probe_d23526cd5.md), with src/compat:
-[probe_compat_d23526cd5.md](probe_compat_d23526cd5.md) (previous runs: [probe_cfd21e501.md](probe_cfd21e501.md),
+Raw numbers: [probe_200ed9bb9.md](probe_200ed9bb9.md), with src/compat:
+[probe_compat_200ed9bb9.md](probe_compat_200ed9bb9.md) (previous runs: [probe_d23526cd5.md](probe_d23526cd5.md),
+[probe_cfd21e501.md](probe_cfd21e501.md),
 [probe_4f39d395e.md](probe_4f39d395e.md),
 [probe_2282402c0.md](probe_2282402c0.md),
 [probe_5515fbcce.md](probe_5515fbcce.md),
@@ -36,17 +37,17 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
    addresses go in `uptr`/`sptr`. The 15 `CHECK_SIZE`/`CHECK_OFFSET` failures and 51 negative-size
    assertions that were AArch64-only at `143202a` are gone, and so is the last one
    (`strtold.c`, fixed in `bb97a147a`).
-2. **AArch64-only errors: 21**, all file-scope tables initialised with `(u32)&symbol`, which
-   cannot be a constant once an address is 64 bits (request M-002; unchanged since `02a6d0302`, 22 at
-   `29f94a5a2`). Every other
-   error is common to both targets.
-3. **Integer-to-pointer casts: 110 AArch64 warnings, against 5 on PPC32** (237 at `cfd21e501`,
+2. **AArch64-only errors: none.** Both targets now report the same errors. The last 21 were
+   file-scope tables initialised with `(u32)&symbol` (request M-002, fixed in `4939c80ae`; 22 at
+   `29f94a5a2`).
+3. **Integer-to-pointer casts: 27 AArch64 warnings, none on PPC32, all in `src/dol/os/OSLink.c`**,
+   which the port replaces (`src/platform/os/os_module.c`) (110 at `d23526cd5`, 237 at `cfd21e501`,
    343 at `4f39d395e` and `2282402c0`, 453 at `5515fbcce`,
    587 at `cc36288dc`,
    841 at `3b7f98a9a`,
    881 at `02a6d0302`, 985 at `29f94a5a2`, 1,467 at `f7b3333`: the decomp keeps re-running its `tools/portable/` codemods). Most are `(T *)u32_value`: an integer that
    holds an address and has not yet been retyped `uptr`. Each one truncates a pointer at run time.
-   They are listed per file in `DECOMP_REQUESTS.md` (34 files, 129 distinct cast sites) with the
+   They are listed per file in `DECOMP_REQUESTS.md` (1 file, 27 distinct cast sites) with the
    codemod that fits.
 4. **Errors common to both targets: 979 distinct sites** (980 at `cfd21e501`, 984 at `4f39d395e`, 990 at `2282402c0`, 984 at `cc36288dc`, 1,001 at
    `02a6d0302`, 11,270 at
@@ -67,18 +68,21 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 8. **Seen only with `--compat`** (undeclared calls as errors): MWCC varargs builtins (request
    M-004) and game functions called without a prototype (request M-005), whose implicit `int`
    truncates returned pointers on LP64. Both are fixed for game code at `02a6d0302`; what
-   remains (136 calls in 33 files at `d23526cd5`) is in the SDK code the port replaces.
+   remains (136 calls in 33 files at `200ed9bb9`) is in the SDK code the port replaces.
 9. **Found by reading, not by the probe**: `CARDGetResultCode` retyped `sptr` (M-001, fixed);
    local CARD prototypes (M-003, fixed); arena functions declared with `u32` (M-006), local thread
    prototypes (M-007), REL entry points read from the loaded image (M-008), the frame buffer
    passed as `u32` (M-009), the GX FIFO writes (M-010), FIFO writes through the hardware address
    `GX_FIFO_BASE` in 11 game files (M-011: `GX_FIFO_LITERAL_*`/`PLAIN_*`/`PTR_*` keep the retail
    stores under MWCC and go through `GX_WRITE_*` elsewhere) and data units that contradicted
-   retyped headers (M-012): all fixed at `4f39d395e` and still at `d23526cd5`.
+   retyped headers (M-012): all fixed at `4f39d395e` and still at `200ed9bb9`. The car data table
+   the game maps through the MMU at virtual 0x23800000 is read through `FZGX_MMU_ADDR`
+   (`include/mmu_addr.h`, `4939c80ae`), which the port implements; one site still reads the
+   window directly and the VM functions lack one prototype (M-013, open).
 
 ## Consequence for the Switch port
 
-1. The decomp fixes the 21 AArch64-only errors and the pointer casts of
+1. The decomp fixes M-013 and the pointer casts of
    `DECOMP_REQUESTS.md`.
    They are the ones the port cannot work around: a truncated address crashes at run time.
 2. R1 (TU collapse) continues in the decomp for the 979 common sites.

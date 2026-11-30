@@ -10,10 +10,9 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp: `d23526cd5`
-- fichiers concernés: 34, sites: 129
-  - `ptr_int_cast`: 108
-  - `other`: 21
+- HEAD de la décomp: `200ed9bb9`
+- fichiers concernés: 1, sites: 27
+  - `ptr_int_cast`: 27
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici): 979
 
 ## Entrées manuelles
@@ -38,7 +37,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-002 · initialiseurs statiques qui castent une adresse en entier 32 bits
 
-- HEAD de la décomp : `d23526cd5` · Statut : ouverte (21 sites restants)
+- HEAD de la décomp : `d23526cd5` · Statut : **corrigée dans `4939c80ae`** (plus aucune erreur propre à AArch64 à `200ed9bb9`)
 - Catégorie : `other` (les 23 sites `initializer element is not a compile-time constant` de la
   liste automatique : `profile.c`, `sound.c`, `bg_cas_d.c`, `emb_paste_editor.c`, …)
 - Symptôme : une table de portée fichier stocke `(u32)&symbole`. En LP64, la troncature d'une
@@ -247,6 +246,33 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   définitions en `uptr` ; `lbl_1_bss_6D774` est aussi `uptr` dans l'en-tête).
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; le probe
   revient à 3 428/3 429 unités de données propres.
+
+### M-013 · la table des voitures à l'adresse virtuelle 0x23800000 : une lecture directe, et des fonctions VM sans prototype unique
+
+- HEAD de la décomp : `200ed9bb9` · Statut : ouverte
+- Catégorie : frontière de plateforme (`include/mmu_addr.h`, `FZGX_MMU_ADDR`)
+- Symptôme :
+  - `src/rel/main_rel/_prolog.c:763` met dans `name` l'adresse virtuelle `0x23800000 + 0x1CE0`
+    (via `fn_1_15C35C`), et `:772` (`name += strlen(name) + 1;`) la lit directement. Hors MWCC
+    rien n'y est mappé : le premier `strlen` plante. Les noms qu'il range dans le mot 0 de chaque
+    machine (`:771`) et de chaque pièce (`:787`, depuis `:776`) sont aussi des adresses virtuelles :
+    le code qui déréférence un nom lu dans un descripteur copié (`car.c:7157` et `:7182` copient
+    les 45 mots) doit donc le traduire aussi.
+  - Les fonctions VM que le port remplace (`src/dol/av/mmu.c` est de l'assembleur PowerPC autour
+    de C) ont des prototypes locaux contradictoires : `fn_800071B8` est `void` dans `mmu.c:64` et
+    `u32` dans `src/dol/av/game_main.c:60` ; `fn_800074C4` prend le buffer en `u32` dans
+    `mmu.c:175` et en `u8 *` dans `_prolog.c:711` ; `fn_800075AC` est `void (uptr, u32, u32)` dans
+    `mmu.c:209`, `u32 (uptr, u32, u32)` dans `src/rel/main_rel/game.c:5218` (dont `fn_1_3FCF8`
+    renvoie le résultat, `:13247` : la version retail renvoie ce que contenait r3) et
+    `void (u8 *, u32, u32)` dans `_prolog.c:712`.
+- Correction proposée : `strlen((char *)FZGX_MMU_ADDR(name))` à `_prolog.c:772`, et
+  `FZGX_MMU_ADDR` partout où un nom tiré de la table est déréférencé ; un seul en-tête (par exemple
+  `include/mmu.h`) qui déclare les trois fonctions une fois, inclus par `mmu.c`, `game_main.c`,
+  `game.c` et `_prolog.c`, avec le buffer en pointeur. Le port les implémente dans
+  `src/platform/os/os_mmu.c` (`void fn_800071B8(void)`,
+  `void fn_800074C4(u32, u8 *, u32, u32, u32, u32)`, `u32 fn_800075AC(uptr, u32, u32)` qui renvoie 0).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; plus aucun
+  `extern` local de ces trois fonctions.
 <!-- manual:end -->
 
 ## Entrées automatiques
@@ -255,7 +281,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-9b3ce6 · `src/dol/os/OSLink.c`
 
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
+- HEAD de la décomp: `200ed9bb9` · Statut: ouverte
 - Catégorie: `ptr_int_cast` ×27
 - Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
@@ -272,341 +298,6 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   - `src/dol/os/OSLink.c:176` `ptr_int_cast` (warning): cast to 'OSSectionInfo *' (aka 'struct OSSectionInfo *') from smaller integer type 'u32' (aka 'unsigned int')
   - `src/dol/os/OSLink.c:183` `ptr_int_cast` (warning): cast to 'OSSectionInfo *' (aka 'struct OSSectionInfo *') from smaller integer type 'u32' (aka 'unsigned int')
   - … 15 autres sites
-
-### P-55b446 · `src/rel/customize/emb_memcard.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×14
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/customize/emb_memcard.c:1990` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/customize/emb_memcard.c:1992` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/customize/emb_memcard.c:1994` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/customize/emb_memcard.c:1996` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/customize/emb_memcard.c:1999` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/customize/emb_memcard.c:2003` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/customize/emb_memcard.c:2005` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/customize/emb_memcard.c:2014` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/customize/emb_memcard.c:2016` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/customize/emb_memcard.c:2018` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/customize/emb_memcard.c:2020` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/customize/emb_memcard.c:2022` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - … 2 autres sites
-
-### P-f608fc · `src/rel/main_rel/sel_static_disp_c.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×7, `other` ×3
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-- Correction proposée (`other`): erreur propre à AArch64 : à examiner
-
-  - `src/rel/main_rel/sel_static_disp_c.c:3251` `ptr_int_cast` (warning): cast to 'char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/sel_static_disp_c.c:3252` `ptr_int_cast` (warning): cast to 'u8 *' (aka 'unsigned char *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/sel_static_disp_c.c:3446` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/sel_static_disp_c.c:4307` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/sel_static_disp_c.c:4310` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/sel_static_disp_c.c:4313` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/sel_static_disp_c.c:4373` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/sel_static_disp_c.c:5100` `other`: initializer element is not a compile-time constant
-  - `src/rel/main_rel/sel_static_disp_c.c:5181` `other`: initializer element is not a compile-time constant
-  - `src/rel/main_rel/sel_static_disp_c.c:5321` `other`: initializer element is not a compile-time constant
-
-### P-50d0e7 · `src/rel/main_rel/bg_common.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×9
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/bg_common.c:1499` `ptr_int_cast` (warning): cast to 'uptr *' (aka 'unsigned long *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_common.c:1505` `ptr_int_cast` (warning): cast to 'uptr *' (aka 'unsigned long *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_common.c:1510` `ptr_int_cast` (warning): cast to 'uptr *' (aka 'unsigned long *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_common.c:1515` `ptr_int_cast` (warning): cast to 'uptr *' (aka 'unsigned long *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_common.c:1519` `ptr_int_cast` (warning): cast to 'uptr *' (aka 'unsigned long *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_common.c:1528` `ptr_int_cast` (warning): cast to 'uptr *' (aka 'unsigned long *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_common.c:1535` `ptr_int_cast` (warning): cast to 'uptr *' (aka 'unsigned long *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_common.c:1539` `ptr_int_cast` (warning): cast to 'uptr *' (aka 'unsigned long *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/bg_common.c:1548` `ptr_int_cast` (warning): cast to 'uptr *' (aka 'unsigned long *') from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-91f309 · `src/rel/title/operation.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×8
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/title/operation.c:2891` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/title/operation.c:2895` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/title/operation.c:2897` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/title/operation.c:2898` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/title/operation.c:2899` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/title/operation.c:2900` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/title/operation.c:2901` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/title/operation.c:2902` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-6f4950 · `src/rel/main_rel/ghost.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×7
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/ghost.c:3797` `ptr_int_cast` (warning): cast to 'f32 *' (aka 'float *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/ghost.c:5587` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/ghost.c:6181` `ptr_int_cast` (warning): cast to 'f32 *' (aka 'float *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/ghost.c:6187` `ptr_int_cast` (warning): cast to 'f32 *' (aka 'float *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/ghost.c:6193` `ptr_int_cast` (warning): cast to 'f32 *' (aka 'float *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/ghost.c:6199` `ptr_int_cast` (warning): cast to 'const s16 *' (aka 'const short *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/ghost.c:6199` `ptr_int_cast` (warning): cast to 'const u8 *' (aka 'const unsigned char *') from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-4c2bdd · `src/rel/profile/profile.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `other` ×6
-- Correction proposée (`other`): erreur propre à AArch64 : à examiner
-
-  - `src/rel/profile/profile.c:19925` `other`: initializer element is not a compile-time constant
-  - `src/rel/profile/profile.c:19939` `other`: initializer element is not a compile-time constant
-  - `src/rel/profile/profile.c:36912` `other`: initializer element is not a compile-time constant
-  - `src/rel/profile/profile.c:36922` `other`: initializer element is not a compile-time constant
-  - `src/rel/profile/profile.c:37621` `other`: initializer element is not a compile-time constant
-  - `src/rel/profile/profile.c:39441` `other`: initializer element is not a compile-time constant
-
-### P-8a8328 · `src/rel/main_rel/sound.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×5
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/sound.c:3896` `ptr_int_cast` (warning): cast to smaller integer type 'int' from 'void *'
-  - `src/rel/main_rel/sound.c:4338` `ptr_int_cast` (warning): cast to smaller integer type 'int' from 'void *'
-  - `src/rel/main_rel/sound.c:4410` `ptr_int_cast` (warning): cast to smaller integer type 'int' from 'void *'
-  - `src/rel/main_rel/sound.c:4544` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u8' (aka 'unsigned char')
-  - `src/rel/main_rel/sound.c:4546` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u8' (aka 'unsigned char')
-
-### P-6cbfde · `src/rel/customize/toolkit_b.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×4
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/customize/toolkit_b.c:9120` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/customize/toolkit_b.c:9123` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/customize/toolkit_b.c:9126` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/customize/toolkit_b.c:9129` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-f610d2 · `src/rel/main_rel/enemy_ctrl_b.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×3
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/enemy_ctrl_b.c:3290` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'int'
-  - `src/rel/main_rel/enemy_ctrl_b.c:3309` `ptr_int_cast` (warning): cast to smaller integer type 'int' from 'void *'
-  - `src/rel/main_rel/enemy_ctrl_b.c:3320` `ptr_int_cast` (warning): cast to smaller integer type 'int' from 'void *'
-
-### P-7e4a88 · `src/rel/main_rel/screen_effect.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×3
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/screen_effect.c:2262` `ptr_int_cast` (warning): cast to 'u8 *' (aka 'unsigned char *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/screen_effect.c:2263` `ptr_int_cast` (warning): cast to 'u8 *' (aka 'unsigned char *') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/screen_effect.c:2266` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-024381 · `src/rel/main_rel/screen_effect_b.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×2, `other` ×1
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-- Correction proposée (`other`): erreur propre à AArch64 : à examiner
-
-  - `src/rel/main_rel/screen_effect_b.c:1961` `ptr_int_cast` (warning): cast to 'Obj_1_bss_3BE4 *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/screen_effect_b.c:2042` `ptr_int_cast` (warning): cast to 'fn_1_7A9B8_ScreenEffectEntry *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/screen_effect_b.c:2510` `other`: initializer element is not a compile-time constant
-
-### P-a76ad2 · `src/rel/main_rel/sel_static_disp.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×2, `other` ×1
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-- Correction proposée (`other`): erreur propre à AArch64 : à examiner
-
-  - `src/rel/main_rel/sel_static_disp.c:2978` `other`: initializer element is not a compile-time constant
-  - `src/rel/main_rel/sel_static_disp.c:5853` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/sel_static_disp.c:6643` `ptr_int_cast` (warning): cast to 'Obj_1_bss_4B9CC *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-317344 · `src/rel/customize/customize.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `other` ×2
-- Correction proposée (`other`): erreur propre à AArch64 : à examiner
-
-  - `src/rel/customize/customize.c:382` `other`: initializer element is not a compile-time constant
-  - `src/rel/customize/customize.c:528` `other`: initializer element is not a compile-time constant
-
-### P-1eef47 · `src/rel/customize/emb_paste_editor.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `other` ×2
-- Correction proposée (`other`): erreur propre à AArch64 : à examiner
-
-  - `src/rel/customize/emb_paste_editor.c:2017` `other`: initializer element is not a compile-time constant
-  - `src/rel/customize/emb_paste_editor.c:2019` `other`: initializer element is not a compile-time constant
-
-### P-8e4c84 · `src/rel/main_rel/archive.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×2
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/archive.c:2419` `ptr_int_cast` (warning): incompatible pointer to integer conversion passing 'void *' to parameter of type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/archive.c:2468` `ptr_int_cast` (warning): incompatible pointer to integer conversion passing 'void *' to parameter of type 'u32' (aka 'unsigned int')
-
-### P-6f30ff · `src/rel/main_rel/effect.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×2
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/effect.c:7724` `ptr_int_cast` (warning): cast to 'const void *' from smaller integer type 'int'
-  - `src/rel/main_rel/effect.c:8563` `ptr_int_cast` (warning): cast to 'const void *' from smaller integer type 'int'
-
-### P-7fe77a · `src/rel/main_rel/sel_static_disp_b.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×2
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/sel_static_disp_b.c:3911` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/sel_static_disp_b.c:3914` `ptr_int_cast` (warning): cast to 'Obj_1_bss_4B9CC *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-43c9ec · `src/rel/main_rel/spline.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `other` ×2
-- Correction proposée (`other`): erreur propre à AArch64 : à examiner
-
-  - `src/rel/main_rel/spline.c:2914` `other`: initializer element is not a compile-time constant
-  - `src/rel/main_rel/spline.c:2924` `other`: initializer element is not a compile-time constant
-
-### P-be3158 · `src/dol/adx/adx_sugc.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `other` ×1
-- Correction proposée (`other`): erreur propre à AArch64 : à examiner
-
-  - `src/dol/adx/adx_sugc.c:9` `other`: initializer element is not a compile-time constant
-
-### P-6c832c · `src/dol/os/heap.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/dol/os/heap.c:117` `ptr_int_cast` (warning): cast to smaller integer type 'int' from 'void *'
-
-### P-21c3a5 · `src/dol/sasnd/sasnd_ctrl.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/dol/sasnd/sasnd_ctrl.c:610` `ptr_int_cast` (warning): cast to 'u8 *' (aka 'unsigned char *') from smaller integer type 'int'
-
-### P-0a942a · `src/dol/thp/THPDec_mcu.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/dol/thp/THPDec_mcu.c:159` `ptr_int_cast` (warning): cast to 'u8 *' (aka 'unsigned char *') from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-34538c · `src/rel/main_rel/bg_cas_d.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `other` ×1
-- Correction proposée (`other`): erreur propre à AArch64 : à examiner
-
-  - `src/rel/main_rel/bg_cas_d.c:1881` `other`: initializer element is not a compile-time constant
-
-### P-d4fb1c · `src/rel/main_rel/bitmap.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/bitmap.c:85` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-080bd3 · `src/rel/main_rel/car.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/car.c:7156` `ptr_int_cast` (warning): cast to 'u32 *' (aka 'unsigned int *') from smaller integer type 'int'
-
-### P-1f9905 · `src/rel/main_rel/load.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `other` ×1
-- Correction proposée (`other`): erreur propre à AArch64 : à examiner
-
-  - `src/rel/main_rel/load.c:875` `other`: initializer element is not a compile-time constant
-
-### P-a5fb3d · `src/rel/main_rel/rob.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/rob.c:9045` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 's32' (aka 'int')
-
-### P-71a34d · `src/rel/movie_module/fn_12_2A6FC.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/movie_module/fn_12_2A6FC.c:152` `ptr_int_cast` (warning): cast to smaller integer type 'int' from 'MovieEntry *' (aka 'struct MovieEntry *')
-
-### P-8263ca · `src/rel/movie_module/sfd_adxt.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/movie_module/sfd_adxt.c:1251` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'int'
-
-### P-c4ef42 · `src/rel/movie_module/sfx_cnv.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/movie_module/sfx_cnv.c:1613` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'int'
-
-### P-a53c7b · `src/rel/sel/sel.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/sel/sel.c:7582` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 's16' (aka 'short')
-
-### P-3cd004 · `src/rel/sel/sel_b.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`): un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/sel/sel_b.c:10277` `ptr_int_cast` (warning): cast to 'const char *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-11c012 · `src/rel/title/_prolog.c`
-
-- HEAD de la décomp: `d23526cd5` · Statut: ouverte
-- Catégorie: `other` ×1
-- Correction proposée (`other`): erreur propre à AArch64 : à examiner
-
-  - `src/rel/title/_prolog.c:401` `other`: initializer element is not a compile-time constant
 <!-- auto:end -->
 
 ## Corrigées (plus signalées par le probe)
@@ -716,4 +407,37 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - P-b484e1 · `src/rel/movie_module/sfd_trn.c` — corrigée à `d23526cd5`
 - P-2289e2 · `src/rel/movie_module/sfd_vom.c` — corrigée à `d23526cd5`
 - P-a398ba · `src/rel/title/title.c` — corrigée à `d23526cd5`
+- P-be3158 · `src/dol/adx/adx_sugc.c` — corrigée à `200ed9bb9`
+- P-6c832c · `src/dol/os/heap.c` — corrigée à `200ed9bb9`
+- P-21c3a5 · `src/dol/sasnd/sasnd_ctrl.c` — corrigée à `200ed9bb9`
+- P-0a942a · `src/dol/thp/THPDec_mcu.c` — corrigée à `200ed9bb9`
+- P-317344 · `src/rel/customize/customize.c` — corrigée à `200ed9bb9`
+- P-55b446 · `src/rel/customize/emb_memcard.c` — corrigée à `200ed9bb9`
+- P-1eef47 · `src/rel/customize/emb_paste_editor.c` — corrigée à `200ed9bb9`
+- P-6cbfde · `src/rel/customize/toolkit_b.c` — corrigée à `200ed9bb9`
+- P-8e4c84 · `src/rel/main_rel/archive.c` — corrigée à `200ed9bb9`
+- P-34538c · `src/rel/main_rel/bg_cas_d.c` — corrigée à `200ed9bb9`
+- P-50d0e7 · `src/rel/main_rel/bg_common.c` — corrigée à `200ed9bb9`
+- P-d4fb1c · `src/rel/main_rel/bitmap.c` — corrigée à `200ed9bb9`
+- P-080bd3 · `src/rel/main_rel/car.c` — corrigée à `200ed9bb9`
+- P-6f30ff · `src/rel/main_rel/effect.c` — corrigée à `200ed9bb9`
+- P-f610d2 · `src/rel/main_rel/enemy_ctrl_b.c` — corrigée à `200ed9bb9`
+- P-6f4950 · `src/rel/main_rel/ghost.c` — corrigée à `200ed9bb9`
+- P-1f9905 · `src/rel/main_rel/load.c` — corrigée à `200ed9bb9`
+- P-a5fb3d · `src/rel/main_rel/rob.c` — corrigée à `200ed9bb9`
+- P-7e4a88 · `src/rel/main_rel/screen_effect.c` — corrigée à `200ed9bb9`
+- P-024381 · `src/rel/main_rel/screen_effect_b.c` — corrigée à `200ed9bb9`
+- P-a76ad2 · `src/rel/main_rel/sel_static_disp.c` — corrigée à `200ed9bb9`
+- P-7fe77a · `src/rel/main_rel/sel_static_disp_b.c` — corrigée à `200ed9bb9`
+- P-f608fc · `src/rel/main_rel/sel_static_disp_c.c` — corrigée à `200ed9bb9`
+- P-8a8328 · `src/rel/main_rel/sound.c` — corrigée à `200ed9bb9`
+- P-43c9ec · `src/rel/main_rel/spline.c` — corrigée à `200ed9bb9`
+- P-71a34d · `src/rel/movie_module/fn_12_2A6FC.c` — corrigée à `200ed9bb9`
+- P-8263ca · `src/rel/movie_module/sfd_adxt.c` — corrigée à `200ed9bb9`
+- P-c4ef42 · `src/rel/movie_module/sfx_cnv.c` — corrigée à `200ed9bb9`
+- P-4c2bdd · `src/rel/profile/profile.c` — corrigée à `200ed9bb9`
+- P-a53c7b · `src/rel/sel/sel.c` — corrigée à `200ed9bb9`
+- P-3cd004 · `src/rel/sel/sel_b.c` — corrigée à `200ed9bb9`
+- P-11c012 · `src/rel/title/_prolog.c` — corrigée à `200ed9bb9`
+- P-91f309 · `src/rel/title/operation.c` — corrigée à `200ed9bb9`
 <!-- fixed:end -->
