@@ -17,16 +17,18 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/platform/os/` | bibliothèque OS du SDK : arène, heure et calendrier, reports/panics, modes, reset (`os_core.c`) ; threads (`os_thread.c`) ; modules REL (`os_module.c`) |
 | `src/platform/dvd/` | bibliothèque DVD du SDK : FST et chemins, lectures depuis un dossier extrait ou une ISO, thread d'E/S (`dvd_fs.c`, `dvd.c`) |
 | `src/platform/vi/` | bibliothèque VI du SDK : cadence des retraces, état du frame buffer pour le renderer (`vi.c`) |
-| `src/platform/gx/` | GX : réceptacle FIFO, décodeur du flux de commandes, décodeur de textures, ubershaders TEV et XF (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `gx_xf.c`, `shaders/`) |
+| `src/platform/gx/` | GX : réceptacle FIFO, décodeur du flux de commandes, décodeur de textures, ubershaders TEV et XF, enregistreur et file de frames, thread de rendu deko3d (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `gx_xf.c`, `gx_frame.c`, `gx_dk.c`, `shaders/`) |
 | `src/platform/card/` | carte mémoire : image `.raw` compatible Dolphin (`gcmc.c`) |
+| `src/tools/dksh_info.py`, `dksh_mesa_schedule.py` | en-têtes de programmes DKSH et contrôle du scratch ; control words réécrits selon les règles d'émission de Mesa |
 | `src/tools/fzgx_disc.py` | outil PC : image disque → arborescence, conversion little-endian |
 | `src/tools/check_third_party.sh` | échoue si le sous-module est modifié ou pas au commit épinglé |
 | `src/probe_build.py` | probe LP64 de la décomp, écrit `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : GX vers deko3d (thread de rendu : pipelines, textures, copies), puis
-`src/platform/{pad,ax}` (étape 4).
+Prévu, dans cet ordre : le reste de GX (copies vers texture, lignes et points, texturage
+indirect, brouillard, élargissement 16:9, les fonctions GX du port qui prennent des pointeurs),
+puis `src/platform/{pad,ax}` (étape 4).
 
 ## La décomp est en lecture seule
 
@@ -275,7 +277,52 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   de code ; il fait 63 Ko, 52 registres, sans mémoire scratch.
 - Le fragment shader TEV reçoit maintenant S, T et Q et divise par Q avant d'échantillonner.
 - `romfs:/shaders/xf_vsh.dksh` et `tev_fsh.dksh` sont livrés dans le NRO (`*_vsh` sommets,
-  `*_fsh` fragments).
+  `*_fsh` fragments), avec les shaders de diagnostic `dbg_*`.
+
+### Chemin de rendu : enregistreur, file de frames, thread deko3d
+
+- `gx_frame.c` se branche sur le décodeur : chaque primitive devient une liste de triangles au
+  format de sommet XF (quads, strips avec leur sens, fans ; lignes et points comptés, pas encore
+  dessinés) avec son état : uniform blocks TEV et XF, état raster (culling, z, blend/logique,
+  masques d'écriture, viewport, scissor avec son décalage), les texture maps lues par les étages
+  actifs et les palettes chargées en TMEM. Un état égal à celui du draw précédent n'est pas
+  stocké de nouveau, et les draws consécutifs d'un même état fusionnent. Les copies EFB (avec
+  leur clear) sont des commandes ; une copie d'affichage termine la frame. Les encodages de
+  registres ont été vérifiés dans la bibliothèque GX de la décomp (le SDK échange culling avant et
+  arrière en écrivant GENMODE).
+- `fzgx_fq` transporte les frames entre le thread du jeu (acquire, submit) et le thread de rendu
+  (next, release) ; une attente du thread du jeu passe par les hooks bloquants de la couche OS.
+- `gx_dk.c` est le thread de rendu (cœur 1). Il possède le device, un swapchain 1280x720, une
+  render target EFB au double de la résolution de la console (1280x1056, RGBA8 et Z24S8),
+  quelques gros blocs mémoire (images, données écrites par le CPU, code des shaders, commandes ;
+  jamais un bloc par ressource) et deux frames en vol. Par frame : les sommets et les uniform
+  blocks de chaque état vont dans l'anneau du slot, les textures pas encore résidentes sont
+  décodées (`gx_texture.c`) et uploadées dans un pool de 48 Mo avec leur sampler, puis les draws
+  s'exécutent. Une copie d'affichage blitte le rectangle EFB copié vers l'écran, en 4:3 centré,
+  et présente ; son clear efface le rectangle de l'EFB. Les copies vers texture sont loguées, pas
+  encore faites. Les adresses de textures et de palettes sont celles de la console ; `resolve`
+  les transforme en octets host.
+- Espace de clipping : deko3d (valeurs par défaut du device : profondeur 0..1, origine en haut à
+  gauche) met le NDC +1 sur la ligne du haut, comme GX, et mesure le sens des triangles avec la
+  même orientation : pas d'inversion de Y, face avant dans le sens horaire. Le vertex shader ne
+  fait que ramener la profondeur NDC de GX, -1..0, à 0..1 (`z + w`).
+- `src/tools/dksh_mesa_schedule.py` réécrit au build les control words de chaque shader selon
+  les règles d'émission de Mesa (`.claude/rules/switch-homebrew.md`) ; la sortie d'uam est
+  gardée en `*.uam`.
+- **Ubershaders sur Ryujinx 1.1.1375 :** une composante de vecteur choisie par un index connu à
+  l'exécution (`v[i & 3]`), un tableau de samplers ou un tableau d'entrées indexé à l'exécution
+  lisent tous l'élément 0. Les shaders choisissent composantes, samplers et coordonnées de
+  texture avec des index constants (`tev_word`/`xf_word`, `tev_sample`/`tev_coord`, `pick4`).
+  Le GPU de la console partage-t-il ce comportement ? Ce n'est pas mesuré ; la sélection est
+  correcte sur les deux.
+- Auto-test : avec `gx_selftest` sur la carte SD, le launcher dessine une scène synthétique par
+  tout le chemin (couleurs de sommets, une texture RGB565 multipliée par la couleur, une couleur
+  konstante, un blend à 50 %, élimination des faces arrière) pendant 90 frames et écrit des
+  captures `gx_selftest*.ppm` : la frame normale et des frames avec shaders de diagnostic
+  (`fzgx_dk_debug` : texture seule, rouge constant, position tirée de l'attribut, et un dump des
+  deux uniform blocks tels que le GPU les lit, 16 bits par case de 8x8). Le log donne la
+  référence C du premier sommet et les mots que le dump doit montrer. Sur Ryujinx la frame
+  normale montre chaque forme comme attendu et le dump correspond sur les 884 mots.
 
 ## Flux de données à l'exécution
 
@@ -299,6 +346,7 @@ les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
 | `MemoryCardA.<USA\|EUR\|JAP>.raw` | la carte de sauvegarde, créée formatée au démarrage si elle manque ; une carte illisible est signalée et jamais écrasée |
 | `fzerogx.log` | le log (envoyé aussi à `svcOutputDebugString`) ; sa première ligne donne le commit et l'heure de link tirés de `romfs:/build.txt` |
 | `skip_menu` | s'il existe, le launcher démarre tout de suite le disque configuré (runs Ryujinx scriptés) |
+| `gx_selftest` | s'il existe, le launcher lance d'abord l'auto-test GX ; les captures vont dans `gx_selftest*.ppm` |
 
 - Écran : la console libnx (stdio et séquences ANSI) dessinée par `ui.c`, qui écrit les glyphes
   dans un buffer RGBA8 linéaire et le copie dans l'image du swapchain (1280×720, intervalle de swap

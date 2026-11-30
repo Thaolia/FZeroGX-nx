@@ -27,8 +27,16 @@ layout(location = 2) out vec3 v_tex[8];
 
 #define XF_GLOBAL
 #define XF_FN
-#define XF_W(i) int(u_xf.w[(i) >> 2][(i) & 3])
-#define XF_F(i) uintBitsToFloat(u_xf.w[(i) >> 2][(i) & 3])
+// A vector component picked with a run-time index (v[i & 3]) read component 0 for every i on
+// Ryujinx 1.1.1375 (uniform dump of the GX self-test): components are selected explicitly.
+uint xf_word(int i)
+{
+    uvec4 v = u_xf.w[i >> 2];
+    int c = i & 3;
+    return c == 0 ? v.x : (c == 1 ? v.y : (c == 2 ? v.z : v.w));
+}
+#define XF_W(i) int(xf_word(i))
+#define XF_F(i) uintBitsToFloat(xf_word(i))
 #define XF_SQRT(x) sqrt(x)
 #define XF_TOF(i) float(i)
 

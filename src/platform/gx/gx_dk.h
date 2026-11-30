@@ -1,0 +1,43 @@
+/*
+ * deko3d renderer: a thread that takes recorded frames (gx_frame.h) from a frame queue and draws
+ * them with the XF and TEV ubershaders into an EFB render target at twice the console's
+ * resolution; a display copy blits the EFB rectangle to the swapchain (4:3, centred) and presents.
+ * Switch only.
+ */
+#ifndef FZGX_GX_DK_H
+#define FZGX_GX_DK_H
+
+#include <stdint.h>
+
+#include "gx_frame.h"
+
+typedef struct fzgx_dk_config {
+    fzgx_fq *queue;
+    /* Host bytes behind a texture, palette or display-list address of the console, or NULL. */
+    const uint8_t *(*resolve)(void *user, uint32_t address, uint32_t size);
+    void *user;
+    void (*log)(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+} fzgx_dk_config;
+
+/* Starts the render thread (it creates the deko3d device itself). 0 on success. */
+int fzgx_dk_start(const fzgx_dk_config *cfg);
+
+/* Closes the queue, waits for the thread to finish its frame and releases the GPU. */
+void fzgx_dk_stop(void);
+
+/* The next presented frame is also written to path as a binary PPM (1280x720). */
+void fzgx_dk_capture_next(const char *path);
+
+/* Frames presented so far (read from any thread). */
+unsigned fzgx_dk_frames(void);
+
+/* Diagnostics: replace the XF and/or TEV ubershader with a fixed shader (dbg.vert: position
+ * from the attribute for a 640x480 EFB, colour 0 passed through; dbg.frag: constant red) from the
+ * next frame on, to tell a pipeline fault from an ubershader one. 0 restores both. */
+/* FZGX_DK_DEBUG_UBO: dbg.vert with dbg_ubo.frag, which writes the TEV and XF uniform blocks of
+ * each draw's state into 8x8 cells (see the shader). */
+/* FZGX_DK_DEBUG_TEX: dbg_tex.frag, texture map 0 at texture coordinate 0 without the TEV. */
+enum { FZGX_DK_DEBUG_VERTEX = 1, FZGX_DK_DEBUG_FRAGMENT = 2, FZGX_DK_DEBUG_UBO = 4, FZGX_DK_DEBUG_TEX = 8 };
+void fzgx_dk_debug(unsigned mode);
+
+#endif

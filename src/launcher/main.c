@@ -19,6 +19,8 @@
 #define CONFIG_PATH ROOT "/config.ini"
 #define LOG_PATH ROOT "/fzerogx.log"
 #define SKIP_MENU_PATH ROOT "/skip_menu"
+#define GX_SELFTEST_PATH ROOT "/gx_selftest"
+#define GX_CAPTURE_PATH ROOT "/gx_selftest.ppm"
 
 #define GC_TICKS_PER_SEC 40500000ull  /* GameCube OS timer: bus clock / 4 */
 #define SECS_1970_TO_2000 946684800ull
@@ -254,6 +256,17 @@ int main(int argc, char **argv)
     }
     card_refresh(&m);
     m.row = m.ndiscs ? ROW_START : ROW_DISC;
+
+    FILE *selftest = fopen(GX_SELFTEST_PATH, "rb");
+    if (selftest) {
+        fclose(selftest);
+        fzgx_log("gx_selftest present: running the GX self-test");
+        fzgx_ui_close();
+        int rc = fzgx_gx_selftest(GX_CAPTURE_PATH);
+        fzgx_log("gx_selftest: %s", rc == 0 ? "done" : "failed");
+        fzgx_ui_open();
+        snprintf(m.message, sizeof m.message, "GX self-test %s (see %s).", rc == 0 ? "done" : "failed", LOG_PATH);
+    }
 
     FILE *skip = fopen(SKIP_MENU_PATH, "rb");
     if (skip) {

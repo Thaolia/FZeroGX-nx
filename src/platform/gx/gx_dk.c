@@ -1,0 +1,673 @@
+/*
+ * deko3d backend of the GX renderer (see gx_dk.h). Memory follows the console's limits: a few
+ * large blocks, suballocated (never a block per resource), two frames in flight with one command
+ * buffer, fence and data ring per slot, fence waits in 2 s steps that give up only when the queue
+ * reports a fault.
+ */
+#include "gx_dk.h"
+
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <deko3d.h>
+#include <switch.h>
+
+#include "gx_texture.h"
+
+#define SCREEN_W 1280
+#define SCREEN_H 720
+#define EFB_SCALE 2
+#define EFB_W (FZGX_EFB_W * EFB_SCALE)
+#define EFB_H (FZGX_EFB_H * EFB_SCALE)
+#define SLOTS 2
+#define CMD_SIZE (1u << 20)
+#define VTX_SIZE (8u << 20)
+#define UBO_SIZE (4u << 20)
+#define STAGE_SIZE (8u << 20)
+#define TEX_POOL_SIZE (48u << 20)
+#define MAX_TEX 256              /* cached textures; descriptor 0 is a white texel */
+#define XF_UBO_SIZE 3328u        /* sizeof(fzgx_xf_uniforms) rounded to DK_UNIFORM_BUF_ALIGNMENT */
+#define TEV_UBO_SIZE 512u
+#define FENCE_STEP_NS 2000000000ull
+#define FENCE_STEPS 10
+
+typedef struct tex_entry {
+    uint32_t address, tlut_address;
+    uint16_t width, height;
+    uint8_t format, tlut_format, used;
+    uint8_t sampler_key;
+} tex_entry;
+
+typedef struct slot {
+    DkCmdBuf cmd;
+    DkFence fence;
+    bool pending;
+    uint32_t data_off;           /* this slot's ring in data_mem */
+} slot;
+
+static struct {
+    fzgx_dk_config cfg;
+    Thread thread;
+    bool running;
+    DkDevice device;
+    DkQueue queue;
+    DkMemBlock image_mem, data_mem, code_mem, cmd_mem;
+    DkImage screen[2], efb, depth;
+    DkSwapchain swapchain;
+    DkShader vsh, fsh, dbg_vsh, dbg_fsh, dbg_ubo_fsh, dbg_tex_fsh;
+    volatile unsigned debug;     /* FZGX_DK_DEBUG_* */
+    slot slots[SLOTS];
+    uint32_t desc_off, readback_off, tex_pool_off, tex_pool_used;
+    uint32_t vtx_used, ubo_used, stage_used;
+    DkImage tex_img[MAX_TEX];
+    tex_entry tex[MAX_TEX];
+    unsigned ntex;
+    char capture_path[256];
+    volatile unsigned frames;
+    unsigned logged_unsupported, logged_copies, logged_debug;
+} g;
+
+static void logf_(const char *fmt, ...)
+{
+    if (!g.cfg.log) return;
+    char buf[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    g.cfg.log("%s", buf);
+}
+
+static uint32_t align_up(uint32_t v, uint32_t a) { return (v + a - 1) & ~(a - 1); }
+
+static void wait_slot(slot *s)
+{
+    if (!s->pending) return;
+    for (int step = 0; step < FENCE_STEPS; step++) {
+        if (dkFenceWait(&s->fence, FENCE_STEP_NS) == DkResult_Success) {
+            s->pending = false;
+            return;
+        }
+        logf_("gx_dk: fence wait step %d", step + 1);
+        if (dkQueueIsInErrorState(g.queue)) {
+            logf_("gx_dk: GPU queue in error state");
+            break;
+        }
+    }
+    s->pending = false;
+}
+
+/* --- set-up --- */
+
+static void image_layout(DkImageLayout *l, uint32_t w, uint32_t h, DkImageFormat fmt, uint32_t flags)
+{
+    DkImageLayoutMaker m;
+    dkImageLayoutMakerDefaults(&m, g.device);
+    m.flags = flags;
+    m.format = fmt;
+    m.dimensions[0] = w;
+    m.dimensions[1] = h;
+    dkImageLayoutInitialize(l, &m);
+}
+
+static uint32_t layout_bytes(const DkImageLayout *l)
+{
+    return (uint32_t)align_up((uint32_t)dkImageLayoutGetSize(l), dkImageLayoutGetAlignment(l));
+}
+
+static int load_shader(DkShader *sh, const char *path, uint32_t *code_off)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        logf_("gx_dk: cannot open %s", path);
+        return -1;
+    }
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t *data = malloc((size_t)size);
+    if (!data || fread(data, 1, (size_t)size, f) != (size_t)size) {
+        fclose(f);
+        free(data);
+        logf_("gx_dk: cannot read %s", path);
+        return -1;
+    }
+    fclose(f);
+    uint32_t hdr[6];
+    memcpy(hdr, data, sizeof hdr);
+    uint32_t control_sz = hdr[2], code_sz = hdr[3];
+    if (hdr[0] != 0x48534B44u || (size_t)control_sz + code_sz > (size_t)size ||
+        *code_off + code_sz + DK_SHADER_CODE_UNUSABLE_SIZE > dkMemBlockGetSize(g.code_mem)) {
+        free(data);
+        logf_("gx_dk: %s is not a usable DKSH", path);
+        return -1;
+    }
+    memcpy((uint8_t *)dkMemBlockGetCpuAddr(g.code_mem) + *code_off, data + control_sz, code_sz);
+    DkShaderMaker m;
+    dkShaderMakerDefaults(&m, g.code_mem, *code_off);
+    m.control = data;
+    dkShaderInitialize(sh, &m);
+    free(data);
+    *code_off = align_up(*code_off + code_sz, DK_SHADER_CODE_ALIGNMENT);
+    return 0;
+}
+
+static void write_descriptor(unsigned id, const DkImage *img, const DkSampler *smp)
+{
+    uint8_t *base = (uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + g.desc_off;
+    DkImageView view;
+    dkImageViewDefaults(&view, img);
+    dkImageDescriptorInitialize((DkImageDescriptor *)(base + id * sizeof(DkImageDescriptor)), &view, false, false);
+    dkSamplerDescriptorInitialize((DkSamplerDescriptor *)(base + MAX_TEX * sizeof(DkImageDescriptor) +
+                                                         id * sizeof(DkSamplerDescriptor)), smp);
+}
+
+static int gpu_init(void)
+{
+    DkDeviceMaker dm;
+    dkDeviceMakerDefaults(&dm); /* depth 0..1, origin upper left: xf_main.glsl assumes both */
+    g.device = dkDeviceCreate(&dm);
+    DkQueueMaker qm;
+    dkQueueMakerDefaults(&qm, g.device);
+    qm.flags = DkQueueFlags_Graphics;
+    g.queue = dkQueueCreate(&qm);
+
+    DkImageLayout screen_l, efb_l, depth_l;
+    image_layout(&screen_l, SCREEN_W, SCREEN_H, DkImageFormat_RGBA8_Unorm,
+                 DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_Usage2DEngine);
+    image_layout(&efb_l, EFB_W, EFB_H, DkImageFormat_RGBA8_Unorm, DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine);
+    image_layout(&depth_l, EFB_W, EFB_H, DkImageFormat_Z24S8, DkImageFlags_UsageRender);
+    uint32_t screen_b = layout_bytes(&screen_l), efb_b = layout_bytes(&efb_l), depth_b = layout_bytes(&depth_l);
+    uint32_t img_size = align_up(2 * screen_b + efb_b + depth_b + TEX_POOL_SIZE, DK_MEMBLOCK_ALIGNMENT);
+    DkMemBlockMaker mm;
+    dkMemBlockMakerDefaults(&mm, g.device, img_size);
+    mm.flags = DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image;
+    g.image_mem = dkMemBlockCreate(&mm);
+    uint32_t off = 0;
+    const DkImage *chain[2];
+    for (int i = 0; i < 2; i++) {
+        dkImageInitialize(&g.screen[i], &screen_l, g.image_mem, off);
+        chain[i] = &g.screen[i];
+        off += screen_b;
+    }
+    dkImageInitialize(&g.efb, &efb_l, g.image_mem, off);
+    off += efb_b;
+    dkImageInitialize(&g.depth, &depth_l, g.image_mem, off);
+    off += depth_b;
+    g.tex_pool_off = off;
+    g.tex_pool_used = 0;
+
+    DkSwapchainMaker sm;
+    dkSwapchainMakerDefaults(&sm, g.device, nwindowGetDefault(), chain, 2);
+    g.swapchain = dkSwapchainCreate(&sm);
+    dkSwapchainSetSwapInterval(g.swapchain, 1);
+
+    /* data: per slot vertices, uniforms and staging; then descriptors and the readback buffer */
+    uint32_t per_slot = VTX_SIZE + UBO_SIZE + STAGE_SIZE;
+    g.desc_off = SLOTS * per_slot;
+    uint32_t desc_size = align_up(MAX_TEX * (sizeof(DkImageDescriptor) + sizeof(DkSamplerDescriptor)), 0x1000);
+    g.readback_off = g.desc_off + desc_size;
+    uint32_t data_size = align_up(g.readback_off + SCREEN_W * SCREEN_H * 4, DK_MEMBLOCK_ALIGNMENT);
+    dkMemBlockMakerDefaults(&mm, g.device, data_size);
+    mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
+    g.data_mem = dkMemBlockCreate(&mm);
+
+    dkMemBlockMakerDefaults(&mm, g.device, 512u << 10);
+    mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code;
+    g.code_mem = dkMemBlockCreate(&mm);
+    uint32_t code_off = 0;
+    if (load_shader(&g.vsh, "romfs:/shaders/xf_vsh.dksh", &code_off) ||
+        load_shader(&g.fsh, "romfs:/shaders/tev_fsh.dksh", &code_off) ||
+        load_shader(&g.dbg_vsh, "romfs:/shaders/dbg_vsh.dksh", &code_off) ||
+        load_shader(&g.dbg_fsh, "romfs:/shaders/dbg_fsh.dksh", &code_off) ||
+        load_shader(&g.dbg_ubo_fsh, "romfs:/shaders/dbg_ubo_fsh.dksh", &code_off) ||
+        load_shader(&g.dbg_tex_fsh, "romfs:/shaders/dbg_tex_fsh.dksh", &code_off))
+        return -1;
+
+    dkMemBlockMakerDefaults(&mm, g.device, SLOTS * CMD_SIZE);
+    mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
+    g.cmd_mem = dkMemBlockCreate(&mm);
+    for (int i = 0; i < SLOTS; i++) {
+        DkCmdBufMaker cm;
+        dkCmdBufMakerDefaults(&cm, g.device);
+        g.slots[i].cmd = dkCmdBufCreate(&cm);
+        dkCmdBufAddMemory(g.slots[i].cmd, g.cmd_mem, (uint32_t)i * CMD_SIZE, CMD_SIZE);
+        g.slots[i].data_off = (uint32_t)i * per_slot;
+        g.slots[i].pending = false;
+    }
+    logf_("gx_dk: device up, EFB %ux%u, %u MB of images, %u MB of data", EFB_W, EFB_H, img_size >> 20,
+          data_size >> 20);
+    return 0;
+}
+
+static void gpu_fini(void)
+{
+    for (int i = 0; i < SLOTS; i++) wait_slot(&g.slots[i]);
+    dkQueueWaitIdle(g.queue);
+    for (int i = 0; i < SLOTS; i++) dkCmdBufDestroy(g.slots[i].cmd);
+    dkQueueDestroy(g.queue);
+    dkSwapchainDestroy(g.swapchain);
+    dkMemBlockDestroy(g.cmd_mem);
+    dkMemBlockDestroy(g.code_mem);
+    dkMemBlockDestroy(g.data_mem);
+    dkMemBlockDestroy(g.image_mem);
+    dkDeviceDestroy(g.device);
+}
+
+/* --- textures --- */
+
+static uint8_t sampler_key(const fzgx_fr_texture *t)
+{
+    return (uint8_t)(t->wrap_s | t->wrap_t << 2 | t->mag_linear << 4 | (t->min_filter >= 4) << 5);
+}
+
+static void make_sampler(DkSampler *s, uint8_t key)
+{
+    static const DkWrapMode wraps[4] = {DkWrapMode_ClampToEdge, DkWrapMode_Repeat, DkWrapMode_MirroredRepeat,
+                                        DkWrapMode_Repeat};
+    dkSamplerDefaults(s);
+    s->wrapMode[0] = wraps[key & 3];
+    s->wrapMode[1] = wraps[(key >> 2) & 3];
+    s->magFilter = (key >> 4) & 1 ? DkFilter_Linear : DkFilter_Nearest;
+    s->minFilter = (key >> 5) & 1 ? DkFilter_Linear : DkFilter_Nearest;
+    s->mipFilter = DkMipFilter_None;
+}
+
+/* Puts width x height RGBA8 texels into image id, recorded into cmd. */
+static int upload(DkCmdBuf cmd, slot *s, unsigned id, const uint8_t *rgba, unsigned w, unsigned h, uint8_t key)
+{
+    uint32_t bytes = w * h * 4;
+    if (g.stage_used + bytes > STAGE_SIZE) return -1;
+    DkImageLayout l;
+    image_layout(&l, w, h, DkImageFormat_RGBA8_Unorm, 0);
+    uint32_t align = dkImageLayoutGetAlignment(&l);
+    uint32_t off = align_up(g.tex_pool_used, align);
+    uint32_t size = layout_bytes(&l);
+    if (off + size > TEX_POOL_SIZE) return -1;
+    dkImageInitialize(&g.tex_img[id], &l, g.image_mem, g.tex_pool_off + off);
+    g.tex_pool_used = off + size;
+
+    uint32_t stage = s->data_off + VTX_SIZE + UBO_SIZE + g.stage_used;
+    memcpy((uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + stage, rgba, bytes);
+    g.stage_used = align_up(g.stage_used + bytes, 256);
+    DkImageView view;
+    dkImageViewDefaults(&view, &g.tex_img[id]);
+    DkCopyBuf src = {dkMemBlockGetGpuAddr(g.data_mem) + stage, 0, 0};
+    DkImageRect rect = {0, 0, 0, w, h, 1};
+    dkCmdBufCopyBufferToImage(cmd, &src, &view, &rect, 0);
+    DkSampler smp;
+    make_sampler(&smp, key);
+    write_descriptor(id, &g.tex_img[id], &smp);
+    return 0;
+}
+
+static void reset_textures(void)
+{
+    for (int i = 0; i < SLOTS; i++) wait_slot(&g.slots[i]);
+    g.ntex = 1;
+    g.tex_pool_used = 0;
+}
+
+/* Descriptor id of a recorded texture map, decoding and uploading it on first use; 0 (white)
+ * when its memory cannot be resolved or decoded. */
+static unsigned texture_id(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *t)
+{
+    uint8_t key = sampler_key(t);
+    for (unsigned i = 1; i < g.ntex; i++) {
+        tex_entry *e = &g.tex[i];
+        if (e->address == t->address && e->width == t->width && e->height == t->height && e->format == t->format &&
+            e->tlut_address == t->tlut_address && e->tlut_format == t->tlut_format && e->sampler_key == key)
+            return i;
+    }
+    if (!g.cfg.resolve) return 0;
+    size_t size = fzgx_tex_size(t->format, t->width, t->height);
+    const uint8_t *src = size ? g.cfg.resolve(g.cfg.user, t->address, (uint32_t)size) : NULL;
+    const uint8_t *tlut = NULL;
+    if (t->format == FZGX_TF_C4 || t->format == FZGX_TF_C8 || t->format == FZGX_TF_C14X2)
+        tlut = g.cfg.resolve(g.cfg.user, t->tlut_address, (uint32_t)t->tlut_entries * 2u);
+    if (!src) return 0;
+    uint8_t *rgba = malloc((size_t)t->width * t->height * 4);
+    if (!rgba) return 0;
+    unsigned id = 0;
+    if (fzgx_tex_decode(rgba, src, t->format, t->width, t->height, tlut, t->tlut_format) == 0) {
+        if (g.ntex == MAX_TEX) reset_textures();
+        id = g.ntex;
+        if (upload(cmd, s, id, rgba, t->width, t->height, key) == 0) {
+            tex_entry *e = &g.tex[id];
+            e->address = t->address;
+            e->tlut_address = t->tlut_address;
+            e->width = t->width;
+            e->height = t->height;
+            e->format = t->format;
+            e->tlut_format = t->tlut_format;
+            e->sampler_key = key;
+            g.ntex++;
+        } else {
+            id = 0;
+        }
+    }
+    free(rgba);
+    return id;
+}
+
+/* --- state --- */
+
+static DkBlendFactor blend_factor(unsigned f, bool src)
+{
+    switch (f) {
+    case 0: return DkBlendFactor_Zero;
+    case 1: return DkBlendFactor_One;
+    case 2: return src ? DkBlendFactor_DstColor : DkBlendFactor_SrcColor;
+    case 3: return src ? DkBlendFactor_InvDstColor : DkBlendFactor_InvSrcColor;
+    case 4: return DkBlendFactor_SrcAlpha;
+    case 5: return DkBlendFactor_InvSrcAlpha;
+    case 6: return DkBlendFactor_DstAlpha;
+    default: return DkBlendFactor_InvDstAlpha;
+    }
+}
+
+static void bind_raster(DkCmdBuf cmd, const fzgx_fr_raster *r)
+{
+    static const DkFace culls[4] = {DkFace_None, DkFace_Back, DkFace_Front, DkFace_FrontAndBack};
+    DkRasterizerState rs;
+    dkRasterizerStateDefaults(&rs);
+    rs.cullMode = culls[r->cull & 3];
+    /* GX's front faces are clockwise on screen; with NDC +1 at the top (as GX's NDC) deko3d's CW
+     * is the same orientation (GX self-test on Ryujinx: CW kept, CCW culled) */
+    rs.frontFace = DkFrontFace_CW;
+    dkCmdBufBindRasterizerState(cmd, &rs);
+
+    DkDepthStencilState ds;
+    dkDepthStencilStateDefaults(&ds);
+    ds.depthTestEnable = r->z_test;
+    ds.depthWriteEnable = r->z_test && r->z_write;
+    ds.depthCompareOp = (DkCompareOp)(r->z_func + 1);
+    dkCmdBufBindDepthStencilState(cmd, &ds);
+
+    DkColorState cs;
+    dkColorStateDefaults(&cs);
+    cs.blendEnableMask = r->blend || r->subtract ? 1 : 0;
+    cs.logicOp = (!r->blend && r->logic) ? (DkLogicOp)r->logic_op : DkLogicOp_Copy;
+    dkCmdBufBindColorState(cmd, &cs);
+    DkColorWriteState cw;
+    dkColorWriteStateDefaults(&cw);
+    dkColorWriteStateSetMask(&cw, 0, (r->color_write ? DkColorMask_R | DkColorMask_G | DkColorMask_B : 0) |
+                                     (r->alpha_write ? DkColorMask_A : 0));
+    dkCmdBufBindColorWriteState(cmd, &cw);
+    DkBlendState bs;
+    dkBlendStateDefaults(&bs);
+    if (r->subtract) {
+        bs.colorBlendOp = bs.alphaBlendOp = DkBlendOp_RevSub;
+        bs.srcColorBlendFactor = bs.dstColorBlendFactor = DkBlendFactor_One;
+        bs.srcAlphaBlendFactor = bs.dstAlphaBlendFactor = DkBlendFactor_One;
+    } else {
+        bs.colorBlendOp = bs.alphaBlendOp = DkBlendOp_Add;
+        bs.srcColorBlendFactor = bs.srcAlphaBlendFactor = blend_factor(r->src_factor, true);
+        bs.dstColorBlendFactor = bs.dstAlphaBlendFactor = blend_factor(r->dst_factor, false);
+    }
+    dkCmdBufBindBlendStates(cmd, 0, &bs, 1);
+
+    DkViewport vp = {r->vp_x * EFB_SCALE, r->vp_y * EFB_SCALE, r->vp_w * EFB_SCALE, r->vp_h * EFB_SCALE,
+                     r->vp_near, r->vp_far};
+    dkCmdBufSetViewports(cmd, 0, &vp, 1);
+    DkScissor sc = {(uint32_t)r->sc_x * EFB_SCALE, (uint32_t)r->sc_y * EFB_SCALE, (uint32_t)r->sc_w * EFB_SCALE,
+                    (uint32_t)r->sc_h * EFB_SCALE};
+    dkCmdBufSetScissors(cmd, 0, &sc, 1);
+}
+
+static void bind_fixed(DkCmdBuf cmd, unsigned debug)
+{
+    const DkShader *shaders[2] = {(debug & (FZGX_DK_DEBUG_VERTEX | FZGX_DK_DEBUG_UBO)) ? &g.dbg_vsh : &g.vsh,
+                                  (debug & FZGX_DK_DEBUG_TEX)      ? &g.dbg_tex_fsh
+                                  : (debug & FZGX_DK_DEBUG_UBO)    ? &g.dbg_ubo_fsh
+                                  : (debug & FZGX_DK_DEBUG_FRAGMENT) ? &g.dbg_fsh
+                                                                     : &g.fsh};
+    dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, shaders, 2);
+    static DkVtxAttribState attribs[13];
+    attribs[0] = (DkVtxAttribState){0, 0, offsetof(fzgx_xf_vertex, pos), DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0};
+    attribs[1] = (DkVtxAttribState){0, 0, offsetof(fzgx_xf_vertex, nrm), DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0};
+    attribs[2] = (DkVtxAttribState){0, 0, offsetof(fzgx_xf_vertex, clr), DkVtxAttribSize_4x8, DkVtxAttribType_Unorm, 0};
+    attribs[3] = (DkVtxAttribState){0, 0, offsetof(fzgx_xf_vertex, clr) + 4, DkVtxAttribSize_4x8, DkVtxAttribType_Unorm, 0};
+    for (int t = 0; t < 8; t++)
+        attribs[4 + t] = (DkVtxAttribState){0, 0, (uint32_t)(offsetof(fzgx_xf_vertex, tex) + 8 * t),
+                                            DkVtxAttribSize_2x32, DkVtxAttribType_Float, 0};
+    attribs[12] = (DkVtxAttribState){0, 0, offsetof(fzgx_xf_vertex, idx), DkVtxAttribSize_3x32, DkVtxAttribType_Uint, 0};
+    dkCmdBufBindVtxAttribState(cmd, attribs, 13);
+    DkVtxBufferState vb = {sizeof(fzgx_xf_vertex), 0};
+    dkCmdBufBindVtxBufferState(cmd, &vb, 1);
+    DkGpuAddr desc = dkMemBlockGetGpuAddr(g.data_mem) + g.desc_off;
+    dkCmdBufBindImageDescriptorSet(cmd, desc, MAX_TEX);
+    dkCmdBufBindSamplerDescriptorSet(cmd, desc + MAX_TEX * sizeof(DkImageDescriptor), MAX_TEX);
+}
+
+static void bind_efb(DkCmdBuf cmd)
+{
+    DkImageView color, depth;
+    dkImageViewDefaults(&color, &g.efb);
+    dkImageViewDefaults(&depth, &g.depth);
+    dkCmdBufBindRenderTarget(cmd, &color, &depth);
+}
+
+/* --- frames --- */
+
+static void write_ppm(const char *path)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) {
+        logf_("gx_dk: cannot write %s", path);
+        return;
+    }
+    const uint8_t *p = (const uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + g.readback_off;
+    fprintf(f, "P6\n%d %d\n255\n", SCREEN_W, SCREEN_H);
+    uint8_t row[SCREEN_W * 3];
+    for (int y = 0; y < SCREEN_H; y++) {
+        for (int x = 0; x < SCREEN_W; x++) memcpy(row + 3 * x, p + ((size_t)y * SCREEN_W + x) * 4, 3);
+        fwrite(row, 1, sizeof row, f);
+    }
+    fclose(f);
+    logf_("gx_dk: frame %u captured to %s", g.frames, path);
+}
+
+static void display_copy(DkCmdBuf cmd, const fzgx_fr_copy *k, int screen, bool capture)
+{
+    dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);
+    DkImageView dst;
+    dkImageViewDefaults(&dst, &g.screen[screen]);
+    dkCmdBufBindRenderTarget(cmd, &dst, NULL);
+    DkScissor full = {0, 0, SCREEN_W, SCREEN_H};
+    dkCmdBufSetScissors(cmd, 0, &full, 1);
+    dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, 0.0f, 0.0f, 0.0f, 1.0f);
+    dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);
+
+    /* the copied rectangle, 4:3 and centred */
+    uint32_t h = SCREEN_H, w = SCREEN_H * 4 / 3;
+    DkImageView src;
+    dkImageViewDefaults(&src, &g.efb);
+    DkImageRect sr = {(uint32_t)k->x * EFB_SCALE, (uint32_t)k->y * EFB_SCALE, 0, (uint32_t)k->w * EFB_SCALE,
+                      (uint32_t)k->h * EFB_SCALE, 1};
+    DkImageRect dr = {(SCREEN_W - w) / 2, 0, 0, w, h, 1};
+    dkCmdBufBlitImage(cmd, &src, &sr, &dst, &dr, DkBlitFlag_FilterLinear, 0);
+    if (capture) {
+        dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
+        DkImageRect all = {0, 0, 0, SCREEN_W, SCREEN_H, 1};
+        DkCopyBuf rb = {dkMemBlockGetGpuAddr(g.data_mem) + g.readback_off, 0, 0};
+        dkCmdBufCopyImageToBuffer(cmd, &dst, &all, &rb, 0);
+    }
+    dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
+    bind_efb(cmd);
+}
+
+static void clear_efb(DkCmdBuf cmd, const fzgx_fr_copy *k)
+{
+    DkScissor sc = {(uint32_t)k->x * EFB_SCALE, (uint32_t)k->y * EFB_SCALE, (uint32_t)k->w * EFB_SCALE,
+                    (uint32_t)k->h * EFB_SCALE};
+    dkCmdBufSetScissors(cmd, 0, &sc, 1);
+    dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, k->clear_rgba[0] / 255.0f, k->clear_rgba[1] / 255.0f,
+                            k->clear_rgba[2] / 255.0f, k->clear_rgba[3] / 255.0f);
+    dkCmdBufClearDepthStencil(cmd, true, (float)k->clear_z / 16777215.0f, 0xFF, 0);
+}
+
+static void render(const fzgx_frame *f, unsigned frame_no)
+{
+    slot *s = &g.slots[frame_no % SLOTS];
+    wait_slot(s);
+    DkCmdBuf cmd = s->cmd;
+    dkCmdBufClear(cmd);
+    g.stage_used = 0;
+    uint8_t *cpu = dkMemBlockGetCpuAddr(g.data_mem);
+    DkGpuAddr gpu = dkMemBlockGetGpuAddr(g.data_mem);
+
+    /* vertices of the whole frame, then the uniform blocks of each state */
+    size_t vbytes = f->nv * sizeof(fzgx_xf_vertex);
+    size_t states = f->ns;
+    if (vbytes > VTX_SIZE || states * (XF_UBO_SIZE + TEV_UBO_SIZE) > UBO_SIZE) {
+        logf_("gx_dk: frame %u too large (%zu vertices, %zu states), skipped", frame_no, f->nv, f->ns);
+        return;
+    }
+    memcpy(cpu + s->data_off, f->v, vbytes);
+    uint32_t ubo = s->data_off + VTX_SIZE;
+    for (size_t i = 0; i < states; i++) {
+        memcpy(cpu + ubo + i * (XF_UBO_SIZE + TEV_UBO_SIZE), &f->s[i].xf, sizeof f->s[i].xf);
+        memcpy(cpu + ubo + i * (XF_UBO_SIZE + TEV_UBO_SIZE) + XF_UBO_SIZE, &f->s[i].tev, sizeof f->s[i].tev);
+    }
+
+    /* textures this frame needs that are not resident yet */
+    unsigned *tex_ids = calloc(states ? states : 1, 8 * sizeof(unsigned));
+    if (!tex_ids) return;
+    unsigned unsupported = 0;
+    for (size_t i = 0; i < states; i++) {
+        unsupported |= f->s[i].unsupported;
+        for (unsigned m = 0; m < 8; m++)
+            if (f->s[i].tex_used & (1u << m)) tex_ids[i * 8 + m] = texture_id(cmd, s, &f->s[i].tex[m]);
+    }
+    if (unsupported && !(g.logged_unsupported & unsupported)) {
+        logf_("gx_dk: unsupported GX features in use: 0x%x (TEV low byte, XF << 8)", unsupported);
+        g.logged_unsupported |= unsupported;
+    }
+    dkCmdBufBarrier(cmd, DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors);
+
+    /* the debug mode and the capture request are taken together, for the same frame */
+    unsigned debug = g.debug;
+    char capture_path[sizeof g.capture_path];
+    memcpy(capture_path, g.capture_path, sizeof capture_path);
+    g.capture_path[0] = 0;
+    if (debug != g.logged_debug) logf_("gx_dk: frame %u: debug shaders 0x%x", frame_no, debug);
+    g.logged_debug = debug;
+    bind_fixed(cmd, debug);
+    bind_efb(cmd);
+    dkCmdBufBindVtxBuffer(cmd, 0, gpu + s->data_off, (uint32_t)vbytes ? (uint32_t)vbytes : 4);
+    uint32_t bound = UINT32_MAX;
+    int screen = -1;
+    bool capture = capture_path[0] != 0;
+    unsigned draws = 0;
+    for (size_t c = 0; c < f->nc; c++) {
+        const fzgx_fr_cmd *k = &f->c[c];
+        if (k->type == FZGX_FR_DRAW) {
+            if (k->state != bound) {
+                bound = k->state;
+                const fzgx_fr_state *st = &f->s[bound];
+                bind_raster(cmd, &st->raster);
+                DkGpuAddr u = gpu + ubo + bound * (XF_UBO_SIZE + TEV_UBO_SIZE);
+                dkCmdBufBindUniformBuffer(cmd, DkStage_Vertex, 0, u, XF_UBO_SIZE);
+                dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 0, u + XF_UBO_SIZE, TEV_UBO_SIZE);
+                if (debug & FZGX_DK_DEBUG_UBO) dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 1, u, XF_UBO_SIZE);
+                DkResHandle th[8];
+                for (unsigned m = 0; m < 8; m++) {
+                    unsigned id = tex_ids[bound * 8 + m];
+                    th[m] = dkMakeTextureHandle(id, id);
+                }
+                dkCmdBufBindTextures(cmd, DkStage_Fragment, 0, th, 8);
+            }
+            dkCmdBufDraw(cmd, DkPrimitive_Triangles, k->count, 1, k->first, 0);
+            draws++;
+        } else if (k->type == FZGX_FR_COPY) {
+            if (k->copy.display) {
+                if (screen < 0) screen = dkQueueAcquireImage(g.queue, g.swapchain);
+                display_copy(cmd, &k->copy, screen, capture);
+                bound = UINT32_MAX;
+            } else if (g.logged_copies++ < 3) {
+                logf_("gx_dk: texture copy to 0x%08x not done yet", (unsigned)k->copy.dest);
+            }
+            if (k->copy.clear) {
+                clear_efb(cmd, &k->copy);
+                bound = UINT32_MAX;
+            }
+        }
+    }
+    free(tex_ids);
+    dkQueueSubmitCommands(g.queue, dkCmdBufFinishList(cmd));
+    dkQueueSignalFence(g.queue, &s->fence, false);
+    s->pending = true;
+    if (screen >= 0) dkQueuePresentImage(g.queue, g.swapchain, screen);
+    dkQueueFlush(g.queue);
+    if (frame_no < 3 || frame_no % 300 == 0)
+        logf_("gx_dk: frame %u: %zu commands, %u draws, %zu states, %zu vertices, %u textures, %s", frame_no, f->nc,
+              draws, f->ns, f->nv, g.ntex - 1, screen >= 0 ? "presented" : "no display copy");
+    if (capture && screen >= 0) {
+        wait_slot(s);
+        write_ppm(capture_path);
+    }
+    if (screen >= 0) g.frames++;
+}
+
+static void thread_main(void *arg)
+{
+    (void)arg;
+    unsigned n = 0;
+    fzgx_frame *f;
+    while ((f = fzgx_fq_next(g.cfg.queue)) != NULL) {
+        render(f, n++);
+        fzgx_fq_release(g.cfg.queue, f);
+    }
+    gpu_fini();
+    logf_("gx_dk: render thread done after %u frames", n);
+}
+
+int fzgx_dk_start(const fzgx_dk_config *cfg)
+{
+    if (g.running) return -1;
+    memset(&g, 0, sizeof g);
+    g.cfg = *cfg;
+    if (gpu_init() != 0) return -1;
+    /* descriptor 0: a white texel for maps that cannot be resolved */
+    static const uint8_t white[4] = {255, 255, 255, 255};
+    slot *s = &g.slots[0];
+    dkCmdBufClear(s->cmd);
+    if (upload(s->cmd, s, 0, white, 1, 1, 0) != 0) return -1;
+    dkQueueSubmitCommands(g.queue, dkCmdBufFinishList(s->cmd));
+    dkQueueSignalFence(g.queue, &s->fence, false);
+    dkQueueFlush(g.queue);
+    s->pending = true;
+    wait_slot(s);
+    g.ntex = 1;
+    /* core 1: the game's threads run on core 0 */
+    if (R_FAILED(threadCreate(&g.thread, thread_main, NULL, NULL, 0x40000, 0x2C, 1)) ||
+        R_FAILED(threadStart(&g.thread))) {
+        logf_("gx_dk: cannot start the render thread");
+        gpu_fini();
+        return -1;
+    }
+    g.running = true;
+    return 0;
+}
+
+void fzgx_dk_stop(void)
+{
+    if (!g.running) return;
+    fzgx_fq_close(g.cfg.queue);
+    threadWaitForExit(&g.thread);
+    threadClose(&g.thread);
+    g.running = false;
+}
+
+void fzgx_dk_capture_next(const char *path)
+{
+    snprintf(g.capture_path, sizeof g.capture_path, "%s", path);
+}
+
+unsigned fzgx_dk_frames(void) { return g.frames; }
+
+void fzgx_dk_debug(unsigned mode) { g.debug = mode; }

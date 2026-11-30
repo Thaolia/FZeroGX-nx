@@ -63,8 +63,9 @@ void fzgx_fr_raster_from(const fzgx_gp *gp, fzgx_fr_raster *o)
     o->logic_op = (uint8_t)bits(bp[0x41], 12, 4);
 
     /* GX maps x_ndc to ox - 342 + x_ndc * sx (sx = w / 2) and y_ndc to oy - 342 + y_ndc * sy
-     * (sy = -h / 2); with the shader's Y flip that is a viewport at (c - s) of size 2s for X and
-     * (c + sy) of size -2 sy for Y. Depth: z_window = oz + z_ndc * sz over z_ndc in -1..0. */
+     * (sy = -h / 2). deko3d puts NDC +1 at the viewport's top row, as GX does, so the viewport
+     * starts at (c - sx) with width 2 sx, and at (c + sy) with height -2 sy. Depth: z_window =
+     * oz + z_ndc * sz over z_ndc in -1..0, which the vertex shader maps to 0..1. */
     float sx = xf_float(gp, 0x101A), sy = xf_float(gp, 0x101B), sz = xf_float(gp, 0x101C);
     float ox = xf_float(gp, 0x101D) - GX_OFFSET, oy = xf_float(gp, 0x101E) - GX_OFFSET, oz = xf_float(gp, 0x101F);
     o->vp_x = ox - sx;

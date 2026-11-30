@@ -17,16 +17,18 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`); threads (`os_thread.c`); REL modules (`os_module.c`) |
 | `src/platform/dvd/` | SDK DVD library: FST and paths, reads from an extracted folder or an ISO, I/O thread (`dvd_fs.c`, `dvd.c`) |
 | `src/platform/vi/` | SDK VI library: retrace pacing, frame buffer state for the renderer (`vi.c`) |
-| `src/platform/gx/` | GX: FIFO sink, command stream decoder, texture decoder, TEV and XF ubershaders (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `gx_xf.c`, `shaders/`) |
+| `src/platform/gx/` | GX: FIFO sink, command stream decoder, texture decoder, TEV and XF ubershaders, frame recorder and queue, deko3d render thread (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `gx_xf.c`, `gx_frame.c`, `gx_dk.c`, `shaders/`) |
 | `src/platform/card/` | memory card: Dolphin-compatible `.raw` image (`gcmc.c`) |
 | `src/tools/fzgx_disc.py` | PC tool: disc image → file tree, little-endian conversion |
+| `src/tools/dksh_info.py`, `dksh_mesa_schedule.py` | DKSH program headers and scratch check; control words rewritten to Mesa's issue rules |
 | `src/tools/check_third_party.sh` | fails if the submodule is modified or not at the pinned commit |
 | `src/probe_build.py` | LP64 probe of the decomp, writes `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: GX to deko3d (render thread: pipelines, textures, copies), then
-`src/platform/{pad,ax}` (step 4).
+Planned, in this order: the rest of GX (texture copies, lines and points, indirect texturing,
+fog, 16:9 widening, the port's GX functions that take pointers), then `src/platform/{pad,ax}`
+(step 4).
 
 ## The decomp is read only
 
@@ -251,7 +253,45 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   registers, no scratch memory.
 - The TEV fragment shader now receives S, T and Q and divides by Q before sampling.
 - `romfs:/shaders/xf_vsh.dksh` and `tev_fsh.dksh` ship in the NRO (`*_vsh` vertex, `*_fsh`
-  fragment).
+  fragment), with the diagnostic shaders `dbg_*`.
+
+### Render path: recorder, frame queue, deko3d thread
+
+- `gx_frame.c` sits on the decoder: each primitive becomes a triangle list in the XF vertex layout
+  (quads, strips with their winding, fans; lines and points are counted, not drawn yet) with its
+  state: TEV and XF uniform blocks, raster state (cull, z, blend/logic, write masks, viewport,
+  scissor with its box offset), the texture maps the active stages read and the palettes loaded
+  into TMEM. A state equal to the previous draw's is not stored again, and consecutive draws of
+  one state merge. EFB copies (with their clear) are commands; a display copy ends the frame.
+  Register encodings were checked against the decomp's GX library (the SDK swaps front and back
+  culling when it writes GENMODE).
+- `fzgx_fq` carries frames between the game thread (acquire, submit) and the render thread (next,
+  release); a wait of the game thread goes through the OS layer's blocking hooks.
+- `gx_dk.c` is the render thread (core 1). It owns the device, a 1280x720 swapchain, an EFB render
+  target at twice the console's resolution (1280x1056, RGBA8 and Z24S8), a few large memory blocks
+  (images, CPU-written data, shader code, commands; never a block per resource) and two frames in
+  flight. Per frame: the vertices and each state's uniform blocks go into the slot's ring,
+  textures not yet resident are decoded (`gx_texture.c`) and uploaded into a 48 MB pool with their
+  sampler, then the draws run. A display copy blits the copied EFB rectangle to the screen, 4:3
+  and centred, and presents; its clear clears the EFB rectangle. Texture copies are logged, not
+  done yet. Texture and palette addresses are the console's; `resolve` turns them into host bytes.
+- Clip space: deko3d (device defaults: depth 0..1, origin upper left) puts NDC +1 at the top row,
+  as GX does, and measures winding with the same orientation: no Y flip, front face clockwise.
+  The vertex shader only maps GX's NDC depth -1..0 to 0..1 (`z + w`).
+- `src/tools/dksh_mesa_schedule.py` rewrites every shader's control words to Mesa's issue rules
+  at build time (`.claude/rules/switch-homebrew.md`); uam's own output is kept as `*.uam`.
+- **Ubershaders on Ryujinx 1.1.1375:** a vector component picked with a run-time index
+  (`v[i & 3]`), a sampler array or an input array indexed at run time all read element 0. The
+  shaders select components, samplers and texture coordinates with constant indices instead
+  (`tev_word`/`xf_word`, `tev_sample`/`tev_coord`, `pick4`). Whether the console's GPU shares
+  this is not measured; the selection is correct on both.
+- Self-test: with `gx_selftest` on the SD card, the launcher draws a synthetic scene through the
+  whole path (vertex colours, an RGB565 texture times vertex colour, a konstant colour, 50 % blending,
+  back-face culling) for 90 frames and writes captures to `gx_selftest*.ppm`: the normal frame and
+  frames with diagnostic shaders (`fzgx_dk_debug`: texture alone, constant red, position from the
+  attribute, and a dump of both uniform blocks as the GPU reads them, 16 bits per 8x8 cell). The
+  log carries the C reference of the first vertex and the words the dump must show. On Ryujinx
+  the normal frame shows every shape as expected and the dump matches all 884 words.
 
 ## Run-time data flow
 
@@ -275,6 +315,7 @@ Everything lives under `sdmc:/switch/fzerogx/`:
 | `MemoryCardA.<USA\|EUR\|JAP>.raw` | the save card, created formatted at start if missing; an unreadable card is reported and never overwritten |
 | `fzerogx.log` | the log (also sent to `svcOutputDebugString`); its first line gives the commit and link time from `romfs:/build.txt` |
 | `skip_menu` | if present, the launcher starts the configured disc at once (scripted Ryujinx runs) |
+| `gx_selftest` | if present, the launcher runs the GX self-test first; captures go to `gx_selftest*.ppm` |
 
 - Screen: libnx's console (stdio and ANSI escapes) drawn by `ui.c`, which writes the glyphs into
   a linear RGBA8 buffer and copies it into the swapchain image (1280×720, swap interval 1). No

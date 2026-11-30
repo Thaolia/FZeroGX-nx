@@ -1,19 +1,25 @@
 
 // XF vertex ubershader, last part: hooks and entry point.
 
+// Components picked explicitly, never v[i] (see xf_word in xf_pre.glsl).
+float pick4(vec4 v, int i)
+{
+    return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w));
+}
+
 float xv_pos(int i)
 {
-    return a_pos[i];
+    return pick4(vec4(a_pos, 0.0), i);
 }
 
 float xv_nrm(int i)
 {
-    return a_nrm[i];
+    return pick4(vec4(a_nrm, 0.0), i);
 }
 
 float xv_clr(int c, int i)
 {
-    return c == 0 ? a_clr0[i] : a_clr1[i];
+    return pick4(c == 0 ? a_clr0 : a_clr1, i);
 }
 
 float xv_tex(int t, int i)
@@ -26,7 +32,7 @@ float xv_tex(int t, int i)
     else if (t == 4) v = a_tex4;
     else if (t == 5) v = a_tex5;
     else if (t == 6) v = a_tex6;
-    return v[i];
+    return i == 0 ? v.x : v.y;
 }
 
 // 0: position/normal matrix row; 1-8: texgen 0-7 matrix row (fzgx_xf_vertex.idx).
@@ -38,11 +44,12 @@ int xv_idx(int n)
 
 // GX clip space to deko3d's (device defaults: depth 0..1, origin upper left): GX's NDC depth runs
 // -1..0, so z + w maps it to 0..1 (the viewport's near/far then give GX's z range, see
-// fzgx_fr_raster_from), and Y is flipped because GX's viewport has a negative Y scale.
+// fzgx_fr_raster_from). Y stays: NDC +1 is the top row with deko3d as with GX (measured on
+// Ryujinx with the GX self-test).
 void main()
 {
     xf_run();
-    gl_Position = vec4(xo_px, -xo_py, xo_pz + xo_pw, xo_pw);
+    gl_Position = vec4(xo_px, xo_py, xo_pz + xo_pw, xo_pw);
     v_color0 = vec4(xo_c0r, xo_c0g, xo_c0b, xo_c0a);
     v_color1 = vec4(xo_c1r, xo_c1g, xo_c1b, xo_c1a);
     v_tex[0] = vec3(xo_s0, xo_t0, xo_q0);

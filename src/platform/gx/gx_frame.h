@@ -86,8 +86,8 @@ void fzgx_frame_reset(fzgx_frame *f);   /* keeps the buffers */
 void fzgx_frame_free(fzgx_frame *f);
 
 /* Raster state of the current registers (pure; exposed for tests). The viewport comes from XF
- * 0x101A-0x101F: the vertex shader flips Y and maps GX's NDC depth -1..0 to 0..1, so near and far
- * here are the GX z range (oz - sz and oz) over 2^24 - 1. */
+ * 0x101A-0x101F: the vertex shader maps GX's NDC depth -1..0 to 0..1, so near and far here are
+ * the GX z range (oz - sz and oz) over 2^24 - 1. */
 void fzgx_fr_raster_from(const fzgx_gp *gp, fzgx_fr_raster *out);
 
 typedef struct fzgx_recorder fzgx_recorder;

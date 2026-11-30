@@ -195,7 +195,7 @@ NX_SRC    := $(wildcard src/launcher/*.c) src/platform/card/gcmc.c src/platform/
              src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_thread.c \
              src/platform/os/os_module.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
              src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
-             src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c
+             src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c src/platform/gx/gx_dk.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_SRC))
 $(NX_OBJ): | $(SDK_ADDR)
 APP_TITLE   := FZeroGX-nx
@@ -228,7 +228,7 @@ TEV_GLSL   := src/platform/gx/shaders/tev_pre.glsl src/platform/gx/gx_tev_core.i
               src/platform/gx/shaders/tev_main.glsl
 XF_GLSL    := src/platform/gx/shaders/xf_pre.glsl src/platform/gx/gx_xf_core.inc \
               src/platform/gx/shaders/xf_main.glsl
-SHADERS    := tev_fsh.dksh xf_vsh.dksh
+SHADERS    := tev_fsh.dksh xf_vsh.dksh dbg_vsh.dksh dbg_fsh.dksh dbg_ubo_fsh.dksh dbg_tex_fsh.dksh
 
 $(SHADER_DIR)/tev.frag: $(TEV_GLSL)
 	@mkdir -p $(@D)
@@ -237,6 +237,11 @@ $(SHADER_DIR)/tev.frag: $(TEV_GLSL)
 $(SHADER_DIR)/xf.vert: $(XF_GLSL)
 	@mkdir -p $(@D)
 	cat $^ > $@
+
+# Diagnostic shaders (gx_dk.c's debug modes): no uniforms, fixed position and colour.
+$(SHADER_DIR)/dbg%: src/platform/gx/shaders/dbg%
+	@mkdir -p $(@D)
+	cp $< $@
 
 $(SHADER_DIR)/%_fsh.uam: $(SHADER_DIR)/%.frag
 	setarch $$(uname -m) -R $(UAM) -s frag -o $@ $<
@@ -253,6 +258,9 @@ $(NX_DIR)/romfs/shaders/%.dksh: $(SHADER_DIR)/%.dksh
 	cp $< $@
 
 shaders: $(addprefix $(SHADER_DIR)/,$(SHADERS))
+
+# Keep uam's own output next to the rewritten module (make would delete it as intermediate).
+.SECONDARY: $(addprefix $(SHADER_DIR)/,$(SHADERS:.dksh=.uam))
 
 $(NX_DIR)/fzerogx.nacp:
 	@mkdir -p $(@D)

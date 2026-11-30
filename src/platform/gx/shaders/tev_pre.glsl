@@ -18,7 +18,15 @@ layout(location = 0) out vec4 o_color;
 
 #define TEV_GLOBAL
 #define TEV_FN
-#define TEV_CFG(i) int(u_tev.cfg[(i) >> 2][(i) & 3])
+// A vector component picked with a run-time index (v[i & 3]) read component 0 for every i on
+// Ryujinx 1.1.1375 (uniform dump of the GX self-test): components are selected explicitly.
+uint tev_word(int i)
+{
+    uvec4 v = u_tev.cfg[i >> 2];
+    int c = i & 3;
+    return c == 0 ? v.x : (c == 1 ? v.y : (c == 2 ? v.z : v.w));
+}
+#define TEV_CFG(i) int(tev_word(i))
 
 void tev_fetch_tex(int map, int coord);
 void tev_fetch_ras(int chan);

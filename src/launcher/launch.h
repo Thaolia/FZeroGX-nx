@@ -16,4 +16,9 @@ typedef struct fzgx_launch {
  * call. Returns 0 on a normal exit; a negative value means the game could not start. */
 int fzgx_game_run(const fzgx_launch *launch);
 
+/* GX self-test (gx_selftest.c): draws a synthetic scene through the whole render path for a
+ * second and a half, capturing one frame to capture_path. The launcher has released the window
+ * and the GPU before the call. 0 on success. */
+int fzgx_gx_selftest(const char *capture_path);
+
 #endif
