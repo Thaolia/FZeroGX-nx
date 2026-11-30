@@ -1,5 +1,6 @@
 #include "gx_tev.h"
 
+#include <math.h>
 #include <string.h>
 
 static int32_t s11(uint32_t v)
@@ -36,6 +37,13 @@ void fzgx_tev_pack(fzgx_tev_uniforms *u, const uint32_t bp[256], const fzgx_tev_
         u->cfg[41 + i] = bp[0xF6 + i] & 0xFFFFFFu;
     }
     u->cfg[49] = bp[0xF3] & 0xFFFFFFu;
+    /* fog: A and C are the top 20 bits of a float (mantissa 0-10, exponent 11-18, sign 19) */
+    u->cfg[50] = (bp[0xEE] & 0xFFFFFu) << 12;
+    u->cfg[51] = bp[0xEF] & 0xFFFFFFu;
+    u->cfg[52] = bp[0xF0] & 0x1Fu;
+    u->cfg[53] = (bp[0xF1] & 0xFFFFFu) << 12;
+    u->cfg[54] = ((bp[0xF1] >> 20) & 1u) | ((bp[0xF1] >> 21) & 7u) << 1;
+    u->cfg[55] = bp[0xF2] & 0xFFFFFFu;
     memcpy(u->reg, r->reg, sizeof u->reg);
     memcpy(u->konst, r->konst, sizeof u->konst);
 }
@@ -49,7 +57,6 @@ unsigned fzgx_tev_unsupported(const uint32_t bp[256])
         unsigned chan = (bp[0x28 + s / 2] >> ((s & 1) * 12 + 7)) & 7;
         if (chan == 5 || chan == 6) flags |= FZGX_TEV_UNSUP_ALPHA_BUMP;
     }
-    if ((bp[0xF1] >> 21) & 7) flags |= FZGX_TEV_UNSUP_FOG;
     if ((bp[0xF5] >> 2) & 3) flags |= FZGX_TEV_UNSUP_ZTEX;
     return flags;
 }
@@ -62,6 +69,18 @@ static const fzgx_tev_inputs *g_in;
 #define TEV_GLOBAL static
 #define TEV_FN static
 #define TEV_CFG(i) ((int)g_u->cfg[(i)])
+#define TEV_CFGF(i) cfg_float(g_u->cfg[(i)])
+#define TEV_DEPTH ((int)(g_in->depth & 0xFFFFFFu))
+#define TEV_TOF(i) ((float)(i))
+#define TEV_TOI(x) ((int)(x))
+#define TEV_EXP2(x) exp2f(x)
+
+static float cfg_float(uint32_t w)
+{
+    float f;
+    memcpy(&f, &w, sizeof f);
+    return f;
+}
 
 static void tev_fetch_tex(int map, int coord);
 static void tev_fetch_ras(int chan);

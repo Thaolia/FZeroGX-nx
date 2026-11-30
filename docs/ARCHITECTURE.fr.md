@@ -26,9 +26,9 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : le reste de GX (copies vers texture, lignes et points, texturage
-indirect, brouillard, élargissement 16:9, les fonctions GX du port qui prennent des pointeurs),
-puis `src/platform/{pad,ax}` (étape 4).
+Prévu, dans cet ordre : le reste de GX (texturage indirect, z texturing, texgens bump, formats
+des copies vers texture et copies de profondeur, les fonctions GX du port qui prennent des
+pointeurs), puis `src/platform/{pad,ax}` (étape 4).
 
 ## La décomp est en lecture seule
 
@@ -229,9 +229,17 @@ jamais comme condition.
 - Couvert : 1 à 16 étages, combineurs couleur et alpha (toutes les entrées, bias, soustraction,
   échelle, clamp, registre de destination), les huit modes de comparaison, couleurs et fractions
   konstantes, les quatre tables de swap, ordres TEV (texture map, coordonnée, canal de couleur),
-  l'alpha test avec ses deux comparaisons et son opération logique. Pas encore : texturage
-  indirect, bump alpha, brouillard, z texturing ; `fzgx_tev_unsupported` les signale pour que le
+  l'alpha test avec ses deux comparaisons et son opération logique, le brouillard. Pas encore :
+  texturage indirect, bump alpha, z texturing ; `fzgx_tev_unsupported` les signale pour que le
   renderer les logue une fois.
+- Le brouillard (`tev_fog`, après l'alpha test, couleur seulement) lit BP 0xEE-0xF2 dans les mots
+  50 à 55 du bloc : A et C comme les 20 bits hauts d'un float, la mantisse et le décalage de B,
+  la projection et la fonction, la couleur. L'encodage vient de `GXSetFog` du SDK : en
+  perspective la fraction de profondeur vaut `a * 2^24 / (b_m - (z >> b_s)) - c`, en
+  orthographique `a * z / 2^24 - c`, avec `z` la profondeur fenêtre sur 24 bits. Linéaire prend
+  la fraction ; exp, exp2, backexp et backexp2 sont en base 2 avec un facteur 8, un modèle à
+  vérifier sur des captures console. La couleur va vers celle du brouillard de
+  `round(fog * 256) / 256`.
 - Modèle arithmétique : a, b et c sur 8 bits, d et les registres sur 11 bits signés ; la sortie
   garde le résultat du dernier étage (quelle que soit sa destination) réduit à ses 8 bits bas.
   L'arrondi des fractions intermédiaires, la texture désactivée qui lit 0 et la sortie 8 bits sont
@@ -270,7 +278,9 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
 - Un index de matrice que le sommet n'envoie pas vient de CP MATINDEX_A/B (`gx_gp.c` le
   remplit), donc le shader lit toujours des index par sommet (`fzgx_xf_vertex.idx`).
 - `fzgx_xf_pack` construit l'uniform block (`fzgx_xf_uniforms`, 3 312 octets : les quatre plages
-  de la mémoire XF, les registres, le VCD bas du CP et le nombre de lumières). `fzgx_xf_vertex`
+  de la mémoire XF, les registres, le VCD bas du CP, le nombre de lumières, puis deux mots que le
+  renderer remplace : 826 l'échelle horizontale des projections perspective et 827 la taille des
+  points en pixels). `fzgx_xf_vertex`
   (108 octets) est le format de sommet que lit le shader.
 - Les boucles de lumières et de texgens prennent leurs bornes dans l'uniform block : avec des
   bornes constantes, le compilateur de shaders les déroulait et le vertex shader atteignait 200 Ko
@@ -282,12 +292,14 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
 ### Chemin de rendu : enregistreur, file de frames, thread deko3d
 
 - `gx_frame.c` se branche sur le décodeur : chaque primitive devient une liste de triangles au
-  format de sommet XF (quads, strips avec leur sens, fans ; lignes et points comptés, pas encore
-  dessinés) avec son état : uniform blocks TEV et XF, état raster (culling, z, blend/logique,
+  format de sommet XF (quads, strips avec leur sens, fans), les line strips une liste de lignes et
+  les points une liste de points, avec son état : uniform blocks TEV et XF, état raster (culling, z, blend/logique,
   masques d'écriture, viewport, scissor avec son décalage), les texture maps lues par les étages
   actifs et les palettes chargées en TMEM. Un état égal à celui du draw précédent n'est pas
-  stocké de nouveau, et les draws consécutifs d'un même état fusionnent. Les copies EFB (avec
-  leur clear) sont des commandes ; une copie d'affichage termine la frame. Les encodages de
+  stocké de nouveau, et les draws consécutifs d'un même état et d'un même type fusionnent. L'état
+  raster porte aussi la largeur des lignes et la taille des points (BP 0x22, en sixièmes de
+  pixel). Les copies EFB (avec leur clear et le format de pixel du PE) sont des commandes ; une
+  copie d'affichage termine la frame. Les encodages de
   registres ont été vérifiés dans la bibliothèque GX de la décomp (le SDK échange culling avant et
   arrière en écrivant GENMODE).
 - `fzgx_fq` transporte les frames entre le thread du jeu (acquire, submit) et le thread de rendu
@@ -298,10 +310,26 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   jamais un bloc par ressource) et deux frames en vol. Par frame : les sommets et les uniform
   blocks de chaque état vont dans l'anneau du slot, les textures pas encore résidentes sont
   décodées (`gx_texture.c`) et uploadées dans un pool de 48 Mo avec leur sampler, puis les draws
-  s'exécutent. Une copie d'affichage blitte le rectangle EFB copié vers l'écran, en 4:3 centré,
-  et présente ; son clear efface le rectangle de l'EFB. Les copies vers texture sont loguées, pas
-  encore faites. Les adresses de textures et de palettes sont celles de la console ; `resolve`
-  les transforme en octets host.
+  s'exécutent. Une copie d'affichage blitte le rectangle EFB copié vers l'écran et présente ; son
+  clear efface le rectangle de l'EFB. Les adresses de textures et de palettes sont celles de la
+  console ; `resolve` les transforme en octets host.
+- Copies vers texture : la première copie vers une adresse crée dans le pool de textures une
+  image RGBA8 à la taille de la copie (divisée par deux si le bit 9 du contrôle le demande) ;
+  chaque copie y blitte le rectangle de l'EFB, et une texture map dont l'adresse est la
+  destination d'une copie échantillonne cette image avant toute texture décodée. Pas encore : le
+  format de texture de la copie (I4, I8, RGB565 ... restent en RGBA8, une copie d'intensité reste
+  donc en couleur) et les copies de profondeur (le format de pixel 3 du PE copie la couleur).
+  Chaque nouveau mot de contrôle de copie est logué une fois avec son rectangle, sa destination et
+  son format de pixel.
+- Lignes et points : la largeur et la taille vont au rasterizer en pixels de la render target
+  (sixièmes fois l'échelle de l'EFB, au moins 1). Les points prennent leur taille dans le vertex
+  shader (`gl_PointSize` tiré du mot XF 827) : `dkCmdBufSetPointSize` seul dessinait des points
+  d'un pixel sur Ryujinx. Les coordonnées de texture le long des lignes et des points (décalages
+  de texture des lignes et points de GX) ne sont pas générées.
+- 16:9 (`fzgx_dk_set_wide`) : la copie d'affichage remplit les 1280 pixels et les projections
+  perspective reçoivent une échelle X de 0,75 (mot 826, appliqué quand XF 0x1026 indique une
+  perspective) : la vue 3D s'élargit sans être étirée. Le dessin orthographique (HUD, menus) est
+  étiré en 16:9. En 4:3 la copie est blittée centrée, en 960x720.
 - Espace de clipping : deko3d (valeurs par défaut du device : profondeur 0..1, origine en haut à
   gauche) met le NDC +1 sur la ligne du haut, comme GX, et mesure le sens des triangles avec la
   même orientation : pas d'inversion de Y, face avant dans le sens horaire. Le vertex shader ne
@@ -317,12 +345,16 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   correcte sur les deux.
 - Auto-test : avec `gx_selftest` sur la carte SD, le launcher dessine une scène synthétique par
   tout le chemin (couleurs de sommets, une texture RGB565 multipliée par la couleur, une couleur
-  konstante, un blend à 50 %, élimination des faces arrière) pendant 90 frames et écrit des
-  captures `gx_selftest*.ppm` : la frame normale et des frames avec shaders de diagnostic
+  konstante, un blend à 50 %, élimination des faces arrière, une copie vers texture du triangle
+  coloré redessinée en vignette, un quad dans le brouillard, un line strip, des points, un carré
+  sous une projection perspective) pendant 90 frames et écrit des captures `gx_selftest*.ppm` :
+  la frame normale, la même frame en 16:9 et des frames avec shaders de diagnostic
   (`fzgx_dk_debug` : texture seule, rouge constant, position tirée de l'attribut, et un dump des
   deux uniform blocks tels que le GPU les lit, 16 bits par case de 8x8). Le log donne la
   référence C du premier sommet et les mots que le dump doit montrer. Sur Ryujinx la frame
-  normale montre chaque forme comme attendu et le dump correspond sur les 884 mots.
+  normale montre chaque forme comme attendu, la frame 16:9 garde la largeur du carré en
+  perspective pendant que les formes orthographiques s'élargissent, et le dump correspond sur les
+  884 mots.
 
 ## Flux de données à l'exécution
 
@@ -429,9 +461,10 @@ numéro, renommage.
 
 - Sortie 1280×720, swapchain deko3d avec `presentInterval = 1` : 60 Hz par défaut. Un disque PAL
   tourne dans son mode 60 Hz (EURGB60) sauf si l'utilisateur choisit 50 Hz dans le launcher.
-- 16:9 par défaut : les projections perspective reçoivent `m[0][0] *= 0.75` ((4/3)/(16/9)) ; les
-  projections orthographiques (HUD, menus) restent en 4:3, centrées. Une option du launcher
-  remet le 4:3.
+- 16:9 par défaut : les projections perspective sont mises à l'échelle 0,75 horizontalement
+  ((4/3)/(16/9)) dans le vertex shader et l'image remplit l'écran ; le dessin orthographique (HUD,
+  menus) est étiré. Une option du launcher remet le 4:3. Le renderer a l'interrupteur
+  (`fzgx_dk_set_wide`) ; le réglage du launcher l'atteindra quand le jeu tournera.
 
 ## Règles Switch suivies par ce code
 

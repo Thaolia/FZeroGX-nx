@@ -27,7 +27,8 @@ typedef struct fzgx_fr_raster {
     uint8_t z_test, z_func, z_write;              /* z_func: GX compare 0 never ... 7 always */
     uint8_t blend, logic, color_write, alpha_write;
     uint8_t src_factor, dst_factor, subtract, logic_op;
-    uint8_t pad[4];
+    uint8_t line_width, point_size; /* BP 0x22, in sixths of a pixel */
+    uint8_t pad[2];
     float vp_x, vp_y, vp_w, vp_h;  /* EFB pixels, top-left origin (w, h > 0 for the SDK's viewports) */
     float vp_near, vp_far;         /* depth range 0-1 for NDC z + 1 (see fzgx_fr_raster_from) */
     int32_t sc_x, sc_y, sc_w, sc_h; /* scissor in EFB pixels, clamped to the EFB */
@@ -52,7 +53,8 @@ typedef struct fzgx_fr_state {
     uint32_t unsupported;   /* FZGX_TEV_UNSUP_* | FZGX_XF_UNSUP_* << 8 */
 } fzgx_fr_state;
 
-enum { FZGX_FR_DRAW = 1, FZGX_FR_COPY = 2 };
+/* DRAW is a triangle list, LINES a line list, POINTS a point list. */
+enum { FZGX_FR_DRAW = 1, FZGX_FR_COPY = 2, FZGX_FR_LINES = 3, FZGX_FR_POINTS = 4 };
 
 typedef struct fzgx_fr_copy {
     uint16_t x, y, w, h;   /* EFB source rectangle */
@@ -60,14 +62,15 @@ typedef struct fzgx_fr_copy {
     uint32_t control;      /* BP 0x52 as written */
     uint8_t display;       /* 1: copy to the external frame buffer (ends the frame) */
     uint8_t clear;         /* clear the EFB rectangle after the copy */
+    uint8_t pe_format;     /* BP 0x43 bits 0-2 when copied: 3 (Z24) makes it a depth copy */
     uint8_t clear_rgba[4];
     uint32_t clear_z;      /* 24 bits */
 } fzgx_fr_copy;
 
 typedef struct fzgx_fr_cmd {
     uint32_t type;
-    uint32_t state;        /* draw: index into states */
-    uint32_t first, count; /* draw: triangle-list vertices */
+    uint32_t state;        /* draw, lines, points: index into states */
+    uint32_t first, count; /* draw, lines, points: vertices */
     fzgx_fr_copy copy;     /* copy */
 } fzgx_fr_cmd;
 
@@ -78,7 +81,6 @@ typedef struct fzgx_frame {
     size_t ns, cap_s;
     fzgx_fr_cmd *c;
     size_t nc, cap_c;
-    unsigned dropped_lines, dropped_points; /* not drawn yet */
     int oom;                                /* a draw was lost to an allocation failure */
 } fzgx_frame;
 

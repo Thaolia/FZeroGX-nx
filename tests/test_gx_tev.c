@@ -117,7 +117,12 @@ static void test_layout(void)
     CHECK(u.cfg[33] == (0x10000u | 0x28) && u.cfg[40] == (0x10000u | 0x2F));
     CHECK(u.cfg[41] == (0x10000u | 0xF6) && u.cfg[48] == (0x10000u | 0xFD));
     CHECK(u.cfg[49] == (0x10000u | 0xF3));
-    for (unsigned i = 50; i < FZGX_TEV_CFG_WORDS; i++) CHECK(u.cfg[i] == 0);
+    CHECK(u.cfg[50] == ((0x10000u | 0xEE) << 12) && u.cfg[51] == (0x10000u | 0xEF));
+    CHECK(u.cfg[52] == ((0x10000u | 0xF0) & 0x1F) && u.cfg[53] == ((0x10000u | 0xF1) << 12));
+    CHECK(u.cfg[54] == 0 && u.cfg[55] == (0x10000u | 0xF2));
+    bp[0xF1] = 1u << 20 | 5u << 21;
+    fzgx_tev_pack(&u, bp, &regs);
+    CHECK(u.cfg[54] == (1u | 5u << 1));
 
     /* the decoder's register file keeps the register number in the top byte: not packed */
     for (unsigned i = 0; i < 256; i++) bp[i] = i << 24 | 0xABCDEFu;
@@ -388,9 +393,75 @@ static void test_unsupported(void)
     CHECK(fzgx_tev_unsupported(bp) == FZGX_TEV_UNSUP_ALPHA_BUMP);
     set_stages(1); /* stage 1 inactive */
     CHECK(fzgx_tev_unsupported(bp) == 0);
-    bp[0xF1] = 2u << 21;
+    bp[0xF1] = 2u << 21; /* fog is implemented */
+    CHECK(fzgx_tev_unsupported(bp) == 0);
     bp[0xF5] = 1u << 2;
-    CHECK(fzgx_tev_unsupported(bp) == (FZGX_TEV_UNSUP_FOG | FZGX_TEV_UNSUP_ZTEX));
+    CHECK(fzgx_tev_unsupported(bp) == FZGX_TEV_UNSUP_ZTEX);
+}
+
+/* Fog registers as the SDK writes them: A and C as the top 20 bits of a float. */
+static uint32_t fog20(float f)
+{
+    uint32_t w;
+    memcpy(&w, &f, 4);
+    return w >> 12;
+}
+
+static void set_fog(float a, uint32_t b_m, uint32_t b_s, float c, unsigned ortho, unsigned fsel, uint32_t rgb)
+{
+    bp[0xEE] = fog20(a);
+    bp[0xEF] = b_m;
+    bp[0xF0] = b_s;
+    bp[0xF1] = fog20(c) | ortho << 20 | fsel << 21;
+    bp[0xF2] = rgb;
+}
+
+static void test_fog(void)
+{
+    uint8_t o[4];
+    reset();
+    set_stage(0, cenv(ZERO, ZERO, ZERO, KONST, 0, 0, 1, 0, PREV), aenv(AZERO, AZERO, AZERO, AKONST, 0, 0, 1, 0, PREV, 0, 0));
+    write_reg(0, 1, 200, 40, 0, 99);
+    set_ksel(0, 0x0C, 0x1C); /* K0 RGB, K0 alpha */
+
+    /* off: no change */
+    set_fog(1.0f, 0, 0, 0.0f, 1, 0, 0x649600);
+    in.depth = 0x800000;
+    CHECK(run(o) && eq(o, 200, 40, 0, 99));
+
+    /* orthographic linear, a = 1, c = 0: fog = z / 2^24 = 0.5; colour halfway to (100, 150, 0) */
+    set_fog(1.0f, 0, 0, 0.0f, 1, 2, 0x649600);
+    CHECK(run(o) && eq(o, 150, 95, 0, 99));
+    /* c = 0.25 -> 0.25: f = 64 */
+    set_fog(1.0f, 0, 0, 0.25f, 1, 2, 0x649600);
+    CHECK(run(o) && eq(o, (200 * 192 + 100 * 64) >> 8, (40 * 192 + 150 * 64) >> 8, 0, 99));
+    /* z = 0: no fog; z = max: full fog */
+    set_fog(1.0f, 0, 0, 0.0f, 1, 2, 0x649600);
+    in.depth = 0;
+    CHECK(run(o) && eq(o, 200, 40, 0, 99));
+    in.depth = 0xFFFFFF;
+    CHECK(run(o) && eq(o, 100, 150, 0, 99));
+
+    /* perspective: a = 0.25, b_m = 2^23, b_s = 1, z = 2^23: a * 2^24 / (2^23 - 2^22) = 1 */
+    in.depth = 1u << 23;
+    set_fog(0.25f, 1u << 23, 1, 0.0f, 0, 2, 0x649600);
+    CHECK(run(o) && eq(o, 100, 150, 0, 99));
+    /* the same depth with a = 0.125: 0.5 -> exp 1 - 2^-4 = 0.9375 (f 240), exp2 1 - 2^-2 (f 192),
+     * backexp 2^-4 (f 16), backexp2 2^-2 (f 64) */
+    static const struct { unsigned fsel, f; } fns[4] = {{4, 240}, {5, 192}, {6, 16}, {7, 64}};
+    for (int i = 0; i < 4; i++) {
+        set_fog(0.125f, 1u << 23, 1, 0.0f, 0, fns[i].fsel, 0x649600);
+        unsigned f = fns[i].f;
+        CHECK(run(o) && eq(o, (int)((200 * (256 - f) + 100 * f) >> 8), (int)((40 * (256 - f) + 150 * f) >> 8), 0, 99));
+    }
+    /* depth past the B term: as far as fog goes */
+    in.depth = 0xFFFFFF;
+    set_fog(0.125f, 1u << 22, 1, 0.0f, 0, 2, 0x649600);
+    CHECK(run(o) && eq(o, 100, 150, 0, 99));
+    /* fog does not change the alpha test: alpha 99 against a reference of 100 */
+    bp[0xF3] = 100 | 4u << 16 | 7u << 19; /* greater than 100: fails */
+    CHECK(run(o) == 0);
+    in.depth = 0;
 }
 
 int main(void)
@@ -406,6 +477,7 @@ int main(void)
     test_alpha_test();
     test_sixteen_stages();
     test_unsupported();
+    test_fog();
     if (g_fail) return 1;
     puts("test_gx_tev: OK");
     return 0;

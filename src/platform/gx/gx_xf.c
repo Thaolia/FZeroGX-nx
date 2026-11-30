@@ -13,6 +13,8 @@ void fzgx_xf_pack(fzgx_xf_uniforms *u, const uint32_t xf[0x1058], uint32_t cp_vc
     memcpy(&u->w[736], &xf[0x1000], 0x58 * sizeof(uint32_t));
     u->w[824] = cp_vcd_lo;
     u->w[825] = 8; /* light loop bound, see xf_loop_lights */
+    u->w[826] = 0x3F800000u; /* 1.0f: horizontal scale of perspective projections (16:9) */
+    u->w[827] = 0x3F800000u; /* 1.0f: point size in pixels */
 }
 
 void fzgx_xf_vertex_pack(fzgx_xf_vertex *out, const fzgx_gp_vertex *v)

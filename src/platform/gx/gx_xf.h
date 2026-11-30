@@ -15,7 +15,9 @@
  * texture matrices), 256-351 XF 0x400-0x45F (normal matrices), 352-607 XF 0x500-0x5FF (post
  * matrices), 608-735 XF 0x600-0x67F (lights), 736-823 registers 0x1000-0x1057, 824 CP VCD low
  * (which colours the vertices carry), 825 the number of lights (8, a loop bound the shader
- * compiler cannot unroll), 826-827 zero. */
+ * compiler cannot unroll), 826 the clip-space X scale of perspective projections as a float (1.0;
+ * the renderer sets 0.75 for 16:9), 827 the point size in render-target pixels as a float (1.0;
+ * the renderer sets it from BP 0x22). */
 enum { FZGX_XF_WORDS = 828 };
 typedef struct fzgx_xf_uniforms {
     uint32_t w[FZGX_XF_WORDS];

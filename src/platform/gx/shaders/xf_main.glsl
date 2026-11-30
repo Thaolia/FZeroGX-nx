@@ -45,11 +45,16 @@ int xv_idx(int n)
 // GX clip space to deko3d's (device defaults: depth 0..1, origin upper left): GX's NDC depth runs
 // -1..0, so z + w maps it to 0..1 (the viewport's near/far then give GX's z range, see
 // fzgx_fr_raster_from). Y stays: NDC +1 is the top row with deko3d as with GX (measured on
-// Ryujinx with the GX self-test).
+// Ryujinx with the GX self-test). For 16:9 the renderer stretches the EFB to the whole screen
+// and narrows perspective projections by word 826 (0.75): the 3D scene keeps its proportions
+// and shows more on the sides, while orthographic drawing (HUD, menus, full-screen effects) is
+// stretched, as with Dolphin's widescreen hack.
 void main()
 {
     xf_run();
-    gl_Position = vec4(xo_px, xo_py, xo_pz + xo_pw, xo_pw);
+    float hscale = xf_reg(0x26) == 0 ? XF_F(826) : 1.0;
+    gl_Position = vec4(xo_px * hscale, xo_py, xo_pz + xo_pw, xo_pw);
+    gl_PointSize = XF_F(827); // dkCmdBufSetPointSize alone drew 1-pixel points on Ryujinx
     v_color0 = vec4(xo_c0r, xo_c0g, xo_c0b, xo_c0a);
     v_color1 = vec4(xo_c1r, xo_c1g, xo_c1b, xo_c1a);
     v_tex[0] = vec3(xo_s0, xo_t0, xo_q0);

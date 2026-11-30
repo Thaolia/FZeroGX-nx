@@ -17,6 +17,7 @@ typedef struct fzgx_dk_config {
     const uint8_t *(*resolve)(void *user, uint32_t address, uint32_t size);
     void *user;
     void (*log)(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+    int wide;   /* 16:9: perspective projections narrowed, the EFB stretched to the whole screen */
 } fzgx_dk_config;
 
 /* Starts the render thread (it creates the deko3d device itself). 0 on success. */
@@ -27,6 +28,13 @@ void fzgx_dk_stop(void);
 
 /* The next presented frame is also written to path as a binary PPM (1280x720). */
 void fzgx_dk_capture_next(const char *path);
+
+/* Switches 16:9 (1) or 4:3 (0) from the next frame on. */
+void fzgx_dk_set_wide(int wide);
+
+/* Point size in render-target pixels for a raster state (BP 0x22 is in sixths of an EFB pixel),
+ * at least 1: the value the renderer writes into XF uniform word 827. */
+float fzgx_dk_point_pixels(const fzgx_fr_raster *r);
 
 /* Frames presented so far (read from any thread). */
 unsigned fzgx_dk_frames(void);

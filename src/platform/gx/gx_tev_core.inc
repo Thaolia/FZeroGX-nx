@@ -5,7 +5,8 @@
  * fragment ubershader. Both therefore compute the same thing by construction.
  *
  * The includer defines TEV_GLOBAL and TEV_FN (storage qualifiers), TEV_CFG(i) (word i of the
- * packed BP state, see fzgx_tev_uniforms) and the hooks tev_fetch_tex(map, coord) and
+ * packed BP state, see fzgx_tev_uniforms), TEV_CFGF(i) (the same word as float bits), TEV_DEPTH
+ * (the pixel's 24-bit depth), TEV_TOF(i) (int to float), TEV_EXP2(x), and the hooks tev_fetch_tex(map, coord) and
  * tev_fetch_ras(chan), which fill tev_t0-3 and tev_c0-3 with 8-bit RGBA. It sets the registers
  * (tev_set_reg, tev_set_konst) before calling tev_run.
  *
@@ -279,8 +280,43 @@ TEV_FN int tev_alpha_func(int func, int alpha, int ref)
     return 1;
 }
 
+/* Fog after the TEV (colour only). Words 50-55: a (float), the B mantissa and shift, c (float),
+ * projection | function << 1, colour. Derived from the SDK's GXSetFog encoding: in perspective
+ * the eye depth fraction is a * 2^24 / (b_m - (z >> b_s)) - c, which is (d - start) / (end -
+ * start); in orthographic a * z / 2^24 - c. Functions: 2 linear, 4 exp, 5 exp2, 6 backexp,
+ * 7 backexp2 (base 2, factor 8: a model still to be checked against console captures); others
+ * are off. The colour moves towards the fog colour by round(fog * 256) / 256. */
+TEV_FN void tev_fog(void)
+{
+    int mode = TEV_CFG(54);
+    int fsel = tev_bits(mode, 1, 7);
+    if (fsel != 2 && fsel < 4) return;
+    float a = TEV_CFGF(50);
+    float c = TEV_CFGF(53);
+    int z = TEV_DEPTH;
+    float ze = 0.0f;
+    if (tev_bits(mode, 0, 1) == 0) {
+        int den = TEV_CFG(51) - (z >> tev_bits(TEV_CFG(52), 0, 31));
+        ze = den > 0 ? a * 16777216.0f / TEV_TOF(den) : 1.0e30f;
+    } else {
+        ze = a * TEV_TOF(z) / 16777216.0f;
+    }
+    ze = ze - c;
+    float fog = ze;
+    if (fsel == 4) fog = 1.0f - TEV_EXP2(-8.0f * ze);
+    else if (fsel == 5) fog = 1.0f - TEV_EXP2(-8.0f * ze * ze);
+    else if (fsel == 6) fog = TEV_EXP2(-8.0f * (1.0f - ze));
+    else if (fsel == 7) fog = TEV_EXP2(-8.0f * (1.0f - ze) * (1.0f - ze));
+    fog = fog < 0.0f ? 0.0f : (fog > 1.0f ? 1.0f : fog);
+    int f = TEV_TOI(fog * 256.0f + 0.5f);
+    int col = TEV_CFG(55);
+    tev_o0 = (tev_o0 * (256 - f) + tev_bits(col, 16, 255) * f) >> 8;
+    tev_o1 = (tev_o1 * (256 - f) + tev_bits(col, 8, 255) * f) >> 8;
+    tev_o2 = (tev_o2 * (256 - f) + tev_bits(col, 0, 255) * f) >> 8;
+}
+
 /* Runs the active stages; tev_o0-3 get the last stage's result, whatever register it was written
- * to, reduced to its low 8 bits. Returns 1 when the pixel passes the alpha test. */
+ * to, reduced to its low 8 bits, then fogged. Returns 1 when the pixel passes the alpha test. */
 TEV_FN int tev_run(void)
 {
     int n = tev_bits(TEV_CFG(0), 10, 15) + 1;
@@ -294,8 +330,10 @@ TEV_FN int tev_run(void)
     int p0 = tev_alpha_func(tev_bits(ac, 16, 7), tev_o3, tev_bits(ac, 0, 255));
     int p1 = tev_alpha_func(tev_bits(ac, 19, 7), tev_o3, tev_bits(ac, 8, 255));
     int logic = tev_bits(ac, 22, 3);
-    if (logic == 0) return p0 & p1;
-    if (logic == 1) return p0 | p1;
-    if (logic == 2) return p0 ^ p1;
-    return 1 - (p0 ^ p1);
+    int pass = 1 - (p0 ^ p1);
+    if (logic == 0) pass = p0 & p1;
+    else if (logic == 1) pass = p0 | p1;
+    else if (logic == 2) pass = p0 ^ p1;
+    tev_fog();
+    return pass;
 }

@@ -27,6 +27,12 @@ uint tev_word(int i)
     return c == 0 ? v.x : (c == 1 ? v.y : (c == 2 ? v.z : v.w));
 }
 #define TEV_CFG(i) int(tev_word(i))
+#define TEV_CFGF(i) uintBitsToFloat(tev_word(i))
+#define TEV_DEPTH tev_depth()
+#define TEV_TOF(i) float(i)
+#define TEV_TOI(x) int(x)
+#define TEV_EXP2(x) exp2(x)
+int tev_depth();
 
 void tev_fetch_tex(int map, int coord);
 void tev_fetch_ras(int chan);

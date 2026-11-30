@@ -106,7 +106,7 @@ static void test_layout(void)
     CHECK(u.w[352] == (0x10000000u | 0x500) && u.w[607] == (0x10000000u | 0x5FF));
     CHECK(u.w[608] == (0x10000000u | 0x600) && u.w[735] == (0x10000000u | 0x67F));
     CHECK(u.w[736] == (0x10000000u | 0x1000) && u.w[823] == (0x10000000u | 0x1057));
-    CHECK(u.w[824] == 0xABCD && u.w[825] == 8 && u.w[826] == 0 && u.w[827] == 0);
+    CHECK(u.w[824] == 0xABCD && u.w[825] == 8 && u.w[826] == 0x3F800000u && u.w[827] == 0x3F800000u);
 
     fzgx_gp_vertex v;
     memset(&v, 0, sizeof v);

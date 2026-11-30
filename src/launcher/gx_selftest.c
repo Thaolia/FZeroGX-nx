@@ -11,7 +11,16 @@
  *   - bottom left: a clockwise triangle (front on GX: drawn) and a counter-clockwise one at its
  *     right (back: culled, must not appear);
  *   - bottom right: an orange quad from a konstant colour, half covered by a white quad blended
- *     at 50 %.
+ *     at 50 %;
+ *   - top strip: the top-left triangle copied to a texture at half size (EFB texture copy) and
+ *     drawn back small at x 310-350, y 4-34;
+ *   - across the middle (y 240-260): a yellow line strip 3 pixels wide; at the centre a small
+ *     green square drawn with a perspective projection;
+ *   - bottom middle (x 190-330, y 330-440, under the culled triangle): a white quad with linear
+ *     orthographic fog at half density towards red, i.e. pink;
+ *   - bottom row (y 465): five cyan points of 6 pixels.
+ * In 16:9 (one capture) everything orthographic is stretched to the whole width while the
+ * perspective square keeps its width.
  */
 #include <stdio.h>
 #include <string.h>
@@ -25,6 +34,7 @@
 #include "log.h"
 
 #define TEX_ADDR 0x00100000u
+#define COPY_ADDR 0x00200000u
 #define FRAMES 90
 
 static uint8_t g_checker[32 * 32 * 2] __attribute__((aligned(32)));
@@ -77,6 +87,10 @@ static void log_expected(const fzgx_frame *f)
         n += snprintf(line + n, sizeof line - (size_t)n, "gx_selftest: expect %4d:", base);
         for (int i = base; i < base + 8 && i < 56 + FZGX_XF_WORDS; i++) {
             uint32_t w = i < 56 ? s->tev.cfg[i] : s->xf.w[i - 56];
+            if (i == 56 + 827) {
+                const float p = fzgx_dk_point_pixels(&s->raster);
+                memcpy(&w, &p, sizeof w);
+            }
             any |= w != 0;
             n += snprintf(line + n, sizeof line - (size_t)n, " %08x", (unsigned)w);
         }
@@ -137,13 +151,30 @@ static void begin(unsigned prim, unsigned n)
     fzgx_platform_gx_write_u16((uint16_t)n);
 }
 
-/* TEV stage 0: colour = a..d selections, alpha likewise; clamp on, result to PREV. */
-static void tev(unsigned ca, unsigned cb, unsigned cc, unsigned cd, unsigned aa, unsigned ab, unsigned ac, unsigned ad,
-                unsigned tex_enable)
+/* TEV stage 0: colour = a..d selections, alpha likewise; clamp on, result to PREV; texture map
+ * `map` at texture coordinate 0 when tex_enable. */
+static void tev_map(unsigned ca, unsigned cb, unsigned cc, unsigned cd, unsigned aa, unsigned ab, unsigned ac,
+                    unsigned ad, unsigned tex_enable, unsigned map)
 {
     bp(0xC0, cd | cc << 4 | cb << 8 | ca << 12 | 1u << 19);
     bp(0xC1, ad << 4 | ac << 7 | ab << 10 | aa << 13 | 1u << 19);
-    bp(0x28, 0u | 0u << 3 | tex_enable << 6 | 0u << 7);
+    bp(0x28, map | 0u << 3 | tex_enable << 6 | 0u << 7);
+}
+
+static void tev(unsigned ca, unsigned cb, unsigned cc, unsigned cd, unsigned aa, unsigned ab, unsigned ac, unsigned ad,
+                unsigned tex_enable)
+{
+    tev_map(ca, cb, cc, cd, aa, ab, ac, ad, tex_enable, 0);
+}
+
+static void projection(int perspective)
+{
+    /* orthographic 640x480 (y down, z at -0.5), or a perspective one with p0 = p2 = 1 */
+    const float ortho[6] = {2.0f / 640.0f, -1.0f, -2.0f / 480.0f, 1.0f, 0.0f, -0.5f};
+    const float persp[6] = {1.0f, 0.0f, 1.0f, 0.0f, 0.0f, -1.0f};
+    xf_floats(0x1020, 6, perspective ? persp : ortho);
+    const uint32_t type = perspective ? 0 : 1;
+    xf_words(0x1026, 1, &type);
 }
 
 static void setup(void)
@@ -159,10 +190,7 @@ static void setup(void)
     xf_floats(0x000, 12, pos);
     static const float texm[8] = {1, 0, 0, 0, 0, 1, 0, 0};
     xf_floats(30 * 4, 8, texm);
-    const float proj[6] = {2.0f / 640.0f, -1.0f, -2.0f / 480.0f, 1.0f, 0.0f, -0.5f};
-    xf_floats(0x1020, 6, proj);
-    const uint32_t ortho = 1;
-    xf_words(0x1026, 1, &ortho);
+    projection(0);
     const float vp[6] = {320.0f, -240.0f, 16777215.0f, 342.0f + 320.0f, 342.0f + 240.0f, 16777215.0f};
     xf_floats(0x101A, 6, vp);
     const uint32_t one = 1, chan_vertex = 1, texgen0 = 5u << 7;
@@ -188,6 +216,11 @@ static void setup(void)
     bp(0x88, 31u | 31u << 10 | 4u << 20);
     bp(0x94, TEX_ADDR >> 5);
 
+    /* texture map 1: the EFB copy of the top-left triangle, 120x90 RGBA8, clamp, linear */
+    bp(0x81, 1u << 4 | 4u << 5);
+    bp(0x89, 119u | 89u << 10 | 6u << 20);
+    bp(0x95, COPY_ADDR >> 5);
+
     /* konstant colour 1: orange */
     bp(0xE2, 1u << 23 | 255u | 255u << 12);
     bp(0xE3, 1u << 23 | 0u | 128u << 12);
@@ -209,12 +242,38 @@ static void scene(int dump)
     vtx(300, 40, 0x00FF00FFu, 0, 0);
     vtx(180, 220, 0x0000FFFFu, 0, 0);
 
+    /* texture copy of the triangle's box (240x180 at 60,40), halved, no clear */
+    bp(0x49, 60u | 40u << 10);
+    bp(0x4A, 239u | 179u << 10);
+    bp(0x4B, COPY_ADDR >> 5);
+    bp(0x52, 1u << 9);
+
     tev(ZERO, TEXC, RASC, ZERO, AZERO, AZERO, AZERO, ATEX, 1);
     begin(0x80, 4);
     vtx(360, 40, 0xFFFFFFFFu, 0, 0);
     vtx(600, 40, 0xFFFFFFFFu, 2, 0);
     vtx(600, 220, 0xFFFFFFFFu, 2, 2);
     vtx(360, 220, 0xFFFFFFFFu, 0, 2);
+
+    /* the copied triangle, drawn back small */
+    tev_map(ZERO, TEXC, RASC, ZERO, AZERO, AZERO, AZERO, ARAS, 1, 1);
+    begin(0x80, 4);
+    vtx(310, 4, 0xFFFFFFFFu, 0, 0);
+    vtx(350, 4, 0xFFFFFFFFu, 1, 0);
+    vtx(350, 34, 0xFFFFFFFFu, 1, 1);
+    vtx(310, 34, 0xFFFFFFFFu, 0, 1);
+
+    /* fog: orthographic, linear, a = 1, c = 0, red; the quad's depth is half the range */
+    bp(0xEE, 0x3F800000u >> 12);
+    bp(0xF1, 1u << 20 | 2u << 21);
+    bp(0xF2, 0xFF0000u);
+    tev(ZERO, ZERO, ZERO, RASC, AZERO, AZERO, AZERO, ARAS, 0);
+    begin(0x80, 4);
+    vtx(190, 330, 0xFFFFFFFFu, 0, 0);
+    vtx(330, 330, 0xFFFFFFFFu, 0, 0);
+    vtx(330, 440, 0xFFFFFFFFu, 0, 0);
+    vtx(190, 440, 0xFFFFFFFFu, 0, 0);
+    bp(0xF1, 0);
 
     tev(ZERO, ZERO, ZERO, RASC, AZERO, AZERO, AZERO, ARAS, 0);
     begin(0x90, 6);
@@ -239,6 +298,32 @@ static void scene(int dump)
     vtx(620, 300, 0xFFFFFF80u, 0, 0);
     vtx(620, 420, 0xFFFFFF80u, 0, 0);
     vtx(480, 420, 0xFFFFFF80u, 0, 0);
+    bp(0x41, opaque);
+
+    /* a line strip 3 pixels wide (18 sixths), then points of 6 pixels */
+    bp(0x22, 18u | 36u << 8);
+    begin(0xB0, 5);
+    vtx(20, 260, 0xFFFF00FFu, 0, 0);
+    vtx(170, 240, 0xFFFF00FFu, 0, 0);
+    vtx(320, 260, 0xFFFF00FFu, 0, 0);
+    vtx(470, 240, 0xFFFF00FFu, 0, 0);
+    vtx(620, 260, 0xFFFF00FFu, 0, 0);
+    begin(0xB8, 5);
+    for (int i = 0; i < 5; i++) vtx(40.0f + 80.0f * (float)i, 465, 0x00FFFFFFu, 0, 0);
+
+    /* a square of side 0.2 at z = -2 under the perspective projection: +-0.05 in NDC, i.e.
+     * 32x24 EFB pixels at the centre */
+    projection(1);
+    begin(0x80, 4);
+    fzgx_platform_gx_write_f32(-0.1f); fzgx_platform_gx_write_f32(0.1f); fzgx_platform_gx_write_f32(-2.0f);
+    fzgx_platform_gx_write_u32(0x00C000FFu); fzgx_platform_gx_write_f32(0); fzgx_platform_gx_write_f32(0);
+    fzgx_platform_gx_write_f32(0.1f); fzgx_platform_gx_write_f32(0.1f); fzgx_platform_gx_write_f32(-2.0f);
+    fzgx_platform_gx_write_u32(0x00C000FFu); fzgx_platform_gx_write_f32(0); fzgx_platform_gx_write_f32(0);
+    fzgx_platform_gx_write_f32(0.1f); fzgx_platform_gx_write_f32(-0.1f); fzgx_platform_gx_write_f32(-2.0f);
+    fzgx_platform_gx_write_u32(0x00C000FFu); fzgx_platform_gx_write_f32(0); fzgx_platform_gx_write_f32(0);
+    fzgx_platform_gx_write_f32(-0.1f); fzgx_platform_gx_write_f32(-0.1f); fzgx_platform_gx_write_f32(-2.0f);
+    fzgx_platform_gx_write_u32(0x00C000FFu); fzgx_platform_gx_write_f32(0); fzgx_platform_gx_write_f32(0);
+    projection(0);
 
     if (dump) {
         bp(0x41, opaque);
@@ -276,23 +361,25 @@ static void make_checker(void)
 
 /* Frames captured, and the diagnostic shaders used for each (see fzgx_dk_debug). */
 static const struct {
-    unsigned frame, debug;
+    unsigned frame, debug, wide;
     const char *suffix;
 } CAPTURES[] = {
-    {5, 0, ""},
-    {20, FZGX_DK_DEBUG_TEX, "_dbgtex"},
-    {27, FZGX_DK_DEBUG_FRAGMENT, "_dbgfs"},
-    {35, FZGX_DK_DEBUG_VERTEX, "_dbgvs"},
-    {50, FZGX_DK_DEBUG_VERTEX | FZGX_DK_DEBUG_FRAGMENT, "_dbgboth"},
-    {65, FZGX_DK_DEBUG_UBO, "_ubo"},
+    {5, 0, 0, ""},
+    {20, FZGX_DK_DEBUG_TEX, 0, "_dbgtex"},
+    {27, FZGX_DK_DEBUG_FRAGMENT, 0, "_dbgfs"},
+    {35, FZGX_DK_DEBUG_VERTEX, 0, "_dbgvs"},
+    {50, FZGX_DK_DEBUG_VERTEX | FZGX_DK_DEBUG_FRAGMENT, 0, "_dbgboth"},
+    {65, FZGX_DK_DEBUG_UBO, 0, "_ubo"},
+    {80, 0, 1, "_wide"},
 };
 #define DUMP_FROM 63 /* frames recorded with the dump quad (two in flight before the capture) */
+#define DUMP_UNTIL 75
 
 int fzgx_gx_selftest(const char *capture_path)
 {
     make_checker();
     fzgx_fq_init(&g_q, g_frames, 2);
-    fzgx_dk_config cfg = {&g_q, resolve, NULL, fzgx_log};
+    fzgx_dk_config cfg = {&g_q, resolve, NULL, fzgx_log, 0};
     if (fzgx_dk_start(&cfg) != 0) {
         fzgx_log("gx_selftest: renderer did not start");
         fzgx_fq_destroy(&g_q);
@@ -311,10 +398,11 @@ int fzgx_gx_selftest(const char *capture_path)
                 size_t base = strlen(capture_path) > 4 ? strlen(capture_path) - 4 : strlen(capture_path);
                 snprintf(path, sizeof path, "%.*s%s.ppm", (int)base, capture_path, CAPTURES[c].suffix);
                 fzgx_dk_debug(CAPTURES[c].debug);
+                fzgx_dk_set_wide((int)CAPTURES[c].wide);
                 fzgx_dk_capture_next(path);
             }
         }
-        scene(n >= DUMP_FROM);
+        scene(n >= DUMP_FROM && n < DUMP_UNTIL);
         size_t len;
         const uint8_t *d = fzgx_gx_fifo_data(&len);
         size_t used = fzgx_gp_run(&gp, d, len);

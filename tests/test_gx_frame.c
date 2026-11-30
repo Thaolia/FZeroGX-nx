@@ -122,16 +122,32 @@ static void test_draws(fzgx_gp *gp, fzgx_recorder *rec)
     prim(FZGX_GP_LINES, 2, 50);
     prim(FZGX_GP_POINTS, 1, 60);
     run(gp);
-    CHECK(f->nc == 1 && f->ns == 1 && f->nv == 27);
+    CHECK(f->nc == 3 && f->ns == 1 && f->nv == 30);
     CHECK(f->c[0].type == FZGX_FR_DRAW && f->c[0].first == 0 && f->c[0].count == 27);
-    CHECK(f->dropped_lines == 1 && f->dropped_points == 1);
+    CHECK(f->c[1].type == FZGX_FR_LINES && f->c[1].first == 27 && f->c[1].count == 2);
+    CHECK(f->c[2].type == FZGX_FR_POINTS && f->c[2].first == 29 && f->c[2].count == 1);
+    CHECK(f->nv >= 30 && f->v[27].clr[0][0] == 50 && f->v[28].clr[0][0] == 51 && f->v[29].clr[0][0] == 60);
     static const uint8_t want[27] = {10, 11, 12, 10, 12, 13,         /* quad */
                                      20, 21, 22, 22, 21, 23, 22, 23, 24, /* strip, odd swapped */
                                      30, 31, 32, 30, 32, 33,         /* fan */
                                      40, 41, 42, 43, 44, 45};        /* triangles */
     for (int i = 0; i < 27 && i < (int)f->nv; i++) CHECK(f->v[i].clr[0][0] == want[i]);
 
+    /* a line strip of 4 gives 3 lines; consecutive line draws merge; widths come from BP 0x22 */
+    bp(0x22, 12 | 18u << 8);
+    prim(FZGX_GP_LINESTRIP, 4, 110);
+    prim(FZGX_GP_LINES, 2, 120);
+    run(gp);
+    CHECK(f->ns == 2 && f->nc == 4 && f->nv == 38);
+    CHECK(f->c[3].type == FZGX_FR_LINES && f->c[3].state == 1 && f->c[3].first == 30 && f->c[3].count == 8);
+    static const uint8_t strip[8] = {110, 111, 111, 112, 112, 113, 120, 121};
+    for (int i = 0; i < 8 && 30 + i < (int)f->nv; i++) CHECK(f->v[30 + i].clr[0][0] == strip[i]);
+    CHECK(f->s[1].raster.line_width == 12 && f->s[1].raster.point_size == 18);
+    bp(0x22, 0);
+    fzgx_frame_reset(f);
+
     /* a TEV change starts a new state and a new draw; going back adds a state again */
+    prim(FZGX_GP_TRIANGLES, 27, 0);
     bp(0xC0, 0x8F);
     prim(FZGX_GP_TRIANGLES, 3, 70);
     bp(0xC0, 0);
@@ -190,6 +206,7 @@ static void test_copies(fzgx_gp *gp, fzgx_recorder *rec)
     bp(0x4F, 0x11 | 0x44u << 8);
     bp(0x50, 0x33 | 0x22u << 8);
     bp(0x51, 0x123456);
+    bp(0x43, 3);                        /* Z24: a depth copy */
     bp(0x52, 1u << 11);                 /* texture copy with clear: the frame goes on */
     run(gp);
     CHECK(g_done_calls == 0 && rec->frame == f && f->nc == 1);
@@ -197,7 +214,7 @@ static void test_copies(fzgx_gp *gp, fzgx_recorder *rec)
     CHECK(f->c[0].type == FZGX_FR_COPY && k->display == 0 && k->clear == 1);
     CHECK(k->x == 8 && k->y == 4 && k->w == 640 && k->h == 480 && k->dest == 0x10000);
     CHECK(k->clear_rgba[0] == 0x11 && k->clear_rgba[1] == 0x22 && k->clear_rgba[2] == 0x33 && k->clear_rgba[3] == 0x44);
-    CHECK(k->clear_z == 0x123456);
+    CHECK(k->clear_z == 0x123456 && k->pe_format == 3);
 
     bp(0x52, 1u << 14);                 /* display copy: frame done, recording moves on */
     prim(FZGX_GP_TRIANGLES, 3, 1);

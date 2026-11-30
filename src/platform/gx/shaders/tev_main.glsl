@@ -39,6 +39,12 @@ void tev_fetch_tex(int map, int coord)
     tev_t3 = t.a;
 }
 
+// The pixel's depth in 24 bits: the viewport's depth range is GX's z range over 2^24 - 1.
+int tev_depth()
+{
+    return int(gl_FragCoord.z * 16777215.0 + 0.5);
+}
+
 // Channel 0 is COLOR0A0, 1 COLOR1A1; 5 and 6 (bump alpha) and 7 give zero.
 void tev_fetch_ras(int chan)
 {

@@ -26,9 +26,9 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: the rest of GX (texture copies, lines and points, indirect texturing,
-fog, 16:9 widening, the port's GX functions that take pointers), then `src/platform/{pad,ax}`
-(step 4).
+Planned, in this order: the rest of GX (indirect texturing, z texturing, bump texgens, texture
+copy formats and depth copies, the port's GX functions that take pointers), then
+`src/platform/{pad,ax}` (step 4).
 
 ## The decomp is read only
 
@@ -208,8 +208,15 @@ shaders for the frequent combinations can come later as an optimisation, never a
 - Covered: 1 to 16 stages, colour and alpha combiners (all inputs, bias, subtract, scale, clamp,
   destination register), the eight compare modes, konstant colours and fractions, the four swap
   tables, TEV orders (texture map, coordinate, colour channel), the alpha test with its two
-  comparisons and logic op. Not yet: indirect texturing, bump alpha, fog, z texturing;
+  comparisons and logic op, fog. Not yet: indirect texturing, bump alpha, z texturing;
   `fzgx_tev_unsupported` reports them so the renderer can log them once.
+- Fog (`tev_fog`, after the alpha test, colour only) reads BP 0xEE-0xF2 from words 50-55 of the
+  block: A and C as the top 20 bits of a float, B's mantissa and shift, the projection and the
+  function, the colour. The encoding comes from the SDK's `GXSetFog`: in perspective the depth
+  fraction is `a * 2^24 / (b_m - (z >> b_s)) - c`, in orthographic `a * z / 2^24 - c`, with `z`
+  the 24-bit window depth. Linear uses the fraction; exp, exp2, backexp and backexp2 use base 2
+  with a factor of 8, a model to check against console captures. The colour moves towards the fog
+  colour by `round(fog * 256) / 256`.
 - Arithmetic model: a, b and c are 8 bits, d and the registers signed 11 bits; the output keeps
   the last stage's result (whatever its destination) reduced to its low 8 bits. The rounding of
   intermediate fractions, a disabled texture reading 0 and the 8-bit output are the model's
@@ -246,7 +253,8 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
 - A matrix index the vertex does not send comes from CP MATINDEX_A/B (`gx_gp.c` fills it in), so
   the shader always reads per-vertex indices (`fzgx_xf_vertex.idx`).
 - `fzgx_xf_pack` builds the uniform block (`fzgx_xf_uniforms`, 3,312 bytes: the four XF memory
-  ranges, the registers, CP VCD low and the light count). `fzgx_xf_vertex` (108 bytes) is the
+  ranges, the registers, CP VCD low, the light count, then two words the renderer overwrites: 826
+  the horizontal scale of perspective projections and 827 the point size in pixels). `fzgx_xf_vertex` (108 bytes) is the
   vertex layout the shader reads.
 - The light and texgen loops take their bounds from the uniform block: with constant bounds the
   shader compiler unrolled them and the vertex shader reached 200 KB of code; it is 63 KB, 52
@@ -258,11 +266,13 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
 ### Render path: recorder, frame queue, deko3d thread
 
 - `gx_frame.c` sits on the decoder: each primitive becomes a triangle list in the XF vertex layout
-  (quads, strips with their winding, fans; lines and points are counted, not drawn yet) with its
+  (quads, strips with their winding, fans), line strips a line list and points a point list, with its
   state: TEV and XF uniform blocks, raster state (cull, z, blend/logic, write masks, viewport,
   scissor with its box offset), the texture maps the active stages read and the palettes loaded
   into TMEM. A state equal to the previous draw's is not stored again, and consecutive draws of
-  one state merge. EFB copies (with their clear) are commands; a display copy ends the frame.
+  one state and type merge. The raster state also carries the line width and point size (BP 0x22,
+  sixths of a pixel). EFB copies (with their clear and the PE pixel format) are commands; a
+  display copy ends the frame.
   Register encodings were checked against the decomp's GX library (the SDK swaps front and back
   culling when it writes GENMODE).
 - `fzgx_fq` carries frames between the game thread (acquire, submit) and the render thread (next,
@@ -272,9 +282,23 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   (images, CPU-written data, shader code, commands; never a block per resource) and two frames in
   flight. Per frame: the vertices and each state's uniform blocks go into the slot's ring,
   textures not yet resident are decoded (`gx_texture.c`) and uploaded into a 48 MB pool with their
-  sampler, then the draws run. A display copy blits the copied EFB rectangle to the screen, 4:3
-  and centred, and presents; its clear clears the EFB rectangle. Texture copies are logged, not
-  done yet. Texture and palette addresses are the console's; `resolve` turns them into host bytes.
+  sampler, then the draws run. A display copy blits the copied EFB rectangle to the screen and
+  presents; its clear clears the EFB rectangle. Texture and palette addresses are the console's;
+  `resolve` turns them into host bytes.
+- Texture copies: the first copy to an address creates an RGBA8 image at the copy's size (halved
+  when control bit 9 asks for it) in the texture pool; each copy blits the EFB rectangle into it,
+  and a texture map whose address is a copy's destination samples that image before any decoded
+  texture. Not yet: the copy's texture format (I4, I8, RGB565 ... are kept as RGBA8, so an
+  intensity copy is still in colour) and depth copies (PE pixel format 3 copies colour). Each new
+  copy control word is logged once with its rectangle, destination and pixel format.
+- Lines and points: the width and size go to the rasteriser in render-target pixels (sixths times
+  the EFB scale, at least 1). Points take their size from the vertex shader (`gl_PointSize` from
+  XF word 827): `dkCmdBufSetPointSize` alone drew 1-pixel points on Ryujinx. Texture coordinates
+  across lines and points (GX's line and point texture offsets) are not generated.
+- 16:9 (`fzgx_dk_set_wide`): the display copy fills the 1280 pixels and perspective projections
+  get an X scale of 0.75 (word 826, applied when XF 0x1026 says perspective), so the 3D view
+  widens without stretching. Orthographic drawing (HUD, menus) is stretched to 16:9. 4:3 blits
+  the copy centred, at 960x720.
 - Clip space: deko3d (device defaults: depth 0..1, origin upper left) puts NDC +1 at the top row,
   as GX does, and measures winding with the same orientation: no Y flip, front face clockwise.
   The vertex shader only maps GX's NDC depth -1..0 to 0..1 (`z + w`).
@@ -287,11 +311,14 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   this is not measured; the selection is correct on both.
 - Self-test: with `gx_selftest` on the SD card, the launcher draws a synthetic scene through the
   whole path (vertex colours, an RGB565 texture times vertex colour, a konstant colour, 50 % blending,
-  back-face culling) for 90 frames and writes captures to `gx_selftest*.ppm`: the normal frame and
+  back-face culling, a texture copy of the coloured triangle drawn back as a thumbnail, a fogged
+  quad, a line strip, points, a square under a perspective projection) for 90 frames and writes
+  captures to `gx_selftest*.ppm`: the normal frame, the same frame in 16:9 and
   frames with diagnostic shaders (`fzgx_dk_debug`: texture alone, constant red, position from the
   attribute, and a dump of both uniform blocks as the GPU reads them, 16 bits per 8x8 cell). The
   log carries the C reference of the first vertex and the words the dump must show. On Ryujinx
-  the normal frame shows every shape as expected and the dump matches all 884 words.
+  the normal frame shows every shape as expected, the 16:9 frame keeps the perspective square's
+  width while the orthographic shapes widen, and the dump matches all 884 words.
 
 ## Run-time data flow
 
@@ -390,8 +417,10 @@ name or number, rename.
 
 - Output 1280×720, deko3d swapchain with `presentInterval = 1`: 60 Hz by default. A PAL disc runs
   in its 60 Hz mode (EURGB60) unless the user picks 50 Hz in the launcher.
-- 16:9 by default: perspective projections get `m[0][0] *= 0.75` ((4/3)/(16/9)); orthographic
-  projections (HUD, menus) stay 4:3 and centred. A launcher option restores 4:3.
+- 16:9 by default: perspective projections are scaled by 0.75 horizontally ((4/3)/(16/9)) in the
+  vertex shader and the picture fills the screen; orthographic drawing (HUD, menus) is stretched.
+  A launcher option restores 4:3. The renderer has the switch (`fzgx_dk_set_wide`); the launcher
+  setting reaches it once the game runs.
 
 ## Switch rules this code follows
 

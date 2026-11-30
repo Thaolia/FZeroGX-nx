@@ -113,7 +113,7 @@ $(BUILD_DIR)/tests/test_gx_gp: src/platform/gx/gx_gp.c src/platform/gx/gx_gp.h s
 $(BUILD_DIR)/tests/test_gx_tev: src/platform/gx/gx_tev.c src/platform/gx/gx_tev.h src/platform/gx/gx_tev_core.inc \
                                 tests/test_gx_tev.c
 	@mkdir -p $(@D)
-	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_tev.c tests/test_gx_tev.c -o $@
+	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_tev.c tests/test_gx_tev.c -lm -o $@
 
 FRAME_SRC := src/platform/gx/gx_frame.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c src/platform/gx/gx_tev.c \
              src/platform/gx/gx_xf.c

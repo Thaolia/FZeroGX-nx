@@ -29,7 +29,6 @@ static int grow(void **p, size_t *cap, size_t need, size_t elem)
 void fzgx_frame_reset(fzgx_frame *f)
 {
     f->nv = f->ns = f->nc = 0;
-    f->dropped_lines = f->dropped_points = 0;
     f->oom = 0;
 }
 
@@ -61,6 +60,8 @@ void fzgx_fr_raster_from(const fzgx_gp *gp, fzgx_fr_raster *o)
     o->src_factor = (uint8_t)bits(bp[0x41], 8, 3);
     o->subtract = (uint8_t)bits(bp[0x41], 11, 1);
     o->logic_op = (uint8_t)bits(bp[0x41], 12, 4);
+    o->line_width = (uint8_t)bits(bp[0x22], 0, 8);
+    o->point_size = (uint8_t)bits(bp[0x22], 8, 8);
 
     /* GX maps x_ndc to ox - 342 + x_ndc * sx (sx = w / 2) and y_ndc to oy - 342 + y_ndc * sy
      * (sy = -h / 2). deko3d puts NDC +1 at the viewport's top row, as GX does, so the viewport
@@ -129,11 +130,29 @@ static void state_from(fzgx_recorder *r, fzgx_fr_state *s)
     s->unsupported = fzgx_tev_unsupported(gp->bp) | fzgx_xf_unsupported(gp->xf) << 8;
 }
 
-/* Vertex indices of the triangle list for a primitive of count vertices; returns the count. */
-static size_t triangulate(unsigned prim, unsigned count, unsigned *idx)
+/* Vertex indices of the triangle, line or point list for a primitive of count vertices; returns
+ * the count and sets *type to the command type. */
+static size_t triangulate(unsigned prim, unsigned count, unsigned *idx, uint32_t *type)
 {
     size_t n = 0;
+    *type = FZGX_FR_DRAW;
     switch (prim) {
+    case FZGX_GP_LINES:
+        *type = FZGX_FR_LINES;
+        for (unsigned i = 0; i + 1 < count; i += 2) {
+            idx[n++] = i; idx[n++] = i + 1;
+        }
+        break;
+    case FZGX_GP_LINESTRIP:
+        *type = FZGX_FR_LINES;
+        for (unsigned i = 0; i + 1 < count; i++) {
+            idx[n++] = i; idx[n++] = i + 1;
+        }
+        break;
+    case FZGX_GP_POINTS:
+        *type = FZGX_FR_POINTS;
+        for (unsigned i = 0; i < count; i++) idx[n++] = i;
+        break;
     case FZGX_GP_QUADS:
         for (unsigned q = 0; q + 3 < count; q += 4) {
             idx[n++] = q; idx[n++] = q + 1; idx[n++] = q + 2;
@@ -172,21 +191,14 @@ static void on_draw(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, 
     fzgx_recorder *r = user;
     fzgx_frame *f = r->frame;
     if (!f) return;
-    if (prim == FZGX_GP_LINES || prim == FZGX_GP_LINESTRIP) {
-        f->dropped_lines++;
-        return;
-    }
-    if (prim == FZGX_GP_POINTS) {
-        f->dropped_points++;
-        return;
-    }
     size_t max = (size_t)count * 3;
     unsigned *idx = malloc(max * sizeof *idx);
     if (!idx) {
         f->oom = 1;
         return;
     }
-    size_t n = triangulate(prim, count, idx);
+    uint32_t type;
+    size_t n = triangulate(prim, count, idx, &type);
     if (n == 0) {
         free(idx);
         return;
@@ -213,13 +225,13 @@ static void on_draw(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, 
 
     uint32_t state = (uint32_t)(f->ns - 1);
     fzgx_fr_cmd *last = f->nc ? &f->c[f->nc - 1] : NULL;
-    if (last && last->type == FZGX_FR_DRAW && last->state == state && last->first + last->count == first) {
+    if (last && last->type == type && last->state == state && last->first + last->count == first) {
         last->count += (uint32_t)n;
         return;
     }
     fzgx_fr_cmd *c = &f->c[f->nc++];
     memset(c, 0, sizeof *c);
-    c->type = FZGX_FR_DRAW;
+    c->type = type;
     c->state = state;
     c->first = (uint32_t)first;
     c->count = (uint32_t)n;
@@ -245,6 +257,7 @@ static void on_copy(fzgx_recorder *r, uint32_t control)
         k->control = control;
         k->display = (uint8_t)bits(control, 14, 1);
         k->clear = (uint8_t)bits(control, 11, 1);
+        k->pe_format = (uint8_t)bits(bp[0x43], 0, 3);
         k->clear_rgba[0] = (uint8_t)bits(bp[0x4F], 0, 8);
         k->clear_rgba[1] = (uint8_t)bits(bp[0x50], 8, 8);
         k->clear_rgba[2] = (uint8_t)bits(bp[0x50], 0, 8);

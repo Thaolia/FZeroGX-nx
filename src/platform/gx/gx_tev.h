@@ -22,7 +22,8 @@ int fzgx_tev_regs_bp(fzgx_tev_regs *r, unsigned reg, uint32_t value);
 
 /* The ubershader's uniform block (std140: uvec4 cfg[14]; ivec4 reg[4]; ivec4 konst[4]).
  * cfg words: 0 GENMODE, 1-16 colour combiners, 17-32 alpha combiners, 33-40 TEV orders,
- * 41-48 KSEL (swap tables and konstant selections), 49 alpha compare, 50-55 zero. */
+ * 41-48 KSEL (swap tables and konstant selections), 49 alpha compare, 50-55 fog (A as float
+ * bits, B mantissa, B shift, C as float bits, projection | function << 1, colour). */
 enum { FZGX_TEV_CFG_WORDS = 56 };
 typedef struct fzgx_tev_uniforms {
     uint32_t cfg[FZGX_TEV_CFG_WORDS];
@@ -36,17 +37,17 @@ void fzgx_tev_pack(fzgx_tev_uniforms *u, const uint32_t bp[256], const fzgx_tev_
 enum {
     FZGX_TEV_UNSUP_INDIRECT = 1,   /* indirect texture stages */
     FZGX_TEV_UNSUP_ALPHA_BUMP = 2, /* a stage takes the bump alpha as its rasterised colour */
-    FZGX_TEV_UNSUP_FOG = 4,
     FZGX_TEV_UNSUP_ZTEX = 8        /* z texturing */
 };
 unsigned fzgx_tev_unsupported(const uint32_t bp[256]);
 
 /* Reference evaluation of one pixel: tex[map] is what texture map `map` returns (any texture
- * coordinate), ras[0] and ras[1] the rasterised colour channels, all RGBA. Writes the TEV output
+ * coordinate), ras[0] and ras[1] the rasterised colour channels, all RGBA, depth the pixel's. Writes the TEV output
  * and returns 1 if it passes the alpha test. Not thread-safe (the shared code uses globals). */
 typedef struct fzgx_tev_inputs {
     uint8_t tex[8][4];
     uint8_t ras[2][4];
+    uint32_t depth;   /* the pixel's depth, 24 bits (fog) */
 } fzgx_tev_inputs;
 
 int fzgx_tev_eval(const fzgx_tev_uniforms *u, const fzgx_tev_inputs *in, uint8_t out[4]);
