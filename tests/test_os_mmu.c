@@ -10,6 +10,8 @@
 #include <mmu.h>
 #include <mmu_addr.h>
 
+#define MAX_TEST_HANDLES 64
+
 static int g_fail;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #c); g_fail = 1; } } while (0)
 
@@ -60,6 +62,34 @@ int main(void)
     CHECK(full);
 
     CHECK(fn_800075AC(0x80000000u, 8192, 1) == 0);
+
+    /* handles: a host pointer stored in a 32-bit word (the custom machine's name), mapped back */
+    static const char name1[] = "CUSTOM", name2[] = "OTHER";
+    u32 h1 = FZGX_MMU_HANDLE(name1), h2 = FZGX_MMU_HANDLE(name2);
+    CHECK(h1 != h2);
+    CHECK(FZGX_MMU_HANDLE(name1) == h1); /* same pointer, same handle */
+    CHECK(fzgx_platform_mmu_address(h1) == name1);
+    CHECK(fzgx_platform_mmu_address(h2) == name2);
+    CHECK(((u8 *)FZGX_MMU_ADDR(h1))[3] == 'T'); /* sel_static_disp_c.c reads byte 3 of the name */
+    CHECK(FZGX_MMU_HANDLE(NULL) == 0);
+    CHECK(unchanged(0));
+    CHECK(unchanged(h2 + 1)); /* not issued yet */
+    CHECK(fzgx_platform_mmu_address(0x23800010) == other + 0x10); /* windows unchanged */
+    /* a window over the handle range is refused */
+    volatile int overlap = 0;
+    if (setjmp(g_panic)) overlap = 1;
+    else fn_800074C4(0xFFFFF000u, small, 0x2000, 0, 0, 0);
+    CHECK(overlap);
+    /* table full: name1 and name2 hold two of the 64 handles, the 63rd new pointer panics */
+    static u8 many[MAX_TEST_HANDLES];
+    volatile int issued = 0, full_h = 0;
+    if (setjmp(g_panic)) full_h = 1;
+    else
+        while (issued < MAX_TEST_HANDLES) {
+            (void)FZGX_MMU_HANDLE(&many[issued]);
+            issued = issued + 1;
+        }
+    CHECK(full_h && issued == MAX_TEST_HANDLES - 2);
     if (g_fail) return 1;
     puts("test_os_mmu: OK");
     return 0;

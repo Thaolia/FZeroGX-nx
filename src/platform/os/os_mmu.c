@@ -7,10 +7,15 @@
  *
  * Here a mapping only records (virtual base, host buffer, size); translating is base + offset.
  * Retail maps whole 4 KiB pages, so a window covers its size rounded up to a page. Any other
- * address comes back unchanged (mmu_addr.h's contract: a descriptor's name is a window address
- * for a built-in machine and an ordinary pointer for a custom one). Page tables and protection
- * do not exist: the VM set-up and the protection change are no-ops. The prototypes are the
- * decomp's (mmu.h, mmu_addr.h).
+ * address comes back unchanged. Page tables and protection do not exist: the VM set-up and the
+ * protection change are no-ops. The prototypes are the decomp's (mmu.h, mmu_addr.h).
+ *
+ * Handles: a car descriptor's word 0 is a 32-bit name address, a window address for a built-in
+ * machine and a host pointer for the custom one, which does not fit in 32 bits on the console. The
+ * game stores it as FZGX_MMU_HANDLE(p), which calls fzgx_platform_mmu_handle outside MWCC: the
+ * pointer is recorded in a table and the handle is HANDLE_BASE + its index, a range no window may
+ * use; fzgx_platform_mmu_address maps it back to the pointer. The same pointer always gets the
+ * same handle, and NULL is 0.
  */
 #include <stdint.h>
 
@@ -21,6 +26,8 @@
 void OSReport(const char *msg, ...);
 
 #define MAX_WINDOWS 4
+#define MAX_HANDLES 64
+#define HANDLE_BASE 0xFFFF0000u
 
 static struct {
     uptr va;
@@ -28,6 +35,8 @@ static struct {
     uptr size; /* rounded up to whole pages */
 } g_win[MAX_WINDOWS];
 static int g_nwin;
+static const void *g_handle[MAX_HANDLES];
+static int g_nhandle;
 
 /* Retail: reserves the page table from the top of the arena and turns translation on. */
 void fn_800071B8(void)
@@ -44,6 +53,7 @@ void fn_800074C4(u32 va, u8 *data, u32 size, u32 a3, u32 a4, u32 a5)
     int i = 0;
     while (i < g_nwin && g_win[i].va != va) i++;
     if (i == MAX_WINDOWS) OSPanic(__FILE__, __LINE__, "fn_800074C4: more than %d windows", MAX_WINDOWS);
+    if ((uptr)va + size > HANDLE_BASE) OSPanic(__FILE__, __LINE__, "fn_800074C4: 0x%08x overlaps the handles", (unsigned)va);
     if (i == g_nwin) g_nwin++;
     g_win[i].va = va;
     g_win[i].host = data;
@@ -64,5 +74,16 @@ void *fzgx_platform_mmu_address(uptr va)
 {
     for (int i = 0; i < g_nwin; i++)
         if (va >= g_win[i].va && va - g_win[i].va < g_win[i].size) return g_win[i].host + (va - g_win[i].va);
+    if (va >= HANDLE_BASE && va - HANDLE_BASE < (uptr)g_nhandle) return (void *)g_handle[va - HANDLE_BASE];
     return (void *)va;
+}
+
+u32 fzgx_platform_mmu_handle(const void *p)
+{
+    if (p == NULL) return 0;
+    int i = 0;
+    while (i < g_nhandle && g_handle[i] != p) i++;
+    if (i == MAX_HANDLES) OSPanic(__FILE__, __LINE__, "fzgx_platform_mmu_handle: more than %d handles", MAX_HANDLES);
+    if (i == g_nhandle) g_handle[g_nhandle++] = p;
+    return HANDLE_BASE + (u32)i;
 }

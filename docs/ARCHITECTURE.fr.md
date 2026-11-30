@@ -139,15 +139,21 @@ appelle `fzgx_platform_mmu_address` hors MWCC.
 
 - `fn_800074C4` enregistre une fenêtre (base virtuelle, buffer hôte, taille arrondie à des pages
   de 4 Kio, comme la version retail mappe des pages entières) ; mapper de nouveau la même base la
-  remplace. Quatre fenêtres au plus.
-- `fzgx_platform_mmu_address` renvoie base + décalage dans une fenêtre et toute autre adresse
-  inchangée : le nom d'un descripteur est une adresse de fenêtre pour une machine intégrée et un
-  pointeur ordinaire pour une machine personnalisée (`include/mmu_addr.h`).
+  remplace. Quatre fenêtres au plus, aucune sur la plage des handles.
+- Le mot 0 d'un descripteur de voiture est l'adresse 32 bits de son nom : une adresse de fenêtre
+  pour une machine intégrée, un pointeur hôte pour la machine personnalisée, trop large pour 32
+  bits sur la console. Le jeu stocke ce dernier sous la forme `FZGX_MMU_HANDLE(p)`
+  (`include/mmu_addr.h`), qui appelle `fzgx_platform_mmu_handle` hors MWCC : le pointeur entre
+  dans une table de 64 et son handle vaut 0xFFFF0000 + son indice (le même pointeur reçoit toujours
+  le même handle, NULL vaut 0).
+- `fzgx_platform_mmu_address` renvoie base + décalage dans une fenêtre, le pointeur d'un handle,
+  et toute autre adresse inchangée.
 - L'initialisation VM (`fn_800071B8`, qui réserve la table de pages dans l'arène) et le changement
   de protection (`fn_800075AC`, qui renvoie 0) ne font rien : le port n'a pas de table de pages.
 - Les trois fonctions sont déclarées une seule fois par `include/mmu.h` de la décomp, que
-  `os_mmu.c` inclut (M-013, corrigée dans `e0b5ac7bf`). Les entrées de la table sont encore lues
-  par des structures qui déclarent le mot 0 comme un pointeur, faux en LP64 : demande M-014.
+  `os_mmu.c` inclut (M-013, corrigée dans `e0b5ac7bf`). Les structures qui lisent les descripteurs
+  gardent leur disposition retail sur toutes les cibles depuis `62b2be4de` (M-014), avec le handle
+  ci-dessus.
 
 ## DVD (`src/platform/dvd/`)
 

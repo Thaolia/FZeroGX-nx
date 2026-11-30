@@ -1,9 +1,10 @@
 > Version française : [FINDINGS.fr.md](FINDINGS.fr.md)
 
-# What blocks a native port — probe findings (decomp `e0b5ac7bf`, 2026-11-30)
+# What blocks a native port — probe findings (decomp `62b2be4de`, 2026-11-30)
 
-Raw numbers: [probe_e0b5ac7bf.md](probe_e0b5ac7bf.md), with src/compat:
-[probe_compat_e0b5ac7bf.md](probe_compat_e0b5ac7bf.md) (previous runs: [probe_200ed9bb9.md](probe_200ed9bb9.md),
+Raw numbers: [probe_62b2be4de.md](probe_62b2be4de.md), with src/compat:
+[probe_compat_62b2be4de.md](probe_compat_62b2be4de.md) (previous runs: [probe_e0b5ac7bf.md](probe_e0b5ac7bf.md),
+[probe_200ed9bb9.md](probe_200ed9bb9.md),
 [probe_d23526cd5.md](probe_d23526cd5.md),
 [probe_cfd21e501.md](probe_cfd21e501.md),
 [probe_4f39d395e.md](probe_4f39d395e.md),
@@ -14,7 +15,7 @@ Raw numbers: [probe_e0b5ac7bf.md](probe_e0b5ac7bf.md), with src/compat:
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Link-level analysis: [link_e0b5ac7bf.md](link_e0b5ac7bf.md).
+Link-level analysis: [link_62b2be4de.md](link_62b2be4de.md) (previous: [link_e0b5ac7bf.md](link_e0b5ac7bf.md)).
 Per-file requests to the decomp: [DECOMP_REQUESTS.md](DECOMP_REQUESTS.md).
 Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`).
 
@@ -51,7 +52,10 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 2. **AArch64-only errors: none.** Both targets now report the same errors. The last 21 were
    file-scope tables initialised with `(u32)&symbol` (request M-002, fixed in `4939c80ae`; 22 at
    `29f94a5a2`).
-3. **Integer-to-pointer casts: none left.** The last 27 AArch64 warnings were all in
+3. **Integer-to-pointer casts: 16 again** (none at `e0b5ac7bf`). `c1b08c4b8` gave several pointers
+   `u32 *` where the words they walk hold addresses the code casts back to pointers (`driver.c`,
+   `bg_common.c`, `bg_for.c`, `screen_effect_b.c`, `mpv_cdec.c`...): request M-019. Before that,
+   the last 27 AArch64 warnings were all in
    `src/dol/os/OSLink.c`, which the port replaces (`src/platform/os/os_module.c`); the probe no
    longer compiles the sources listed in `PORT_REPLACED` (`src/probe_build.py`) (27 at `200ed9bb9`
    before that exclusion, 110 at `d23526cd5`, 237 at `cfd21e501`,
@@ -60,14 +64,12 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
    841 at `3b7f98a9a`,
    881 at `02a6d0302`, 985 at `29f94a5a2`, 1,467 at `f7b3333`: the decomp kept re-running its `tools/portable/` codemods). They were mostly `(T *)u32_value`, an
    integer holding an address not yet retyped `uptr`, each a pointer truncated at run time.
-   `DECOMP_REQUESTS.md` lists no `ptr_int_cast` entry (its automatic entries are the `ptr_width`
-   sites of finding 10).
-4. **Errors common to both targets: 973 distinct sites** (979 at `200ed9bb9` with `OSLink.c`, 980 at `cfd21e501`, 984 at `4f39d395e`, 990 at `2282402c0`, 984 at `cc36288dc`, 1,001 at
+4. **Errors common to both targets: 972 distinct sites** (973 at `e0b5ac7bf`, 979 at `200ed9bb9` with `OSLink.c`, 980 at `cfd21e501`, 984 at `4f39d395e`, 990 at `2282402c0`, 984 at `cc36288dc`, 1,001 at
    `02a6d0302`, 11,270 at
    `143202a`). TU
    collapse has removed most of them: `conflicting_decl` went from 6,502 diagnostics in 58 files to
-   88 in 23 (99 in 27 during the M-012 regression, fixed), `other` from 5,127 in 200 files to 594 in 97. What is left: undeclared identifiers
-   (155), parse errors (102 + 85), lvalue casts (69), `static` after a non-static declaration (35).
+   87 in 22 (99 in 27 during the M-012 regression, fixed), `other` from 5,127 in 200 files to 594 in 97. What is left: undeclared identifiers
+   (155), parse errors (100 + 83), lvalue casts (67), `static` after a non-static declaration (35).
 5. **Inline assembly: 306 errors in 26 files**; 152 asm blocks in 27 source files, plus the asm
    units the probe does not compile. Each needs a C version, or a platform-layer replacement for
    SDK code.
@@ -81,59 +83,59 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 8. **Seen only with `--compat`** (undeclared calls as errors): MWCC varargs builtins (request
    M-004) and game functions called without a prototype (request M-005), whose implicit `int`
    truncates returned pointers on LP64. Both are fixed for game code at `02a6d0302`; what
-   remains (136 calls in 33 files at `e0b5ac7bf`) is in the SDK code the port replaces.
+   remains (136 calls in 33 files at `62b2be4de`) is in the SDK code the port replaces.
 9. **Found by reading, not by the probe**: `CARDGetResultCode` retyped `sptr` (M-001, fixed);
    local CARD prototypes (M-003, fixed); arena functions declared with `u32` (M-006), local thread
    prototypes (M-007), REL entry points read from the loaded image (M-008), the frame buffer
    passed as `u32` (M-009), the GX FIFO writes (M-010), FIFO writes through the hardware address
    `GX_FIFO_BASE` in 11 game files (M-011: `GX_FIFO_LITERAL_*`/`PLAIN_*`/`PTR_*` keep the retail
    stores under MWCC and go through `GX_WRITE_*` elsewhere) and data units that contradicted
-   retyped headers (M-012): all fixed at `4f39d395e` and still at `e0b5ac7bf`. The car data table
+   retyped headers (M-012): all fixed at `4f39d395e` and still at `62b2be4de`. The car data table
    the game maps through the MMU at virtual 0x23800000 is read through `FZGX_MMU_ADDR`
    (`include/mmu_addr.h`, `4939c80ae`), which the port implements; the direct read and the VM
-   prototypes (M-013) are fixed in `e0b5ac7bf`. Still open: the car descriptors are read through
-   structures whose word 0 is a pointer, which moves every later field on LP64 (M-014).
-10. **Pointers mixing 64-bit and 32-bit pointees: 60 sites in 26 files** (`ptr_width`, automatic
-    entries of `DECOMP_REQUESTS.md`). A `uptr *` walking `u32` data (or the reverse) reads and
-    writes 8-byte words over 4-byte ones on LP64: `driver.c:1035`, `car.c:6263`, `emblem.c`,
-    `emb_memcard.c`, `sfd_ply.c`, `sfd_mps.c`... Function pointers count too: `sasnd_core.c` passes
-    `void (uptr)` callbacks as `ARQCallback` (`void (*)(u32)`), so the callee reads a 64-bit
-    register the caller filled on 32 bits. The pool-primer sinks of `toolkit_b.c:3523-3529`
-    never dereference and are harmless, but listed until retyped.
-11. **Full compile with devkitA64 GCC: 3,760 of 3,898 files** (138 fail: 96 in `main.dol`, 18
-    `main_rel`, 16 `movie_module`, 6 `customize`, 1 `interview`, 1 `option`). By first error:
-    MWCC absolute-address declarations `T x : ADDR;` (36, all in `src/dol/`, two of them outside the
-    SDK the port replaces: `__OSBusClock` in `av/avsystem.c:71` and `adx/gcci.c:13`), MWCC `asm`
-    functions and blocks (26), incompatible pointer types, an error since GCC 14 (26: the
-    `ptr_width` sites, and structure types duplicated by TU collapse), conflicting declarations (22),
-    implicit declarations in SDK code (19), lvalue casts (5), the extracted asset `.inc` (1), and three
-    others: `EXIUart.c` and `bg_san.c`, already counted by the probe, and the one error only GCC
-    reports, `return;` in an `s32` function (M-015). Everything else was already counted by the
-    probe.
-12. **Link level** ([link_e0b5ac7bf.md](link_e0b5ac7bf.md)), over the 3,760 objects:
-    - Undefined references: 1,127 symbols belong to the 138 sources that do not compile yet
-      (761 to game code in `rel/`, the rest to `dol/`, `av` first with 103), 324 are interior
+   prototypes (M-013) are fixed in `e0b5ac7bf`. The car descriptors keep their retail layout on
+   every target since `c1b08c4b8` (M-014): word 0 is a `u32`, and the custom machine's name, a
+   host pointer, is stored as `FZGX_MMU_HANDLE(p)`, which the port maps back (`os_mmu.c`).
+10. **Pointers mixing 64-bit and 32-bit pointees: 1 site left** (`sfd_lib.c:305`; 60 in 26 files
+    at `e0b5ac7bf`, fixed in `c1b08c4b8`, some of them into the truncations of finding 3). A
+    `uptr *` walking `u32` data (or the reverse) reads and writes 8-byte words over 4-byte ones on
+    LP64: `driver.c:1035`, `car.c:6263`, `emblem.c`, `emb_memcard.c`, `sfd_ply.c`, `sfd_mps.c` were
+    such sites. Function pointers counted too: `sasnd_core.c` passed `void (uptr)` callbacks as
+    `ARQCallback` (`void (*)(u32)`), so the callee read a 64-bit register the caller filled on 32
+    bits.
+11. **Full compile with devkitA64 GCC: 3,776 of 3,898 files** (122 fail: 91 in `main.dol`, 15
+    `main_rel`, 11 `movie_module`, 3 `customize`, 1 `interview`, 1 `option`; 3,760 at
+    `e0b5ac7bf`). By first error: MWCC absolute-address declarations `T x : ADDR;` (37, all in
+    `src/dol/`, three of them in libraries the port keeps: `__OSBusClock` in `av/avsystem.c:71`,
+    `adx/gcci.c:13` and `sasnd/sasnd_core.c:889`, request M-020), MWCC `asm` functions and blocks
+    (27), conflicting declarations (26), implicit declarations in SDK code (20), lvalue casts (5),
+    incompatible pointer types, an error since GCC 14 (3: structure types duplicated by TU
+    collapse), an undeclared interior reference in `_prolog_b.c` (1), the extracted asset `.inc`
+    (1), and `EXIUart.c` and `bg_san.c`, already counted by the probe. The one error only GCC
+    reported, `return;` in an `s32` function (M-015), is fixed in `c1b08c4b8`.
+12. **Link level** ([link_62b2be4de.md](link_62b2be4de.md)), over the 3,776 objects:
+    - Undefined references: 985 symbols belong to the 122 sources that do not compile yet
+      (625 to game code in `rel/`, the rest to `dol/`, `av` first with 103), 344 are interior
       references `OWNER__fzgx_offset_HEX` that only the matching build's object-level pool binding
-      resolves (M-016), 70 are retail data objects no C unit owns yet, 12 are asm units, 12 are
-      matching-tooling primers and sinks (M-017). 57 are what the port already provides
+      resolves (M-016), 67 are retail data objects no C unit owns yet, 12 are asm units, 13 are
+      matching-tooling primers and sinks (M-017). 60 are what the port already provides
       (`src/platform`, `src/compat`), 10 newlib provides. No function is referenced without a C
-      unit.
+      unit. (`e0b5ac7bf`: 1,127, 324, 70, 12, 12, 57.)
     - Duplicate definitions: 31 initialised objects defined both in a source and in its data unit
-      (M-018), two primer names defined in several modules (M-017), and the per-module REL entry
+      (M-018), five primer names defined in several modules (M-017), and the per-module REL entry
       points, which the port renames. 40 more uninitialised objects are defined twice: they link
       once game code is compiled with `-fcommon`, MWCC's rule for tentative definitions.
-    - The decomp's runtime defines 32 symbols newlib also has (`string.c`, `mem.c`, `qsort.c`,
+    - The decomp's runtime defines 33 symbols newlib also has (`string.c`, `mem.c`, `qsort.c`,
       `exit.c`, the fdlibm math), and 10 the port defines (`OSArena.c`, `OSRtc.c`,
       `CARDGetSerialNo.c`): the port's link keeps one of each, the decomp's runtime or newlib.
 
 ## Consequence for the Switch port
 
-1. The decomp fixes M-014 (`DECOMP_REQUESTS.md`): the port cannot work around a structure laid
-   out differently on LP64, which reads every field after its pointer 4 bytes off.
-2. The decomp fixes the 60 `ptr_width` sites and M-015: GCC refuses most of those files, and the
-   others would read or write the wrong width at run time. M-016 to M-018 are what keeps the
-   objects that do compile from linking.
-3. R1 (TU collapse) continues in the decomp for the 973 common sites.
+1. The decomp fixes M-019 (`DECOMP_REQUESTS.md`): each of those 16 casts truncates a host pointer
+   at run time; the port cannot widen a 32-bit word back into an address.
+2. M-016 to M-018 and M-020 are what keeps the objects that compile from linking, or the game
+   libraries the port keeps from compiling.
+3. R1 (TU collapse) continues in the decomp for the 972 common sites.
 4. Game code is compiled with `-fcommon` (MWCC's tentative definitions). The port supplies
    `src/compat/` (done: intrinsics and the decomp's `fzgx_platform_*` hooks); the
    decomp supplies C for the asm blocks of game code.

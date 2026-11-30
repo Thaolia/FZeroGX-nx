@@ -399,6 +399,7 @@ TEXT = {
         "status": "Status",
         "open": "open",
         "none": "None.",
+        "colon": ":",
     },
     "fr": {
         "twin": "English version: [DECOMP_REQUESTS.md](DECOMP_REQUESTS.md)",
@@ -435,6 +436,7 @@ TEXT = {
         "status": "Statut",
         "open": "ouverte",
         "none": "Aucune.",
+        "colon": " :",
     },
 }
 MARK = "<!-- {}:{} -->"
@@ -507,11 +509,11 @@ def render_requests(lang: str, report: dict, by_file: dict, manual: str | None,
     cats = collections.Counter(s["category"] for v in by_file.values() for s in v)
     out = [f"> {t['twin']}", "", f"# {t['title']}", ""] + t["intro"] + [""]
     out += [f"## {t['summary']}", "",
-            f"- {t['head']}: `{head}`",
-            f"- {t['files']}: {len(by_file)}, {t['sites']}: {n_sites}",
+            f"- {t['head']}{t['colon']} `{head}`",
+            f"- {t['files']}{t['colon']} {len(by_file)}, {t['sites']}{t['colon']} {n_sites}",
             ]
     out += [f"  - `{c}`: {n}" for c, n in sorted(cats.items(), key=lambda kv: (-kv[1], kv[0]))]
-    out += [f"- {t['common']}: {common_error_count(report)}", ""]
+    out += [f"- {t['common']}{t['colon']} {common_error_count(report)}", ""]
 
     out += [f"## {t['manual']}", "", MARK.format("manual", "begin")]
     out += [manual if manual is not None else ""]
@@ -524,10 +526,10 @@ def render_requests(lang: str, report: dict, by_file: dict, manual: str | None,
     for path, lst in order:
         fcats = collections.Counter(s["category"] for s in lst)
         out += ["", f"### {request_id(path)} · `{path}`", "",
-                f"- {t['head']}: `{head}` · {t['status']}: {t['open']}",
-                f"- {t['category']}: " + ", ".join(f"`{c}` ×{n}" for c, n in fcats.most_common())]
+                f"- {t['head']}{t['colon']} `{head}` · {t['status']}{t['colon']} {t['open']}",
+                f"- {t['category']}{t['colon']} " + ", ".join(f"`{c}` ×{n}" for c, n in fcats.most_common())]
         for c, _ in fcats.most_common():
-            out.append(f"- {t['fix']} (`{c}`): {fixes[c]}")
+            out.append(f"- {t['fix']} (`{c}`){t['colon']} {fixes[c]}")
         out.append("")
         for s in lst[:MAX_SITES]:
             sev = "" if s["severity"] == "error" else " (warning)"

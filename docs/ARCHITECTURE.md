@@ -130,15 +130,20 @@ read it through the decomp's `FZGX_MMU_ADDR` (`include/mmu_addr.h`), which calls
 `fzgx_platform_mmu_address` outside MWCC.
 
 - `fn_800074C4` records a window (virtual base, host buffer, size rounded up to 4 KiB pages, as
-  retail maps whole pages); mapping the same base again replaces it. Four windows at most.
-- `fzgx_platform_mmu_address` returns base + offset inside a window and any other address
-  unchanged: a descriptor's name is a window address for a built-in machine and an ordinary
-  pointer for a custom one (`include/mmu_addr.h`).
+  retail maps whole pages); mapping the same base again replaces it. Four windows at most, none
+  over the handle range.
+- A car descriptor's word 0 is its 32-bit name address: a window address for a built-in machine,
+  a host pointer for the custom one, too wide for 32 bits on the console. The game stores the
+  latter as `FZGX_MMU_HANDLE(p)` (`include/mmu_addr.h`), which calls `fzgx_platform_mmu_handle`
+  outside MWCC: the pointer goes into a table of 64 and its handle is 0xFFFF0000 + its index (the
+  same pointer always gets the same handle, NULL is 0).
+- `fzgx_platform_mmu_address` returns base + offset inside a window, the pointer of a handle, and
+  any other address unchanged.
 - The VM set-up (`fn_800071B8`, which reserves the page table from the arena) and the protection
   change (`fn_800075AC`, returning 0) are no-ops: the port has no page table.
 - The three functions are declared once by the decomp's `include/mmu.h`, which `os_mmu.c`
-  includes (M-013, fixed in `e0b5ac7bf`). The table's entries are still read through structures
-  that declare word 0 a pointer, wrong on LP64: request M-014.
+  includes (M-013, fixed in `e0b5ac7bf`). The structures that read the descriptors keep their
+  retail layout on every target since `62b2be4de` (M-014), with the handle above.
 
 ## DVD (`src/platform/dvd/`)
 
