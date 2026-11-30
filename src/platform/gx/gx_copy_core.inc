@@ -17,6 +17,15 @@
  * first: RGB8 and RGB565 have no alpha (it reads 255), RGBA6 keeps 6 bits a component, RGB565 5,
  * 6 and 5.
  *
+ * Depth copies: the SDK sets the PE pixel format to Z24 (3) for a Z format, and the pass then
+ * reads the pixel's 24-bit depth z instead of its colour. Z4 (code 0) and Z8 (1) keep its high
+ * byte, Z8M (9) the middle one, Z8L (10) the low one, read back as I4 / I8; Z16 (11) and Z16L
+ * (12) keep the high and middle, or middle and low, bytes, read back as IA8 with the higher byte
+ * as alpha; Z24X8 (6) reads back as RGBA8 with red the high byte, then green, blue, alpha 255.
+ * This matches the z texturing model of gx_tev_core.inc (8 bits alpha, 16 bits alpha then red,
+ * 24 bits red, green, blue): a depth copy used as a z texture gives the same depth back. The byte
+ * order of the 16 and 24-bit formats is a model to check against console captures.
+ *
  * Model choices to check against console captures: BT.601 studio-range YUV (Y 16-235), RG8 and
  * GB8 read back as IA8 with the first component as intensity, the second as alpha.
  *
@@ -56,9 +65,39 @@ CP_FN void cp_set(int r, int g, int b, int a)
     cp_a = a;
 }
 
-/* Converts the EFB pixel (r, g, b, a), 0-255, into cp_r/g/b/a. */
-CP_FN void cp_convert(int control, int pe_format, int r, int g, int b, int a)
+/* A depth copy of the 24-bit depth z into cp_r/g/b/a. */
+CP_FN void cp_depth(int fmt, int z)
 {
+    int zh = (z >> 16) & 255;
+    int zm = (z >> 8) & 255;
+    int zl = z & 255;
+    if (fmt == 0) {
+        int v = cp_q4(zh);
+        cp_set(v, v, v, v);
+    } else if (fmt == 1) {
+        cp_set(zh, zh, zh, zh);
+    } else if (fmt == 9) {
+        cp_set(zm, zm, zm, zm);
+    } else if (fmt == 10) {
+        cp_set(zl, zl, zl, zl);
+    } else if (fmt == 11) {
+        cp_set(zm, zm, zm, zh);
+    } else if (fmt == 12) {
+        cp_set(zl, zl, zl, zm);
+    } else {
+        cp_set(zh, zm, zl, 255);
+    }
+}
+
+/* Converts the EFB pixel (r, g, b, a), 0-255, or for a depth copy (PE pixel format 3) its
+ * 24-bit depth z, into cp_r/g/b/a. */
+CP_FN void cp_convert(int control, int pe_format, int r, int g, int b, int a, int z)
+{
+    int fmt = ((control >> 4) & 7) + ((control >> 3) & 1) * 8;
+    if (pe_format == 3) {
+        cp_depth(fmt, z);
+        return;
+    }
     if (pe_format == 1) {
         r = cp_e6(r);
         g = cp_e6(g);
@@ -72,7 +111,6 @@ CP_FN void cp_convert(int control, int pe_format, int r, int g, int b, int a)
     } else if (pe_format == 0) {
         a = 255;
     }
-    int fmt = ((control >> 4) & 7) + ((control >> 3) & 1) * 8;
     int yuv = (control >> 15) & 1;
     int y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
     int i = yuv != 0 ? y : r;

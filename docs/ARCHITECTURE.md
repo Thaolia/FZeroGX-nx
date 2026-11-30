@@ -26,8 +26,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
 
-Planned, in this order: the rest of GX (depth copies, the port's GX functions that take
-pointers), then
+Planned, in this order: the rest of GX (the port's GX functions that take pointers), then
 `src/platform/{pad,ax}` (step 4).
 
 ## The decomp is read only
@@ -336,9 +335,19 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   `GXSetTexCopyDst` and `GXCopyTex`). The game copies
   in I4 (shadow map, effects), RGB565, RGB5A3, Z8 and formats from its data. Model choices to
   check against console captures: the YUV coefficients, and RG8 / GB8 read back as IA8 with the
-  first component as intensity. Not yet: depth copies (PE pixel format 3 copies colour), and the
-  image keeps a fixed sampler (clamp, linear) whatever the reading map's wrap and filter. Each new
-  copy control word is logged once with its rectangle, destination and pixel format.
+  first component as intensity. Not yet: the image keeps a fixed sampler (clamp, linear)
+  whatever the reading map's wrap and filter. Each new copy control word is logged once with its
+  rectangle, destination and pixel format.
+- Depth copies: for a Z format the SDK sets the PE pixel format to Z24 (3), and the pass then reads
+  the EFB's depth (descriptor 254, the uncompressed Z24S8 image, averaged 2x2 for a half-size
+  copy) instead of its colour. Z4 and Z8 keep the depth's high byte, Z8M the middle one, Z8L the
+  low one, read back as I4 / I8; Z16 and Z16L keep two bytes read back as IA8 with the higher one
+  as alpha; Z24X8 reads back as RGBA8 (red the high byte). This matches the z texturing model, so
+  a depth copy used as a z texture gives the same depth back; the byte order of the 16 and
+  24-bit formats is a model to check on the console. The game makes a Z8 copy (`bg_cas_c.c`).
+- A depth of 1.0 is converted to 24 bits with a clamp: `1.0 * 16777215 + 0.5` rounds to 2^24 in a
+  float, whose high byte reads 0. The copy pass and the TEV shader's `tev_depth` (fog, z
+  texturing) both had it; the self-test's depth copy found it, the cleared depth reading black.
 - Lines and points: the width and size go to the rasteriser in render-target pixels (sixths times
   the EFB scale, at least 1). Points take their size from the vertex shader (`gl_PointSize` from
   XF word 827): `dkCmdBufSetPointSize` alone drew 1-pixel points on Ryujinx. Texture coordinates
@@ -360,7 +369,8 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
 - Self-test: with `gx_selftest` on the SD card, the launcher draws a synthetic scene through the
   whole path (vertex colours, an RGB565 texture times vertex colour, a konstant colour, 50 % blending,
   back-face culling, texture copies of the coloured triangle in RGBA8 and I8 drawn back as
-  thumbnails (the I8 one grey, its background at the predicted 46), a fogged
+  thumbnails (the I8 one grey, its background at the predicted 46), a Z8 depth copy drawn back
+  (128 where a quad wrote half the depth range, 255 for the cleared depth), a fogged
   quad, a line strip, points, a square under a perspective projection, the checkerboard shifted
   by an indirect stage in bands, a quad whose depth comes from a z texture in front of another,
   the checkerboard shifted by one square by a bump texgen with NBT vertices)

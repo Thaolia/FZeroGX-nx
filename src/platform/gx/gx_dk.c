@@ -28,8 +28,9 @@
 #define UBO_SIZE (4u << 20)
 #define STAGE_SIZE (8u << 20)
 #define TEX_POOL_SIZE (48u << 20)
-#define MAX_TEX 256              /* descriptors: 0 a white texel, 1-254 cached textures, 255 the EFB */
+#define MAX_TEX 256              /* descriptors: 0 a white texel, 1-253 cached textures, 254-255 the EFB */
 #define EFB_DESC (MAX_TEX - 1)   /* the EFB colour, read by the texture copy pass */
+#define DEPTH_DESC (MAX_TEX - 2) /* the EFB depth, read by depth copies */
 #define COPY_UBO_SIZE 256u       /* one texture copy's uniforms (DK_UNIFORM_BUF_ALIGNMENT) */
 #define XF_UBO_SIZE 3328u        /* sizeof(fzgx_xf_uniforms) rounded to DK_UNIFORM_BUF_ALIGNMENT */
 #define TEV_UBO_SIZE 512u
@@ -345,7 +346,7 @@ static unsigned texture_id(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *t)
     if (!rgba) return 0;
     unsigned id = 0;
     if (fzgx_tex_decode(rgba, src, t->format, t->width, t->height, tlut, t->tlut_format) == 0) {
-        if (g.ntex == EFB_DESC) reset_textures();
+        if (g.ntex == DEPTH_DESC) reset_textures();
         id = g.ntex;
         if (upload(cmd, s, id, rgba, t->width, t->height, key) == 0) {
             tex_entry *e = &g.tex[id];
@@ -372,7 +373,7 @@ static unsigned copy_target(uint32_t dest, unsigned w, unsigned h)
 {
     for (unsigned i = 1; i < g.ntex; i++)
         if (g.tex[i].efb_copy && g.tex[i].address == dest && g.tex[i].width == w && g.tex[i].height == h) return i;
-    if (g.ntex == EFB_DESC) reset_textures();
+    if (g.ntex == DEPTH_DESC) reset_textures();
     unsigned id = g.ntex;
     DkImageLayout l;
     image_layout(&l, w * EFB_SCALE, h * EFB_SCALE, DkImageFormat_RGBA8_Unorm,
@@ -560,8 +561,8 @@ static void display_copy(DkCmdBuf cmd, const fzgx_fr_copy *k, int screen, bool c
 /* EFB rectangle into the copy's image (copy_target allocated it before the frame started),
  * through the copy pass: copy.vert covers the image, copy.frag reads the EFB (2x2 averaged when
  * the copy halves) and converts each pixel to what the copy's format reads back as
- * (gx_copy_core.inc). The pass's uniforms go to ucpu / ugpu. A depth copy still copies colour.
- * Each new control word is logged once. */
+ * (gx_copy_core.inc); a depth copy (PE pixel format 3) reads the depth buffer instead. The pass's
+ * uniforms go to ucpu / ugpu. Each new control word is logged once. */
 static void texture_copy(DkCmdBuf cmd, const fzgx_fr_copy *k, uint8_t *ucpu, DkGpuAddr ugpu)
 {
     unsigned w = copy_size(k->w, k->control), h = copy_size(k->h, k->control);
@@ -604,8 +605,8 @@ static void texture_copy(DkCmdBuf cmd, const fzgx_fr_copy *k, uint8_t *ucpu, DkG
     const DkShader *shaders[2] = {&g.copy_vsh, &g.copy_fsh};
     dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, shaders, 2);
     dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 0, ugpu, COPY_UBO_SIZE);
-    DkResHandle th = dkMakeTextureHandle(EFB_DESC, EFB_DESC);
-    dkCmdBufBindTextures(cmd, DkStage_Fragment, 0, &th, 1);
+    const DkResHandle th[2] = {dkMakeTextureHandle(EFB_DESC, EFB_DESC), dkMakeTextureHandle(DEPTH_DESC, DEPTH_DESC)};
+    dkCmdBufBindTextures(cmd, DkStage_Fragment, 0, th, 2);
     dkCmdBufDraw(cmd, DkPrimitive_Triangles, 3, 1, 0, 0);
     dkCmdBufBarrier(cmd, DkBarrier_Fragments, DkInvalidateFlags_Image); /* the image, then sampled */
     bind_efb(cmd);
@@ -782,10 +783,12 @@ int fzgx_dk_start(const fzgx_dk_config *cfg)
     s->pending = true;
     wait_slot(s);
     g.ntex = 1;
-    /* descriptor EFB_DESC: the EFB colour for the copy pass (texelFetch: the sampler is unused) */
+    /* descriptors EFB_DESC and DEPTH_DESC: the EFB's colour and depth for the copy pass
+     * (texelFetch: the sampler is unused; the depth image is not compressed, so it is read as is) */
     DkSampler nearest;
     make_sampler(&nearest, 0);
     write_descriptor(EFB_DESC, &g.efb, &nearest);
+    write_descriptor(DEPTH_DESC, &g.depth, &nearest);
     /* core 1: the game's threads run on core 0 */
     if (R_FAILED(threadCreate(&g.thread, thread_main, NULL, NULL, 0x40000, 0x2C, 1)) ||
         R_FAILED(threadStart(&g.thread))) {

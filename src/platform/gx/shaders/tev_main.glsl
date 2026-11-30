@@ -51,10 +51,11 @@ void tev_fetch_tex(int map, float s, float t, float us, float ut, int lod_unmodi
     tev_t3 = c.a;
 }
 
-// The pixel's depth in 24 bits: the viewport's depth range is GX's z range over 2^24 - 1.
+// The pixel's depth in 24 bits: the viewport's depth range is GX's z range over 2^24 - 1. min: at
+// depth 1.0 the float sum 16777215.5 rounds to 2^24, which fog and z texturing would read as 0.
 int tev_depth()
 {
-    return int(gl_FragCoord.z * 16777215.0 + 0.5);
+    return min(int(gl_FragCoord.z * 16777215.0 + 0.5), 16777215);
 }
 
 // Channel 0 is COLOR0A0, 1 COLOR1A1, others zero (the core handles bump alpha, 5 and 6).

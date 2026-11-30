@@ -9,6 +9,7 @@ layout(std140, binding = 0) uniform CopyUniforms {
 } u_copy;
 
 layout(binding = 0) uniform sampler2D u_efb;
+layout(binding = 1) uniform sampler2D u_depth; // the EFB's Z24S8 depth, read as 0-1 in red
 
 layout(location = 0) out vec4 o_color;
 

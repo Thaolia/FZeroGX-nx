@@ -30,7 +30,10 @@
  *   - left edge (x 10-50, y 60-200): the checkerboard at texture coordinate 1, a bump texgen of
  *     coordinate 0 with NBT normals (tangent X, binormal Y) and light 0 far along
  *     (0.25, 0, 0.968): S moves by 0.25 (8 texels, one square), so the top-left square is
- *     yellow where the plain checkerboard has red.
+ *     yellow where the plain checkerboard has red;
+ *   - bottom right (x 400-600, y 446-478): a Z8 depth copy (half size, PE pixel format Z24) of the
+ *     strip around the z-texturing quads (x 360-610, y 0-40), drawn back as I8: the red quad's
+ *     depth (half the range, high byte 127 or 128) grey, the cleared depth around it white.
  * In 16:9 (one capture) everything orthographic is stretched to the whole width while the
  * perspective square keeps its width.
  */
@@ -50,6 +53,7 @@
 #define IND_ADDR 0x00300000u
 #define ZTEX_ADDR 0x00380000u
 #define COPY_I8_ADDR 0x00400000u
+#define COPY_Z8_ADDR 0x00480000u
 #define FRAMES 90
 
 static uint8_t g_checker[32 * 32 * 2] __attribute__((aligned(32)));
@@ -267,6 +271,11 @@ static void setup(void)
     bp(0xA8, 119u | 89u << 10 | 1u << 20);
     bp(0xB4, COPY_I8_ADDR >> 5);
 
+    /* texture map 5: the Z8 depth copy, 125x20 read as I8, clamp, nearest */
+    bp(0xA1, 0);
+    bp(0xA9, 124u | 19u << 10 | 1u << 20);
+    bp(0xB5, COPY_Z8_ADDR >> 5);
+
     /* texture map 2: the indirect stripes, I8 8x8, repeat, nearest */
     bp(0x82, 1u | 1u << 2);
     bp(0x8A, 7u | 7u << 10 | 1u << 20);
@@ -453,6 +462,21 @@ static void scene(int dump)
     fzgx_platform_gx_write_f32(-0.1f); fzgx_platform_gx_write_f32(-0.1f); fzgx_platform_gx_write_f32(-2.0f);
     fzgx_platform_gx_write_u32(0x00C000FFu); fzgx_platform_gx_write_f32(0); fzgx_platform_gx_write_f32(0);
     projection(0);
+
+    /* Z8 depth copy (format 0x11: code 1, no intensity conversion) of 250x40 at 360,0, halved:
+     * the SDK switches the PE pixel format to Z24 for it, then back */
+    bp(0x43, 3);
+    bp(0x49, 360u | 0u << 10);
+    bp(0x4A, 249u | 39u << 10);
+    bp(0x4B, COPY_Z8_ADDR >> 5);
+    bp(0x52, 1u << 9 | 1u << 4 | 2u << 15);
+    bp(0x43, 0);
+    tev_map(ZERO, TEXC, RASC, ZERO, AZERO, AZERO, AZERO, ARAS, 1, 5);
+    begin(0x80, 4);
+    vtx(400, 446, 0xFFFFFFFFu, 0, 0);
+    vtx(600, 446, 0xFFFFFFFFu, 1, 0);
+    vtx(600, 478, 0xFFFFFFFFu, 1, 1);
+    vtx(400, 478, 0xFFFFFFFFu, 0, 1);
 
     if (dump) {
         bp(0x41, opaque);

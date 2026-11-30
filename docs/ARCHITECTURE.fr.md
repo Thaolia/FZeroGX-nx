@@ -26,8 +26,8 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 
-Prévu, dans cet ordre : le reste de GX (copies de profondeur, les fonctions GX du port qui
-prennent des pointeurs), puis `src/platform/{pad,ax}` (étape 4).
+Prévu, dans cet ordre : le reste de GX (les fonctions GX du port qui prennent des pointeurs),
+puis `src/platform/{pad,ax}` (étape 4).
 
 ## La décomp est en lecture seule
 
@@ -368,10 +368,22 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   `GXSetTexCopyDst` et `GXCopyTex` du SDK). Le
   jeu copie en I4 (shadow map, effets), RGB565, RGB5A3, Z8 et des formats tirés de ses données.
   Choix du modèle à vérifier sur des captures console : les coefficients YUV, et RG8 / GB8 relus
-  comme IA8 avec la première composante en intensité. Pas encore : les copies de profondeur (le
-  format de pixel 3 du PE copie la couleur), et l'image garde un sampler fixe (clamp, linéaire)
-  quels que soient le wrap et le filtre de la map qui la lit. Chaque nouveau mot de contrôle de
-  copie est logué une fois avec son rectangle, sa destination et son format de pixel.
+  comme IA8 avec la première composante en intensité. Pas encore : l'image garde un sampler fixe
+  (clamp, linéaire) quels que soient le wrap et le filtre de la map qui la lit. Chaque nouveau mot
+  de contrôle de copie est logué une fois avec son rectangle, sa destination et son format de
+  pixel.
+- Copies de profondeur : pour un format Z, le SDK passe le format de pixel du PE à Z24 (3), et la
+  passe lit alors la profondeur de l'EFB (descripteur 254, l'image Z24S8 non compressée, moyennée
+  en 2x2 pour une copie en demi-taille) au lieu de sa couleur. Z4 et Z8 gardent l'octet haut de
+  la profondeur, Z8M celui du milieu, Z8L l'octet bas, relus en I4 / I8 ; Z16 et Z16L gardent deux
+  octets relus en IA8 avec le plus haut en alpha ; Z24X8 se relit en RGBA8 (rouge l'octet haut).
+  C'est cohérent avec le modèle du z texturing : une copie de profondeur utilisée comme texture z
+  redonne la même profondeur ; l'ordre des octets des formats 16 et 24 bits est un modèle à
+  vérifier sur console. Le jeu fait une copie Z8 (`bg_cas_c.c`).
+- Une profondeur de 1,0 est convertie en 24 bits avec une borne : `1.0 * 16777215 + 0.5`
+  s'arrondit à 2^24 en float, dont l'octet haut vaut 0. La passe de copie et `tev_depth` du shader
+  TEV (brouillard, z texturing) l'avaient tous les deux ; la copie de profondeur de l'auto-test
+  l'a trouvé, la profondeur effacée s'y lisant en noir.
 - Lignes et points : la largeur et la taille vont au rasterizer en pixels de la render target
   (sixièmes fois l'échelle de l'EFB, au moins 1). Les points prennent leur taille dans le vertex
   shader (`gl_PointSize` tiré du mot XF 827) : `dkCmdBufSetPointSize` seul dessinait des points
@@ -398,7 +410,8 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   tout le chemin (couleurs de sommets, une texture RGB565 multipliée par la couleur, une couleur
   konstante, un blend à 50 %, élimination des faces arrière, des copies vers texture du triangle
   coloré en RGBA8 et en I8 redessinées en vignettes (celle en I8 grise, son fond à 46 comme
-  prévu), un quad dans le brouillard, un line strip, des points, un carré
+  prévu), une copie de profondeur Z8 redessinée (128 là où un quad a écrit la moitié de la plage
+  de profondeur, 255 pour la profondeur effacée), un quad dans le brouillard, un line strip, des points, un carré
   sous une projection perspective, le damier décalé par bandes par un étage indirect, un quad dont
   la profondeur vient d'une texture z devant un autre, le damier décalé d'une case par une texgen
   bump avec des sommets NBT) pendant 90 frames et écrit des captures `gx_selftest*.ppm` :
