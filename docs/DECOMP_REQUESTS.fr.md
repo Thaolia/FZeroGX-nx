@@ -420,5 +420,5 @@ Aucune.
 - P-3cd004 · `src/rel/sel/sel_b.c` — corrigée à `200ed9bb9`
 - P-11c012 · `src/rel/title/_prolog.c` — corrigée à `200ed9bb9`
 - P-91f309 · `src/rel/title/operation.c` — corrigée à `200ed9bb9`
-- P-9b3ce6 · `src/dol/os/OSLink.c` — corrigée à `200ed9bb9`
+- P-9b3ce6 · `src/dol/os/OSLink.c` — plus sondée à partir de `200ed9bb9` : remplacée par le port (`src/platform/os/os_module.c`)
 <!-- fixed:end -->

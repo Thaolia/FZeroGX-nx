@@ -252,7 +252,7 @@ def summarize(report: dict) -> str:
             by_module[m][1] += errs == 0
             by_module[m][2] += errs
         lines += ["| Module | files | clean | errors |", "|---|---|---|---|"]
-        for m, (n, c, e) in sorted(by_module.items(), key=lambda kv: -kv[1][2]):
+        for m, (n, c, e) in sorted(by_module.items(), key=lambda kv: (-kv[1][2], kv[0])):
             lines.append(f"| {m} | {n} | {c} | {e} |")
         lines.append("")
 
@@ -349,6 +349,7 @@ TEXT = {
         "auto": "Automatic entries",
         "fixed": "Fixed (no longer reported by the probe)",
         "fixed_at": "fixed at",
+        "replaced_at": "not probed from `{head}` on: replaced by the port (`{port}`)",
         "category": "Category",
         "fix": "Proposed fix",
         "more": "more sites",
@@ -383,6 +384,7 @@ TEXT = {
         "auto": "Entrées automatiques",
         "fixed": "Corrigées (plus signalées par le probe)",
         "fixed_at": "corrigée à",
+        "replaced_at": "plus sondée à partir de `{head}` : remplacée par le port (`{port}`)",
         "category": "Catégorie",
         "fix": "Correction proposée",
         "more": "autres sites",
@@ -508,8 +510,13 @@ def write_requests(out: Path, docs: Path) -> int:
         old = path.read_text() if path.exists() else ""
         manual = split_marked(old, "manual")
         fixed = split_marked(old, "fixed") or ""
-        fixed_label = TEXT[lang]["fixed_at"]
-        newly = [f"- {pid} · `{f}` — {fixed_label} `{report['head']}`"
+        def gone(f: str) -> str:
+            # a source the port replaces is no longer probed, which does not make it fixed
+            port = PORT_REPLACED.get(f.removeprefix("src/"))
+            if port:
+                return TEXT[lang]["replaced_at"].format(head=report["head"], port=port)
+            return f"{TEXT[lang]['fixed_at']} `{report['head']}`"
+        newly = [f"- {pid} · `{f}` — {gone(f)}"
                  for pid, f in sorted(previous_ids(old).items(), key=lambda kv: kv[1]) if f not in by_file]
         fixed = "\n".join(x for x in [fixed] + newly if x)
         text = render_requests(lang, report, by_file, manual, fixed)

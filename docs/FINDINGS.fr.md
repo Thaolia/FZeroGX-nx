@@ -19,8 +19,8 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 ## Méthode et limites
 
 - Chaque fichier C que compile le build matching (3 898 : sources d'unités, unités de données et
-  les 158 fichiers TU ; unités asm et sources `PORT_REPLACED` exclues) passe dans `clang -fsyntax-only -std=gnu11
-  -ffreestanding -nostdinc` avec les chemins d'include et les defines de la décomp, pour
+  les 158 fichiers TU ; unités asm et sources `PORT_REPLACED` exclues) passe dans
+  `clang -fsyntax-only -std=gnu11 -ffreestanding -nostdinc` avec les chemins d'include et les defines de la décomp, pour
   `powerpc-none-eabi` (ILP32 big-endian, le modèle de données de la GameCube) et
   `aarch64-none-elf` (LP64 little-endian, la Switch).
 - La différence entre les deux cibles est ce que casse le seul changement de modèle de données ;
@@ -48,8 +48,8 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
    343 à `4f39d395e` et `2282402c0`, 453 à `5515fbcce`,
    587 à `cc36288dc`,
    841 à `3b7f98a9a`,
-   881 à `02a6d0302`, 985 à `29f94a5a2`, 1 467 à `f7b3333` : la décomp continue de relancer ses codemods `tools/portable/`). Ce sont surtout des `(T *)valeur_u32` : un
-   entier qui porte une adresse et n'est pas encore retypé `uptr`. Chacun tronque un pointeur à
+   881 à `02a6d0302`, 985 à `29f94a5a2`, 1 467 à `f7b3333` : la décomp relançait ses codemods `tools/portable/`). C'étaient surtout des `(T *)valeur_u32`,
+   un entier portant une adresse pas encore retypé `uptr`, chacun un pointeur tronqué à
    l'exécution. `DECOMP_REQUESTS.fr.md` ne liste plus aucune entrée automatique.
 4. **Erreurs communes aux deux cibles : 973 sites distincts** (979 à `200ed9bb9` avec `OSLink.c`, 980 à `cfd21e501`, 984 à `4f39d395e`, 990 à `2282402c0`, 984 à `cc36288dc`, 1 001 à
    `02a6d0302`, 11 270 à
@@ -90,9 +90,8 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 
 ## Conséquence pour le port Switch
 
-1. La décomp corrige M-013 et les casts de pointeurs de
-   `DECOMP_REQUESTS.fr.md`. Ce sont ceux que le port ne peut pas contourner : une adresse tronquée
-   plante à l'exécution.
+1. La décomp corrige M-013 (`DECOMP_REQUESTS.fr.md`) : le port ne peut pas contourner la lecture
+   d'une adresse virtuelle non mappée, qui plante à l'exécution.
 2. R1 (TU collapse) continue dans la décomp pour les 979 sites communs.
 3. Le port fournit `src/compat/` (fait : intrinsics et hooks `fzgx_platform_*` de la décomp) ; la
    décomp fournit du C pour les blocs asm du code de jeu.

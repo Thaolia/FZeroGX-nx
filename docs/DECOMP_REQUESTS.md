@@ -412,5 +412,5 @@ None.
 - P-3cd004 · `src/rel/sel/sel_b.c` — fixed at `200ed9bb9`
 - P-11c012 · `src/rel/title/_prolog.c` — fixed at `200ed9bb9`
 - P-91f309 · `src/rel/title/operation.c` — fixed at `200ed9bb9`
-- P-9b3ce6 · `src/dol/os/OSLink.c` — fixed at `200ed9bb9`
+- P-9b3ce6 · `src/dol/os/OSLink.c` — not probed from `200ed9bb9` on: replaced by the port (`src/platform/os/os_module.c`)
 <!-- fixed:end -->

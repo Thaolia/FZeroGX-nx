@@ -19,8 +19,8 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 ## Method and limits
 
 - Every C file the matching build compiles (3,898: unit sources, data units and the 158 TU files;
-  asm units and the `PORT_REPLACED` sources excluded) is passed to `clang -fsyntax-only -std=gnu11 -ffreestanding -nostdinc` with
-  the decomp's include paths and defines, for `powerpc-none-eabi` (ILP32 big-endian, the
+  asm units and the `PORT_REPLACED` sources excluded) is passed to
+  `clang -fsyntax-only -std=gnu11 -ffreestanding -nostdinc` with the decomp's include paths and defines, for `powerpc-none-eabi` (ILP32 big-endian, the
   GameCube's data model) and `aarch64-none-elf` (LP64 little-endian, the Switch).
 - The difference between the two targets is what the change of data model alone breaks; the
   errors common to both are CodeWarrior dialect and source-consistency issues.
@@ -47,8 +47,8 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
    343 at `4f39d395e` and `2282402c0`, 453 at `5515fbcce`,
    587 at `cc36288dc`,
    841 at `3b7f98a9a`,
-   881 at `02a6d0302`, 985 at `29f94a5a2`, 1,467 at `f7b3333`: the decomp keeps re-running its `tools/portable/` codemods). Most are `(T *)u32_value`: an integer that
-   holds an address and has not yet been retyped `uptr`. Each one truncates a pointer at run time.
+   881 at `02a6d0302`, 985 at `29f94a5a2`, 1,467 at `f7b3333`: the decomp kept re-running its `tools/portable/` codemods). They were mostly `(T *)u32_value`, an
+   integer holding an address not yet retyped `uptr`, each a pointer truncated at run time.
    `DECOMP_REQUESTS.md` lists no automatic entry.
 4. **Errors common to both targets: 973 distinct sites** (979 at `200ed9bb9` with `OSLink.c`, 980 at `cfd21e501`, 984 at `4f39d395e`, 990 at `2282402c0`, 984 at `cc36288dc`, 1,001 at
    `02a6d0302`, 11,270 at
@@ -83,9 +83,8 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 
 ## Consequence for the Switch port
 
-1. The decomp fixes M-013 and the pointer casts of
-   `DECOMP_REQUESTS.md`.
-   They are the ones the port cannot work around: a truncated address crashes at run time.
+1. The decomp fixes M-013 (`DECOMP_REQUESTS.md`): the port cannot work around a read of an
+   unmapped virtual address, which crashes at run time.
 2. R1 (TU collapse) continues in the decomp for the 979 common sites.
 3. The port supplies `src/compat/` (done: intrinsics and the decomp's `fzgx_platform_*` hooks); the
    decomp supplies C for the asm blocks of game code.
