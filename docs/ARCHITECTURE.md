@@ -655,7 +655,13 @@ against hand-worked values and projects frustum corners to the texture's corners
   before|after <op>(args)` with the frame chain, next to `OSCheckHeap: Failed <condition>`. A
   report "before" means other code corrupted the heap since the previous operation; "after"
   means the operation did. An operation that faults on its own (M-051's resize) faults before
-  its after-check; no "before" report then says the heap was sound when it started.
+  its after-check; no "before" report then says the heap was sound when it started. The wrappers
+  also keep the live blocks they handed out (address, size, caller), and the first failure walks the
+  heap's cell lists: it logs the cell whose links disagree, the block that cell holds and the
+  recorded block just below its header, with who allocated each and how far that block ends from
+  the header. An overrun of the lower block is the usual cause (M-054). The callers are those of
+  the heap call; when the game allocates through a wrapper of its own (`fn_1_45D0`), find the real
+  caller from the `line` argument the report prints.
 - `make abi-check` (`src/tools/abi_check.py`) compiles the game archive with `-flto` and lets GCC's
   type merging compare every declaration with its definition in another file; the report sorts
   them by what AArch64's ABI makes of them (structure by value against a pointer, pointer against a
@@ -682,7 +688,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`2a6b85d69`):
+- On Ryujinx with the USA disc (`233ecb4dc`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -728,6 +734,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     `OSLink` now logs a bss inside the module's image and does not clear it. The title then asks
     for submode 158, and `fn_8_B7C` reads the submode table with a 16-byte PowerPC entry: it calls
     a name string, and Ryujinx stops on an undefined instruction (M-053).
+  - At `233ecb4dc` (M-052 and M-053 fixed) the title module links with its bss past its fixed part, its
+    `_prolog` runs, and its submode code opens `bmp_e/bmp_logo.tpl.lz`. `make heapcheck-nro` reports
+    heap 1 corrupt before the texture bank's allocation: the task-node pools the `_prolog`
+    allocated with their PowerPC size (0x173C, 0x2420 needed) overran the next cell (M-054).
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =

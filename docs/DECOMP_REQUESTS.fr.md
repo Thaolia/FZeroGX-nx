@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `2a6b85d69`
+- HEAD de la décomp : `233ecb4dc`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1276,7 +1276,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-052 · Le chargeur de modules de main_rel `fn_1_A5AA0` lit les tailles de l'en-tête REL en ordre natif
 
-- HEAD de la décomp : `71b216520` · Statut : **rouverte** (`16c66c223` lit les tailles en big-endian, vérifié à `2a6b85d69` : le tas est sain et le module titre se lie ; fixSize est encore lu au mauvais offset, voir plus bas)
+- HEAD de la décomp : `71b216520` · Statut : **corrigée dans `ed17eca55`** (vérifié à `233ecb4dc` : `OSLinkFixed(0x2003df840, 0x2003fe720)`, le bss après la partie fixe du module ; avant, `16c66c223` lisait les tailles en big-endian, vérifié à `2a6b85d69` : le tas est sain et le module titre se lie ; fixSize est encore lu au mauvais offset, voir plus bas)
 - Catégorie : ordre des octets des données du disque (trouvée sur Ryujinx avec
   `make heapcheck-nro`, après M-051)
 - Symptôme : `fn_1_A5AA0` (`rel/main_rel/sound.c:5793`, la version USA ; `sound_regional.c` n'est
@@ -1307,7 +1307,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-053 · `fn_8_B7C` de `title.c` lit la table des sous-modes `lbl_8_data_318` avec une entrée PowerPC de 16 octets
 
-- HEAD de la décomp : `2a6b85d69` · Statut : ouverte
+- HEAD de la décomp : `2a6b85d69` · Statut : **corrigée dans `383b11d82`** (vérifié à `233ecb4dc` : plus d'instruction indéfinie ; le code du sous-mode du titre s'exécute et charge `bmp_e/bmp_logo.tpl.lz`)
 - Catégorie : disposition des données (trouvée sur Ryujinx, après M-052)
 - Symptôme : le module titre se lie et son `_prolog` demande le sous-mode 158. `fn_1_ECC` appelle
   l'entrée du sous-mode, `fn_1_A97E4`, qui appelle `lbl_1_bss_71684`, que le `_prolog` du titre a
@@ -1327,6 +1327,34 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus d'instruction indéfinie après l'`OSLinkFixed` du module titre, et les fonctions du
   sous-mode du titre s'exécutent.
+
+### M-054 · La réserve de nœuds de tâches `fn_1_3CF0` est allouée avec sa taille PowerPC (`0x173C`) et remplit ses cases à 4 octets d'intervalle
+
+- HEAD de la décomp : `233ecb4dc` · Statut : ouverte
+- Catégorie : disposition des données (trouvée sur Ryujinx avec `make heapcheck-nro`, après M-053)
+- Symptôme : le `_prolog` du titre alloue deux réserves de `0x173C` octets (`rel/title/title.c:230`,
+  `:232`) et initialise chacune avec `fn_1_3CF0(buf, 0x80)` (`rel/main_rel/_prolog_b.c:2119`). La
+  réserve est un gestionnaire, 32 pointeurs de case et 32 nœuds fixes (`struct fn_1_3CF0_Mgr`,
+  `:110`), puis `count` nœuds de plus (`struct fn_1_3CF0_Node`, `:98`). Mesuré avec le GCC de
+  devkitA64 : un nœud fait 0x38 octets (0x24 sur PowerPC) et les nœuds commencent à 0x120 (0x98),
+  donc 32 + 0x80 nœuds demandent 0x2420 octets là où 0x173C ont été alloués. Les liens de nœuds
+  écrits au-delà du bloc tombent sur l'en-tête de la cellule de tas suivante ; `make heapcheck-nro`
+  signale le tas 1 corrompu avant l'allocation suivante (la banque de textures du logo, `fn_1_47AD4`
+  de `bitmap.c`), avec la taille et le lien `next` de la cellule qui contiennent des adresses, et le
+  bloc de 0x173C de `title.c:230` qui se termine 4 octets sous cet en-tête.
+- Dans la même fonction, `fn_1_3CF0_init_fixed` range l'adresse de chaque nœud fixe dans le tableau
+  de cases du gestionnaire en avançant de 4 octets (`(u8 *)mgr + 4`, `:2109`) : sur AArch64, les
+  écritures de 8 octets se chevauchent et les cases après la première sont fausses.
+- Même taille littérale ailleurs : `sel.c:2701`, `:2703` et `winning.c:585`, `:586`, `:2202`,
+  `:2203` (`0x173C` chacune, count 0x80). Les appelants de customize et de story
+  (`customize/_prolog.c:504`, `story_mode.c:4118`) passent leurs propres objets ; leurs tailles
+  méritent aussi une vérification.
+- Correction proposée : dimensionner les réserves à partir des types
+  (`offsetof(struct fn_1_3CF0_Mgr, nodes) + (32 + count) * sizeof(struct fn_1_3CF0_Node)`, une macro
+  partagée par les appelants), et ranger les cases par `mgr->slots[j]`. MWCC donne 0x173C et les
+  mêmes écritures.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le port,
+  `make heapcheck-nro` ne signale aucun échec après `DVDFastOpen(104)`.
 <!-- manual:end -->
 
 ## Entrées automatiques

@@ -720,7 +720,14 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   Un rapport « before » veut dire qu'un autre code a corrompu le tas depuis l'opération
   précédente ; « after », que c'est l'opération elle-même. Une opération qui faute d'elle-même
   (le redimensionnement de M-051) faute avant sa vérification d'après ; l'absence de rapport
-  « before » dit alors que le tas était sain quand elle a commencé.
+  « before » dit alors que le tas était sain quand elle a commencé. Les enveloppes gardent aussi les
+  blocs vivants qu'elles ont distribués (adresse, taille, appelant), et le premier échec parcourt
+  les listes de cellules du tas : il logue la cellule dont les liens ne concordent pas, le bloc que
+  cette cellule contient et le bloc enregistré juste sous son en-tête, avec qui a alloué chacun et
+  à quelle distance de l'en-tête ce bloc se termine. Un débordement du bloc du dessous en est la
+  cause habituelle (M-054). Les appelants sont ceux de l'appel au tas ; quand le jeu alloue par une
+  enveloppe à lui (`fn_1_45D0`), on retrouve le vrai appelant grâce à l'argument `line` que le
+  rapport affiche.
 - `make abi-check` (`src/tools/abi_check.py`) compile l'archive du jeu en `-flto` et laisse la
   fusion de types de GCC comparer chaque déclaration à sa définition dans un autre fichier ; le
   rapport les trie selon ce qu'en fait l'ABI AArch64 (structure par valeur contre pointeur, pointeur
@@ -749,7 +756,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`2a6b85d69`) :
+- Sur Ryujinx avec le disque USA (`233ecb4dc`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -801,6 +808,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     titre demande ensuite le sous-mode 158, et `fn_8_B7C` lit la table des sous-modes avec une
     entrée PowerPC de 16 octets : elle appelle une chaîne de nom, et Ryujinx s'arrête sur une
     instruction indéfinie (M-053).
+  - À `233ecb4dc` (M-052 et M-053 corrigées), le module titre se lie avec son bss après sa partie fixe,
+    son `_prolog` s'exécute, et le code de son sous-mode ouvre `bmp_e/bmp_logo.tpl.lz`.
+    `make heapcheck-nro` signale le tas 1 corrompu avant l'allocation de la banque de textures : les
+    réserves de nœuds de tâches que le `_prolog` a allouées avec leur taille PowerPC (0x173C, 0x2420
+    nécessaires) ont débordé sur la cellule suivante (M-054).
   - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
     entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
     chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du

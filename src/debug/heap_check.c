@@ -9,8 +9,11 @@
  *
  * Only calls between objects are redirected: heap.c's calls to itself are not checked, its callers
  * are. OSCheckHeap only reads the heap (it switches to the heap's context and back), and logs which
- * of its conditions failed through OSReport.
+ * of its conditions failed through OSReport. On the first failure the heap's cell lists are walked:
+ * the cell whose links disagree is logged with the block it holds and the recorded block just below
+ * its header, with who allocated each (an overrun of that lower block is the usual cause).
  */
+#include <stddef.h>
 #include <stdint.h>
 
 #include "../launcher/log.h"
@@ -36,6 +39,111 @@ long __real_fn_80009CD4(void *ptr, u32 size, const char *file, int line);
 
 static unsigned g_checks, g_failures;
 
+/* The heap's state and cell layout as heap.c has them on AArch64 (Cell 0x30 bytes, a 64-byte header
+ * once aligned to 32; HeapDesc 0x18 bytes), to name the broken cell on the first failure. */
+typedef struct HCell {
+    struct HCell *prev, *next;
+    long size;
+} HCell;
+typedef struct {
+    long size;
+    HCell *free, *allocated;
+} HDesc;
+#define CELL_HEADER 0x40
+extern HDesc *lbl_801A6744; /* HeapArray */
+extern int lbl_801A6740;    /* NumHeaps */
+extern int lbl_801A6730;    /* the switched-to heap context, -1 for none */
+extern char *lbl_801A673C;  /* ArenaStart */
+extern char *lbl_801A6738;  /* ArenaEnd */
+extern char _start[];
+
+/* The live blocks the wrappers handed out: who asked, for how much. */
+#define RECORDS 1024
+static struct {
+    uintptr_t ptr, size;
+    unsigned long caller;
+} g_rec[RECORDS];
+
+static unsigned long elf_offset(void *ret)
+{
+    return (unsigned long)((uintptr_t)ret - (uintptr_t)_start);
+}
+
+static void record(void *ptr, uintptr_t size, void *ret)
+{
+    if (!ptr) return;
+    for (int i = 0; i < RECORDS; i++) {
+        if (!g_rec[i].ptr || g_rec[i].ptr == (uintptr_t)ptr) {
+            g_rec[i].ptr = (uintptr_t)ptr;
+            g_rec[i].size = size;
+            g_rec[i].caller = elf_offset(ret);
+            return;
+        }
+    }
+}
+
+static void forget(void *ptr)
+{
+    for (int i = 0; i < RECORDS; i++)
+        if (ptr && g_rec[i].ptr == (uintptr_t)ptr) g_rec[i].ptr = 0;
+}
+
+static int in_arena(const void *p)
+{
+    return (const char *)p >= lbl_801A673C && (const char *)p < lbl_801A6738 && ((uintptr_t)p & 31) == 0;
+}
+
+/* The cell's own block and the nearest recorded block below the header (an overrun suspect). */
+static void describe(const char *what, const HCell *c)
+{
+    uintptr_t at = (uintptr_t)c;
+    int own = -1, below = -1;
+    for (int i = 0; i < RECORDS; i++) {
+        if (!g_rec[i].ptr) continue;
+        if (g_rec[i].ptr == at + CELL_HEADER) own = i;
+        if (g_rec[i].ptr < at && (below < 0 || g_rec[i].ptr > g_rec[below].ptr)) below = i;
+    }
+    if (own >= 0)
+        fzgx_log("heapcheck:   %s %p: block of alloc(%#lx) from elf+0x%lx", what, (void *)c,
+                 (unsigned long)g_rec[own].size, g_rec[own].caller);
+    else
+        fzgx_log("heapcheck:   %s %p: block not handed out through a checked call", what, (void *)c);
+    if (below >= 0)
+        fzgx_log("heapcheck:   below it: block %#lx of alloc(%#lx) from elf+0x%lx, ending %ld bytes before this header",
+                 (unsigned long)g_rec[below].ptr, (unsigned long)g_rec[below].size, g_rec[below].caller,
+                 (long)(at - (g_rec[below].ptr + g_rec[below].size)));
+}
+
+static void walk(const char *name, const HCell *c)
+{
+    for (int n = 0; c && n < 4096; n++) {
+        if (!in_arena(c)) {
+            fzgx_log("heapcheck: %s list: cell %p lies outside the arena", name, (const void *)c);
+            return;
+        }
+        const HCell *next = c->next;
+        if (next && (!in_arena(next) || next->prev != c)) {
+            fzgx_log("heapcheck: %s list: cell %p (size %#lx) -> next %p, whose prev is %p", name, (const void *)c,
+                     (unsigned long)c->size, (const void *)next, in_arena(next) ? (const void *)next->prev : NULL);
+            describe("cell", c);
+            if (in_arena(next)) describe("next", next);
+            return;
+        }
+        c = next;
+    }
+}
+
+static void dump(int heap)
+{
+    if (lbl_801A6730 != -1 || !lbl_801A6744 || heap < 0 || heap >= lbl_801A6740) {
+        fzgx_log("heapcheck: cells not walked (heap context %d switched in, or heap %d out of range)",
+                 lbl_801A6730, heap);
+        return;
+    }
+    walk("allocated", lbl_801A6744[heap].allocated);
+    walk("free", lbl_801A6744[heap].free);
+}
+
 static void report(const char *when, const char *op, int heap, uintptr_t a, uintptr_t b, uintptr_t result)
 {
     if (++g_failures > REPORTED_FAILURES) return;
@@ -43,6 +151,7 @@ static void report(const char *when, const char *op, int heap, uintptr_t a, uint
              (unsigned long)a, (unsigned long)b, (unsigned long)result, g_checks,
              g_failures == REPORTED_FAILURES ? " (later failures not reported)" : "");
     fzgx_log_frame_chain();
+    if (g_failures == 1) dump(heap);
 }
 
 static int heap_ok(int heap)
@@ -65,6 +174,7 @@ void *__wrap_fn_80008E34(int heap, u32 size)
 {
     before("alloc", heap, size, 0);
     void *p = __real_fn_80008E34(heap, size);
+    record(p, size, __builtin_return_address(0));
     check("alloc", heap, size, 0, (uintptr_t)p);
     return p;
 }
@@ -73,6 +183,7 @@ void __wrap_fn_80008E5C(int heap, void *ptr)
 {
     before("free", heap, (uintptr_t)ptr, 0);
     __real_fn_80008E5C(heap, ptr);
+    forget(ptr);
     check("free", heap, (uintptr_t)ptr, 0, 0);
 }
 
@@ -101,6 +212,7 @@ void *__wrap_fn_80009830(int heap, u32 size, const char *file, int line)
 {
     before("alloc", heap, size, (uintptr_t)line);
     void *p = __real_fn_80009830(heap, size, file, line);
+    record(p, size, __builtin_return_address(0));
     check("alloc", heap, size, (uintptr_t)line, (uintptr_t)p);
     return p;
 }
@@ -109,6 +221,7 @@ void __wrap_fn_80009AA8(int heap, void *ptr, const char *file, int line)
 {
     before("free", heap, (uintptr_t)ptr, (uintptr_t)line);
     __real_fn_80009AA8(heap, ptr, file, line);
+    forget(ptr);
     check("free", heap, (uintptr_t)ptr, (uintptr_t)line, 0);
 }
 
@@ -117,6 +230,7 @@ long __wrap_fn_80009CAC(void *ptr, u32 size)
 {
     before("resize", lbl_801A6410, (uintptr_t)ptr, size);
     long r = __real_fn_80009CAC(ptr, size);
+    if (r) record(ptr, size, __builtin_return_address(0));
     check("resize", lbl_801A6410, (uintptr_t)ptr, size, (uintptr_t)r);
     return r;
 }
@@ -125,6 +239,7 @@ long __wrap_fn_80009CD4(void *ptr, u32 size, const char *file, int line)
 {
     before("resize", lbl_801A6410, (uintptr_t)ptr, size);
     long r = __real_fn_80009CD4(ptr, size, file, line);
+    if (r) record(ptr, size, __builtin_return_address(0));
     check("resize", lbl_801A6410, (uintptr_t)ptr, size, (uintptr_t)r);
     return r;
 }
