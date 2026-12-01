@@ -1,9 +1,10 @@
 > Version française : [FINDINGS.fr.md](FINDINGS.fr.md)
 
-# What blocks a native port — probe findings (decomp `ddd53323b`, 2026-12-01)
+# What blocks a native port — probe findings (decomp `a8529f28e`, 2026-12-01)
 
-Raw numbers: [probe_ddd53323b.md](probe_ddd53323b.md), with src/compat:
-[probe_compat_ddd53323b.md](probe_compat_ddd53323b.md) (previous runs: [probe_8e3151434.md](probe_8e3151434.md),
+Raw numbers: [probe_a8529f28e.md](probe_a8529f28e.md), with src/compat:
+[probe_compat_a8529f28e.md](probe_compat_a8529f28e.md) (previous runs: [probe_ddd53323b.md](probe_ddd53323b.md),
+[probe_8e3151434.md](probe_8e3151434.md),
 [probe_e713847de.md](probe_e713847de.md),
 [probe_1ffbd8eb0.md](probe_1ffbd8eb0.md),
 [probe_6a161fc74.md](probe_6a161fc74.md),
@@ -30,7 +31,8 @@ Raw numbers: [probe_ddd53323b.md](probe_ddd53323b.md), with src/compat:
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Link-level analysis: [link_ddd53323b.md](link_ddd53323b.md) (previous: [link_8e3151434.md](link_8e3151434.md),
+Link-level analysis: [link_a8529f28e.md](link_a8529f28e.md) (previous: [link_ddd53323b.md](link_ddd53323b.md),
+[link_8e3151434.md](link_8e3151434.md),
 [link_e713847de.md](link_e713847de.md),
 [link_1ffbd8eb0.md](link_1ffbd8eb0.md),
 [link_6a161fc74.md](link_6a161fc74.md),
@@ -81,7 +83,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 2. **AArch64-only errors: none.** Both targets now report the same errors. The last 21 were
    file-scope tables initialised with `(u32)&symbol` (request M-002, fixed in `4939c80ae`; 22 at
    `29f94a5a2`).
-3. **Integer-to-pointer casts: none** at `ddd53323b`. The last 50, in 10 files at `b7653b012` (24
+3. **Integer-to-pointer casts: none** at `a8529f28e`. The last 50, in 10 files at `b7653b012` (24
    in `game.c`, 13 in `coli.c`), are fixed in `09f9e3d1a`. There were 75 in 25 files at
    `b58578e00` and none at `6416ee51c`: M-036's first pass (`8b84a42c5`) made calls agree with
    their definitions by casting 32-bit integers that hold addresses to pointers (and back), and its
@@ -135,7 +137,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     image `game_main.c` draws: the port defines it and copies its bytes from the user's own
     `main.dol` at start, for the version the code is built from (GFZE01); it never builds disc data
     into the executable.
-12. **Link level** ([link_ddd53323b.md](link_ddd53323b.md)), over the 3,876 objects and the port's own:
+12. **Link level** ([link_a8529f28e.md](link_a8529f28e.md)), over the 3,876 objects and the port's own:
     - The port's objects define 204 symbols of 43 decomp sources (the SDK it replaces, left out of
       the link) and newlib 44 symbols of 24 sources (the MSL runtime and fdlibm).
     - The undefined references of the whole object set (18 linker-script register blocks and
@@ -146,9 +148,9 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
       undefined symbol and no duplicate.
     - 118 retail data objects are defined more than once under layout-scaffolding names
       (`fzgx_obj_*`, `*__fzgx_offset_*`; 489 at `8e3151434`), see item 19.
-13. **Declarations that contradict a definition in another file** ([abi_ddd53323b.md](abi_ddd53323b.md),
+13. **Declarations that contradict a definition in another file** ([abi_a8529f28e.md](abi_a8529f28e.md),
     `make abi-check`): GCC's link-time type merging over the game archive finds 1,352 of them at
-    `ddd53323b` (1,354 at `8e3151434`, 1,355 at `e713847de`, 1,350 at `1ffbd8eb0`, 1,352 at `555aac3ae` and `6a161fc74`, 1,366 at `b7653b012`, 1,724 at `b58578e00`, 2,476 at `6416ee51c`). None is of a
+    `a8529f28e`, as at `ddd53323b` (1,354 at `8e3151434`, 1,355 at `e713847de`, 1,350 at `1ffbd8eb0`, 1,352 at `555aac3ae` and `6a161fc74`, 1,366 at `b7653b012`, 1,724 at `b58578e00`, 2,476 at `6416ee51c`). None is of a
     dangerous kind:
     - M-036 and M-037 are fixed: no structure by value against pointer, no pointer stored in a
       4-byte object, no f32/f64 or float/integer swap, no unprototyped call.
@@ -200,18 +202,26 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     function split out of its retail translation unit defines its own copy of each object it
     touches (`fzgx_obj_lbl_…`, `lbl_…__fzgx_offset_N`). The matching build binds every copy to the
     retail address; linked as C, each copy is separate storage. `link_game.py` counts them
-    ([link_ddd53323b.md](link_ddd53323b.md), "Retail objects defined more than once"). There were
+    ([link_a8529f28e.md](link_a8529f28e.md), "Retail objects defined more than once"). There were
     489 at `8e3151434`, among them main_rel's load table `lbl_1_bss_384D8` with eleven copies: the
-    archive loader filled one and the reader read another. There are 118 at `ddd53323b`.
+    archive loader filled one and the reader read another. There are 118 at `ddd53323b` and `a8529f28e`.
     `a9e87bf76` made `load.c`'s state one typed object per retail object, and `b0c619d57`'s codemod
     turned the pointer-free copies into aliases of their owner outside MWCC.
-20. **Disc data read natively** (M-044, found on Ryujinx): the first asset parser the game reaches,
-    `fn_1_47AD4` (`bitmap.c`), reads the texture count of `bmp_e/bmp_com.tpl.lz` natively. The
-    count is 19, read as 0x13000000, which gives an arena request of 0x60000000 bytes. The same
-    function keeps the bank's pointers in 32-bit words. By owner decision (2026-12-01), game code
-    reads disc data big-endian through the decomp's `include/fzgx_endian.h`, and the port converts
-    no file. Each parser the game reaches gets a request. No compiler or type check can find these:
-    they show one at a time, as the game reaches each format.
+20. **Disc data read natively** (M-044, found on Ryujinx, fixed in `50f0155f9`): the first asset
+    parser the game reaches, `fn_1_47AD4` (`bitmap.c`), read the texture count of
+    `bmp_e/bmp_com.tpl.lz` natively. The count is 19, read as 0x13000000, which gave an arena
+    request of 0x60000000 bytes, and the function kept the bank's pointers in 32-bit words. By owner
+    decision (2026-12-01), game code reads disc data big-endian through the decomp's
+    `include/fzgx_endian.h`, and the port converts no file. Each parser the game reaches gets a
+    request. No compiler or type check can find these: they show one at a time, as the game reaches
+    each format.
+21. **A value built in a register, read back byte-reversed** (M-045, found on Ryujinx): two LZSS
+    loaders (`live_camera.c`'s `fn_1_12B88`, `som.c`'s `fn_1_1304C`) assemble the header high byte
+    first in a register, store it, and read it back with `__lwbrx`. On PowerPC that yields the
+    file's little-endian value; on a little-endian host it yields the byte-reversed one. For
+    `game/cardata.lz` the compressed end becomes 0x12170008 instead of 0x171A. The decoder then
+    writes hundreds of megabytes past its output, and every thread of the game, the port's stall
+    watchdog included, goes silent while Ryujinx's picture freezes.
 
 ## Consequence for the Switch port
 
@@ -223,9 +233,9 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
    module `fze.sample.rel` (M-038), whose `_prolog` decrypts `enemy_line/line__.bin` (M-039). It
    then links module 1 (`main_rel`), runs its `_prolog` and loads and decodes its first font
    (M-040, M-041).
-2. What stops it now is M-044: `fn_1_47AD4` (`bitmap.c`) reads the texture count of
-   `bmp_e/bmp_com.tpl.lz` natively (19 read as 0x13000000), and the arena panics on the 0x60000000
-   bytes it then asks for. M-042 and the load table's part of M-043 are fixed on the way there.
+2. What stops it now is M-045: the game loads its first texture bank (M-044 fixed), then decodes
+   `game/cardata.lz` with a header read byte-reversed, overruns memory, and the emulator's picture
+   freezes with the log silent.
 3. R1 (TU collapse) is down to 51 common sites, all in SDK code the port replaces.
 4. Game code is compiled with `-fcommon` (MWCC's tentative definitions) and
    `-fno-strict-aliasing` (MWCC never used type-based aliasing; item 17). The port supplies

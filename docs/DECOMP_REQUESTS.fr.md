@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `ddd53323b`
+- HEAD de la décomp : `a8529f28e`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1009,7 +1009,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   obtient une vraie taille de fichier.
 ### M-044 · Le chargeur de banques de textures de `bitmap.c` lit l'en-tête big-endian du disque en ordre natif et range des pointeurs dans des mots de 32 bits
 
-- HEAD de la décomp : `ddd53323b` · Statut : ouverte
+- HEAD de la décomp : `ddd53323b` · Statut : corrigée dans `50f0155f9` (vérifiée à `a8529f28e` : après `DVDFastOpen(92)`, le jeu demande 0x260 octets à l'arène, soit 19 << 5)
 - Catégorie : boutisme et largeur des pointeurs (trouvée sur Ryujinx). C'est le premier analyseur
   d'asset que le jeu atteint. Décision du propriétaire (2026-12-01) : le code du jeu lit les données
   du disque en big-endian avec `include/fzgx_endian.h`, et le port ne convertit aucun fichier.
@@ -1048,6 +1048,34 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `bitmap.c` (les autres chargeurs de banques `.tpl.lz`) sont les endroits à regarder.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, le `OSAllocFromArenaLo` qui suit `DVDFastOpen(92)` demande 19 << 5 = 0x260 octets.
+### M-045 · Deux chargeurs LZSS construisent leur en-tête dans un registre et le relisent avec `__lwbrx`
+
+- HEAD de la décomp : `a8529f28e` · Statut : ouverte
+- Catégorie : boutisme (trouvée sur Ryujinx : l'image de l'émulateur se fige et le log s'arrête)
+- Symptôme : une fois M-044 corrigée, le jeu ouvre `game/cardata.lz` (`DVDFastOpen(1362)`,
+  0x171A octets) dans `fn_1_95C` (`_prolog.c:742` de main_rel). Il ne logue ensuite plus rien, pas
+  même le chien de garde du port, et l'image de Ryujinx se fige ; la ligne `mmu:` du mapping qui
+  suit le chargement n'arrive jamais. `fn_1_12B88` (`live_camera.c:4087-4096`) lit l'en-tête LZSS
+  de 8 octets un octet à la fois dans un registre, octet de poids fort en premier
+  (`hdr[0] = b0 << 24 | b1 << 16 | b2 << 8 | b3`), le range dans `u32 hdr[2]` et le relit avec
+  `__lwbrx(hdr, 0)` :
+  - sur PowerPC, l'écriture est big-endian, donc `__lwbrx` donne `b0 | b1 << 8 | …`, la valeur
+    little-endian du fichier ;
+  - sur un hôte little-endian, l'écriture est little-endian, donc `__lwbrx` donne la valeur telle
+    qu'elle a été assemblée, octets inversés.
+  Pour le `cardata.lz` de l'utilisateur, cela donne `end` 0x12170008 au lieu de 0x171A, et `size`
+  0x9A540000 au lieu de 0x549A. La boucle tourne alors environ 300 millions de fois : elle lit
+  au-delà du fichier et écrit via `dst` bien au-delà des 0x549A octets de sortie, sous le haut de
+  l'arène. C'est cet écrasement qui réduit tous les threads au silence. `som.c:80-90`
+  (`fn_1_1304C`) fait la même chose avec `header[]` et `fn_1_1361C`. Le commentaire de
+  `live_camera.c:4086` dit que l'en-tête est big-endian dans le flux ; il est little-endian, ce que
+  supposent les `__lwbrx` des autres lecteurs LZSS sur les octets bruts.
+- Correction proposée : assembler directement la valeur little-endian,
+  `end = (b0 | b1 << 8 | b2 << 16 | b3 << 24) + 8`, et de même pour `size`. Ou bien lire les
+  8 octets dans un `u8 hdr[8]` et utiliser `__lwbrx(hdr, 0)`/`__lwbrx(hdr, 4)` comme les autres
+  décodeurs. Sous MWCC, l'une ou l'autre écriture peut garder la forme retail si la sortie change.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, le log montre `mmu: 0x23800000-0x23806000 mapped to …` après `DVDFastOpen(1362)`.
 <!-- manual:end -->
 
 ## Entrées automatiques

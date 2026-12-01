@@ -659,15 +659,18 @@ against hand-worked values and projects frustum corners to the texture's corners
 - A game `OSPanic` logs the frame-record chain (`fzgx_log_frame_chain`, `nx_abort.c`) after its
   message, as ELF offsets. Frame 0 is `on_panic`, then `OSPanic` and the SDK function that
   panicked; the game's caller follows.
-- On Ryujinx with the USA disc (`ddd53323b`):
+- On Ryujinx with the USA disc (`a8529f28e`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
     `enemy_line/line__.bin` (M-039 fixed). The game links module 1, runs its `_prolog`, and loads
     and decodes `./font/fnt_asc_24x24.bin` (M-040, M-041 fixed).
-  - It opens `bmp_e/bmp_com.tpl.lz` by entry number (`DVDFastOpen(92)`, traced since this round)
-    and decompresses it. `fn_1_47AD4` (`bitmap.c`) then reads its texture count natively (19 as
-    0x13000000) and the arena panics on 0x60000000 bytes (M-044, disc data byte order).
+  - It opens `bmp_e/bmp_com.tpl.lz` by entry number (`DVDFastOpen` is traced) and loads its 19
+    textures (M-044 fixed).
+  - It then opens `game/cardata.lz` (`DVDFastOpen(1362)`), and the log stops: the LZSS loader
+    reads its header byte-reversed and writes far past its output (M-045). Ryujinx's picture
+    freezes. The stall watchdog logs nothing either, as the overwrite reaches the process's own
+    state: total silence after a file open points at a decoder overrun, not at a hang.
   - Ryujinx stops the guest on an unmapped access and prints the guest's stack trace and registers
     itself, as `rtld:` offsets that `addr2line` resolves on `fzerogx_game.elf`. A `mov x0, #0x0`
     followed by a load from `[x0]` in the disassembly is GCC's trap for undefined behaviour, not a

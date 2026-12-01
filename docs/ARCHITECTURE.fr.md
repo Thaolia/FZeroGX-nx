@@ -722,17 +722,20 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
 - Un `OSPanic` du jeu logue la chaîne de frames (`fzgx_log_frame_chain`, `nx_abort.c`) après son
   message, en offsets ELF. La frame 0 est `on_panic`, puis viennent `OSPanic` et la fonction du SDK
   qui a paniqué ; l'appelant du jeu suit.
-- Sur Ryujinx avec le disque USA (`ddd53323b`) :
+- Sur Ryujinx avec le disque USA (`a8529f28e`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
   - Il lit `fze.str` et lie `fze.sample.rel` (M-038 corrigée), dont le `_prolog` déchiffre
     `enemy_line/line__.bin` (M-039 corrigée). Le jeu lie le module 1, exécute son `_prolog`, puis
     charge et décode `./font/fnt_asc_24x24.bin` (M-040 et M-041 corrigées).
-  - Il ouvre `bmp_e/bmp_com.tpl.lz` par numéro d'entrée (`DVDFastOpen(92)`, tracé depuis ce tour)
-    et le décompresse. `fn_1_47AD4` (`bitmap.c`) lit alors son nombre de textures en ordre natif
-    (19 lu 0x13000000), et l'arène panique sur 0x60000000 octets (M-044, ordre des octets des
-    données du disque).
+  - Il ouvre `bmp_e/bmp_com.tpl.lz` par numéro d'entrée (`DVDFastOpen` est tracé) et charge ses
+    19 textures (M-044 corrigée).
+  - Il ouvre ensuite `game/cardata.lz` (`DVDFastOpen(1362)`), et le log s'arrête : le chargeur
+    LZSS relit son en-tête octets inversés et écrit bien au-delà de sa sortie (M-045). L'image de
+    Ryujinx se fige. Le chien de garde ne logue rien non plus, puisque l'écrasement atteint l'état
+    du processus lui-même : un silence total après l'ouverture d'un fichier désigne un débordement
+    de décodeur, pas un blocage.
   - Ryujinx arrête l'invité sur un accès non mappé et affiche lui-même sa pile d'appels et ses
     registres, en offsets `rtld:` que `addr2line` résout sur `fzerogx_game.elf`. Un
     `mov x0, #0x0` suivi d'une lecture de `[x0]` dans le désassemblage est le piège de GCC pour un
