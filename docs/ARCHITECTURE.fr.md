@@ -738,7 +738,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`ee372625b`) :
+- Sur Ryujinx avec le disque USA (`9c81825b4`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -772,7 +772,13 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     mode de jeu : `fn_1_A96FC` demande `fze.advertise.rel`, le mode 0, que le disque USA n'a pas.
     `DVDOpen` logue le fichier absent, l'`OSPanic` du jeu suit, et `on_panic` arrête le jeu et
     revient au launcher (sortie -2) avec la chaîne de frames. Le mode vaut 0 parce que
-    `fn_1_ECC` lit sa propre copie de la demande de changement de mode, jamais écrite (M-050).
+    `fn_1_ECC` lit sa propre copie de la demande de changement de mode, jamais écrite (M-050,
+    corrigée dans `bcd0c2a9d`).
+  - À `9c81825b4`, le jeu ouvre `fze.title.rel` et réduit le tampon du module avec `fn_80009CD4` de
+    `heap.c`, qui parcourt les cellules du tas par offsets PowerPC avec des mots `u32`. Ryujinx
+    s'arrête sur un accès à 0x326000, l'adresse d'arène 0x200326000 tronquée à 32 bits (M-051). Une
+    adresse non mappée égale à la moitié basse d'un pointeur d'arène ou de tas signale ce genre de
+    troncature.
   - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
     entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
     chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du

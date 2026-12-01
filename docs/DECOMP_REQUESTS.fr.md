@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `ee372625b`
+- HEAD de la décomp : `9c81825b4`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -966,7 +966,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   continue.
 ### M-043 · Les objets retail découpés en copies par fonction sont des zones mémoire séparées une fois liés (R2)
 
-- HEAD de la décomp : `8e3151434` · Statut : en cours (`a9e87bf76` : l'état de `load.c` est un seul objet typé par objet retail ; `b0c619d57` : `tools/portable/scaffold_alias.py` fait de 2 115 des 2 991 copies sans pointeur des alias de leur propriétaire hors MWCC. À `ddd53323b`, `link_game.py` compte 118 objets dédoublés, contre 489, et `lbl_1_bss_384D8` n'en fait plus partie ; 80 à `ee372625b` selon ce décompte. Depuis `ee372625b`, l'outil voit aussi les copies nommées `<fonction>__lbl_*` et compte la définition retail comme une zone de plus : 254 (bss 142, data 99, rodata 13), à commencer par M-050)
+- HEAD de la décomp : `8e3151434` · Statut : en cours (`a9e87bf76` : l'état de `load.c` est un seul objet typé par objet retail ; `b0c619d57` : `tools/portable/scaffold_alias.py` fait de 2 115 des 2 991 copies sans pointeur des alias de leur propriétaire hors MWCC. À `ddd53323b`, `link_game.py` compte 118 objets dédoublés, contre 489, et `lbl_1_bss_384D8` n'en fait plus partie ; 80 à `ee372625b` selon ce décompte. Depuis `ee372625b`, l'outil voit aussi les copies nommées `<fonction>__lbl_*` et compte la définition retail comme une zone de plus : 254 (bss 142, data 99, rodata 13), à commencer par M-050 ; 123 à `9c81825b4` après `bcd0c2a9d`)
 - Catégorie : propriété des données (le point R2 du périmètre de la décomp ; trouvée sur Ryujinx,
   mesurée par `link_game.py`)
 - Symptôme : une fois M-042 corrigée, `fn_1_47AD4` demande toujours 0x60000000 octets à l'arène. Le
@@ -1215,7 +1215,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-050 · L'état de mode de main_rel : `fn_1_ECC` lit ses propres copies, et `fn_1_E9C` écrit 16 octets à partir d'un objet de 2 octets
 
-- HEAD de la décomp : `ee372625b` · Statut : ouverte
+- HEAD de la décomp : `ee372625b` · Statut : **corrigée dans `bcd0c2a9d`** (vérifié à `9c81825b4` : le log montre `DVDOpen(fze.title.rel)`)
 - Catégorie : propriété des données (R2, comme M-043 ; trouvée sur Ryujinx, après M-049)
 - Symptôme : après la mise en place de l'affichage, le `_prolog` de main_rel charge le module du
   premier mode de jeu : `fn_1_A96FC` (`driver.c:2502`) formate `fze.%s.rel` avec l'entrée de table
@@ -1246,6 +1246,33 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `lbl_1_bss_968` absent de `split_objects`, et le log montre `DVDOpen(fze.title.rel)` (ou le
   premier mode que charge le jeu retail) au lieu de `fze.advertise.rel`.
+
+### M-051 · `fn_80009CD4` de `heap.c` redimensionne un bloc du tas avec des offsets PowerPC et des liens de 32 bits
+
+- HEAD de la décomp : `9c81825b4` · Statut : ouverte
+- Catégorie : disposition des données (trouvée sur Ryujinx, après M-050)
+- Symptôme : le jeu ouvre maintenant `fze.title.rel` (0x24D80 octets), et `fn_1_A5AA0`
+  (`rel/main_rel/sound_regional.c:775`) réduit le tampon du module avec `fn_80009CD4`
+  (`dol/os/heap.c:417`). L'émulateur s'arrête alors sur un accès à 0x326000, la moitié basse de
+  l'adresse d'arène 0x200326000. `fn_80009CD4` parcourt les cellules et les descripteurs du tas par
+  offsets d'octets PowerPC, avec des lectures et écritures `u32` :
+  - l'en-tête de cellule est pris 32 octets avant le bloc (`:427`) et sa taille arrondie par
+    `(size + 63) & ~31` (`:483`) ; `next` est lu à +4 et `size` à +8 ;
+  - le descripteur de tas est `HeapArray + heap * 12` (`:426`), avec `free` à +4 et `allocated` à
+    +8 ; `find_block` (`:409`) suit les liens en `u32`.
+  Le reste de `heap.c` utilise ses propres types, qui donnent sur AArch64 (mesuré avec le GCC de
+  devkitA64) une `Cell` de 0x30 octets (un en-tête de 64 octets une fois aligné sur 32), `next` à
+  +8 et `size` à +0x10, et un `HeapDesc` de 0x18 octets avec `free` à +8 et `allocated` à +0x10.
+  Chaque lien que lit `fn_80009CD4` est une moitié de pointeur, et chaque lien qu'elle écrit tronque
+  un pointeur à 32 bits.
+- Appelants : `fn_1_A5AA0` après chaque chargement de module, et `fn_80009CAC` (`heap.c:405`), que
+  `car.c:3466` et `rob.c:6335` utilisent.
+- Correction proposée : écrire `fn_80009CD4` avec `Cell *` et `HeapDesc *`, comme `OSFreeToHeap` et
+  `OSAllocFromHeap` le sont dans le même fichier (`DLExtract`/`DLInsert`, `HEADERSIZE`,
+  `ALIGNMENT`) ; MWCC doit toujours donner le code retail.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, après `DVDFastOpen(1359)`, le module titre se lie (une ligne de trace `OSLink`) au lieu de
+  l'accès à 0x326000.
 <!-- manual:end -->
 
 ## Entrées automatiques
