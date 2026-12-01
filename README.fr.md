@@ -44,6 +44,7 @@ make link-game     # analyse au niveau du link de ces objets : doublons, référ
 make game-nro      # le NRO avec le jeu lié : $BUILD_DIR/nx/fzerogx_game.nro (il faut ton propre disque sur la SD)
 make abi-check     # déclarations qui contredisent leur définition dans un autre fichier, triées par danger AArch64
 make trace-nro TRACE_FUNCS="f g"  # le NRO du jeu avec les appels à f et g logués (avec trace_boot sur la SD)
+make heapcheck-nro                # le NRO du jeu avec OSCheckHeap avant et après chaque opération de tas
 ```
 
 Les arbres de build vont dans `BUILD_DIR` (par défaut `~/build/fzero-gx-port`). Sous WSL2, les

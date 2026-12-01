@@ -28,6 +28,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/tools/check_third_party.sh` | fails if the submodule is modified or not at the pinned commit |
 | `src/tools/compile_game.py`, `link_game.py`, `game_archive.py` | every decomp source compiled for the Switch, the link analysis (duplicates, undefined references, retail objects split into several copies), the game's archive for `make game-nro` |
 | `src/tools/abi_check.py`, `wrap_trace.py` | cross-file declaration mismatches (`make abi-check`); the call tracer of `make trace-nro` |
+| `src/debug/heap_check.c` | `make heapcheck-nro`: the game's `OSCheckHeap` before and after every heap operation |
 | `src/probe_build.py` | LP64 probe of the decomp, writes `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |
@@ -647,6 +648,14 @@ against hand-worked values and projects frustum corners to the texture's corners
   jumps to the real function with its argument registers intact (`src/tools/wrap_trace.py`,
   `-Wl,--wrap`). Read the trace in Ryujinx's own log
   (`svcOutputDebugString`): the virtual SD loses the last lines when the process dies.
+- Heap checking: `make heapcheck-nro` (`fzerogx_heapcheck.nro`, `TRACE_FUNCS` may be added) wraps
+  the heap operations other objects call (`heap.c`'s allocs, frees, resizes and heap creation,
+  `src/debug/heap_check.c`) and runs the game's own `OSCheckHeap` (`fn_800090A4`) on the touched
+  heap before and after each one. The first 8 failures are logged as `heapcheck: heap N corrupt
+  before|after <op>(args)` with the frame chain, next to `OSCheckHeap: Failed <condition>`. A
+  report "before" means other code corrupted the heap since the previous operation; "after"
+  means the operation did. An operation that faults on its own (M-051's resize) faults before
+  its after-check; no "before" report then says the heap was sound when it started.
 - `make abi-check` (`src/tools/abi_check.py`) compiles the game archive with `-flto` and lets GCC's
   type merging compare every declaration with its definition in another file; the report sorts
   them by what AArch64's ABI makes of them (structure by value against a pointer, pointer against a

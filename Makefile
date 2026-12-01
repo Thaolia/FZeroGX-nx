@@ -8,6 +8,7 @@
 #   make nro      Switch build: $(BUILD_DIR)/nx/fzerogx.nro (DEBUG=1 links the validating deko3dd)
 #   make game-nro the same with the decomp's game linked in: $(BUILD_DIR)/nx/fzerogx_game.nro
 #   make trace-nro TRACE_FUNCS="f g" the game NRO with calls to f and g traced (fzerogx_trace.nro)
+#   make heapcheck-nro the game NRO with OSCheckHeap after every heap operation (fzerogx_heapcheck.nro)
 #   make shaders  compile the deko3d shaders (uam, devkitPro) into $(BUILD_DIR)/shaders
 # Build trees go to BUILD_DIR, on ext4 by default: building on /mnt/c (9p) is several times slower.
 
@@ -25,7 +26,7 @@ HOST_CC     ?= gcc
 HOST_CFLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
 HOST_GNU_CFLAGS := $(subst -std=c99,-std=gnu11,$(HOST_CFLAGS))
 
-.PHONY: all test check probe compile-game link-game abi-check nro game-nro trace-nro shaders clean
+.PHONY: all test check probe compile-game link-game abi-check nro game-nro trace-nro heapcheck-nro shaders clean
 
 all: check test nro
 
@@ -440,6 +441,23 @@ $(NX_DIR)/fzerogx_trace.nro: $(NX_DIR)/fzerogx_trace.elf $(NX_DIR)/fzerogx.nacp 
 		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
 
 trace-nro: check $(NX_DIR)/fzerogx_trace.nro
+
+# Debug: the game's OSCheckHeap after every heap operation another object calls, the first failures
+# logged with the operation and the frame chain (src/debug/heap_check.c). TRACE_FUNCS traces too.
+HEAP_CHECK_FUNCS := fn_80008E34 fn_80008E5C fn_80008F60 fn_80008F88 fn_80008FB0 fn_80009830 fn_80009AA8 \
+                    fn_80009CAC fn_80009CD4
+HEAP_CHECK_TRACE := $(if $(strip $(TRACE_FUNCS)),$(NX_DIR)/trace_wrap.o)
+$(NX_DIR)/fzerogx_heapcheck.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB) $(NX_DIR)/obj/debug/heap_check.o $(HEAP_CHECK_TRACE)
+	$(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_heapcheck.map) $(NX_OBJ) $(NX_GAME_OBJ) \
+		$(NX_DIR)/obj/debug/heap_check.o $(HEAP_CHECK_TRACE) \
+		$(foreach f,$(HEAP_CHECK_FUNCS) $(TRACE_FUNCS),-Wl,--wrap=$(f)) $(GAME_LIB) $(NX_LIBS) -o $@
+
+$(NX_DIR)/fzerogx_heapcheck.nro: $(NX_DIR)/fzerogx_heapcheck.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt \
+                                 $(addprefix $(NX_DIR)/romfs/shaders/,$(SHADERS))
+	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(NX_DIR)/fzerogx.nacp --romfsdir=$(NX_DIR)/romfs \
+		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
+
+heapcheck-nro: check $(NX_DIR)/fzerogx_heapcheck.nro
 
 FORCE:
 

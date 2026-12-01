@@ -28,6 +28,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/tools/check_third_party.sh` | échoue si le sous-module est modifié ou pas au commit épinglé |
 | `src/tools/compile_game.py`, `link_game.py`, `game_archive.py` | toutes les sources de la décomp compilées pour la Switch, l'analyse d'édition de liens (doublons, références non définies, objets retail découpés en plusieurs copies), l'archive du jeu pour `make game-nro` |
 | `src/tools/abi_check.py`, `wrap_trace.py` | incohérences de déclarations d'un fichier à l'autre (`make abi-check`) ; le traceur d'appels de `make trace-nro` |
+| `src/debug/heap_check.c` | `make heapcheck-nro` : l'`OSCheckHeap` du jeu avant et après chaque opération de tas |
 | `src/probe_build.py` | probe LP64 de la décomp, écrit `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
@@ -710,6 +711,16 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   à la vraie fonction avec ses registres d'arguments intacts (`src/tools/wrap_trace.py`,
   `-Wl,--wrap`). Lire la trace dans le log de Ryujinx lui-même (`svcOutputDebugString`) : la SD
   virtuelle perd les dernières lignes quand le process meurt.
+- Vérification du tas : `make heapcheck-nro` (`fzerogx_heapcheck.nro`, on peut y ajouter
+  `TRACE_FUNCS`) enveloppe les opérations de tas qu'appellent les autres objets (allocations,
+  libérations, redimensionnements et création de tas de `heap.c`, `src/debug/heap_check.c`) et
+  exécute l'`OSCheckHeap` du jeu lui-même (`fn_800090A4`) sur le tas touché, avant et après
+  chacune. Les 8 premiers échecs sont logués sous la forme `heapcheck: heap N corrupt
+  before|after <op>(args)` avec la chaîne de frames, à côté de `OSCheckHeap: Failed <condition>`.
+  Un rapport « before » veut dire qu'un autre code a corrompu le tas depuis l'opération
+  précédente ; « after », que c'est l'opération elle-même. Une opération qui faute d'elle-même
+  (le redimensionnement de M-051) faute avant sa vérification d'après ; l'absence de rapport
+  « before » dit alors que le tas était sain quand elle a commencé.
 - `make abi-check` (`src/tools/abi_check.py`) compile l'archive du jeu en `-flto` et laisse la
   fusion de types de GCC comparer chaque déclaration à sa définition dans un autre fichier ; le
   rapport les trie selon ce qu'en fait l'ABI AArch64 (structure par valeur contre pointeur, pointeur

@@ -44,6 +44,7 @@ make link-game     # link-level analysis of those objects: duplicates, undefined
 make game-nro      # the NRO with the game linked in: $BUILD_DIR/nx/fzerogx_game.nro (needs your own disc on the SD)
 make abi-check     # declarations that contradict their definition in another file, sorted by AArch64 danger
 make trace-nro TRACE_FUNCS="f g"  # the game NRO with calls to f and g logged (with trace_boot on the SD)
+make heapcheck-nro                # the game NRO with OSCheckHeap before and after every heap operation
 ```
 
 Build trees go to `BUILD_DIR` (default `~/build/fzero-gx-port`). Under WSL2 keep them, and a
