@@ -36,6 +36,27 @@ class AbiCheckTests(unittest.TestCase):
                     "void fog(GXFogType type, f32 startz, f32 endz, f32 nearz, f32 farz, GXColor color) {")
         self.assertEqual(self.kinds(log)["fog"], "pointer")
 
+    def test_function_pointer_object(self):
+        # An object holding a function pointer is data, not a function: what matters is its storage.
+        log = (block("m.c", 152, "cb", "extern void (*cb)(MoviePlayer *);", "d.c", 13, "type mismatch",
+                     "__declspec(section \".data\") uptr cb __attribute__((aligned(32)));")
+               + block("m.c", 153, "cb4", "extern s32 (*cb4)(MoviePlayer *);", "d.c", 14, "type mismatch",
+                       "u32 cb4;")
+               + block("m.c", 154, "tbl", "extern void (*tbl[4])(void);", "d.c", 15, "type mismatch",
+                       "u32 tbl[4];")
+               + block("m.c", 155, "cb2", "extern void (*cb2)(Foo *);", "d.c", 16, "type mismatch",
+                       "void (*cb2)(Bar *) = 0;"))
+        kinds = self.kinds(log)
+        self.assertEqual(kinds["cb"], "benign")
+        self.assertEqual(kinds["cb4"], "pointer_storage")
+        self.assertEqual(kinds["tbl"], "pointer_storage")
+        self.assertEqual(kinds["cb2"], "benign")
+
+    def test_function_taking_a_function_pointer_is_a_function(self):
+        log = block("a.c", 1, "reg", "extern void reg(void (*cb)(int), Color c);", "b.c", 2,
+                    "type mismatch in parameter 2", "void reg(void (*cb)(int), u32 *c) {")
+        self.assertEqual(self.kinds(log)["reg"], "struct_by_value")
+
     def test_pointer_against_pointer_wide_integer_is_benign(self):
         log = block("a.c", 1, "g", "extern void g(uptr);", "b.c", 2, "type mismatch in parameter 1",
                     "void g(void *p) {")

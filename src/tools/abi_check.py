@@ -23,6 +23,9 @@ the probe. MWCC's PowerPC ABI forgave most of them; AArch64's does not:
 - data: an object declared with another type than its definition (sizes or layouts may differ);
 - benign: integer widths, signedness, enums, qualifiers, array bounds.
 
+An object that holds a function pointer (`void (*cb)(T *)`) is judged by its storage, as data: a
+pointer-sized definition (`uptr`, a pointer) is benign, a 4-byte one is pointer_storage.
+
 Writes a Markdown report (the dangerous ones listed, the benign ones counted). Read only on the
 decomp; objects go to --work.
 """
@@ -214,8 +217,27 @@ def judge_data(r: dict) -> str:
     return "data"
 
 
+FNPTR_OBJECT = re.compile(r"^[^(]*\(\s*\*\s*(?:const\s+)?\w+\s*(?:\[[^\]]*\])?\s*\)\s*\(")
+
+
+def judge_fnptr_object(r: dict) -> str:
+    """An object holding function pointers on one side: only its storage can break."""
+    sides = [r["decl_text"], r["def_text"]]
+    if all(FNPTR_OBJECT.search(s) for s in sides):
+        return "benign"  # pointers on both sides; a prototype differs, which a call through it uses
+    other = data_decl(next(s for s in sides if not FNPTR_OBJECT.search(s)))
+    if not other:
+        return "data"
+    otype, optr, _ = other
+    if optr or otype in POINTER_INTS:
+        return "benign"
+    return "pointer_storage" if otype in FOUR_BYTES else "data"
+
+
 def judge(r: dict) -> str:
     """The most dangerous difference over the whole signature: GCC's note names only the first."""
+    if FNPTR_OBJECT.search(r["decl_text"]) or FNPTR_OBJECT.search(r["def_text"]):
+        return judge_fnptr_object(r)
     if "(" not in r["decl_text"] and r["decl_text"]:
         return judge_data(r)
     d, f = params(r["decl_text"]), params(r["def_text"])

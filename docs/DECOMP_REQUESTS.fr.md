@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `0c06854e3`
+- HEAD de la décomp : `e40aa622b`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1078,7 +1078,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, le log montre `mmu: 0x23800000-0x23806000 mapped to …` après `DVDFastOpen(1362)`.
 ### M-046 · `adx_tlk.c` efface un handle ADXT avec sa taille PowerPC (`memset(…, 0, 192)`)
 
-- HEAD de la décomp : `0c06854e3` · Statut : ouverte
+- HEAD de la décomp : `0c06854e3` · Statut : **corrigée dans `1bf8c8bf2`** (`memset(…, 0, sizeof(ADXTHandle))` à `adx_tlk.c:804` et `:826` ; vérifié à `e40aa622b`)
 - Catégorie : disposition des données (trouvée en traçant le démarrage du son sur Ryujinx)
 - Symptôme : `fn_8004CD70` (création ADXT, `dol/adx/adx_tlk.c:883`) prend un emplacement libre de
   `lbl_80178CBC` et l'efface avec `memset(v2, 0, 192)` ; le chemin de destruction fait de même à
@@ -1096,7 +1096,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
 ### M-047 · Des objets déclarés plus grands que leur définition sur AArch64 (180, à commencer par la table des pistes du moteur de son)
 
-- HEAD de la décomp : `0c06854e3` · Statut : ouverte
+- HEAD de la décomp : `0c06854e3` · Statut : en cours (`1bf8c8bf2` ; vérifié à `e40aa622b` : 7 débordements sur 180 restent, plus de ligne `OSCheckHeap: Failed`, le démarrage du son entre dans `fn_8004CD70` et s'y arrête sur M-048)
 - Catégorie : disposition des données (trouvée sur Ryujinx ; mesurée par le nouveau genre
   `overflow` de `make abi-check`)
 - Symptôme : une fois M-045 corrigée, le jeu démarre le son (`fn_1_9FFD8`, `sound.c`) et meurt sur
@@ -1126,6 +1126,15 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   qui couvrent plusieurs objets retail que l'unité de données définit séparément (`lbl_17_bss_0`,
   déclaré sur 0x100 octets pour une définition d'un octet) ; celles-là supposent que l'édition de
   liens les garde côte à côte et dans l'ordre.
+- Reste à `e40aa622b` (`docs/abi_e40aa622b.md`, section `overflow`) : `lbl_12_bss_7C64`
+  (`sfd_set.c:9`, 0x448 sur 0x258), `lbl_17_bss_0` (interview), `lbl_1_bss_38460` (`game.c:5268`),
+  `lbl_1_bss_7B180` (état des fantômes, 0x3BDC sur 0x8), `lbl_1_bss_8E518` (`sel_static_disp.h:11`),
+  `lbl_1_rodata_6780` (`phys.c:320`) et `lbl_3_rodata_768` (`toolkit_b.c:9306`).
+  Les lignes de `src/dol` qu'un passage sur toutes les sources fait apparaître (`RunQueue` dans
+  `dol/os/OSThread.c`, reset OS, PAD, AI, ARQ, AX, GX, MIX) sont dans des fichiers que le port
+  remplace par sa propre couche plateforme : les 65 sources de `port_clash` et `libc_clash` dans
+  `link_game.json` ne sont pas liées, donc `make abi-check` les écarte. Les corriger ne fait pas de
+  mal, mais le port ne les attend pas.
 - Correction proposée : définir chaque objet avec le type que déclarent ses utilisateurs
   (`SndTrack lbl_80192D68[16]` dans `dol/data/lbl_80192D68.c`, en incluant `sasnd.h`), ou garder le
   tableau d'octets sous MWCC seulement. Là où une déclaration couvre plusieurs objets retail, leur
@@ -1133,6 +1142,34 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `overflow` doit tomber à 0.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de ligne `OSCheckHeap: Failed`, et `fn_1_9FFD8` dépasse `fn_8004CD70`.
+
+### M-048 · Des tables d'interface CRI définies avec des mots réservés de 32 bits, lues avec des cases de la taille d'un pointeur
+
+- HEAD de la décomp : `e40aa622b` · Statut : ouverte
+- Catégorie : disposition des données (trouvée sur Ryujinx, après M-047)
+- Symptôme : le démarrage du son entre maintenant dans la création ADXT (`fn_8004CD70`) et
+  s'arrête sur une écriture à NULL dans `fn_80057DB8` (`dol/adx/sj_rbf.c:64`). `fn_8004B4E0` →
+  `adxstm_CreateIn` demande au stream joint combien il contient de données par
+  `src->vtbl->get_count(src, 0)` (`adx_stmc.c:610`). La table du lecteur (`adx_stmc.c:568`) place
+  `get_count` après 9 cases de pointeur, à 72 sur AArch64 (0x24 sur PowerPC). La table lue est
+  `lbl_80132300` (`sj_rbf.c:406`), définie par `include/dol/data/lbl_80132300.h:7` : trois mots
+  `u32`, puis les pointeurs de fonction. Sur AArch64 ces mots prennent 12 octets plus 4 de
+  remplissage, donc l'offset 72 contient la 8e fonction de la table, `fn_80057DB8` (`get_chunk`,
+  quatre arguments), au lieu de la 7e, `fn_80058380`. `fn_80057DB8` est appelée avec deux
+  arguments et écrit son résultat par le quatrième, absent (`x3` = 0).
+- Même disposition, même risque : `lbl_801322D0` (`lbl_801322D0.h:7`, que le stream joint mémoire
+  installe à `sj_mem.c:289`) et le `lbl_12_data_D38` du lecteur vidéo (`lbl_12_data_D38.h:7`), que
+  `mwsfdcre.c:231` lit comme `void *reserved[3]` suivi des fonctions. `make abi-check` ne voit pas
+  les deux premières : le lecteur atteint la table par le pointeur d'un objet, pas par son nom. Un
+  balayage des en-têtes de données à la recherche de structures qui commencent par des mots de
+  32 bits puis continuent par des pointeurs de fonction liste aussi `lbl_1_data_1D62C` (3 mots) et
+  `lbl_12_rodata_E34` (2), à regarder ; celles qui ont 8 mots ou plus en tête ressemblent à des
+  enregistrements de données, pas à des tables d'interface.
+- Correction proposée : donner aux trois mots réservés la taille d'un pointeur dans ces types de
+  données (`void *at_0;` …, ou `uptr`), comme les déclarent les lecteurs ; MWCC leur donne les
+  mêmes 4 octets, donc les données retail ne changent pas.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `offsetof(Data_lbl_80132300, at_24)` vaut 72 et le jeu dépasse `fn_8004CD70`.
 <!-- manual:end -->
 
 ## Entrées automatiques

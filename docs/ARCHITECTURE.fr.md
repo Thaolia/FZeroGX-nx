@@ -718,7 +718,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   genre `overflow` est mesuré : pour chaque déclaration de données, une sonde qui inclut le fichier
   déclarant est compilée pour AArch64 avec `char x[sizeof(sym)]`. Sa taille est comparée à celle du
   symbole de l'objet qui la définit (`nm -S` sur l'objet de compile-game). Une déclaration plus
-  grande que sa définition écrit sur l'objet suivant, où que l'édition de liens le place.
+  grande que sa définition écrit sur l'objet suivant, où que l'édition de liens le place. Un objet
+  qui contient un pointeur de fonction est jugé sur son stockage, pas comme une fonction. Une table
+  lue par le pointeur d'un objet (les stream joints de CRI, M-048) échappe au contrôle : GCC ne
+  compare que ce que le nom d'un symbole relie.
 - `nx_watchdog.c` (lancé par `game_run.c` autour du `main` du jeu) : quand le log reste muet 5 s,
   il met en pause le thread du jeu (`svcSetThreadActivity`), logue son PC, son LR, ses registres et
   sa chaîne de frames en offsets ELF (`svcGetThreadContext3`) et le relance, trois fois par blocage.
@@ -733,7 +736,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`0c06854e3`) :
+- Sur Ryujinx avec le disque USA (`e40aa622b`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -746,10 +749,17 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     (`fn_1_9FFD8`, `sound.c`). Il crée les quatre threads du son (priorités 8, 12, 14 et 24) et
     alloue dans le tas 0, que `fn_1_44B4` crée sur 0xDF4E0 octets. Les allocations font 0x28000
     octets, puis 0x100 dans `fn_80068BFC` (qu'elle libère ensuite), puis 0x974A0.
-  - Il meurt alors sur un accès NULL : `fn_800631EC` initialise les 16 pistes du moteur de son,
-    déclarées `SndTrack[16]` (0x580 octets sur AArch64) sur une définition `u8[1344]`. Les 0x40
-    derniers octets tombent sur l'état du tas, que l'édition de liens du port place juste après la
-    table : `OSCheckHeap: Failed HeapArray in 848`, puis une écriture à NULL (M-047).
+  - À `0c06854e3`, il mourait alors sur un accès NULL : `fn_800631EC` initialisait les 16 pistes
+    du moteur de son, déclarées `SndTrack[16]` (0x580 octets sur AArch64) sur une définition
+    `u8[1344]`. Les 0x40 derniers octets tombaient sur l'état du tas, que l'édition de liens du port
+    place juste après la table : `OSCheckHeap: Failed HeapArray in 848`, puis une écriture à NULL
+    (M-047, corrigée pour cette table dans `1bf8c8bf2`).
+  - À `e40aa622b`, le tas est intact et le démarrage du son atteint la création ADXT
+    (`fn_8004CD70` → `fn_8004B4E0`). Il meurt là sur une écriture à l'adresse 0 dans
+    `fn_80057DB8` : la table de fonctions du stream joint garde des mots réservés de 32 bits, donc
+    l'appel de `get_count` (offset 72) tombe sur `get_chunk`, une case plus loin, qui écrit par un
+    quatrième argument absent (M-048). La chaîne de frames donne les appels ; le PC (`mutexUnlock`,
+    `x0` = 0) est le début du bloc JIT fautif, pas l'instruction fautive.
   - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
     entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
     chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du

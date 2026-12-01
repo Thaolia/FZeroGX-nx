@@ -655,7 +655,10 @@ against hand-worked values and projects frustum corners to the texture's corners
   kind `overflow` is measured: for every data declaration a probe that includes the declaring file
   is compiled for AArch64 with `char x[sizeof(sym)]`. Its size is compared with the defining
   object's symbol size (`nm -S` on the compile-game object). A declaration larger than its
-  definition writes onto the next object, wherever the link puts it.
+  definition writes onto the next object, wherever the link puts it. An object that holds a
+  function pointer is judged by its storage, not as a function. A table read through an object's
+  pointer (CRI's stream joints, M-048) escapes the check: GCC compares only what a symbol's name
+  links.
 - `nx_watchdog.c` (started by `game_run.c` around the game's `main`): when the log stays silent
   for 5 s it pauses the game thread (`svcSetThreadActivity`), logs its PC, LR, registers and frame
   chain as ELF offsets (`svcGetThreadContext3`) and resumes it, three times per stall. A game that
@@ -669,7 +672,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`0c06854e3`):
+- On Ryujinx with the USA disc (`e40aa622b`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -681,10 +684,17 @@ against hand-worked values and projects frustum corners to the texture's corners
     (`fn_1_9FFD8`, `sound.c`). It creates the four sound threads (priorities 8, 12, 14, 24) and
     allocates from heap 0, which `fn_1_44B4` creates over 0xDF4E0 bytes. The allocations are
     0x28000 bytes, then 0x100 inside `fn_80068BFC` (freed again by it), then 0x974A0.
-  - It then dies on a NULL access: `fn_800631EC` initialises the sound engine's 16 tracks, declared
-    `SndTrack[16]` (0x580 bytes on AArch64) over a `u8[1344]` definition. The last 0x40 bytes land
-    on the heap's state, which the port's link puts right after the table: `OSCheckHeap: Failed
-    HeapArray in 848`, then a NULL write (M-047).
+  - At `0c06854e3` it then died on a NULL access: `fn_800631EC` initialised the sound engine's 16
+    tracks, declared `SndTrack[16]` (0x580 bytes on AArch64) over a `u8[1344]` definition. The last
+    0x40 bytes landed on the heap's state, which the port's link puts right after the table:
+    `OSCheckHeap: Failed HeapArray in 848`, then a NULL write (M-047, fixed for this table in
+    `1bf8c8bf2`).
+  - At `e40aa622b` the heap is intact and the sound start-up reaches ADXT create (`fn_8004CD70` →
+    `fn_8004B4E0`). It dies there on a write to address 0 in `fn_80057DB8`: the stream joint's
+    function table keeps 32-bit reserved words, so the call for `get_count` (offset 72) lands on
+    `get_chunk`, one slot further, which writes through a missing fourth argument (M-048). The
+    frame chain gives the calls; the PC (`mutexUnlock`, `x0` = 0) is the start of the faulting JIT
+    block, not the faulting instruction.
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =
