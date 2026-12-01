@@ -749,7 +749,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`9c81825b4`) :
+- Sur Ryujinx avec le disque USA (`71b216520`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -790,6 +790,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     s'arrête sur un accès à 0x326000, l'adresse d'arène 0x200326000 tronquée à 32 bits (M-051). Une
     adresse non mappée égale à la moitié basse d'un pointeur d'arène ou de tas signale ce genre de
     troncature.
+  - À `71b216520` (M-051 corrigée dans `89f1afd68`), le redimensionnement s'exécute, et
+    `make heapcheck-nro` signale le tas 1 corrompu juste après : `fn_1_A5AA0` a lu la taille de bss
+    de l'en-tête REL en ordre natif (0x556 sur le disque, lu 0x56050000) et a demandé cette taille
+    au redimensionnement. L'allocation suivante dans le tas 1 renvoie 0 et une écriture à travers
+    elle faute à l'adresse 0 (M-052).
   - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
     entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
     chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du

@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `9c81825b4`
+- HEAD de la décomp : `71b216520`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1249,7 +1249,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-051 · `fn_80009CD4` de `heap.c` redimensionne un bloc du tas avec des offsets PowerPC et des liens de 32 bits
 
-- HEAD de la décomp : `9c81825b4` · Statut : ouverte
+- HEAD de la décomp : `9c81825b4` · Statut : **corrigée dans `89f1afd68`** (vérifié à `71b216520` : plus de faute à 0x326000 ; le redimensionnement s'exécute, et `make heapcheck-nro` montre que la taille qu'il reçoit est fausse, M-052)
 - Catégorie : disposition des données (trouvée sur Ryujinx, après M-050)
 - Symptôme : le jeu ouvre maintenant `fze.title.rel` (0x24D80 octets), et `fn_1_A5AA0`
   (`rel/main_rel/sound_regional.c:775`) réduit le tampon du module avec `fn_80009CD4`
@@ -1273,6 +1273,35 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, après `DVDFastOpen(1359)`, le module titre se lie (une ligne de trace `OSLink`) au lieu de
   l'accès à 0x326000.
+
+### M-052 · Le chargeur de modules de main_rel `fn_1_A5AA0` lit l'en-tête REL en ordre natif et garde des pointeurs dans des `u32`
+
+- HEAD de la décomp : `71b216520` · Statut : ouverte
+- Catégorie : ordre des octets des données du disque et largeur des pointeurs (trouvée sur Ryujinx
+  avec `make heapcheck-nro`, après M-051)
+- Symptôme : `fn_1_A5AA0` (`rel/main_rel/sound_regional.c:740`) charge `fze.title.rel`, le premier
+  module qui passe par elle, puis calcule la place dont le module a besoin après sa partie fixe à
+  partir de deux champs d'en-tête lus en ordre natif : `s->unk48` (fixSize, offset 0x48) et
+  `s->unk20` (bssSize, 0x20) aux lignes `:771`-`:772`. L'en-tête du disque est big-endian. Mesuré
+  sur le disque USA : bssSize vaut 0x556, lu 0x56050000 ; fixSize vaut 0x1EED8, lu 0xD8EE0100. Le
+  redimensionnement demande alors 0x56050000 octets (`fn_80009CD4(s, 0x56050000, …)`, la valeur du
+  rapport de la vérification du tas), et l'`OSCheckHeap` du jeu échoue juste après sur le tas 1
+  (`0 < atotal && atotal <= hd->size`) ; l'allocation suivante dans ce tas renvoie 0 et une
+  écriture à travers elle faute à l'adresse 0.
+- Largeur des pointeurs dans la même fonction :
+  - `link` est un `u32` (`:746`) construit à partir de `(u32)s` (`:771`, `:772`) et de `(u32)b`
+    (`:779`), puis passé à `OSLinkFixed`/`OSLink` comme bss du module (`:784`, `:786`) : un
+    pointeur tronqué à 32 bits ;
+  - la pile des modules chargés `lbl_1_bss_6F5C4` (`u8[44]`, `:712`) est remplie avec `(u32)arg1`,
+    quatre octets par entrée (`:758`), alors que `relocation.c:45` la lit comme `void **`, huit
+    octets par entrée (et 10 entrées de 8 octets ne tiennent pas dans 44).
+- Correction proposée : lire l'en-tête avec `include/fzgx_endian.h` (fixSize, bssSize et les autres
+  champs d'en-tête que cette fonction lit avant `OSLink`), garder `link` et le calcul de taille en
+  `uptr`/pointeurs, et donner à la pile des modules des entrées `void *` dimensionnées pour ses 10
+  places (une seule définition partagée par ses utilisateurs, comme pour M-050).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `make heapcheck-nro` ne signale aucun échec après `DVDFastOpen(1359)`, et le module titre se
+  lie et exécute son `_prolog`.
 <!-- manual:end -->
 
 ## Entrées automatiques

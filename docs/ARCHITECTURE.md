@@ -682,7 +682,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`9c81825b4`):
+- On Ryujinx with the USA disc (`71b216520`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -719,6 +719,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     `fn_80009CD4`, which walks the heap cells by PowerPC offsets through `u32` words. Ryujinx stops
     on an access at 0x326000, the arena address 0x200326000 cut to 32 bits (M-051). An unmapped
     address that matches the low half of an arena or heap pointer points to such a truncation.
+  - At `71b216520` (M-051 fixed in `89f1afd68`) the resize runs, and `make heapcheck-nro` reports heap 1
+    corrupt right after it: `fn_1_A5AA0` read the REL header's bss size natively (0x556 on the
+    disc, 0x56050000 read) and asked the resize for that much. The next allocation from heap 1
+    returns 0 and a write through it faults at address 0 (M-052).
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =
