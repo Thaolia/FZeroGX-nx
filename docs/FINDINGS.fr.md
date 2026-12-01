@@ -1,9 +1,10 @@
 > English version: [FINDINGS.md](FINDINGS.md)
 
-# Ce qui bloque un portage natif — résultats du probe (décomp `555aac3ae`, 2026-12-01)
+# Ce qui bloque un portage natif — résultats du probe (décomp `6a161fc74`, 2026-12-01)
 
-Chiffres bruts : [probe_555aac3ae.md](probe_555aac3ae.md), avec src/compat :
-[probe_compat_555aac3ae.md](probe_compat_555aac3ae.md) (runs précédents : [probe_b7653b012.md](probe_b7653b012.md),
+Chiffres bruts : [probe_6a161fc74.md](probe_6a161fc74.md), avec src/compat :
+[probe_compat_6a161fc74.md](probe_compat_6a161fc74.md) (runs précédents : [probe_555aac3ae.md](probe_555aac3ae.md),
+[probe_b7653b012.md](probe_b7653b012.md),
 [probe_b58578e00.md](probe_b58578e00.md),
 [probe_6416ee51c.md](probe_6416ee51c.md),
 [probe_dbd185ab7.md](probe_dbd185ab7.md),
@@ -25,7 +26,8 @@ Chiffres bruts : [probe_555aac3ae.md](probe_555aac3ae.md), avec src/compat :
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Analyse au niveau de l'édition de liens : [link_555aac3ae.md](link_555aac3ae.md) (précédentes :
+Analyse au niveau de l'édition de liens : [link_6a161fc74.md](link_6a161fc74.md) (précédentes :
+[link_555aac3ae.md](link_555aac3ae.md),
 [link_b7653b012.md](link_b7653b012.md),
 [link_b58578e00.md](link_b58578e00.md),
 [link_6416ee51c.md](link_6416ee51c.md),
@@ -73,7 +75,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 2. **Erreurs propres à AArch64 : aucune.** Les deux cibles signalent maintenant les mêmes erreurs.
    Les 21 dernières étaient des tables de portée fichier initialisées avec `(u32)&symbole`
    (demande M-002, corrigée dans `4939c80ae` ; 22 à `29f94a5a2`).
-3. **Casts entier → pointeur : aucun** à `555aac3ae`. Les 50 derniers, dans 10 fichiers à
+3. **Casts entier → pointeur : aucun** à `6a161fc74`. Les 50 derniers, dans 10 fichiers à
    `b7653b012` (24 dans `game.c`, 13 dans `coli.c`), sont corrigés dans `09f9e3d1a`. Il y en avait
    75 dans 25 fichiers à `b58578e00` et aucun à `6416ee51c` : la première passe de M-036
    (`8b84a42c5`) avait accordé des appels à leur définition en castant en pointeurs (et
@@ -136,7 +138,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     et copie ses octets depuis le `main.dol` du disque de l'utilisateur au démarrage, pour la
     version dont le code est compilé (GFZE01) ; il n'intègre jamais de données du disque à
     l'exécutable.
-12. **Édition de liens** ([link_555aac3ae.md](link_555aac3ae.md)), sur les 3 876 objets et ceux du port :
+12. **Édition de liens** ([link_6a161fc74.md](link_6a161fc74.md)), sur les 3 876 objets et ceux du port :
     - Les objets du port définissent 204 symboles de 43 sources de la décomp (le SDK qu'il
       remplace, laissé hors de l'édition de liens) et newlib 44 symboles de 24 sources (le runtime
       MSL et fdlibm).
@@ -147,9 +149,10 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
       (42 remplacées par le port, 22 de plus par newlib), et l'édition de liens prend ce
       qu'atteignent le `main` du jeu et les points d'entrée de ses quinze modules, sans symbole
       non défini ni doublon.
-13. **Déclarations qui contredisent une définition d'un autre fichier** ([abi_555aac3ae.md](abi_555aac3ae.md),
+13. **Déclarations qui contredisent une définition d'un autre fichier** ([abi_6a161fc74.md](abi_6a161fc74.md),
     `make abi-check`) : la fusion de types de GCC à l'édition de liens sur l'archive du jeu en trouve
-    1 352 (1 026 symboles ; 1 366 à `b7653b012`, 1 724 à `b58578e00`, 2 476 à `6416ee51c`). Aucune
+    1 352 à `6a161fc74`, comme à `555aac3ae` (1 026 symboles ; 1 366 à
+    `b7653b012`, 1 724 à `b58578e00`, 2 476 à `6416ee51c`). Aucune
     n'est d'une sorte dangereuse :
     - M-036 et M-037 sont corrigées : plus de structure par valeur contre pointeur, plus de pointeur
       rangé dans un objet de 4 octets, plus d'échange f32/f64 ou flottant/entier, plus d'appel sans
@@ -169,14 +172,21 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     0x58 octets avec `length` à 0x4C : le jeu lisait une longueur nulle, et `DVDOpen` écrivait
     au-delà de l'objet, plus petit, de l'appelant. Ni le probe ni `abi-check` ne le voient : chaque
     fichier est cohérent, et GCC ne compare pas le contenu de structures de noms différents.
-15. **Ordre des octets dans le décodage propre au jeu** (M-039, trouvée sur Ryujinx) : le `_prolog`
-    du module d'exemple (`rel/sample/_prolog.c`) construit le nom de `enemy_line/line__.bin` et
-    déchiffre ce fichier dans l'ordre d'octets de l'hôte. Il lit un littéral de chaîne comme un mot,
-    écrit un demi-mot en ordre natif, combine par XOR des mots big-endian du disque avec une clé dans
-    l'ordre de l'hôte, et lit l'en-tête du REL décodé en ordre natif. Sur un hôte little-endian, le
-    nom devient `hxSry_lien/line__.bi..`. Aucun contrôle du compilateur ni des types ne peut le voir.
-    Un modèle du code dans les deux ordres d'octets, appliqué au fichier de l'utilisateur, ne donne
-    un REL valide (id 1, version 3) qu'en big-endian.
+15. **Ordre des octets dans le décodage propre au jeu** (M-039, trouvée sur Ryujinx, corrigée dans
+    `60666078c`) : le `_prolog` du module d'exemple (`rel/sample/_prolog.c`) construisait le nom de
+    `enemy_line/line__.bin` et déchiffrait ce fichier dans l'ordre d'octets de l'hôte. Il lisait un
+    littéral de chaîne comme un mot, écrivait un demi-mot en ordre natif, combinait par XOR des mots
+    big-endian du disque avec une clé dans l'ordre de l'hôte, et lisait l'en-tête du REL décodé en
+    ordre natif. Sur un hôte little-endian, le nom devenait `hxSry_lien/line__.bi..`. Il passe
+    maintenant par `include/fzgx_endian.h` (lectures et écritures big-endian hors MWCC). Aucun
+    contrôle du compilateur ni des types ne peut voir ce genre de code.
+16. **Un objet, plusieurs vues de tailles différentes** (M-040, trouvée sur Ryujinx) : `memcard.c`
+    définit ses deux fiches de carte comme `fn_1_AAB98_Entry[2]`, mais les lit à travers cinq autres
+    vues de structure et des pas fixes de `0xA0`. Sur PowerPC, chaque fiche fait 0xA0 octets dans
+    toutes les vues. Sur AArch64, la définition fait 0xB0 par fiche avec `unk_24` à 0x30, alors que
+    les vues font 0xA0 ou 0xA8 par fiche avec `unk_24` à 0x28. `fn_1_B7E48`, que la boucle
+    d'attente DVD appelle, déréférence alors un pointeur invalide. `abi-check` compare les
+    déclarations entre fichiers, pas les casts à l'intérieur d'un même fichier : il ne le voit pas.
 
 ## Conséquence pour le port Switch
 
@@ -184,11 +194,14 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
    launcher monte le disque, lance l'audio et le renderer, et entre dans le `main` du jeu, qui passe
    sa mise en place (M-030 à M-032), garde son arène 64 bits (M-033 à M-035, `94a17a97d`),
    exécute `OSInit`, `DVDInit`, `VIInit`, `VIConfigure`, tout `GXInit`, la mise en place de
-   l'affichage de `fn_80071D30` (M-036, M-037), change de FIFO GX (`fn_8006FD1C`), lit `fze.str` et
-   le module d'exemple `fze.sample.rel` (M-038), le lie et exécute son `_prolog`.
-2. Ce qui l'arrête maintenant, c'est M-039 : ce `_prolog` construit le nom du fichier du module
-   principal (`enemy_line/line__.bin`) dans l'ordre d'octets de l'hôte, ouvre un fichier qui
-   n'existe pas, et l'allocation d'arène qui suit panique sur une longueur indéfinie.
+   l'affichage de `fn_80071D30` (M-036, M-037), change de FIFO GX (`fn_8006FD1C`), lit `fze.str`
+   et le module d'exemple `fze.sample.rel` (M-038), dont le `_prolog` déchiffre
+   `enemy_line/line__.bin` (M-039). Il lie ensuite le module 1 (`main_rel`), exécute son `_prolog`
+   et ouvre sa première police.
+2. Ce qui l'arrête maintenant, c'est M-040 : pendant le chargement de cette police, la boucle
+   d'attente DVD appelle le hook d'attente `fn_1_B7E48` du module, qui lit un pointeur des fiches
+   de carte de `memcard.c` à l'offset PowerPC et déréférence une valeur invalide (accès invalide à
+   0xFD000000).
 3. R1 (TU collapse) descend à 51 sites communs, tous dans du code SDK que le port remplace.
 4. Le code du jeu est compilé avec `-fcommon` (les définitions provisoires de MWCC). Le port fournit
    `src/compat/` (intrinsics, hooks `fzgx_platform_*` de la décomp, runtime CodeWarrior).

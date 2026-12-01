@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `555aac3ae`
+- HEAD de la décomp : `6a161fc74`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -811,7 +811,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   « REL version 0 ».
 ### M-039 · `rel/sample/_prolog.c` construit le nom de fichier et déchiffre `line__.bin` dans l'ordre d'octets de l'hôte
 
-- HEAD de la décomp : `555aac3ae` · Statut : ouverte
+- HEAD de la décomp : `555aac3ae` · Statut : corrigée dans `60666078c` (`include/fzgx_endian.h` ; vérifiée à `6a161fc74` : le jeu ouvre `enemy_line/line__.bin` et lie le module 1)
 - Catégorie : boutisme (trouvée sur Ryujinx ; aucun diagnostic du compilateur ni d'`abi-check`)
 - Symptôme : une fois M-038 corrigée, le jeu lie `fze.sample.rel`. Son `_prolog` ouvre alors
   `hxSry_lien/line__.bi` suivi de deux octets parasites, au lieu de `enemy_line/line__.bin`.
@@ -845,6 +845,46 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   des structures du disque.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, le jeu logge `DVDOpen(enemy_line/line__.bin)` puis l'`OSLinkFixed` du module 1.
+### M-040 · Les deux fiches de carte de `memcard.c` (`lbl_1_bss_716C8`) lues par des vues de tailles différentes
+
+- HEAD de la décomp : `6a161fc74` · Statut : ouverte
+- Catégorie : disposition des données (trouvée sur Ryujinx ; ni le probe ni `abi-check` ne peuvent
+  la voir, les vues sont des casts à l'intérieur d'un même module)
+- Symptôme : une fois M-039 corrigée, le jeu déchiffre `line__.bin`, lie le module 1, exécute son
+  `_prolog` et ouvre `./font/fnt_asc_24x24.bin`. La boucle d'attente DVD `fn_80006354`
+  (`game_main_disc.c:307`) appelle alors le hook d'attente que le module a installé
+  (`_prolog.c:288`, `fn_80006AEC(fn_1_B7E48)`), et `fn_1_B7E48` (`memcard.c:11621`) déréférence un
+  pointeur invalide : accès invalide à 0xFD000000. L'objet est défini
+  `static fn_1_AAB98_Entry lbl_1_bss_716C8[2]` (`memcard.c:3467`), mais le fichier le lit à
+  travers d'autres vues :
+  - `Ent` (`:661`) ;
+  - `DriverEntry` (`:726`) ;
+  - `CardTask` (`:5982`) ;
+  - `fn_1_B4AC0_Channel` (`:2130`) ;
+  - `Obj_1_bss_716C8` (`include/rel/main_rel/memcard.h:24`), avec la seconde fiche à `+ 0xA0`
+    (`:10578`, `:10681`) ou à `pad_A0` (`:11629`) ;
+  - `memcard_regional.c:553` (`s8 [320]`, fiche `index * 0xa0`).
+  Ces vues concordent sur PowerPC (0xA0 par fiche) et divergent sur AArch64, mesuré avec le GCC de
+  devkitA64 :
+
+  | Vue | Taille d'une fiche | `unk_24` |
+  |---|---|---|
+  | `fn_1_AAB98_Entry` (la définition) | 0xB0 | 0x30 |
+  | `DriverEntry`, `fn_1_B4AC0_Channel` | 0xA8 | |
+  | `Ent` | 0xA0 | |
+  | `Obj_1_bss_716C8` | 0x148 pour les deux fiches | 0x28 (seconde fiche 0xCC) |
+
+  `fn_1_B7E48` lit donc `unk_24` à 0x28 et 0xCC, là où la définition le range à 0x30 et 0xE0.
+  `Obj_1_bss_716C8` déclare aussi `u32 unk_C` là où la définition a `void *unk_C`.
+- Correction proposée :
+  - donner à `lbl_1_bss_716C8` un seul type de fiche dans un en-tête (le `fn_1_AAB98_Entry` de la
+    définition, avec ses pointeurs) ;
+  - faire indexer `[0]`/`[1]` de ce type par toutes les fonctions, au lieu d'une vue privée, d'un
+    décalage `+ 0xA0`/`* 0xa0` ou de `pad_A0` ;
+  - donner la même déclaration à `memcard_regional.c`.
+  Les offsets retail peuvent être vérifiés sous MWCC avec `CHECK_OFFSET`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, le jeu dépasse `DVDOpen(./font/fnt_asc_24x24.bin)`.
 <!-- manual:end -->
 
 ## Entrées automatiques
