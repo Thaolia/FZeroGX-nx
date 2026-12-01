@@ -44,6 +44,14 @@ TOOLING = re.compile(r"fzgx|primer|(^|_)pool_")
 SCAFFOLD = re.compile(r"(?:^|_)(?:fzgx_obj_)?lbl_(\d+)_(bss|data|rodata|sdata|sbss|sdata2|sbss2)_([0-9A-F]+)"
                       r"(?:__fzgx_offset_([0-9A-Fa-f]+))?$")
 DATA_KINDS = set("bBdDrRsSgGC")  # C: -fcommon tentative definitions
+OWNED_COPY = re.compile(r"^\w+?__lbl_\d+_[a-z0-9]+_[0-9A-F]+$")  # fn_1_ECC__lbl_1_bss_968: no fzgx marker
+
+
+def is_scaffold_name(name: str) -> bool:
+    """A per-function copy of a retail object: `fzgx_obj_*`/`*__fzgx_offset_*`, or `<function>__lbl_*`."""
+    if "fzgx_pool" in name:
+        return False
+    return ("fzgx" in name or bool(OWNED_COPY.match(name))) and bool(SCAFFOLD.search(name))
 
 
 def nm(path: Path) -> list[tuple[str, str]]:
@@ -65,7 +73,7 @@ def scaffold_copies(path: Path) -> list[tuple[tuple[int, str, int], str, bool]]:
     out = []
     for line in r.stdout.splitlines():
         parts = line.split()
-        if len(parts) < 2 or parts[1] not in DATA_KINDS or "fzgx" not in parts[0] or "fzgx_pool" in parts[0]:
+        if len(parts) < 2 or parts[1] not in DATA_KINDS or not is_scaffold_name(parts[0]):
             continue
         m = SCAFFOLD.search(parts[0])
         if m:
@@ -158,6 +166,12 @@ def main() -> int:
                     defs[name].append((r["source"], r["module"]))
                 elif kind in ("W", "V", "C"):
                     weak[name].append((r["source"], r["module"]))
+
+    # The retail object's own definition is one more storage: a single copy next to it is already split.
+    for key, names in copies.items():
+        retail = f"lbl_{key[0]}_{key[1]}_{key[2]:X}"
+        if retail in defs or retail in weak:
+            names.add((retail, ""))
 
     port_defs = {}
     for obj in sorted(args.port_objs.rglob("*.o")):
@@ -282,10 +296,11 @@ def summary(rep: dict) -> str:
     split = rep.get("split_objects", {})
     by_mod = collections.Counter(name.split("_")[1] + " " + name.split("_")[2] for name in split)
     lines += ["## Retail objects defined more than once", "",
-              f"{len(split)} retail data objects have several layout-scaffolding copies "
-              "(`fzgx_obj_*`, `*__fzgx_offset_*`) defined by different objects. The matching build "
-              "binds them to one address; linked as C they are separate storage, so a write through "
-              "one copy is not seen through the others (decomp scope R2).", ""]
+              f"{len(split)} retail data objects are defined as more than one storage: layout-scaffolding "
+              "copies (`fzgx_obj_*`, `*__fzgx_offset_*`, `<function>__lbl_*`) defined by different objects, "
+              "the retail definition counted as one more. The matching build binds them to one address; "
+              "linked as C they are separate storage, so a write through one is not seen through the others "
+              "(decomp scope R2). Read-only copies (`rodata`, data nobody writes) are harmless.", ""]
     if split:
         lines += ["By module and section: " + ", ".join(f"{k} {n}" for k, n in
                                                      sorted(by_mod.items(), key=lambda kv: (-kv[1], kv[0]))), "",

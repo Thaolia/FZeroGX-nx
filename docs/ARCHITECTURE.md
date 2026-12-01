@@ -673,7 +673,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`cce01cffc`):
+- On Ryujinx with the USA disc (`ee372625b`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -699,7 +699,12 @@ against hand-worked values and projects frustum corners to the texture's corners
   - At `cce01cffc` the sound start-up completes. main_rel's `_prolog` then calls `fn_8007785C`
     (`fn_1_ECC` → `fn_1_A96FC` → `fn_1_451C`), which allocates the display's matrix tables through
     `fn_80071794`, a `void` wrapper whose callers expect a value. Its hook gets no size and returns
-    0, and the table's fill writes to address 0 (M-049).
+    0, and the table's fill writes to address 0 (M-049, fixed in `7e43d7b89`).
+  - At `ee372625b` `_prolog` gets through the display set-up and loads the first game mode's module:
+    `fn_1_A96FC` asks for `fze.advertise.rel`, mode 0, which the USA disc does not have.
+    `DVDOpen` logs the missing file, the game's `OSPanic` follows, and `on_panic` stops the game
+    and goes back to the launcher (exit -2) with the frame chain. The mode is 0 because
+    `fn_1_ECC` reads its own copy of the pending-mode request, never written (M-050).
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =

@@ -1,5 +1,5 @@
-"""Host tests for src/tools/abi_check.py (classifying GCC's -Wlto-type-mismatch output) and
-src/tools/wrap_trace.py (the call tracer's assembly)."""
+"""Host tests for src/tools/abi_check.py (classifying GCC's -Wlto-type-mismatch output),
+src/tools/wrap_trace.py (the call tracer's assembly) and src/tools/link_game.py (split objects)."""
 import io
 import sys
 import unittest
@@ -11,6 +11,7 @@ sys.path.insert(0, str(HERE / "src" / "tools"))
 sys.path.insert(0, str(HERE / "src"))
 import abi_check  # noqa: E402
 import wrap_trace  # noqa: E402
+import link_game  # noqa: E402
 
 
 def block(decl_file, decl_line, sym, decl_text, def_file, def_line, note, def_text):
@@ -18,6 +19,16 @@ def block(decl_file, decl_line, sym, decl_text, def_file, def_line, note, def_te
             f"[-Wlto-type-mismatch]\n   {decl_line} | {decl_text}\n      |             ^\n"
             f"{def_file}:{def_line}:6: note: {note}\n   {def_line} | {def_text}\n      |      ^\n"
             f"{def_file}:{def_line}:6: note: '{sym}' was previously declared here\n")
+
+
+class LinkGameTests(unittest.TestCase):
+    def test_scaffold_names(self):
+        self.assertTrue(link_game.is_scaffold_name("fn_1_ECC__fzgx_obj_lbl_1_bss_960"))
+        self.assertTrue(link_game.is_scaffold_name("fn_1_E9CFC__lbl_1_bss_7C584__fzgx_offset_1FC"))
+        self.assertTrue(link_game.is_scaffold_name("fn_1_ECC__lbl_1_bss_968"))  # no fzgx marker
+        self.assertFalse(link_game.is_scaffold_name("lbl_1_bss_968"))  # the retail object itself
+        self.assertFalse(link_game.is_scaffold_name("fzgx_pool_init_fzgx_obj_lbl_3_data_11D4"))
+        self.assertFalse(link_game.is_scaffold_name("fn_1_ECC"))
 
 
 class AbiCheckTests(unittest.TestCase):

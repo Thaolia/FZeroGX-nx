@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `cce01cffc`
+- HEAD de la décomp : `ee372625b`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -966,7 +966,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   continue.
 ### M-043 · Les objets retail découpés en copies par fonction sont des zones mémoire séparées une fois liés (R2)
 
-- HEAD de la décomp : `8e3151434` · Statut : en cours (`a9e87bf76` : l'état de `load.c` est un seul objet typé par objet retail ; `b0c619d57` : `tools/portable/scaffold_alias.py` fait de 2 115 des 2 991 copies sans pointeur des alias de leur propriétaire hors MWCC. À `ddd53323b`, `link_game.py` compte 118 objets dédoublés, contre 489, et `lbl_1_bss_384D8` n'en fait plus partie)
+- HEAD de la décomp : `8e3151434` · Statut : en cours (`a9e87bf76` : l'état de `load.c` est un seul objet typé par objet retail ; `b0c619d57` : `tools/portable/scaffold_alias.py` fait de 2 115 des 2 991 copies sans pointeur des alias de leur propriétaire hors MWCC. À `ddd53323b`, `link_game.py` compte 118 objets dédoublés, contre 489, et `lbl_1_bss_384D8` n'en fait plus partie ; 80 à `ee372625b` selon ce décompte. Depuis `ee372625b`, l'outil voit aussi les copies nommées `<fonction>__lbl_*` et compte la définition retail comme une zone de plus : 254 (bss 142, data 99, rodata 13), à commencer par M-050)
 - Catégorie : propriété des données (le point R2 du périmètre de la décomp ; trouvée sur Ryujinx,
   mesurée par `link_game.py`)
 - Symptôme : une fois M-042 corrigée, `fn_1_47AD4` demande toujours 0x60000000 octets à l'arène. Le
@@ -1096,7 +1096,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
 ### M-047 · Des objets déclarés plus grands que leur définition sur AArch64 (180, à commencer par la table des pistes du moteur de son)
 
-- HEAD de la décomp : `0c06854e3` · Statut : en cours (`1bf8c8bf2` ; vérifié à `e40aa622b` : 7 débordements sur 180 restent, plus de ligne `OSCheckHeap: Failed`, le démarrage du son entre dans `fn_8004CD70` et s'y arrête sur M-048)
+- HEAD de la décomp : `0c06854e3` · Statut : **corrigée dans `b80cc72c9`** (`make abi-check` à `ee372625b` : plus aucun débordement ; avant, `1bf8c8bf2`, vérifié à `e40aa622b` : 7 débordements sur 180 restent, plus de ligne `OSCheckHeap: Failed`, le démarrage du son entre dans `fn_8004CD70` et s'y arrête sur M-048)
 - Catégorie : disposition des données (trouvée sur Ryujinx ; mesurée par le nouveau genre
   `overflow` de `make abi-check`)
 - Symptôme : une fois M-045 corrigée, le jeu démarre le son (`fn_1_9FFD8`, `sound.c`) et meurt sur
@@ -1173,7 +1173,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-049 · Des valeurs utilisées depuis des fonctions définies `void` (à commencer par `fn_80071794`, le crochet d'allocation de l'affichage)
 
-- HEAD de la décomp : `cce01cffc` · Statut : ouverte
+- HEAD de la décomp : `cce01cffc` · Statut : **corrigée dans `7e43d7b89`** (vérifié à `ee372625b` : le jeu dépasse `fn_8007785C` ; il reste 6 lignes `void_return` sur 105, voir plus bas)
 - Catégorie : convention d'appel (trouvée sur Ryujinx, après M-048 ; mesurée par le genre
   `void_return` de `make abi-check`)
 - Symptôme : après le démarrage du son, le `_prolog` de main_rel (`fn_1_ECC` → `fn_1_A96FC` →
@@ -1208,6 +1208,44 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   code pour les enveloppes.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, le décompte `void_return` de `make abi-check` tombe à 0 et le jeu dépasse `fn_8007785C`.
+- Reste à `ee372625b` (`docs/abi_ee372625b.md`) : `fn_1_407C` (utilisée par `option/_prolog.c:1539`),
+  `fn_80046718` et `fn_80046738` (`adx_sje.c:355`, `:326`), `mathutil_mtxA_rotate_x`/`_y`/`_z`
+  (`game.c:5441`, `driver.c:624`, `game.c:5443`). À regarder ; aucune n'est sur le chemin que le
+  jeu prend aujourd'hui.
+
+### M-050 · L'état de mode de main_rel : `fn_1_ECC` lit ses propres copies, et `fn_1_E9C` écrit 16 octets à partir d'un objet de 2 octets
+
+- HEAD de la décomp : `ee372625b` · Statut : ouverte
+- Catégorie : propriété des données (R2, comme M-043 ; trouvée sur Ryujinx, après M-049)
+- Symptôme : après la mise en place de l'affichage, le `_prolog` de main_rel charge le module du
+  premier mode de jeu : `fn_1_A96FC` (`driver.c:2502`) formate `fze.%s.rel` avec l'entrée de table
+  que choisit `lbl_1_bss_960`, et obtient `fze.advertise.rel`, l'entrée 0, que le disque USA n'a
+  pas. `OSPanic` suit, et le port revient à son launcher. Le mode vaut 0 à cause de deux défauts :
+  - `fn_1_ECC` (`rel/main_rel/_prolog.c:909`) lit les demandes de changement de mode par
+    `fn_1_ECC__lbl_1_bss_964` … `fn_1_ECC__lbl_1_bss_96C`, définies à `_prolog.c:890`-`:894` hors de
+    `#ifdef __MWERKS__` comme des objets à part. `lbl_1_bss_960` et `_962` sont des alias de leur
+    propriétaire (`:885`-`:888`), pas ces cinq-là. Le reste du jeu écrit les objets retail
+    (`lbl_1_bss_96A` dans `pilotpoint.c:710` et ailleurs) ; `fn_1_ECC` ne le voit jamais, et sa copie
+    de la demande `lbl_1_bss_968` reste à 0 depuis le `.bss` au lieu de -1, ce qui se lit « passer
+    au mode 0 ».
+  - `fn_1_E9C` (`_prolog.c:854`) initialise tout l'état par des écritures à `&lbl_1_bss_960 + 0`
+    … `+ 0xC`. Les unités de données définissent `lbl_1_bss_960`, `_962`, `_964`, `_966`
+    (`data/lbl_1_bss_960.c`) et `_968`, `_96A`, `_96C` (`data/lbl_1_bss_968.c`) comme des objets
+    séparés de 2 et 4 octets, que l'édition de liens du port ne garde ni contigus ni dans l'ordre
+    (`nm` : `_960` à +0, `_964` à +4, `_966` à +8, `_968` à +0x10). Ses écritures tombent sur
+    d'autres objets.
+- Ampleur : `link_game.py` ne voyait pas ces copies, nommées sans marqueur `fzgx`. Il les compte
+  maintenant, et compte la définition retail comme une zone de plus : 254 objets de données retail
+  sont dédoublés à `ee372625b` (bss 142, data 99, rodata 13 ; [link_ee372625b.md](link_ee372625b.md)), dont 163 sous
+  la forme d'une copie à côté de l'objet retail. Les copies en lecture seule sont sans effet.
+- Correction proposée : une seule définition pour l'état de mode, une structure des sept champs, que
+  `fn_1_E9C`, `fn_1_ECC` et les autres utilisateurs atteignent par champ (ou faire des cinq copies
+  de `fn_1_ECC` des alias de leur propriétaire comme pour `_960` et `_962`, et définir les sept
+  objets comme un seul) ; ensuite, les autres copies `<fonction>__lbl_*` que `link_game.json` liste
+  sous `split_objects`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `lbl_1_bss_968` absent de `split_objects`, et le log montre `DVDOpen(fze.title.rel)` (ou le
+  premier mode que charge le jeu retail) au lieu de `fze.advertise.rel`.
 <!-- manual:end -->
 
 ## Entrées automatiques
