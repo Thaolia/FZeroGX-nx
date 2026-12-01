@@ -1,9 +1,10 @@
 > English version: [FINDINGS.md](FINDINGS.md)
 
-# Ce qui bloque un portage natif — résultats du probe (décomp `a8529f28e`, 2026-12-01)
+# Ce qui bloque un portage natif — résultats du probe (décomp `0c06854e3`, 2026-12-01)
 
-Chiffres bruts : [probe_a8529f28e.md](probe_a8529f28e.md), avec src/compat :
-[probe_compat_a8529f28e.md](probe_compat_a8529f28e.md) (runs précédents : [probe_ddd53323b.md](probe_ddd53323b.md),
+Chiffres bruts : [probe_0c06854e3.md](probe_0c06854e3.md), avec src/compat :
+[probe_compat_0c06854e3.md](probe_compat_0c06854e3.md) (runs précédents : [probe_a8529f28e.md](probe_a8529f28e.md),
+[probe_ddd53323b.md](probe_ddd53323b.md),
 [probe_8e3151434.md](probe_8e3151434.md),
 [probe_e713847de.md](probe_e713847de.md),
 [probe_1ffbd8eb0.md](probe_1ffbd8eb0.md),
@@ -31,7 +32,8 @@ Chiffres bruts : [probe_a8529f28e.md](probe_a8529f28e.md), avec src/compat :
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Analyse au niveau de l'édition de liens : [link_a8529f28e.md](link_a8529f28e.md) (précédentes :
+Analyse au niveau de l'édition de liens : [link_0c06854e3.md](link_0c06854e3.md) (précédentes :
+[link_a8529f28e.md](link_a8529f28e.md),
 [link_ddd53323b.md](link_ddd53323b.md),
 [link_8e3151434.md](link_8e3151434.md),
 [link_e713847de.md](link_e713847de.md),
@@ -85,7 +87,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 2. **Erreurs propres à AArch64 : aucune.** Les deux cibles signalent maintenant les mêmes erreurs.
    Les 21 dernières étaient des tables de portée fichier initialisées avec `(u32)&symbole`
    (demande M-002, corrigée dans `4939c80ae` ; 22 à `29f94a5a2`).
-3. **Casts entier → pointeur : aucun** à `a8529f28e`. Les 50 derniers, dans 10 fichiers à
+3. **Casts entier → pointeur : aucun** à `0c06854e3`. Les 50 derniers, dans 10 fichiers à
    `b7653b012` (24 dans `game.c`, 13 dans `coli.c`), sont corrigés dans `09f9e3d1a`. Il y en avait
    75 dans 25 fichiers à `b58578e00` et aucun à `6416ee51c` : la première passe de M-036
    (`8b84a42c5`) avait accordé des appels à leur définition en castant en pointeurs (et
@@ -148,7 +150,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     et copie ses octets depuis le `main.dol` du disque de l'utilisateur au démarrage, pour la
     version dont le code est compilé (GFZE01) ; il n'intègre jamais de données du disque à
     l'exécutable.
-12. **Édition de liens** ([link_a8529f28e.md](link_a8529f28e.md)), sur les 3 876 objets et ceux du port :
+12. **Édition de liens** ([link_0c06854e3.md](link_0c06854e3.md)), sur les 3 876 objets et ceux du port :
     - Les objets du port définissent 204 symboles de 43 sources de la décomp (le SDK qu'il
       remplace, laissé hors de l'édition de liens) et newlib 44 symboles de 24 sources (le runtime
       MSL et fdlibm).
@@ -161,9 +163,9 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
       non défini ni doublon.
     - 118 objets de données retail sont définis plusieurs fois sous des noms d'échafaudage de
       disposition (`fzgx_obj_*`, `*__fzgx_offset_*` ; 489 à `8e3151434`), voir le constat 19.
-13. **Déclarations qui contredisent une définition d'un autre fichier** ([abi_a8529f28e.md](abi_a8529f28e.md),
+13. **Déclarations qui contredisent une définition d'un autre fichier** ([abi_0c06854e3.md](abi_0c06854e3.md),
     `make abi-check`) : la fusion de types de GCC à l'édition de liens sur l'archive du jeu en trouve
-    1 352 à `a8529f28e`, comme à `ddd53323b` (1 354 à `8e3151434`, 1 355 à `e713847de`, 1 350 à `1ffbd8eb0`, 1 352 à `555aac3ae` et `6a161fc74`, 1 366 à
+    1 352 à `0c06854e3`, comme à `a8529f28e` et `ddd53323b` (1 354 à `8e3151434`, 1 355 à `e713847de`, 1 350 à `1ffbd8eb0`, 1 352 à `555aac3ae` et `6a161fc74`, 1 366 à
     `b7653b012`, 1 724 à `b58578e00`, 2 476 à `6416ee51c`). Aucune
     n'est d'une sorte dangereuse :
     - M-036 et M-037 sont corrigées : plus de structure par valeur contre pointeur, plus de pointeur
@@ -223,10 +225,10 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     cours) : pour le matching, une fonction séparée de son unité de compilation retail définit sa
     propre copie de chaque objet qu'elle touche (`fzgx_obj_lbl_…`, `lbl_…__fzgx_offset_N`). Le build
     de matching lie chaque copie à l'adresse retail ; liée comme du C, chaque copie est une zone
-    mémoire séparée. `link_game.py` les compte ([link_a8529f28e.md](link_a8529f28e.md), « Retail
+    mémoire séparée. `link_game.py` les compte ([link_0c06854e3.md](link_0c06854e3.md), « Retail
     objects defined more than once »). Il y en avait 489 à `8e3151434`, dont la table de chargement
     `lbl_1_bss_384D8` de main_rel, en onze copies : le chargeur d'archives en remplissait une et le
-    lecteur en lisait une autre. Il en reste 118 à `ddd53323b` et à `a8529f28e`. `a9e87bf76` a fait de l'état de
+    lecteur en lisait une autre. Il en reste 118 à `ddd53323b`, `a8529f28e` et `0c06854e3`. `a9e87bf76` a fait de l'état de
     `load.c` un seul objet typé par objet retail, et le codemod de `b0c619d57` a transformé hors MWCC
     les copies sans pointeur en alias de leur propriétaire.
 20. **Données du disque lues en ordre natif** (M-044, trouvée sur Ryujinx, corrigée dans
@@ -238,14 +240,18 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     décomp, et le port ne convertit aucun fichier. Chaque analyseur que le jeu atteint fait l'objet
     d'une demande. Aucun contrôle du compilateur ni des types ne peut les trouver : ils apparaissent
     un par un, à mesure que le jeu atteint chaque format.
-21. **Une valeur construite dans un registre, relue octets inversés** (M-045, trouvée sur Ryujinx) :
-    deux chargeurs LZSS (`fn_1_12B88` dans `live_camera.c`, `fn_1_1304C` dans `som.c`) assemblent
-    l'en-tête octet de poids fort en premier dans un registre, le rangent, puis le relisent avec
-    `__lwbrx`. Sur PowerPC, cela donne la valeur little-endian du fichier ; sur un hôte
-    little-endian, cela donne la valeur aux octets inversés. Pour `game/cardata.lz`, la fin des
-    données compressées devient 0x12170008 au lieu de 0x171A. Le décodeur écrit alors des
-    centaines de mégaoctets au-delà de sa sortie, et tous les threads du jeu, chien de garde du port
-    compris, se taisent pendant que l'image de Ryujinx se fige.
+21. **Une valeur construite dans un registre, relue octets inversés** (M-045, trouvée sur Ryujinx,
+    corrigée dans `fc7a0bfba`) : deux chargeurs LZSS (`fn_1_12B88` dans `live_camera.c`,
+    `fn_1_1304C` dans `som.c`) assemblaient l'en-tête octet de poids fort en premier dans un
+    registre, le rangeaient, puis le relisaient avec `__lwbrx`. Sur PowerPC, cela donne la valeur
+    little-endian du fichier ; sur un hôte little-endian, cela donnait la valeur aux octets inversés.
+    Pour `game/cardata.lz`, la fin des données compressées devenait 0x12170008 au lieu de 0x171A, le
+    décodeur écrivait des centaines de mégaoctets au-delà de sa sortie, et l'image de Ryujinx se
+    figeait avec un log muet.
+22. **Des structures effacées avec leur taille PowerPC** (M-046) : `adx_tlk.c` efface un handle ADXT
+    avec `memset(…, 0, 192)`, sa taille PowerPC ; sur AArch64, le handle fait 0x118 octets. Comme
+    pour les structures du SDK rembourrées de M-038, une taille littérale dans un `memset` ou un
+    `memcpy` échappe à tous les contrôles.
 
 ## Conséquence pour le port Switch
 
@@ -257,9 +263,11 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
    et le module d'exemple `fze.sample.rel` (M-038), dont le `_prolog` déchiffre
    `enemy_line/line__.bin` (M-039). Il lie ensuite le module 1 (`main_rel`), exécute son `_prolog`
    puis charge et décode sa première police (M-040, M-041).
-2. Ce qui l'arrête maintenant, c'est M-045 : le jeu charge sa première banque de textures (M-044
-   corrigée), puis décode `game/cardata.lz` avec un en-tête relu octets inversés, déborde en
-   mémoire, et l'image de l'émulateur se fige avec un log muet.
+2. Il va plus loin une fois M-045 corrigée : il mappe la table des véhicules
+   (`mmu: 0x23800000-0x23806000`), crée les threads du son et s'arrête dans le démarrage du son
+   (`fn_1_9FFD8`, `sound.c`) sur un accès NULL dont l'emplacement change avec la quantité de trace.
+   Ce n'est pas encore une demande à la décomp, voir [ARCHITECTURE.fr.md](ARCHITECTURE.fr.md),
+   état sur Ryujinx.
 3. R1 (TU collapse) descend à 51 sites communs, tous dans du code SDK que le port remplace.
 4. Le code du jeu est compilé avec `-fcommon` (les définitions provisoires de MWCC) et
    `-fno-strict-aliasing` (MWCC n'a jamais utilisé l'aliasing basé sur les types ; constat 17). Le port fournit

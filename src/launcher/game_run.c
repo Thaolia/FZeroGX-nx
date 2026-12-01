@@ -116,8 +116,44 @@ static _Noreturn void leave(int code)
     longjmp(g_exit, 1);
 }
 
+/* GOT guard: the game's code reaches every global through the GOT, which nothing writes after
+ * start-up relocation. A copy is taken when the game's main starts, and each line the game
+ * reports first checks it: the first line after an overwrite logs the changed slots (offsets from
+ * _start, values before and after), so a stray store into the image shows near its cause instead
+ * of as a NULL access later. */
+extern uint64_t __got_start__[], __got_end__[];
+extern char _start[];
+static uint64_t *g_got_copy;
+static bool g_got_reported;
+
+static void got_snapshot(void)
+{
+    size_t bytes = (size_t)((char *)__got_end__ - (char *)__got_start__);
+    g_got_copy = malloc(bytes);
+    if (g_got_copy) memcpy(g_got_copy, __got_start__, bytes);
+}
+
+static void got_check(void)
+{
+    if (!g_got_copy || g_got_reported) return;
+    size_t n = (size_t)(__got_end__ - __got_start__);
+    if (!memcmp(g_got_copy, __got_start__, n * sizeof *g_got_copy)) return;
+    g_got_reported = true;
+    int shown = 0, changed = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (__got_start__[i] == g_got_copy[i]) continue;
+        changed++;
+        if (shown++ < 16)
+            fzgx_log("game: GOT slot elf+0x%lx changed: 0x%llx -> 0x%llx",
+                     (unsigned long)((char *)&__got_start__[i] - _start), (unsigned long long)g_got_copy[i],
+                     (unsigned long long)__got_start__[i]);
+    }
+    fzgx_log("game: GOT overwritten (%d slots) before this line:", changed);
+}
+
 static void report(const char *text)
 {
+    got_check();
     size_t n = strlen(text);
     while (n && (text[n - 1] == '\n' || text[n - 1] == '\r')) n--;
     if (n) fzgx_log("game: %.*s", (int)n, text);
@@ -214,6 +250,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     }
     fzgx_vi_set_retrace_hook(retrace);
 
+    got_snapshot();
     fzgx_log("game: entering main");
     fzgx_watchdog_start(threadGetCurHandle());
     if (setjmp(g_exit) == 0) {

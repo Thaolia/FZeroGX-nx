@@ -705,7 +705,8 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   `InvalidAccessHandler` et s'arrête) : là, la trace de démarrage (`trace_boot`) localise un crash.
 - Localiser un plantage sur Ryujinx : la trace de démarrage, puis
   `make trace-nro TRACE_FUNCS="f g ..."`, qui lie le jeu en faisant passer chaque appel aux
-  fonctions nommées depuis un autre objet par une enveloppe qui logue `trace: call <nom>` et saute
+  fonctions nommées depuis un autre objet par une enveloppe qui logue
+  `trace: call <nom>(x0, x1, x2)` (les trois premiers arguments entiers, en hexadécimal) et saute
   à la vraie fonction avec ses registres d'arguments intacts (`src/tools/wrap_trace.py`,
   `-Wl,--wrap`). Lire la trace dans le log de Ryujinx lui-même (`svcOutputDebugString`) : la SD
   virtuelle perd les dernières lignes quand le process meurt.
@@ -722,7 +723,13 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
 - Un `OSPanic` du jeu logue la chaîne de frames (`fzgx_log_frame_chain`, `nx_abort.c`) après son
   message, en offsets ELF. La frame 0 est `on_panic`, puis viennent `OSPanic` et la fonction du SDK
   qui a paniqué ; l'appelant du jeu suit.
-- Sur Ryujinx avec le disque USA (`a8529f28e`) :
+- Garde de la GOT (`game_run.c`) : une copie de la GOT est prise au démarrage du `main` du jeu, et
+  chaque ligne que le jeu logue la compare d'abord. La première ligne après un écrasement logue les
+  entrées modifiées (offsets ELF, ancienne et nouvelle valeur). Une lecture NULL à travers une
+  globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
+  début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
+  garde avant d'y croire.
+- Sur Ryujinx avec le disque USA (`0c06854e3`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -731,11 +738,23 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     charge et décode `./font/fnt_asc_24x24.bin` (M-040 et M-041 corrigées).
   - Il ouvre `bmp_e/bmp_com.tpl.lz` par numéro d'entrée (`DVDFastOpen` est tracé) et charge ses
     19 textures (M-044 corrigée).
-  - Il ouvre ensuite `game/cardata.lz` (`DVDFastOpen(1362)`), et le log s'arrête : le chargeur
-    LZSS relit son en-tête octets inversés et écrit bien au-delà de sa sortie (M-045). L'image de
-    Ryujinx se fige. Le chien de garde ne logue rien non plus, puisque l'écrasement atteint l'état
-    du processus lui-même : un silence total après l'ouverture d'un fichier désigne un débordement
-    de décodeur, pas un blocage.
+  - Il charge `game/cardata.lz` et le mappe à 0x23800000 (M-045 corrigée), puis démarre le son
+    (`fn_1_9FFD8`, `sound.c`). Il crée les quatre threads du son (priorités 8, 12, 14 et 24) et
+    alloue dans le tas 0, que `fn_1_44B4` crée sur 0xDF4E0 octets. Les allocations font 0x28000
+    octets, puis 0x100 dans `fn_80068BFC` (qu'elle libère ensuite), puis 0x974A0.
+  - Il meurt alors sur un accès NULL dans le thread principal du jeu, et l'endroit change avec la
+    quantité de trace. Sans trace, ou avec la trace du tas seule, c'est autour de la troisième
+    allocation, et la chaîne de frames de Ryujinx désigne `fn_80068BFC` → `fn_80009830`. Avec la
+    trace des arguments, cette allocation réussit et le plantage survient après le début de
+    `fn_8004CD70` (création ADXT).
+  - Écartés :
+    - le code du tas lui-même : le `heap.c` de la décomp, compilé pour l'hôte et rejoué avec les
+      mêmes appels, alloue, libère et alloue de nouveau correctement ;
+    - un écrasement de la GOT : la garde n'en voit aucun jusqu'au dernier appel avant le
+      plantage.
+  - Il reste une interaction qui dépend du timing entre le démarrage du son et d'ADX sur le thread
+    principal et le callback audio (`AXRegisterCallback(fn_1_9FF58)`, hooks d'allocation AXFX), ou
+    les threads ADX tout juste créés. C'est la prochaine chose à tracer.
   - Ryujinx arrête l'invité sur un accès non mappé et affiche lui-même sa pile d'appels et ses
     registres, en offsets `rtld:` que `addr2line` résout sur `fzerogx_game.elf`. Un
     `mov x0, #0x0` suivi d'une lecture de `[x0]` dans le désassemblage est le piège de GCC pour un

@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `a8529f28e`
+- HEAD de la décomp : `0c06854e3`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1050,7 +1050,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, le `OSAllocFromArenaLo` qui suit `DVDFastOpen(92)` demande 19 << 5 = 0x260 octets.
 ### M-045 · Deux chargeurs LZSS construisent leur en-tête dans un registre et le relisent avec `__lwbrx`
 
-- HEAD de la décomp : `a8529f28e` · Statut : ouverte
+- HEAD de la décomp : `a8529f28e` · Statut : corrigée dans `fc7a0bfba` (vérifiée à `0c06854e3` : le log montre `mmu: 0x23800000-0x23806000 mapped` après `DVDFastOpen(1362)`)
 - Catégorie : boutisme (trouvée sur Ryujinx : l'image de l'émulateur se fige et le log s'arrête)
 - Symptôme : une fois M-044 corrigée, le jeu ouvre `game/cardata.lz` (`DVDFastOpen(1362)`,
   0x171A octets) dans `fn_1_95C` (`_prolog.c:742` de main_rel). Il ne logue ensuite plus rien, pas
@@ -1076,6 +1076,24 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   décodeurs. Sous MWCC, l'une ou l'autre écriture peut garder la forme retail si la sortie change.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, le log montre `mmu: 0x23800000-0x23806000 mapped to …` après `DVDFastOpen(1362)`.
+### M-046 · `adx_tlk.c` efface un handle ADXT avec sa taille PowerPC (`memset(…, 0, 192)`)
+
+- HEAD de la décomp : `0c06854e3` · Statut : ouverte
+- Catégorie : disposition des données (trouvée en traçant le démarrage du son sur Ryujinx)
+- Symptôme : `fn_8004CD70` (création ADXT, `dol/adx/adx_tlk.c:883`) prend un emplacement libre de
+  `lbl_80178CBC` et l'efface avec `memset(v2, 0, 192)` ; le chemin de destruction fait de même à
+  `:861`. 192 (0xC0) est la taille PowerPC d'un `ADXTHandle`. Sur AArch64, il fait 0x118 octets
+  (mesuré avec le GCC de devkitA64 : le handle contient les pointeurs du flux, du décodeur, du
+  rendu et des stream-joints de sortie), donc les 0x58 derniers octets gardent ce qu'un handle
+  précédent y a laissé. Un emplacement détruit puis recréé démarre alors avec des pointeurs
+  périmés. La table est en `.bss`, donc la première utilisation de chaque emplacement est propre ;
+  ce n'est pas ce qui arrête le jeu aujourd'hui (voir `ARCHITECTURE.fr.md`, état sur Ryujinx), mais
+  le moteur de son crée et détruit des handles ADXT pour chaque flux.
+- Correction proposée : `memset(handle, 0, sizeof(ADXTHandle))` aux deux endroits (MWCC y donne
+  192, donc le code retail ne change pas). Une recherche d'autres `memset(…, 0, <littéral>)` sur
+  des structures contenant des pointeurs dans `src/dol/adx` et `src/dol/sasnd` vaut la peine en
+  même temps.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
 <!-- manual:end -->
 
 ## Entrées automatiques

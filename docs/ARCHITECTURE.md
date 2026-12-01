@@ -643,8 +643,9 @@ against hand-worked values and projects frustum corners to the texture's corners
   there, the boot trace (`trace_boot`) locates a crash.
 - Locating a crash on Ryujinx: the boot trace, then `make trace-nro TRACE_FUNCS="f g ..."`, which
   links the game with every call to the named functions from another object going through a
-  wrapper that logs `trace: call <name>` and jumps to the real function with its argument
-  registers intact (`src/tools/wrap_trace.py`, `-Wl,--wrap`). Read the trace in Ryujinx's own log
+  wrapper that logs `trace: call <name>(x0, x1, x2)` (the first three integer arguments, in hex) and
+  jumps to the real function with its argument registers intact (`src/tools/wrap_trace.py`,
+  `-Wl,--wrap`). Read the trace in Ryujinx's own log
   (`svcOutputDebugString`): the virtual SD loses the last lines when the process dies.
 - `make abi-check` (`src/tools/abi_check.py`) compiles the game archive with `-flto` and lets GCC's
   type merging compare every declaration with its definition in another file; the report sorts
@@ -659,7 +660,12 @@ against hand-worked values and projects frustum corners to the texture's corners
 - A game `OSPanic` logs the frame-record chain (`fzgx_log_frame_chain`, `nx_abort.c`) after its
   message, as ELF offsets. Frame 0 is `on_panic`, then `OSPanic` and the SDK function that
   panicked; the game's caller follows.
-- On Ryujinx with the USA disc (`a8529f28e`):
+- GOT guard (`game_run.c`): a copy of the GOT is taken when the game's `main` starts, and each line
+  the game reports first compares it. The first line after an overwrite logs the changed slots (ELF
+  offsets, old and new values). A NULL read through a global then shows where its slot was hit.
+  Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
+  instruction: check a GOT theory with the guard before believing it.
+- On Ryujinx with the USA disc (`0c06854e3`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -667,10 +673,21 @@ against hand-worked values and projects frustum corners to the texture's corners
     and decodes `./font/fnt_asc_24x24.bin` (M-040, M-041 fixed).
   - It opens `bmp_e/bmp_com.tpl.lz` by entry number (`DVDFastOpen` is traced) and loads its 19
     textures (M-044 fixed).
-  - It then opens `game/cardata.lz` (`DVDFastOpen(1362)`), and the log stops: the LZSS loader
-    reads its header byte-reversed and writes far past its output (M-045). Ryujinx's picture
-    freezes. The stall watchdog logs nothing either, as the overwrite reaches the process's own
-    state: total silence after a file open points at a decoder overrun, not at a hang.
+  - It loads `game/cardata.lz` and maps it at 0x23800000 (M-045 fixed), then starts the sound
+    (`fn_1_9FFD8`, `sound.c`). It creates the four sound threads (priorities 8, 12, 14, 24) and
+    allocates from heap 0, which `fn_1_44B4` creates over 0xDF4E0 bytes. The allocations are
+    0x28000 bytes, then 0x100 inside `fn_80068BFC` (freed again by it), then 0x974A0.
+  - It then dies on a NULL access in the main game thread, and the place moves with the amount of
+    tracing. Untraced and with heap tracing only, it is around the third allocation, and Ryujinx's
+    frame chain names `fn_80068BFC` → `fn_80009830`. With argument tracing, that allocation
+    succeeds and the crash is after `fn_8004CD70` (ADXT create) starts.
+  - Ruled out:
+    - the heap code itself: the decomp's `heap.c`, compiled for the host and replayed with the
+      same calls, allocates, frees and allocates again correctly;
+    - a GOT overwrite: the guard sees none up to the last call before the crash.
+  - What is left is an interaction that depends on timing between the main thread's sound and
+    ADX start-up and the audio callback (`AXRegisterCallback(fn_1_9FF58)`, AXFX allocation hooks)
+    or the ADX threads just created. That is the next thing to trace.
   - Ryujinx stops the guest on an unmapped access and prints the guest's stack trace and registers
     itself, as `rtld:` offsets that `addr2line` resolves on `fzerogx_game.elf`. A `mov x0, #0x0`
     followed by a load from `[x0]` in the disassembly is GCC's trap for undefined behaviour, not a

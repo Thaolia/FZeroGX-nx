@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Write the assembly of a call tracer for `make trace-nro`: one __wrap_<name> per function
 named on the command line. Linked with -Wl,--wrap=<name>, every call to <name> from another
-object goes through its wrapper, which reports "trace: call <name>" through the boot trace
+object goes through its wrapper, which reports "trace: call <name>(x0, x1, x2)" (its first three
+integer argument registers, in hex) through the boot trace
 (fzgx_os_trace, os_core.c; the SD file trace_boot must be present) and then jumps to the real
 function with every argument register (x0-x8, d0-d7) as it was.
 
@@ -15,7 +16,7 @@ import sys
 HEADER = """\
     .section .rodata.fzgx_wrap_fmt,"a"
 fzgx_wrap_fmt:
-    .asciz "call %s"
+    .asciz "call %s(%#lx, %#lx, %#lx)"
 
 .macro WRAP name
     .section .rodata.fzgx_wrap_name_\\name,"a"
@@ -41,6 +42,9 @@ __wrap_\\name:
     add x1, x1, :lo12:fzgx_wrap_fmt
     adrp x2, 1b
     add x2, x2, :lo12:1b
+    ldr x3, [sp, #16]
+    ldr x4, [sp, #24]
+    ldr x5, [sp, #32]
     bl fzgx_os_trace
     ldp x0, x1, [sp, #16]
     ldp x2, x3, [sp, #32]
