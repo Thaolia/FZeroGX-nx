@@ -714,7 +714,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   fusion de types de GCC comparer chaque déclaration à sa définition dans un autre fichier ; le
   rapport les trie selon ce qu'en fait l'ABI AArch64 (structure par valeur contre pointeur, pointeur
   contre entier 32 bits, f32 contre f64, paramètres manquants...).
-  Le genre `pointer_storage` est un pointeur déclaré sur une définition de 4 octets par élément.
+  Le genre `pointer_storage` est un pointeur déclaré sur une définition de 4 octets par élément. Le
+  genre `overflow` est mesuré : pour chaque déclaration de données, une sonde qui inclut le fichier
+  déclarant est compilée pour AArch64 avec `char x[sizeof(sym)]`. Sa taille est comparée à celle du
+  symbole de l'objet qui la définit (`nm -S` sur l'objet de compile-game). Une déclaration plus
+  grande que sa définition écrit sur l'objet suivant, où que l'édition de liens le place.
 - `nx_watchdog.c` (lancé par `game_run.c` autour du `main` du jeu) : quand le log reste muet 5 s,
   il met en pause le thread du jeu (`svcSetThreadActivity`), logue son PC, son LR, ses registres et
   sa chaîne de frames en offsets ELF (`svcGetThreadContext3`) et le relance, trois fois par blocage.
@@ -742,19 +746,17 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     (`fn_1_9FFD8`, `sound.c`). Il crée les quatre threads du son (priorités 8, 12, 14 et 24) et
     alloue dans le tas 0, que `fn_1_44B4` crée sur 0xDF4E0 octets. Les allocations font 0x28000
     octets, puis 0x100 dans `fn_80068BFC` (qu'elle libère ensuite), puis 0x974A0.
-  - Il meurt alors sur un accès NULL dans le thread principal du jeu, et l'endroit change avec la
-    quantité de trace. Sans trace, ou avec la trace du tas seule, c'est autour de la troisième
-    allocation, et la chaîne de frames de Ryujinx désigne `fn_80068BFC` → `fn_80009830`. Avec la
-    trace des arguments, cette allocation réussit et le plantage survient après le début de
-    `fn_8004CD70` (création ADXT).
-  - Écartés :
-    - le code du tas lui-même : le `heap.c` de la décomp, compilé pour l'hôte et rejoué avec les
-      mêmes appels, alloue, libère et alloue de nouveau correctement ;
-    - un écrasement de la GOT : la garde n'en voit aucun jusqu'au dernier appel avant le
-      plantage.
-  - Il reste une interaction qui dépend du timing entre le démarrage du son et d'ADX sur le thread
-    principal et le callback audio (`AXRegisterCallback(fn_1_9FF58)`, hooks d'allocation AXFX), ou
-    les threads ADX tout juste créés. C'est la prochaine chose à tracer.
+  - Il meurt alors sur un accès NULL : `fn_800631EC` initialise les 16 pistes du moteur de son,
+    déclarées `SndTrack[16]` (0x580 octets sur AArch64) sur une définition `u8[1344]`. Les 0x40
+    derniers octets tombent sur l'état du tas, que l'édition de liens du port place juste après la
+    table : `OSCheckHeap: Failed HeapArray in 848`, puis une écriture à NULL (M-047).
+  - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
+    entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
+    chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du
+    dump (`X[08]` = 0xFFFF0000FFFF0000), qui est exactement le motif `00 00 ff ff` des pistes, et
+    `nm -S` autour de `lbl_801A6730`. Écartés en chemin : le code du tas (le `heap.c` de la décomp,
+    rejoué sur l'hôte avec les mêmes appels, fonctionne) et un écrasement de la GOT (la garde
+    ci-dessous n'en a vu aucun).
   - Ryujinx arrête l'invité sur un accès non mappé et affiche lui-même sa pile d'appels et ses
     registres, en offsets `rtld:` que `addr2line` résout sur `fzerogx_game.elf`. Un
     `mov x0, #0x0` suivi d'une lecture de `[x0]` dans le désassemblage est le piège de GCC pour un

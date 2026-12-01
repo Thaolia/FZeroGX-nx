@@ -17,6 +17,9 @@ the probe. MWCC's PowerPC ABI forgave most of them; AArch64's does not:
 - unprototyped: `T f();` called with arguments the definition does not take;
 - pointer_storage: a pointer (or array of pointers) declared over a definition that reserves 4
   bytes per element (u32, s32, f32, u8[4]): storing an 8-byte pointer overwrites the next object;
+- overflow: an object declared larger than its definition, sizes measured on AArch64 (a sizeof
+  probe compiled with the declaration against the defining object's symbol size): writes through
+  the declaration land on the next object (sasnd's track table over the heap's state);
 - data: an object declared with another type than its definition (sizes or layouts may differ);
 - benign: integer widths, signedness, enums, qualifiers, array bounds.
 
@@ -179,7 +182,7 @@ def classify(log: str) -> list[dict]:
     return out
 
 
-SEVERITY = ["pointer_storage", "struct_by_value", "pointer", "float_double", "float_int", "arg_count", "unprototyped", "data",
+SEVERITY = ["overflow", "pointer_storage", "struct_by_value", "pointer", "float_double", "float_int", "arg_count", "unprototyped", "data",
             "unparsed", "benign"]
 
 
@@ -232,6 +235,76 @@ def judge(r: dict) -> str:
     return min(kinds, key=SEVERITY.index)
 
 
+NM_PATH = compile_game.GCC.parent / "aarch64-none-elf-nm"
+SIZE_LINE = re.compile(r"^(?P<name>\S+) [A-Za-z] [0-9a-f]+ (?P<size>[0-9a-f]+)$")
+
+
+def symbol_sizes(obj: Path) -> dict[str, int]:
+    r = subprocess.run([str(NM_PATH), "-P", "-S", "--defined-only", str(obj)], capture_output=True, text=True,
+                       errors="replace")
+    out = {}
+    for line in r.stdout.splitlines():
+        m = SIZE_LINE.match(line)
+        if m:
+            out[m["name"]] = int(m["size"], 16)
+    return out
+
+
+def measure_sizes(recs: list[dict], decomp: Path, game: Path, work: Path, jobs: int) -> int:
+    """Marks data declarations larger than their definition as "overflow"; returns how many rows could
+    be measured. Declared sizes come from probes that include the declaring file (a source or a
+    header) and size each symbol; defined sizes from the compile-game object of the defining source."""
+    flags = compile_game.gcc_flags(decomp, game / "include") + ["-fno-common"]
+    rows = [r for r in recs if "(" not in r["decl_text"] and r["def"].startswith(str(decomp / "src"))]
+    by_file = collections.defaultdict(set)
+    for r in rows:
+        by_file[r["decl"].rsplit(":", 1)[0]].add(r["sym"])
+    probes = work / "size_probes"
+    probes.mkdir(parents=True, exist_ok=True)
+
+    def probe(item: tuple[int, str, list[str]]) -> dict[str, int]:
+        n, path, syms = item
+
+        def run(tag: str, names: list[str]) -> dict[str, int] | None:
+            src = probes / f"p{n}_{tag}.c"
+            src.write_text(f'#include "{path}"\n' + "".join(f"char fzgx_size__{x}[sizeof({x})];\n" for x in names))
+            obj = src.with_suffix(".o")
+            r = subprocess.run([*compile_game.LAUNCHER, str(compile_game.GCC), *flags, "-c", str(src), "-o", str(obj)],
+                               capture_output=True)
+            if r.returncode:
+                return None
+            return {k[len("fzgx_size__"):]: v for k, v in symbol_sizes(obj).items() if k.startswith("fzgx_size__")}
+
+        got = run("all", syms)
+        if got is None:  # one incomplete type spoils the group: size each symbol alone
+            got = {}
+            for i, x in enumerate(syms):
+                got.update(run(str(i), [x]) or {})
+        return got
+
+    items = [(i, f, sorted(v)) for i, (f, v) in enumerate(sorted(by_file.items()))]
+    declared = collections.defaultdict(dict)
+    with concurrent.futures.ThreadPoolExecutor(jobs) as ex:
+        for (_, f, _), got in zip(items, ex.map(probe, items)):
+            declared[f] = got
+    defined_cache: dict[str, dict[str, int]] = {}
+    measured = 0
+    for r in rows:
+        dsize = declared[r["decl"].rsplit(":", 1)[0]].get(r["sym"])
+        src = rel(r["def"].rsplit(":", 1)[0], decomp)
+        if src not in defined_cache:
+            obj = game / "obj" / (src[:-2] + ".o")
+            defined_cache[src] = symbol_sizes(obj) if obj.exists() else {}
+        fsize = defined_cache[src].get(r["sym"])
+        if dsize is None or fsize is None:
+            continue
+        measured += 1
+        r["sizes"] = (dsize, fsize)
+        if dsize > fsize:
+            r["kind"] = "overflow"
+    return measured
+
+
 def rel(path: str, decomp: Path) -> str:
     """A source under src/ as the decomp's own paths name it; a header from the decomp's root."""
     p = str(path)
@@ -260,6 +333,12 @@ def report(recs: list[dict], decomp: Path, head: str) -> str:
     for k in order[:-1]:
         if not by[k]:
             continue
+        if k == "overflow":
+            md += ["", f"## {k}", "", "| Symbol | declared | defined | bytes declared / defined |", "|---|---|---|---|"]
+            for r in sorted(by[k], key=lambda r: (r["sym"], r["decl"])):
+                md.append(f"| `{r['sym']}` | `{rel(r['decl'], decomp)}` | `{rel(r['def'], decomp)}` | "
+                          f"0x{r['sizes'][0]:X} / 0x{r['sizes'][1]:X} |")
+            continue
         md += ["", f"## {k}", "", "| Symbol | declared | defined |", "|---|---|---|"]
         for r in sorted(by[k], key=lambda r: (r["sym"], r["decl"])):
             md.append(f"| `{r['sym']}` | `{rel(r['decl'], decomp)}` | `{rel(r['def'], decomp)}` |")
@@ -281,6 +360,8 @@ def main() -> int:
     log = lto_log(objs, args.work, args.jobs)
     (args.work / "lto.log").write_text(log)
     recs = classify(log)
+    measured = measure_sizes(recs, decomp, args.game, args.work, args.jobs)
+    print(f"object sizes measured for {measured} data declarations")
     args.md.write_text(report(recs, decomp, head))
     counts = collections.Counter(r["kind"] for r in recs)
     print(f"{len(recs)} mismatches: " + ", ".join(f"{k} {n}" for k, n in counts.most_common()))

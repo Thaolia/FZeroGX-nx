@@ -165,15 +165,19 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
       disposition (`fzgx_obj_*`, `*__fzgx_offset_*` ; 489 à `8e3151434`), voir le constat 19.
 13. **Déclarations qui contredisent une définition d'un autre fichier** ([abi_0c06854e3.md](abi_0c06854e3.md),
     `make abi-check`) : la fusion de types de GCC à l'édition de liens sur l'archive du jeu en trouve
-    1 352 à `0c06854e3`, comme à `a8529f28e` et `ddd53323b` (1 354 à `8e3151434`, 1 355 à `e713847de`, 1 350 à `1ffbd8eb0`, 1 352 à `555aac3ae` et `6a161fc74`, 1 366 à
-    `b7653b012`, 1 724 à `b58578e00`, 2 476 à `6416ee51c`). Aucune
-    n'est d'une sorte dangereuse :
+    1 352 à `0c06854e3`, comme à `a8529f28e` et `ddd53323b` (1 354 à `8e3151434`, 1 355 à
+    `e713847de`, 1 350 à `1ffbd8eb0`, 1 352 à `555aac3ae` et `6a161fc74`, 1 366 à `b7653b012`,
+    1 724 à `b58578e00`, 2 476 à `6416ee51c`) :
+    - Depuis ce tour, l'outil mesure la taille des objets. 180 déclarations sont plus grandes que
+      leur définition sur AArch64 (`overflow`, M-047, constat 23) : une écriture à travers elles
+      tombe sur l'objet suivant. Aucune autre sorte dangereuse ne reste.
     - M-036 et M-037 sont corrigées : plus de structure par valeur contre pointeur, plus de pointeur
       rangé dans un objet de 4 octets, plus d'échange f32/f64 ou flottant/entier, plus d'appel sans
       prototype.
     - Les deux lignes sans effet qui restaient à `b7653b012` (`GXSetDrawSyncCallback`,
       `GXInitTexObjLOD`) n'ont plus qu'un prototype depuis `09f9e3d1a`.
-    - Il reste des données déclarées avec un autre type (809 ; les 5 nouvelles lignes, des déclarations `extern` de
+    - Il reste des données déclarées avec un autre type (629 une fois les 180 débordements comptés à part ; 809 à
+      `ddd53323b`, dont les 5 nouvelles lignes, des déclarations `extern` de
       tables `lbl_1_rodata_*` dans `sel_static_disp.c`, viennent de la compilation avec
       `-fno-strict-aliasing`, pas d'un changement de la décomp), des largeurs et signes (511) et des
       lignes à lire à la main (32).
@@ -252,6 +256,16 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     avec `memset(…, 0, 192)`, sa taille PowerPC ; sur AArch64, le handle fait 0x118 octets. Comme
     pour les structures du SDK rembourrées de M-038, une taille littérale dans un `memset` ou un
     `memcpy` échappe à tous les contrôles.
+23. **Des objets déclarés plus grands qu'ils ne sont définis** (M-047, trouvée sur Ryujinx) :
+    `sasnd.h` déclare la table des pistes du moteur de son `SndTrack[16]`, soit 0x580 octets sur
+    AArch64, et son unité de données définit `u8[1344]`, les 0x540 de PowerPC. L'initialisation des
+    16 pistes écrit 0x40 octets au-delà, sur l'état du tas dans l'édition de liens du port : le tas
+    bascule vers un contexte qui n'existe pas et `HeapArray` devient 0xFFFF0000FFFF0000. Le plantage
+    bougeait à chaque build de trace parce que chaque build dispose les objets autrement. Cela
+    ressemblait à une concurrence, et ce n'en est pas une. `abi_check.py` compile maintenant une
+    sonde `sizeof` pour chaque déclaration de données, comparée à la taille de l'objet qui la
+    définit, et liste 180 déclarations de ce genre ([abi_0c06854e3.md](abi_0c06854e3.md),
+    `overflow`).
 
 ## Conséquence pour le port Switch
 
@@ -265,9 +279,8 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
    puis charge et décode sa première police (M-040, M-041).
 2. Il va plus loin une fois M-045 corrigée : il mappe la table des véhicules
    (`mmu: 0x23800000-0x23806000`), crée les threads du son et s'arrête dans le démarrage du son
-   (`fn_1_9FFD8`, `sound.c`) sur un accès NULL dont l'emplacement change avec la quantité de trace.
-   Ce n'est pas encore une demande à la décomp, voir [ARCHITECTURE.fr.md](ARCHITECTURE.fr.md),
-   état sur Ryujinx.
+   (`fn_1_9FFD8`, `sound.c`). Là, la table des pistes du moteur de son, définie à sa taille PowerPC,
+   écrase l'état du tas (M-047).
 3. R1 (TU collapse) descend à 51 sites communs, tous dans du code SDK que le port remplace.
 4. Le code du jeu est compilé avec `-fcommon` (les définitions provisoires de MWCC) et
    `-fno-strict-aliasing` (MWCC n'a jamais utilisé l'aliasing basé sur les types ; constat 17). Le port fournit

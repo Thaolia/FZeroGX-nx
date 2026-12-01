@@ -651,7 +651,11 @@ against hand-worked values and projects frustum corners to the texture's corners
   type merging compare every declaration with its definition in another file; the report sorts
   them by what AArch64's ABI makes of them (structure by value against a pointer, pointer against a
   32-bit integer, f32 against f64, missing parameters...).
-  The kind `pointer_storage` is a pointer declared over a definition of 4 bytes per element.
+  The kind `pointer_storage` is a pointer declared over a definition of 4 bytes per element. The
+  kind `overflow` is measured: for every data declaration a probe that includes the declaring file
+  is compiled for AArch64 with `char x[sizeof(sym)]`. Its size is compared with the defining
+  object's symbol size (`nm -S` on the compile-game object). A declaration larger than its
+  definition writes onto the next object, wherever the link puts it.
 - `nx_watchdog.c` (started by `game_run.c` around the game's `main`): when the log stays silent
   for 5 s it pauses the game thread (`svcSetThreadActivity`), logs its PC, LR, registers and frame
   chain as ELF offsets (`svcGetThreadContext3`) and resumes it, three times per stall. A game that
@@ -677,17 +681,16 @@ against hand-worked values and projects frustum corners to the texture's corners
     (`fn_1_9FFD8`, `sound.c`). It creates the four sound threads (priorities 8, 12, 14, 24) and
     allocates from heap 0, which `fn_1_44B4` creates over 0xDF4E0 bytes. The allocations are
     0x28000 bytes, then 0x100 inside `fn_80068BFC` (freed again by it), then 0x974A0.
-  - It then dies on a NULL access in the main game thread, and the place moves with the amount of
-    tracing. Untraced and with heap tracing only, it is around the third allocation, and Ryujinx's
-    frame chain names `fn_80068BFC` → `fn_80009830`. With argument tracing, that allocation
-    succeeds and the crash is after `fn_8004CD70` (ADXT create) starts.
-  - Ruled out:
-    - the heap code itself: the decomp's `heap.c`, compiled for the host and replayed with the
-      same calls, allocates, frees and allocates again correctly;
-    - a GOT overwrite: the guard sees none up to the last call before the crash.
-  - What is left is an interaction that depends on timing between the main thread's sound and
-    ADX start-up and the audio callback (`AXRegisterCallback(fn_1_9FF58)`, AXFX allocation hooks)
-    or the ADX threads just created. That is the next thing to trace.
+  - It then dies on a NULL access: `fn_800631EC` initialises the sound engine's 16 tracks, declared
+    `SndTrack[16]` (0x580 bytes on AArch64) over a `u8[1344]` definition. The last 0x40 bytes land
+    on the heap's state, which the port's link puts right after the table: `OSCheckHeap: Failed
+    HeapArray in 848`, then a NULL write (M-047).
+  - The place of the crash moved with each trace build, and it looked like a race between the
+    main thread and the audio callback or the ADX threads. It was the layout: every trace build
+    places the objects differently. Two things settled it: a dump register (`X[08]` =
+    0xFFFF0000FFFF0000) that is exactly the tracks' `00 00 ff ff` pattern, and `nm -S` around
+    `lbl_801A6730`. Ruled out on the way: the heap code (the decomp's `heap.c` replayed on the host
+    with the same calls works) and a GOT overwrite (the GOT guard below saw none).
   - Ryujinx stops the guest on an unmapped access and prints the guest's stack trace and registers
     itself, as `rtld:` offsets that `addr2line` resolves on `fzerogx_game.elf`. A `mov x0, #0x0`
     followed by a load from `[x0]` in the disassembly is GCC's trap for undefined behaviour, not a

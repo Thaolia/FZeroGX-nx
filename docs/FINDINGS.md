@@ -152,13 +152,18 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
       (`fzgx_obj_*`, `*__fzgx_offset_*`; 489 at `8e3151434`), see item 19.
 13. **Declarations that contradict a definition in another file** ([abi_0c06854e3.md](abi_0c06854e3.md),
     `make abi-check`): GCC's link-time type merging over the game archive finds 1,352 of them at
-    `0c06854e3`, as at `a8529f28e` and `ddd53323b` (1,354 at `8e3151434`, 1,355 at `e713847de`, 1,350 at `1ffbd8eb0`, 1,352 at `555aac3ae` and `6a161fc74`, 1,366 at `b7653b012`, 1,724 at `b58578e00`, 2,476 at `6416ee51c`). None is of a
-    dangerous kind:
+    `0c06854e3`, as at `a8529f28e` and `ddd53323b` (1,354 at `8e3151434`, 1,355 at `e713847de`,
+    1,350 at `1ffbd8eb0`, 1,352 at `555aac3ae` and `6a161fc74`, 1,366 at `b7653b012`, 1,724 at
+    `b58578e00`, 2,476 at `6416ee51c`):
+    - Since this round the tool measures object sizes. 180 declarations are larger than their
+      definition on AArch64 (`overflow`, M-047, item 23): a write through them lands on the next
+      object. No other dangerous kind is left.
     - M-036 and M-037 are fixed: no structure by value against pointer, no pointer stored in a
       4-byte object, no f32/f64 or float/integer swap, no unprototyped call.
     - The two harmless rows left at `b7653b012` (`GXSetDrawSyncCallback`, `GXInitTexObjLOD`) have
       one prototype since `09f9e3d1a`.
-    - What remains is data declared with another type (809; the 5 new rows, `sel_static_disp.c`'s
+    - What remains is data declared with another type (629 once the 180 overflows are counted
+      apart; 809 at `ddd53323b`, among them 5 new rows, `sel_static_disp.c`'s
       `extern` declarations of `lbl_1_rodata_*` tables, come from compiling with
       `-fno-strict-aliasing`, not from a decomp change), widths and signedness (511) and lines
       to read by hand (32).
@@ -227,6 +232,15 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 22. **Structures cleared with their PowerPC size** (M-046): `adx_tlk.c` clears an ADXT handle with
     `memset(…, 0, 192)`, its PowerPC size; on AArch64 the handle is 0x118 bytes. Like the padded
     SDK structures of M-038, a literal size in a `memset` or `memcpy` is invisible to every check.
+23. **Objects declared larger than they are defined** (M-047, found on Ryujinx): `sasnd.h` declares
+    the sound engine's track table `SndTrack[16]`, 0x580 bytes on AArch64, and its data unit defines
+    `u8[1344]`, the PowerPC 0x540. Initialising the 16 tracks writes 0x40 bytes past it, onto the
+    heap's state in the port's link: the heap switches to a context that does not exist and
+    `HeapArray` becomes 0xFFFF0000FFFF0000. The crash moved with each trace build because each
+    build lays the objects out differently. It looked like a race, and it is not one.
+    `abi_check.py` now compiles a `sizeof` probe for every data declaration against the defining
+    object's size, and lists 180 such declarations ([abi_0c06854e3.md](abi_0c06854e3.md),
+    `overflow`).
 
 ## Consequence for the Switch port
 
@@ -239,9 +253,8 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
    then links module 1 (`main_rel`), runs its `_prolog` and loads and decodes its first font
    (M-040, M-041).
 2. It gets further with M-045 fixed: it maps the car table (`mmu: 0x23800000-0x23806000`), creates
-   the sound threads and stops in the sound start-up (`fn_1_9FFD8`, `sound.c`) on a NULL access whose
-   place moves with the amount of tracing. This is not a decomp request yet, see
-   [ARCHITECTURE.md](ARCHITECTURE.md), Ryujinx status.
+   the sound threads and stops in the sound start-up (`fn_1_9FFD8`, `sound.c`). There the sound
+   engine's track table, defined at its PowerPC size, overwrites the heap's state (M-047).
 3. R1 (TU collapse) is down to 51 common sites, all in SDK code the port replaces.
 4. Game code is compiled with `-fcommon` (MWCC's tentative definitions) and
    `-fno-strict-aliasing` (MWCC never used type-based aliasing; item 17). The port supplies

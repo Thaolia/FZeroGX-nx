@@ -1087,13 +1087,52 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   rendu et des stream-joints de sortie), donc les 0x58 derniers octets gardent ce qu'un handle
   précédent y a laissé. Un emplacement détruit puis recréé démarre alors avec des pointeurs
   périmés. La table est en `.bss`, donc la première utilisation de chaque emplacement est propre ;
-  ce n'est pas ce qui arrête le jeu aujourd'hui (voir `ARCHITECTURE.fr.md`, état sur Ryujinx), mais
+  ce n'est pas ce qui arrête le jeu aujourd'hui (c'est M-047), mais
   le moteur de son crée et détruit des handles ADXT pour chaque flux.
 - Correction proposée : `memset(handle, 0, sizeof(ADXTHandle))` aux deux endroits (MWCC y donne
   192, donc le code retail ne change pas). Une recherche d'autres `memset(…, 0, <littéral>)` sur
   des structures contenant des pointeurs dans `src/dol/adx` et `src/dol/sasnd` vaut la peine en
   même temps.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent.
+### M-047 · Des objets déclarés plus grands que leur définition sur AArch64 (180, à commencer par la table des pistes du moteur de son)
+
+- HEAD de la décomp : `0c06854e3` · Statut : ouverte
+- Catégorie : disposition des données (trouvée sur Ryujinx ; mesurée par le nouveau genre
+  `overflow` de `make abi-check`)
+- Symptôme : une fois M-045 corrigée, le jeu démarre le son (`fn_1_9FFD8`, `sound.c`) et meurt sur
+  un accès NULL. L'endroit changeait d'un build à l'autre : chaque build de trace dispose les
+  objets du jeu autrement, donc l'écrasement touchait autre chose, ou plus tard. Ce n'est pas une
+  concurrence. `include/sasnd/sasnd.h:485` déclare `SndTrack lbl_80192D68[16]` ; sur AArch64,
+  `SndTrack` fait 0x58 octets (son pointeur `regions`), soit 0x580 pour la table.
+  `dol/data/lbl_80192D68.c:8` définit `u8 lbl_80192D68[1344]`, la taille PowerPC 0x540.
+  `fn_800631EC` (`sasnd_track.c:913`, appelée par `fn_80068BFC`) initialise les 16 pistes, et les
+  `voices` de la piste 15 débordent de 0x40 octets au-delà de la définition. Dans l'édition de liens
+  du port, c'est là que se trouve l'état du tas (`lbl_801A6730`, le contexte de tas actif, puis
+  `ArenaEnd`, `ArenaStart`, `HeapArray`). Ces variables reçoivent le motif `00 00 ff ff` : le tas
+  bascule vers un contexte qui n'existe pas, `HeapArray` devient 0xFFFF0000FFFF0000 (la valeur du
+  dump de registres de Ryujinx), et le log montre `OSCheckHeap: Failed HeapArray in 848` avant
+  l'écriture à NULL.
+- Ampleur : `docs/abi_0c06854e3.md`, section `overflow`, liste 180 déclarations dont la taille
+  déclarée, mesurée par une sonde `sizeof` compilée pour AArch64, dépasse celle de l'objet qui les
+  définit :
+  - movie_module : 86 ;
+  - `src/dol` : 48 (dont `Ecb`, `WaitingQueue`, `AlarmQueue` et `gTRKState`) ;
+  - main_rel : 26 ;
+  - customize : 6 ;
+  - sel, profile et interview : 4 chacun ;
+  - title : 2.
+  La plupart sont une unité de données qui définit encore la taille PowerPC (`u8[N]`, `u32`) pour
+  un objet qu'un en-tête ou une source déclare avec des pointeurs. Certaines sont des déclarations
+  qui couvrent plusieurs objets retail que l'unité de données définit séparément (`lbl_17_bss_0`,
+  déclaré sur 0x100 octets pour une définition d'un octet) ; celles-là supposent que l'édition de
+  liens les garde côte à côte et dans l'ordre.
+- Correction proposée : définir chaque objet avec le type que déclarent ses utilisateurs
+  (`SndTrack lbl_80192D68[16]` dans `dol/data/lbl_80192D68.c`, en incluant `sasnd.h`), ou garder le
+  tableau d'octets sous MWCC seulement. Là où une déclaration couvre plusieurs objets retail, leur
+  donner une seule définition. `make abi-check` sur le port liste ce qui reste ; son décompte
+  `overflow` doit tomber à 0.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de ligne `OSCheckHeap: Failed`, et `fn_1_9FFD8` dépasse `fn_8004CD70`.
 <!-- manual:end -->
 
 ## Entrées automatiques
