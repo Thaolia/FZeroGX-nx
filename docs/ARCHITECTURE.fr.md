@@ -722,17 +722,17 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
 - Un `OSPanic` du jeu logue la chaîne de frames (`fzgx_log_frame_chain`, `nx_abort.c`) après son
   message, en offsets ELF. La frame 0 est `on_panic`, puis viennent `OSPanic` et la fonction du SDK
   qui a paniqué ; l'appelant du jeu suit.
-- Sur Ryujinx avec le disque USA (`8e3151434`) :
+- Sur Ryujinx avec le disque USA (`ddd53323b`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
   - Il lit `fze.str` et lie `fze.sample.rel` (M-038 corrigée), dont le `_prolog` déchiffre
     `enemy_line/line__.bin` (M-039 corrigée). Le jeu lie le module 1, exécute son `_prolog`, puis
     charge et décode `./font/fnt_asc_24x24.bin` (M-040 et M-041 corrigées).
-  - Il panique ensuite dans `OSAllocFromArenaLo` sur 0x60000000 octets, demandés par
-    `fn_1_47AD4` (`bitmap.c`). Une fois M-042 corrigée, la taille vient toujours de la table de
-    chargement de main_rel, dont le chargeur d'archives a rempli une autre copie (M-043, point R2
-    du périmètre de la décomp).
+  - Il ouvre `bmp_e/bmp_com.tpl.lz` par numéro d'entrée (`DVDFastOpen(92)`, tracé depuis ce tour)
+    et le décompresse. `fn_1_47AD4` (`bitmap.c`) lit alors son nombre de textures en ordre natif
+    (19 lu 0x13000000), et l'arène panique sur 0x60000000 octets (M-044, ordre des octets des
+    données du disque).
   - Ryujinx arrête l'invité sur un accès non mappé et affiche lui-même sa pile d'appels et ses
     registres, en offsets `rtld:` que `addr2line` résout sur `fzerogx_game.elf`. Un
     `mov x0, #0x0` suivi d'une lecture de `[x0]` dans le désassemblage est le piège de GCC pour un
@@ -842,7 +842,14 @@ numéro, renommage.
   `disc.json` (ID du jeu, région, SHA-1 de chaque fichier).
 - `convert-le` lance les convertisseurs enregistrés dans l'outil (un par format d'asset, ajoutés à
   mesure que la couche plateforme rencontre chaque format) vers `le/`, avec `le/manifest.json`.
-  Aucun n'est encore enregistré.
+  Aucun n'est enregistré.
+- Ordre des octets des données du disque (décision du propriétaire, 2026-12-01) : les analyseurs
+  propres au jeu lisent les structures big-endian du disque avec `include/fzgx_endian.h` de la
+  décomp (`FZGX_BE*_LOAD`, accès directs sous MWCC). Chaque analyseur que le jeu atteint fait
+  l'objet d'une entrée de `DECOMP_REQUESTS`. Le port ne convertit aucun fichier d'asset.
+  `convert-le` reste disponible pour un format qu'un profil montrerait coûteux à lire en
+  big-endian. Les données de texture restent big-endian dans tous les cas, puisque le décodeur GX
+  les lit telles qu'elles sont stockées.
 
 ## Affichage et cadence
 

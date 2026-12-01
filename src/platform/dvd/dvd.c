@@ -242,6 +242,7 @@ DVDDiskID *fn_80019C48(void) { return &g_disk_id; } /* DVDGetCurrentDiskID, by i
 BOOL DVDFastOpen(s32 entrynum, DVDFileInfo *fileInfo)
 {
     if (!g_mounted || entrynum < 0 || (u32)entrynum >= g_disc.nentries || g_disc.entries[entrynum].is_dir) return FALSE;
+    FZGX_TRACE("DVDFastOpen(%d) = 0x%x bytes", (int)entrynum, (unsigned)g_disc.entries[entrynum].b);
     memset(fileInfo, 0, sizeof *fileInfo);
     fileInfo->startAddr = g_disc.entries[entrynum].a;
     fileInfo->length = g_disc.entries[entrynum].b;

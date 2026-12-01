@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `8e3151434`
+- HEAD de la décomp : `ddd53323b`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -966,7 +966,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   continue.
 ### M-043 · Les objets retail découpés en copies par fonction sont des zones mémoire séparées une fois liés (R2)
 
-- HEAD de la décomp : `8e3151434` · Statut : ouverte
+- HEAD de la décomp : `8e3151434` · Statut : en cours (`a9e87bf76` : l'état de `load.c` est un seul objet typé par objet retail ; `b0c619d57` : `tools/portable/scaffold_alias.py` fait de 2 115 des 2 991 copies sans pointeur des alias de leur propriétaire hors MWCC. À `ddd53323b`, `link_game.py` compte 118 objets dédoublés, contre 489, et `lbl_1_bss_384D8` n'en fait plus partie)
 - Catégorie : propriété des données (le point R2 du périmètre de la décomp ; trouvée sur Ryujinx,
   mesurée par `link_game.py`)
 - Symptôme : une fois M-042 corrigée, `fn_1_47AD4` demande toujours 0x60000000 octets à l'arène. Le
@@ -1007,6 +1007,47 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `make link-game` ne liste plus `lbl_1_bss_384D8` et le décompte baisse ; `fn_1_47AD4`
   obtient une vraie taille de fichier.
+### M-044 · Le chargeur de banques de textures de `bitmap.c` lit l'en-tête big-endian du disque en ordre natif et range des pointeurs dans des mots de 32 bits
+
+- HEAD de la décomp : `ddd53323b` · Statut : ouverte
+- Catégorie : boutisme et largeur des pointeurs (trouvée sur Ryujinx). C'est le premier analyseur
+  d'asset que le jeu atteint. Décision du propriétaire (2026-12-01) : le code du jeu lit les données
+  du disque en big-endian avec `include/fzgx_endian.h`, et le port ne convertit aucun fichier.
+  Chaque analyseur que le jeu atteindra ensuite fera l'objet d'une entrée comme celle-ci.
+- Symptôme : avec la correction de `load.c` (M-043), le jeu ouvre `bmp_e/bmp_com.tpl.lz`
+  (`DVDFastOpen(92)`, 0x6AC5 octets) et le décompresse, puis `fn_1_47AD4` (`bitmap.c:57`) demande
+  0x60000000 octets à `OSAllocFromArenaLo`. La banque contient 19 textures : `*(u32 *)hdr` à `:117`
+  lit en ordre natif le compteur big-endian, 19 devient 0x13000000, et 0x13000000 << 5 donne
+  0x60000000. Vérifié sur le fichier de l'utilisateur : un compteur de 19 et des entrées de 16
+  octets `{u32 flags; u32 offset; u16 width; u16 height}` (la première : flags 5, offset 0x140,
+  12x12). Deux problèmes dans la même fonction :
+  - ordre des octets : le compteur (`:118`) et les champs `unk_0`/`unk_4`/`unk_8`/`unk_A` de
+    chaque entrée (`Tex_1_47AD4_Entry`, `:124-128`) sont lus en ordre natif dans des données
+    big-endian ;
+  - largeur des pointeurs : `fn_1_47AD4` utilise une vue privée `Obj_1_47AD4_Arg0` (`:55-62`,
+    `u32 unk_20`) et des offsets bruts dans `dst`, au lieu de `BitmapResource`/`BitmapImages`
+    (`include/rel/main_rel/bitmap_resource.h`, qui déclarent `images`, `info` et `textures`
+    comme des pointeurs) :
+    - `*(u32 *)(dst+4) = hdr+4` (`:118`) tronque un pointeur que `:124` relit comme
+      `*(uptr *)(dst+4)` ;
+    - `*(u32 *)(dst+0xC) = OSAllocFromArenaLo(...)` (`:119-120`) tronque le tableau d'objets de
+      texture que `:128` relit comme `*(uptr *)(dst+0xC)` ;
+    - `arg0->unk_20 = dst` (`:133`, et les lectures de `:96` et `:111`) garde la banque dans un
+      `u32`.
+    Sur le port, l'arène est au-dessus de 4 Gio : chacune de ces écritures perd l'adresse.
+- Correction proposée :
+  - typer `dst` en `BitmapImages *` et `arg0` en `BitmapResource *` ;
+  - lire le compteur et les entrées avec `FZGX_BE32_LOAD` et une lecture 16 bits big-endian, et
+    ranger le compteur en ordre hôte dans `BitmapImages.count`. Sur le port, l'en-tête de la
+    banque reste tel qu'il a été lu sur le disque, et seul le `BitmapImages` côté hôte contient des
+    valeurs en ordre hôte ;
+  - faire de `info` et `textures` des pointeurs.
+  Si d'autres fonctions parcourent directement dans le fichier les `BitmapImageInfo` (les entrées
+  de 16 octets), il leur faut les mêmes lectures big-endian, ou une copie des entrées en ordre hôte
+  faite ici. `include/rel/main_rel/bitmap_resource.h` et les voisines de `fn_1_47AD4` dans
+  `bitmap.c` (les autres chargeurs de banques `.tpl.lz`) sont les endroits à regarder.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, le `OSAllocFromArenaLo` qui suit `DVDFastOpen(92)` demande 19 << 5 = 0x260 octets.
 <!-- manual:end -->
 
 ## Entrées automatiques

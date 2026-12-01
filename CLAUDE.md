@@ -21,7 +21,9 @@ Remote: `git@github.com:Thaolia/FZeroGX-nx.git`. License: MIT.
 - Graphics target is deko3d (owner decision, 2026-11-28); no OpenGL backend. Follow
   `.claude/rules/switch-homebrew.md` for libnx/deko3d/Ryujinx rules.
 - Defaults decided by the owner: 16:9 output, 60 Hz, saves in Dolphin's `.raw` card format,
-  a launcher menu before the game.
+  a launcher menu before the game. Disc data byte order (2026-12-01): the game code reads disc
+  files big-endian (`include/fzgx_endian.h` in the decomp, asked through `DECOMP_REQUESTS`); the
+  port does not convert asset files (`convert-le` only for a format a profile shows to be costly).
 - Build trees and probe checkouts on ext4 (`BUILD_DIR`, `FZGX_DECOMP`), not `/mnt/c`.
 - Run `make test` before declaring a change to `src/platform`, `src/compat` or `src/tools` done.
 - Every decomp translation unit is compiled with `-include src/compat/mwcc_intrinsics.h` and

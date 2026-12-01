@@ -659,15 +659,15 @@ against hand-worked values and projects frustum corners to the texture's corners
 - A game `OSPanic` logs the frame-record chain (`fzgx_log_frame_chain`, `nx_abort.c`) after its
   message, as ELF offsets. Frame 0 is `on_panic`, then `OSPanic` and the SDK function that
   panicked; the game's caller follows.
-- On Ryujinx with the USA disc (`8e3151434`):
+- On Ryujinx with the USA disc (`ddd53323b`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
     `enemy_line/line__.bin` (M-039 fixed). The game links module 1, runs its `_prolog`, and loads
     and decodes `./font/fnt_asc_24x24.bin` (M-040, M-041 fixed).
-  - It then panics in `OSAllocFromArenaLo` on 0x60000000 bytes, asked by `fn_1_47AD4`
-    (`bitmap.c`). With M-042 fixed, the size still comes from main_rel's load table, of which the
-    archive loader filled another copy (M-043, decomp scope R2).
+  - It opens `bmp_e/bmp_com.tpl.lz` by entry number (`DVDFastOpen(92)`, traced since this round)
+    and decompresses it. `fn_1_47AD4` (`bitmap.c`) then reads its texture count natively (19 as
+    0x13000000) and the arena panics on 0x60000000 bytes (M-044, disc data byte order).
   - Ryujinx stops the guest on an unmapped access and prints the guest's stack trace and registers
     itself, as `rtld:` offsets that `addr2line` resolves on `fzerogx_game.elf`. A `mov x0, #0x0`
     followed by a load from `[x0]` in the disassembly is GCC's trap for undefined behaviour, not a
@@ -768,7 +768,12 @@ name or number, rename.
 - `extract` writes `sys/{boot.bin,bi2.bin,apploader.img,main.dol,fst.bin}`, `files/**`, and
   `disc.json` (game ID, region, SHA-1 of every file).
 - `convert-le` runs the converters registered in the tool (one per asset format, added as the
-  platform layer meets each format) into `le/`, with `le/manifest.json`. None are registered yet.
+  platform layer meets each format) into `le/`, with `le/manifest.json`. None are registered.
+- Byte order of disc data (owner decision, 2026-12-01): the game's own parsers read the disc's
+  big-endian structures through the decomp's `include/fzgx_endian.h` (`FZGX_BE*_LOAD`, plain
+  accesses under MWCC). Each parser the game reaches is a `DECOMP_REQUESTS` entry. The port converts
+  no asset file. `convert-le` stays for a format that a profile shows to be costly to read
+  big-endian. Texture data stays big-endian in any case, since the GX decoder reads it as stored.
 
 ## Display and timing
 
