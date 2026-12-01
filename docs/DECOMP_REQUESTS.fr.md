@@ -10,8 +10,9 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `1108ee231`
-- fichiers concernés : 0, sites : 0
+- HEAD de la décomp : `6cff9afe3`
+- fichiers concernés : 1, sites : 5
+  - `ptr_int_cast`: 5
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
 ## Entrées manuelles
@@ -1383,7 +1384,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-056 · Le `_prolog` du titre écrit son état à travers une seule vue de `lbl_8_bss_0` sur plusieurs objets retail
 
-- HEAD de la décomp : `1108ee231` · Statut : ouverte
+- HEAD de la décomp : `1108ee231` · Statut : **corrigée dans `007868f0d`** (vérifié à `6cff9afe3` : plus de faute dans `fn_1_407C` ; le titre exécute ses tâches, dessine des images et charge `bmp_e/bmp_adv.tpl.lz`)
 - Catégorie : propriété des données (R2, comme M-043 et M-050 ; trouvée sur Ryujinx, après M-055)
 - Symptôme : `fn_8_AA8` (`rel/title/title.c:346`), qui exécute les tâches du titre à chaque image,
   sélectionne chaque réserve de tâches par `fn_1_435C(lbl_8_bss_234)` et `fn_1_435C(lbl_8_bss_238)`
@@ -1409,12 +1410,50 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `lbl_8_bss_234`/`_238` absents de `split_objects`, et plus de faute dans `fn_1_407C` après
   `DVDFastOpen(3247)`.
+
+### M-057 · Le découpage de l'arène de main_rel range les adresses des tampons de chargement dans des objets `u32`
+
+- HEAD de la décomp : `6cff9afe3` · Statut : ouverte
+- Catégorie : largeur des pointeurs (trouvée sur Ryujinx, après M-056)
+- Symptôme : le titre charge `bmp_e/bmp_adv.tpl.lz` par le chargeur de fichiers de main_rel
+  (`fn_1_451E4`, `rel/main_rel/load.c:285`), qui lit le fichier dans `lbl_1_bss_3DD28.buffer`. La
+  destination vaut 0x24DCC0 (0x24DDC0 lors d'une autre exécution), la moitié basse d'une adresse
+  d'arène ; le service FS de Ryujinx a fauté dessus (`Not mapped: va=0x24D000` dans un tampon IPC).
+  La couche DVD du port refuse maintenant une telle lecture et la logue avec l'appelant, et le jeu
+  s'arrête sur `OSPanic("load.c", 0x150, "cannot read file")`. L'adresse a été tronquée à 32 bits au
+  démarrage :
+  - `fn_1_668` (`rel/main_rel/_prolog.c:500`) découpe l'arène à travers `lbl_1_data_8`, une table de
+    paires (adresse d'objet, taille), vue localement avec `u32 *arena_lo` et `u32 *aligned_lo`
+    (`:494`, `:496`) ; elle y range l'adresse de chaque zone (`:506`, `:508`). Les objets sont
+    `lbl_1_bss_958` (`u32[2]`, `data/lbl_1_bss_958.c:8`) et `lbl_1_bss_C` (`u8[72]`,
+    `data/lbl_1_bss_0.c:15`) ;
+  - `fn_1_4502C` (`rel/main_rel/motasglist_b.c:1882`) recopie `lbl_1_bss_958[0]` dans
+    `lbl_1_bss_3DD28.buffer` (`:1904`) ; `load.c:1730` le lit aussi.
+  `make abi-check` ne peut pas le voir : toutes les déclarations de `lbl_1_bss_958` disent `u32`, et
+  l'écriture passe par un pointeur pris dans une table.
+- Correction proposée : donner aux deux objets de tampon de travail un pointeur (ou un `uptr`) pour
+  l'adresse qu'ils contiennent, typer en conséquence les entrées de `lbl_1_data_8` et la vue de
+  `fn_1_668` (`uptr *`), et lire `lbl_1_bss_958[0]` comme ce pointeur dans `fn_1_4502C` et `load.c` ;
+  vérifier qui d'autre lit le premier mot de `lbl_1_bss_C`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de ligne `DVD: read ... refused` après `DVDFastOpen(43)`.
 <!-- manual:end -->
 
 ## Entrées automatiques
 
 <!-- auto:begin -->
-Aucune.
+
+### P-5d5332 · `src/rel/main_rel/ranking.c`
+
+- HEAD de la décomp : `6cff9afe3` · Statut : ouverte
+- Catégorie : `ptr_int_cast` ×5
+- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
+
+  - `src/rel/main_rel/ranking.c:1041` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/ranking.c:1314` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/ranking.c:1373` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/ranking.c:1491` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/ranking.c:1915` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
 <!-- auto:end -->
 
 ## Corrigées (plus signalées par le probe)

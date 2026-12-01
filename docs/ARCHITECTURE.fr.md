@@ -236,6 +236,12 @@ appelle `fzgx_platform_mmu_address` hors MWCC.
   `DVDReadAsync(Prio)`, `DVDReadAbsAsyncPrio`, `DVDGetCommandBlockStatus`, `DVDGetDriveStatus`,
   `DVDGetTransferredSize`, `DVDCancel(Async)`, `DVDGetCurrentDiskID`, `DVDCheckDisk`, `DVDInit`.
   Les fonctions `DVDLow*` appartiennent au code SDK que le port remplace.
+- Chaque lecture vérifie que sa destination est une mémoire mappée et inscriptible
+  (`fzgx_platform_writable`, `svcQueryMemory` sur la console) et la refuse sinon : `DVD: read of N
+  bytes at disc offset X into P refused: not writable memory`, puis la chaîne de frames. Une
+  destination que le jeu a mal calculée (un pointeur tronqué à 32 bits) atteindrait sinon le
+  service FS, qui sur Ryujinx arrête l'émulateur dans le service (`Not mapped` dans
+  `MapBufferFromClientProcess`) sans rien dans le log du jeu (M-057).
 
 ## VI (`src/platform/vi/vi.c`)
 
@@ -756,7 +762,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`1108ee231`) :
+- Sur Ryujinx avec le disque USA (`6cff9afe3`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -824,6 +830,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     lisant le gestionnaire de la réserve. Ryujinx donne l'adresse fautive arrondie à sa page
     (0x2FED00 est sortie en 0x2FE000, une lecture à `NULL + 0x1C` en 0) : la comparer avec les
     registres avant de s'y fier.
+  - À `6cff9afe3` (M-056 corrigée), le titre exécute ses tâches et dessine des images, puis charge
+    `bmp_e/bmp_adv.tpl.lz` par le chargeur de fichiers de main_rel dans un tampon de travail dont
+    l'adresse a été tronquée à 32 bits au démarrage (M-057). La couche DVD refuse la lecture et le
+    jeu s'arrête sur son propre `OSPanic("load.c", 0x150, "cannot read file")`, de retour au
+    launcher.
   - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
     entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
     chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du

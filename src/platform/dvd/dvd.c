@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "dvd_fs.h"
+#include "fzgx_platform.h"
 #include "dvd_port.h"
 #include "os_port.h"
 
@@ -40,6 +41,7 @@ s32 DVDGetTransferredSize(DVDFileInfo *fileInfo);
 DVDDiskID *DVDGetCurrentDiskID(void);
 BOOL DVDCheckDisk(void);
 void OSReport(const char *msg, ...);
+void fzgx_log_frame_chain(void) __attribute__((weak)); /* the launcher's, in the Switch build */
 
 enum {
     DVD_STATE_FATAL_ERROR = -1,
@@ -301,6 +303,14 @@ static void file_callback(s32 result, DVDCommandBlock *block)
 static BOOL submit(DVDCommandBlock *b, void *addr, s32 length, u32 disc_offset, DVDCBCallback cb, s32 prio)
 {
     if (!g_mounted || length < 0 || !addr) return FALSE;
+    if (!fzgx_platform_writable(addr, (unsigned long)length)) {
+        /* A destination the game computed wrong (a pointer cut to 32 bits, a bad view): refuse it
+         * here, where the caller is known, instead of letting the FS service fault on it. */
+        OSReport("DVD: read of %d bytes at disc offset 0x%x into %p refused: not writable memory\n", (int)length,
+                 (unsigned)disc_offset, addr);
+        if (fzgx_log_frame_chain) fzgx_log_frame_chain();
+        return FALSE;
+    }
     if (prio < 0 || prio >= NPRIO) prio = 2;
     pthread_mutex_lock(&g_lock);
     if (b->state == DVD_STATE_BUSY || b->state == DVD_STATE_WAITING) {

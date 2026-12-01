@@ -1,5 +1,7 @@
 #include "fzgx_platform.h"
 
+#include <stdint.h>
+
 #ifdef __SWITCH__
 #include <switch.h>
 #else
@@ -39,5 +41,25 @@ long long fzgx_platform_get_time_base(void)
     clock_gettime(CLOCK_MONOTONIC, &ts);
     unsigned __int128 ns = (unsigned __int128)ts.tv_sec * 1000000000u + (unsigned long)ts.tv_nsec;
     return (long long)(ns * 81u / 2000u); /* 40.5 MHz = 81 ticks per 2000 ns */
+#endif
+}
+
+int fzgx_platform_writable(const void *addr, unsigned long len)
+{
+#ifdef __SWITCH__
+    uintptr_t a = (uintptr_t)addr, end = a + len;
+    if (end < a) return 0;
+    while (a < end) {
+        MemoryInfo mi;
+        u32 page_info;
+        if (R_FAILED(svcQueryMemory(&mi, &page_info, a))) return 0;
+        if (mi.type == MemType_Unmapped || !(mi.perm & Perm_W)) return 0;
+        a = mi.addr + mi.size;
+    }
+    return 1;
+#else
+    (void)addr;
+    (void)len;
+    return 1;
 #endif
 }

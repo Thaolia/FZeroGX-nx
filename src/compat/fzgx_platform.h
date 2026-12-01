@@ -17,4 +17,9 @@ long long fzgx_platform_get_time_base(void);
  * the decomp's headers cannot include libnx's, whose u64/s64 are other types. */
 void fzgx_platform_sleep_ns(long long ns);
 
+/* Nonzero when [addr, addr + len) is mapped, writable memory of this process (svcQueryMemory on the
+ * console; always on the host). The DVD layer checks a read's destination with it: a service call
+ * given an unmapped buffer stops Ryujinx inside the service, with nothing in the game's log. */
+int fzgx_platform_writable(const void *addr, unsigned long len);
+
 #endif

@@ -221,6 +221,12 @@ read it through the decomp's `FZGX_MMU_ADDR` (`include/mmu_addr.h`), which calls
   `DVDReadAsync(Prio)`, `DVDReadAbsAsyncPrio`, `DVDGetCommandBlockStatus`, `DVDGetDriveStatus`,
   `DVDGetTransferredSize`, `DVDCancel(Async)`, `DVDGetCurrentDiskID`, `DVDCheckDisk`, `DVDInit`.
   The `DVDLow*` functions belong to the SDK code the port replaces.
+- Every read checks that its destination is mapped, writable memory (`fzgx_platform_writable`,
+  `svcQueryMemory` on the console) and refuses it otherwise: `DVD: read of N bytes at disc offset
+  X into P refused: not writable memory`, then the frame chain. A destination the game computed
+  wrong (a pointer cut to 32 bits) would otherwise reach the FS service, which on Ryujinx stops the
+  emulator inside the service (`Not mapped` in `MapBufferFromClientProcess`) with nothing in the
+  game's log (M-057).
 
 ## VI (`src/platform/vi/vi.c`)
 
@@ -688,7 +694,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`1108ee231`):
+- On Ryujinx with the USA disc (`6cff9afe3`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -747,6 +753,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     spans several retail objects (M-056). `fn_1_407C` then faults reading the pool manager.
     Ryujinx reports a faulting address rounded down to its page (0x2FED00 showed as 0x2FE000, a
     read at `NULL + 0x1C` as 0): compare it with the registers before trusting it.
+  - At `6cff9afe3` (M-056 fixed) the title runs its tasks and draws frames, and loads
+    `bmp_e/bmp_adv.tpl.lz` through main_rel's file loader into a work buffer whose address was cut
+    to 32 bits at start-up (M-057). The DVD layer refuses the read and the game stops on its own
+    `OSPanic("load.c", 0x150, "cannot read file")`, back to the launcher.
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =
