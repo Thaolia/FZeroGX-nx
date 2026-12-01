@@ -618,6 +618,10 @@ against hand-worked values and projects frustum corners to the texture's corners
   module's `_prolog`/`_epilog` `fzgx_rel_<module>__prolog`/`__epilog`. Being an archive, the link
   takes only what the game's main and the fifteen module prologs reach. `make nro` still builds the
   launcher alone (with `game_stub.c`).
+- Game objects are compiled with `-fsigned-char`, `-fcommon` and `-fno-strict-aliasing`
+  (`compile_game.py`). The game reads typed objects through byte and structure views, and MWCC never
+  relied on type-based aliasing. Under GCC's default a write through such a view could leave a
+  stale value in a register: `replay.c` kept a pointer at NULL until the decomp fixed it (M-041).
 - `fzgx_game_run` does the console's boot: a 32 MiB arena (MEM1's 24 MiB with room for 64-bit
   structures), the clock, the disc, the main.dol image above, the video mode, memory card A, the
   module registry, audio (with the interrupt hooks) and the renderer; then a retrace hook that pumps
@@ -652,18 +656,22 @@ against hand-worked values and projects frustum corners to the texture's corners
   chain as ELF offsets (`svcGetThreadContext3`) and resumes it, three times per stall. A game that
   spins logs nothing and Ryujinx shows no PC: resolve the offsets with `addr2line` on
   `fzerogx_game.elf`. Works on Ryujinx 1.1.1375.
-- On Ryujinx with the USA disc (`1ffbd8eb0`):
+- A game `OSPanic` logs the frame-record chain (`fzgx_log_frame_chain`, `nx_abort.c`) after its
+  message, as ELF offsets. Frame 0 is `on_panic`, then `OSPanic` and the SDK function that
+  panicked; the game's caller follows.
+- On Ryujinx with the USA disc (`e713847de`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
-    `enemy_line/line__.bin` (M-039 fixed). The game links module 1, runs its `_prolog` and loads
-    `./font/fnt_asc_24x24.bin` (M-040 fixed).
-  - It then dies on a NULL read in `fn_1_12860`, which reads the result of an LZSS decoder that
-    returns the address of its own local (M-041).
-  - Ryujinx stops the guest on such an access and prints the guest's stack trace and registers
-    itself, as `rtld:` offsets that `addr2line` resolves on `fzerogx_game.elf`. A
-    `mov x0, #0x0` followed by a load from `[x0]` in the disassembly is GCC's trap for undefined
-    behaviour, not a pointer the game computed.
+    `enemy_line/line__.bin` (M-039 fixed). The game links module 1, runs its `_prolog`, and loads
+    and decodes `./font/fnt_asc_24x24.bin` (M-040, M-041 fixed).
+  - It then panics in `OSAllocFromArenaLo` on 0x60000000 bytes, asked by `fn_1_47AD4`
+    (`bitmap.c`): the size comes from a `LoadFile` that the loader wrote past the caller's
+    PowerPC-sized buffer (M-042).
+  - Ryujinx stops the guest on an unmapped access and prints the guest's stack trace and registers
+    itself, as `rtld:` offsets that `addr2line` resolves on `fzerogx_game.elf`. A `mov x0, #0x0`
+    followed by a load from `[x0]` in the disassembly is GCC's trap for undefined behaviour, not a
+    pointer the game computed.
 
 ## Run-time data flow
 

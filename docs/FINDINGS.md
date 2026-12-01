@@ -1,9 +1,10 @@
 > Version française : [FINDINGS.fr.md](FINDINGS.fr.md)
 
-# What blocks a native port — probe findings (decomp `1ffbd8eb0`, 2026-12-01)
+# What blocks a native port — probe findings (decomp `e713847de`, 2026-12-01)
 
-Raw numbers: [probe_1ffbd8eb0.md](probe_1ffbd8eb0.md), with src/compat:
-[probe_compat_1ffbd8eb0.md](probe_compat_1ffbd8eb0.md) (previous runs: [probe_6a161fc74.md](probe_6a161fc74.md),
+Raw numbers: [probe_e713847de.md](probe_e713847de.md), with src/compat:
+[probe_compat_e713847de.md](probe_compat_e713847de.md) (previous runs: [probe_1ffbd8eb0.md](probe_1ffbd8eb0.md),
+[probe_6a161fc74.md](probe_6a161fc74.md),
 [probe_555aac3ae.md](probe_555aac3ae.md),
 [probe_b7653b012.md](probe_b7653b012.md),
 [probe_b58578e00.md](probe_b58578e00.md),
@@ -27,7 +28,8 @@ Raw numbers: [probe_1ffbd8eb0.md](probe_1ffbd8eb0.md), with src/compat:
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Link-level analysis: [link_1ffbd8eb0.md](link_1ffbd8eb0.md) (previous: [link_6a161fc74.md](link_6a161fc74.md),
+Link-level analysis: [link_e713847de.md](link_e713847de.md) (previous: [link_1ffbd8eb0.md](link_1ffbd8eb0.md),
+[link_6a161fc74.md](link_6a161fc74.md),
 [link_555aac3ae.md](link_555aac3ae.md),
 [link_b7653b012.md](link_b7653b012.md),
 [link_b58578e00.md](link_b58578e00.md),
@@ -75,7 +77,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 2. **AArch64-only errors: none.** Both targets now report the same errors. The last 21 were
    file-scope tables initialised with `(u32)&symbol` (request M-002, fixed in `4939c80ae`; 22 at
    `29f94a5a2`).
-3. **Integer-to-pointer casts: none** at `1ffbd8eb0`. The last 50, in 10 files at `b7653b012` (24
+3. **Integer-to-pointer casts: none** at `e713847de`. The last 50, in 10 files at `b7653b012` (24
    in `game.c`, 13 in `coli.c`), are fixed in `09f9e3d1a`. There were 75 in 25 files at
    `b58578e00` and none at `6416ee51c`: M-036's first pass (`8b84a42c5`) made calls agree with
    their definitions by casting 32-bit integers that hold addresses to pointers (and back), and its
@@ -129,7 +131,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     image `game_main.c` draws: the port defines it and copies its bytes from the user's own
     `main.dol` at start, for the version the code is built from (GFZE01); it never builds disc data
     into the executable.
-12. **Link level** ([link_1ffbd8eb0.md](link_1ffbd8eb0.md)), over the 3,876 objects and the port's own:
+12. **Link level** ([link_e713847de.md](link_e713847de.md)), over the 3,876 objects and the port's own:
     - The port's objects define 204 symbols of 43 decomp sources (the SDK it replaces, left out of
       the link) and newlib 44 symbols of 24 sources (the MSL runtime and fdlibm).
     - The undefined references of the whole object set (18 linker-script register blocks and
@@ -138,15 +140,17 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
       holds 3,812 objects, 64 sources being left out (42 replaced by the port, 22 more by newlib),
       and the link takes what the game's main and its fifteen module entry points reach, with no
       undefined symbol and no duplicate.
-13. **Declarations that contradict a definition in another file** ([abi_1ffbd8eb0.md](abi_1ffbd8eb0.md),
-    `make abi-check`): GCC's link-time type merging over the game archive finds 1,350 of them at
-    `1ffbd8eb0` (1,352 at `555aac3ae` and `6a161fc74`, 1,366 at `b7653b012`, 1,724 at `b58578e00`, 2,476 at `6416ee51c`). None is of a
+13. **Declarations that contradict a definition in another file** ([abi_e713847de.md](abi_e713847de.md),
+    `make abi-check`): GCC's link-time type merging over the game archive finds 1,355 of them at
+    `e713847de` (1,350 at `1ffbd8eb0`, 1,352 at `555aac3ae` and `6a161fc74`, 1,366 at `b7653b012`, 1,724 at `b58578e00`, 2,476 at `6416ee51c`). None is of a
     dangerous kind:
     - M-036 and M-037 are fixed: no structure by value against pointer, no pointer stored in a
       4-byte object, no f32/f64 or float/integer swap, no unprototyped call.
     - The two harmless rows left at `b7653b012` (`GXSetDrawSyncCallback`, `GXInitTexObjLOD`) have
       one prototype since `09f9e3d1a`.
-    - What remains is data declared with another type (806), widths and signedness (512) and lines
+    - What remains is data declared with another type (811; the 5 new rows, `sel_static_disp.c`'s
+      `extern` declarations of `lbl_1_rodata_*` tables, come from compiling with
+      `-fno-strict-aliasing`, not from a decomp change), widths and signedness (512) and lines
       to read by hand (32).
     MWCC passed structures by value through a pointer and left registers in place, so the retail
     build did not care. A pointer stored in a 4-byte object overwrites the next one, whichever the
@@ -172,13 +176,21 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     views were 0xA0 or 0xA8 per record with `unk_24` at 0x28. They now share one type from
     `include/rel/main_rel/memcard_card.h`. `abi-check` compares declarations across files, not casts
     inside one, so it could not see this.
-17. **The address of a dead local** (M-041, found on Ryujinx): three LZSS decoders (`live_camera.c`,
-    `som.c`, `rel/sample/_prolog.c`) end with `return &size;` and their callers read the value
-    after the return. MWCC on PowerPC let the read find the dead stack slot intact. GCC returns NULL
-    for such an address, and where it inlines the call it compiles the read as a load from 0. The
-    game is built with `-w`, so the `-Wreturn-local-addr` warning is not shown. The game's ELF has
-    two more of GCC's NULL traps, `fn_12_3310C` and `fn_1_F2820`, on paths where a pointer is
-    still 0.
+17. **The address of a dead local** (M-041, found on Ryujinx, fixed in `245e49a7d`): three LZSS
+    decoders (`live_camera.c`, `som.c`, `rel/sample/_prolog.c`) ended with `return &size;` and their
+    callers read the value after the return. MWCC on PowerPC let the read find the dead stack slot
+    intact. GCC returns NULL for such an address, and where it inlines the call it compiles the read
+    as a load from 0. The game is built with `-w`, so the `-Wreturn-local-addr` warning was not shown.
+    The same commit made `replay.c`'s byte view of a `ReplayEntry *` `may_alias`: under GCC's
+    type-based aliasing the caller's pointer stayed NULL. Many files still read typed objects through
+    byte views (`memcard.c` has dozens), so the port compiles game code with
+    `-fno-strict-aliasing` (`src/tools/compile_game.py`), as the decomp recommends in
+    `docs/PORTABLE_TYPES.md`. MWCC never used type-based aliasing.
+18. **A loader object that grew** (M-042, found on Ryujinx): `load.c`'s `fn_1_45730` fills a
+    `LoadFile`, which holds an `AvFile` and is 0x88 bytes on AArch64 since M-038. About twenty
+    callers still pass a stack buffer of 0x58 to 0x60 bytes, or a private type. The loader writes
+    past it, and `fn_1_45B2C` returns a size read beyond the caller's object. The callers declare
+    the loader with `void *`, so no check compares the object with `LoadFile`.
 
 ## Consequence for the Switch port
 
@@ -188,11 +200,14 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
    runs `OSInit`, `DVDInit`, `VIInit`, `VIConfigure`, the whole of `GXInit`, the display set-up of
    `fn_80071D30` (M-036, M-037), switches GX FIFOs (`fn_8006FD1C`), reads `fze.str` and the sample
    module `fze.sample.rel` (M-038), whose `_prolog` decrypts `enemy_line/line__.bin` (M-039). It
-   then links module 1 (`main_rel`), runs its `_prolog` and loads its first font (M-040).
-2. What stops it now is M-041: `fn_1_12860` (`live_camera.c`) reads the result of an LZSS decoder
-   that returns the address of its own local, which GCC compiles as a load from NULL.
+   then links module 1 (`main_rel`), runs its `_prolog` and loads and decodes its first font
+   (M-040, M-041).
+2. What stops it now is M-042: `fn_1_47AD4` (`bitmap.c`) passes a 0x5C-byte buffer to the file
+   loader, which fills a 0x88-byte `LoadFile`; the size it then reads back is 0x5FFFFFE0, and the
+   arena panics on the 1.5 GiB allocation.
 3. R1 (TU collapse) is down to 51 common sites, all in SDK code the port replaces.
-4. Game code is compiled with `-fcommon` (MWCC's tentative definitions). The port supplies
+4. Game code is compiled with `-fcommon` (MWCC's tentative definitions) and
+   `-fno-strict-aliasing` (MWCC never used type-based aliasing; item 17). The port supplies
    `src/compat/` (intrinsics, the decomp's `fzgx_platform_*` hooks, the CodeWarrior runtime).
 5. Platform layer: GX → deko3d, OS/DVD/CARD/PAD/AR/AX → libnx, all written, with GX's sync and PE
    functions and the rest of the SDK's OS (`os_sdk.c`). The memory card is written

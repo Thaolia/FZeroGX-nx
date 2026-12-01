@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `1ffbd8eb0`
+- HEAD de la décomp : `e713847de`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -887,7 +887,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, le jeu dépasse `DVDOpen(./font/fnt_asc_24x24.bin)`.
 ### M-041 · Des décodeurs LZSS renvoient l'adresse d'une variable locale (`return &size;`)
 
-- HEAD de la décomp : `1ffbd8eb0` · Statut : ouverte
+- HEAD de la décomp : `1ffbd8eb0` · Statut : corrigée dans `245e49a7d` (vérifiée à `e713847de` : la première police se décode). Le risque d'aliasing relevé par la décomp est fermé côté port : le code du jeu est compilé avec `-fno-strict-aliasing` (`src/tools/compile_game.py`)
 - Catégorie : comportement indéfini (trouvée sur Ryujinx ; le jeu est compilé avec `-w`, qui cache
   le `-Wreturn-local-addr` de GCC)
 - Symptôme : une fois M-040 corrigée, le jeu charge `./font/fnt_asc_24x24.bin` et meurt sur un accès
@@ -915,6 +915,55 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; le
   `aarch64-none-elf-objdump -d` de `live_camera.o` ne montre plus, dans `fn_1_12860`, de
   `mov x0, #0x0` suivi d'une lecture de `[x0]` ; sur le port, le jeu dépasse la première police.
+### M-042 · Les appelants du chargeur de fichiers (`fn_1_45730`) passent des tampons à la taille PowerPC pour `LoadFile`
+
+- HEAD de la décomp : `e713847de` · Statut : ouverte
+- Catégorie : disposition des données (trouvée sur Ryujinx ; les appelants déclarent `fn_1_45730`
+  avec `void *` ou un type privé, donc ni le probe ni `abi-check` ne comparent l'objet)
+- Symptôme : une fois M-041 corrigée, le jeu décode sa première police. Ensuite `fn_1_47AD4`
+  (`bitmap.c:57`, appelée par `fn_1_479B0` dans le `_prolog` de main_rel) demande 0x60000000 octets
+  à `OSAllocFromArenaLo`, et l'arène panique. `fn_1_45730` (`load.c:405`) remplit un `LoadFile`
+  (`load.c:19` : `kind`, `AvFile file`, `LoadEntry entry`), et `fn_1_45B2C` (`load.c:675`) renvoie
+  `entry.size` ou la longueur de l'`AvFile`. Depuis que M-038 a donné à `AvFile` son vrai
+  `DVDFileInfo`, un `LoadFile` fait 0x88 octets sur AArch64 (`entry` à 0x70, `entry.size` à 0x80,
+  mesuré avec le GCC de devkitA64). Les appelants déclarent encore la taille PowerPC : le chargeur
+  écrit jusqu'à 0x30 octets au-delà de leur objet sur la pile, et `fn_1_45B2C` lit `entry.size` dans
+  ce qui se trouve là. Appelants et objet passé :
+  - `u8 [0x5C]` :
+    - `bitmap.c:66`, sous le nom `Sig_1_47AD4_Info` ;
+    - `som.c:45` ;
+    - `bg_common.c:2265` ;
+    - `stcoli.c:522` ;
+    - `ghost.c:1114-1115` ;
+    - `title/operation.c:3911` ;
+    - `title/operation_regional.c:110`.
+  - `u8 [0x58]` : `mdlload.c:137`, `:182`.
+  - `u8 [0x60]` :
+    - `mdlload.c:229` ;
+    - `archive.c:440`, `:645` ;
+    - `background.c:5842` ;
+    - `customize/emblem.c:504`.
+  - `struct { u32 a[24]; }` : `_prolog.c:631`.
+  - Types privés, à comparer avec `LoadFile` :
+    - `LoadResult` (`emb_paste_editor.c:2378`, `enemy_ctrl_c.c:1491`, `enemy_ctrl.c:2261`) ;
+    - `SelArcInfo` (`sel.c:2724`) ;
+    - `FileInfo` (`memcard.c:13706`) ;
+    - `MovieLoadResult` (`movie.c:983`) ;
+    - `File_72C0` (`interview.c:143857`) ;
+    - `res` dans `car.c:5715` ;
+    - `Sig_fn_1_45730_LoadResult` (`include/game/main_rel/live_camera_types.h:38`, utilisé par
+      `live_camera.c`).
+- Correction proposée :
+  - déplacer `LoadFile`/`LoadEntry` dans un en-tête (par exemple `include/rel/main_rel/load.h`),
+    avec les prototypes de `fn_1_45730`, `fn_1_45850`, `fn_1_458A0`, `fn_1_45964`, `fn_1_45B2C` et
+    `fn_1_45B68` qui prennent un `LoadFile *` ;
+  - faire déclarer un `LoadFile` à chaque appelant, et retirer ses prototypes locaux et ses types
+    privés.
+  Les tailles retail peuvent rester sous MWCC si un tableau d'octets est nécessaire pour le
+  matching.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, le second `OSAllocFromArenaLo` de `fn_1_47AD4` demande la taille du fichier et le jeu
+  continue.
 <!-- manual:end -->
 
 ## Entrées automatiques

@@ -6,12 +6,13 @@
 #include <switch.h>
 
 #include "log.h"
+#include "nx_abort.h"
 
 extern char _start[]; /* the image start, relocated (__start__ is an absolute 0 under PIE) */
 
-void NX_NORETURN diagAbortWithResult(Result res)
+/* Not inlined: frame 0 is then this function's caller. */
+__attribute__((noinline)) void fzgx_log_frame_chain(void)
 {
-    fzgx_log("ABORT result 0x%x (module %u, description %u)", res, R_MODULE(res), R_DESCRIPTION(res));
     const uintptr_t *fp = __builtin_frame_address(0);
     for (int i = 0; i < 24 && fp; i++) {
         uintptr_t lr = fp[1];
@@ -19,6 +20,12 @@ void NX_NORETURN diagAbortWithResult(Result res)
         fzgx_log("  frame %2d: elf+0x%lx", i, (unsigned long)(lr - (uintptr_t)_start));
         fp = (const uintptr_t *)fp[0];
     }
+}
+
+void NX_NORETURN diagAbortWithResult(Result res)
+{
+    fzgx_log("ABORT result 0x%x (module %u, description %u)", res, R_MODULE(res), R_DESCRIPTION(res));
+    fzgx_log_frame_chain();
     fzgx_log_close();
     svcBreak(BreakReason_Panic, (uintptr_t)&res, sizeof res);
     for (;;) svcSleepThread(1000000000LL);

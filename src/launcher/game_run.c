@@ -27,6 +27,7 @@
 #include "gx_game.h"
 #include "launch.h"
 #include "log.h"
+#include "nx_abort.h"
 #include "nx_watchdog.h"
 #include "os_port.h"
 #include "pad_port.h"
@@ -124,7 +125,8 @@ static void report(const char *text)
 
 static void on_panic(void)
 {
-    fzgx_log("game: panic, stopping");
+    fzgx_log("game: panic, stopping; called from:");
+    fzgx_log_frame_chain();
     if (pthread_equal(pthread_self(), g_main)) leave(-2);
     /* another game thread: its stack is not the one to unwind to */
     fzgx_log("game: panic on a secondary thread; exiting");

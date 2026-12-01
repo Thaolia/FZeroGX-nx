@@ -54,7 +54,10 @@ def classify(err: str) -> str:
 
 
 def gcc_flags(decomp: Path, include: Path) -> list[str]:
-    return ["-std=gnu11", "-O2", "-g0", "-fsigned-char", "-ffunction-sections", "-fdata-sections",
+    # -fno-strict-aliasing: game code reads typed objects through byte and struct views (MWCC never
+    # used type-based aliasing); GCC otherwise keeps stale values across such writes (replay.c, M-041).
+    return ["-std=gnu11", "-O2", "-g0", "-fsigned-char", "-fno-strict-aliasing",
+            "-ffunction-sections", "-fdata-sections",
             "-march=armv8-a+crc+crypto", "-mtune=cortex-a57", "-mtp=soft", "-fPIE", "-fcommon", "-D__SWITCH__",
             "-nostdinc", "-ffreestanding", "-fno-builtin", "-w", "-Werror=implicit-function-declaration",
             "-include", str(HERE / "src/compat/mwcc_intrinsics.h"), "-I", str(HERE / "src/compat"),
