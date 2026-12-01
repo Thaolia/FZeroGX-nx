@@ -129,6 +129,15 @@ static void test_reads(const unsigned char *disc)
     CHECK(!memcmp(buf, disc + fi.startAddr, 96));
     EQ(DVDGetDriveStatus(), 0);
 
+    /* A game loop that polls the drive status until its callback ran, with no retrace between:
+     * the status call delivers the callback. */
+    g_calls = 0;
+    CHECK(DVDReadAsyncPrio(&fi, buf, 64, 32, on_read, 2));
+    for (long spins = 0; g_calls == 0 && spins < 100000000L; spins++) (void)DVDGetDriveStatus();
+    EQ(g_calls, 1);
+    EQ(g_result, 64);
+    CHECK(!memcmp(buf, disc + fi.startAddr + 32, 64));
+
     /* Many queued reads, one cancelled: every callback exactly once, cancelled or complete. */
     enum { N = 40 };
     static DVDFileInfo many[N];

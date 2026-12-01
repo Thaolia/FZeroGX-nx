@@ -7,7 +7,7 @@
 
 #include "log.h"
 
-extern char __start__[];
+extern char _start[]; /* the image start, relocated (__start__ is an absolute 0 under PIE) */
 
 void NX_NORETURN diagAbortWithResult(Result res)
 {
@@ -16,7 +16,7 @@ void NX_NORETURN diagAbortWithResult(Result res)
     for (int i = 0; i < 24 && fp; i++) {
         uintptr_t lr = fp[1];
         if (!lr) break;
-        fzgx_log("  frame %2d: elf+0x%lx", i, (unsigned long)(lr - (uintptr_t)__start__));
+        fzgx_log("  frame %2d: elf+0x%lx", i, (unsigned long)(lr - (uintptr_t)_start));
         fp = (const uintptr_t *)fp[0];
     }
     fzgx_log_close();
@@ -35,7 +35,7 @@ u32 __nx_exception_ignoredebug = 1;
 
 static unsigned long elf_offset(uintptr_t a)
 {
-    return (unsigned long)(a - (uintptr_t)__start__);
+    return (unsigned long)(a - (uintptr_t)_start);
 }
 
 void __libnx_exception_handler(ThreadExceptionDump *ctx)

@@ -6,5 +6,7 @@
 void fzgx_log_open(const char *path);
 void fzgx_log_close(void);
 void fzgx_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+/* Lines logged since start: lets a watchdog tell a silent process from a busy one. */
+unsigned fzgx_log_count(void);
 
 #endif

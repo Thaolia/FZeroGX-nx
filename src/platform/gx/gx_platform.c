@@ -9,7 +9,9 @@
  * - fzgx_platform_gx_map_registers: GXInit points the CP, PE, PI and memory-interface register
  *   bases at the console's 0xCC00xxxx blocks; here they point at plain memory. The decoder reads
  *   the command stream, not these registers, so what GX writes there only has to land somewhere,
- *   and reads return what was written (zeros at first).
+ *   and reads return what was written (zeros at first). The CP status register is the exception:
+ *   the port consumes the FIFO as it is written, so it always reads drained and idle (the game
+ *   waits for the underflow bit before it switches FIFOs, fn_8006FD1C).
  * - fzgx_platform_gx_init_write_gather: retail sets the write-gather pipe's address and enables
  *   it in HID2; the port's FIFO is the fzgx_platform_gx_write_* sink, which needs no set-up.
  */
@@ -30,6 +32,9 @@ void fzgx_os_trace(int *seen, const char *fmt, ...) __attribute__((weak, format(
 
 /* The register bases GXInit sets (the decomp's data units define them pointer-wide). */
 extern uptr __cpReg, __peReg, __piReg, __memReg;
+
+/* CP status bits (register 0, read-only on the console): underflow, read idle, command idle. */
+#define CP_STATUS_IDLE 0x000E
 
 /* Each bank covers its block's register range: CP 0x80 bytes, PE, PI and MI 0x100. */
 static struct {
@@ -62,6 +67,7 @@ void fzgx_platform_gx_map_registers(void)
 {
     TRACE_ONCE("fzgx_platform_gx_map_registers");
     memset(&g_regs, 0, sizeof g_regs);
+    g_regs.cp[0] = CP_STATUS_IDLE;
     __cpReg = (uptr)g_regs.cp;
     __peReg = (uptr)g_regs.pe;
     __piReg = (uptr)g_regs.pi;

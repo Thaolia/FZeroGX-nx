@@ -211,7 +211,8 @@ read it through the decomp's `FZGX_MMU_ADDR` (`include/mmu_addr.h`), which calls
   is an IPC on the console).
 - One I/O thread does all reads, by priority (0 first, FIFO within one), with the game's
   `DVDCommandBlock` as the queue node. It never runs game code. Callbacks run on the game thread
-  from `fzgx_dvd_pump()`; a synchronous read waits with `fzgx_os_block_begin/end`, so the other
+  from `fzgx_dvd_pump()`, at each retrace and at each `DVDGetDriveStatus()` (the game polls the
+  status until a read callback clears its flag, as the drive's interrupt did); a synchronous read waits with `fzgx_os_block_begin/end`, so the other
   game threads run meanwhile. `DVDCancelAsync` drops a queued block and marks a running one
   cancelled (its callback gets -3, then the cancel callback 0).
 - Functions: `DVDOpen`, `DVDFastOpen`, `DVDClose`, `DVDConvertPathToEntrynum`,
@@ -489,7 +490,8 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   `fzgx_platform_gx_address` (`dolphin/gx_platform.h`), which `gx_platform.c` answers from the same
   map; `GXInit`'s hardware set-up calls `fzgx_platform_gx_map_registers`, which points the CP, PE,
   PI and memory-interface register bases at plain memory (the decoder reads the command stream,
-  not those registers), and `fzgx_platform_gx_init_write_gather`, which has nothing to do.
+  not those registers; the CP status register reads drained and idle, 0x000E, since the FIFO is
+  consumed as it is written, and the game waits for that before switching FIFOs), and `fzgx_platform_gx_init_write_gather`, which has nothing to do.
 - The decoder resolves CALL_DL and the CP array registers (0xA0-0xBF) through the same map, and
   `gx_dk` uses it when its config gives no `resolve`.
 - `tests/test_gx_api.c` (ASan and TSan): API → FIFO → decoder → recorded state round trips, the
@@ -645,11 +647,16 @@ against hand-worked values and projects frustum corners to the texture's corners
   them by what AArch64's ABI makes of them (structure by value against a pointer, pointer against a
   32-bit integer, f32 against f64, missing parameters...).
   The kind `pointer_storage` is a pointer declared over a definition of 4 bytes per element.
-- On Ryujinx with the USA disc (`b58578e00`): `main` gets past its set-up, keeps a 64-bit arena
-  (M-033 fixed), runs the whole of `GXInit` and the display set-up of `fn_80071D30` (M-036, first
-  pass); it stops on a NULL access in `fn_80070774`, because a pointer stored in the 4-byte
-  `lbl_801A6D2C` zeroes the next object (M-037). Such a crash moves with the link's layout: a
-  `make trace-nro` build did not stop there.
+- `nx_watchdog.c` (started by `game_run.c` around the game's `main`): when the log stays silent
+  for 5 s it pauses the game thread (`svcSetThreadActivity`), logs its PC, LR, registers and frame
+  chain as ELF offsets (`svcGetThreadContext3`) and resumes it, three times per stall. A game that
+  spins logs nothing and Ryujinx shows no PC: resolve the offsets with `addr2line` on
+  `fzerogx_game.elf`. Works on Ryujinx 1.1.1375.
+- On Ryujinx with the USA disc (`b7653b012`): `main` gets past its set-up, keeps a 64-bit arena
+  (M-033 fixed), runs the whole of `GXInit`, the display set-up of `fn_80071D30` (M-036, M-037
+  fixed), switches GX FIFOs and reads `fze.str`; it then links `fze.sample.rel` with a length of
+  0 and dies on a NULL access, because `game_main.c` reads `DVDFileInfo` with its PowerPC layout
+  (M-038).
 
 ## Run-time data flow
 
@@ -685,7 +692,8 @@ Everything lives under `sdmc:/switch/fzerogx/`:
   game code links (step 4); the launcher then shows the error and stays in the menu.
 - Refuses applet mode (album) with a message: application mode is needed for memory.
 - `nx_abort.c` replaces libnx's weak `diagAbortWithResult` to log the result and the frame
-  records (offsets from `__start__`) before breaking.
+  records (offsets from `_start`: `__start__` is an absolute 0 in a PIE link, so offsets taken
+  from it were run-time addresses) before breaking.
 - The link step fails if the ELF contains `cntvct_el0`.
 
 ## Memory card (`src/platform/card/gcmc.c`)

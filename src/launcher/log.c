@@ -8,6 +8,12 @@
 
 static FILE *g_file;
 static Mutex g_lock;
+static volatile unsigned g_count;
+
+unsigned fzgx_log_count(void)
+{
+    return g_count;
+}
 
 void fzgx_log_open(const char *path)
 {
@@ -41,6 +47,7 @@ void fzgx_log(const char *fmt, ...)
         line[len++] = '\n';
         line[len] = 0;
     }
+    __atomic_add_fetch(&g_count, 1, __ATOMIC_RELAXED);
     svcOutputDebugString(line, len);
     mutexLock(&g_lock);
     if (g_file) {

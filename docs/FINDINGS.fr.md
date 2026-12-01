@@ -1,9 +1,10 @@
 > English version: [FINDINGS.md](FINDINGS.md)
 
-# Ce qui bloque un portage natif — résultats du probe (décomp `b58578e00`, 2026-12-01)
+# Ce qui bloque un portage natif — résultats du probe (décomp `b7653b012`, 2026-12-01)
 
-Chiffres bruts : [probe_b58578e00.md](probe_b58578e00.md), avec src/compat :
-[probe_compat_b58578e00.md](probe_compat_b58578e00.md) (runs précédents : [probe_6416ee51c.md](probe_6416ee51c.md),
+Chiffres bruts : [probe_b7653b012.md](probe_b7653b012.md), avec src/compat :
+[probe_compat_b7653b012.md](probe_compat_b7653b012.md) (runs précédents : [probe_b58578e00.md](probe_b58578e00.md),
+[probe_6416ee51c.md](probe_6416ee51c.md),
 [probe_dbd185ab7.md](probe_dbd185ab7.md),
 [probe_a1779196a.md](probe_a1779196a.md),
 [probe_046ddbe03.md](probe_046ddbe03.md),
@@ -23,7 +24,8 @@ Chiffres bruts : [probe_b58578e00.md](probe_b58578e00.md), avec src/compat :
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Analyse au niveau de l'édition de liens : [link_b58578e00.md](link_b58578e00.md) (précédentes :
+Analyse au niveau de l'édition de liens : [link_b7653b012.md](link_b7653b012.md) (précédentes :
+[link_b58578e00.md](link_b58578e00.md),
 [link_6416ee51c.md](link_6416ee51c.md),
 [link_dbd185ab7.md](link_dbd185ab7.md),
 [link_a1779196a.md](link_a1779196a.md),
@@ -69,11 +71,12 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 2. **Erreurs propres à AArch64 : aucune.** Les deux cibles signalent maintenant les mêmes erreurs.
    Les 21 dernières étaient des tables de portée fichier initialisées avec `(u32)&symbole`
    (demande M-002, corrigée dans `4939c80ae` ; 22 à `29f94a5a2`).
-3. **Casts entier → pointeur : 75 avertissements dans 25 fichiers** à `b58578e00`, tous nouveaux : la
-   première passe de M-036 (`8b84a42c5`) a accordé des appels à leur définition en castant en
-   pointeurs (et inversement) des entiers 32 bits qui tiennent des adresses, alors que ces entiers
-   devraient eux-mêmes être des `uptr` ou des pointeurs ; `DECOMP_REQUESTS.fr.md` les liste en
-   entrées automatiques. Il n'y en avait aucun à `6416ee51c`. Les 16 que `c1b08c4b8` avait ramenés (des
+3. **Casts entier → pointeur : 50 avertissements dans 10 fichiers** à `b7653b012` (75 dans 25
+   fichiers à `b58578e00`, aucun à `6416ee51c`). La première passe de M-036 (`8b84a42c5`) avait
+   accordé des appels à leur définition en castant en pointeurs (et inversement) des entiers 32 bits
+   qui tiennent des adresses ; sa troisième passe (`16c9cc500`) a donné à la plupart de ces entiers
+   la largeur d'un pointeur. `DECOMP_REQUESTS.fr.md` liste le reste en entrées automatiques (24 dans
+   `game.c`, 13 dans `coli.c`). Les 16 que `c1b08c4b8` avait ramenés (des
    tables typées `u32 *` dont les mots contiennent des adresses) sont corrigés dans `1165c6cf3`
    (M-019) : chaque table est faite d'emplacements de la largeur d'un pointeur, ou de mots fixes de
    32 bits écrits par `FZGX_MMU_HANDLE` et lus par `FZGX_MMU_ADDR`. Décomptes précédents : 27 à
@@ -131,7 +134,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     et copie ses octets depuis le `main.dol` du disque de l'utilisateur au démarrage, pour la
     version dont le code est compilé (GFZE01) ; il n'intègre jamais de données du disque à
     l'exécutable.
-12. **Édition de liens** ([link_b58578e00.md](link_b58578e00.md)), sur les 3 876 objets et ceux du port :
+12. **Édition de liens** ([link_b7653b012.md](link_b7653b012.md)), sur les 3 876 objets et ceux du port :
     - Les objets du port définissent 204 symboles de 43 sources de la décomp (le SDK qu'il
       remplace, laissé hors de l'édition de liens) et newlib 44 symboles de 24 sources (le runtime
       MSL et fdlibm).
@@ -142,27 +145,37 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
       (42 remplacées par le port, 22 de plus par newlib), et l'édition de liens prend ce
       qu'atteignent le `main` du jeu et les points d'entrée de ses quinze modules, sans symbole
       non défini ni doublon.
-13. **Déclarations qui contredisent une définition d'un autre fichier** ([abi_b58578e00.md](abi_b58578e00.md),
+13. **Déclarations qui contredisent une définition d'un autre fichier** ([abi_b7653b012.md](abi_b7653b012.md),
     `make abi-check`) : la fusion de types de GCC à l'édition de liens sur l'archive du jeu en trouve
-    1 724 (1 309 symboles ; 2 476 à `6416ee51c`, avant la première passe de M-036), dont 348 d'un
-    genre qu'AArch64 casse : pointeurs rangés dans des objets de 4 octets 34 (M-037), structure par
-    valeur contre pointeur 38 (62), pointeur contre entier 32 bits 188 (486), f32 contre f64 2 (3),
-    flottant contre entier 5 (27), paramètres manquants 79 (482), sans prototype 2 (4). MWCC passait les structures par valeur via un pointeur et laissait
-    les registres en place, donc le build retail ne s'en souciait pas. Un pointeur rangé dans un objet
-    de 4 octets écrase le suivant, quel qu'il soit selon l'édition de liens : un tel bogue se déplace
-    ou disparaît quand la disposition change.
+    1 366 (1 038 symboles ; 1 724 à `b58578e00`, 2 476 à `6416ee51c`). M-036 et M-037 sont corrigées :
+    plus de structure par valeur contre pointeur, plus de pointeur rangé dans un objet de 4 octets,
+    plus d'échange f32/f64 ou flottant/entier, plus d'appel sans prototype. Il en reste deux, sans
+    effet sur AArch64 : `perf.c:105` déclare `GXSetDrawSyncCallback` (`fn_80034378`) avec un
+    callback là où `GXInit.c:86` passe le `u32` 0, et `bg_cas_b.c:121` déclare `int` les derniers
+    drapeaux de `GXInitTexObjLOD`, qui sont des `u8`. Les autres lignes sont des données déclarées
+    avec un autre type (820), des largeurs et signes (512) et des lignes à lire à la main (32). MWCC
+    passait les structures par valeur via un pointeur et laissait les registres en place, donc le
+    build retail ne s'en souciait pas. Un pointeur rangé dans un objet de 4 octets écrase le suivant,
+    quel qu'il soit selon l'édition de liens : un tel bogue se déplace ou disparaît quand la
+    disposition change.
+14. **Structures du SDK recopiées avec leur disposition PowerPC** (M-038, trouvé sur Ryujinx) :
+    quelques fichiers déclarent leur propre `DVDFileInfo` (ou un substitut `u8 pad[0x34]; u32
+    length;`) au lieu d'inclure `<dolphin/dvd.h>`. Sur AArch64 la vraie structure fait 0x58 octets
+    avec `length` à 0x4C : le jeu lit une longueur nulle et `DVDOpen` écrit au-delà de l'objet, plus
+    petit, de l'appelant. Ni le probe ni `abi-check` ne le voient : chaque fichier est cohérent, et
+    GCC ne compare pas le contenu de structures de noms différents.
 
 ## Conséquence pour le port Switch
 
 1. Le jeu se lie dans le NRO (`make game-nro`) et démarre sur Ryujinx avec le disque USA : le
    launcher monte le disque, lance l'audio et le renderer, et entre dans le `main` du jeu, qui passe
-   sa mise en place (M-030 à M-032), garde son arène 64 bits (M-033 à M-035, `94a17a97d`) et
-   exécute `OSInit`, `DVDInit`, `VIInit`, `VIConfigure`, tout `GXInit` et, depuis la première passe
-   de M-036, la mise en place de l'affichage de `fn_80071D30`.
-2. Ce qui l'arrête maintenant, c'est un pointeur rangé dans un objet que la décomp définit sur
-   4 octets : `lbl_801A6D2C` (`u8[4]`) reçoit un pointeur dont la moitié haute met à zéro
-   `lbl_801A6D30`, que `fn_80070774` lit aussitôt (accès NULL, M-037). Le point 13 liste les 34 objets
-   de ce genre et les incohérences que M-036 a laissées ; le probe ne voit ni les uns ni les autres.
+   sa mise en place (M-030 à M-032), garde son arène 64 bits (M-033 à M-035, `94a17a97d`),
+   exécute `OSInit`, `DVDInit`, `VIInit`, `VIConfigure`, tout `GXInit`, la mise en place de
+   l'affichage de `fn_80071D30` (M-036, M-037), change de FIFO GX (`fn_8006FD1C`) et lit `fze.str`
+   sur le disque.
+2. Ce qui l'arrête maintenant, c'est M-038 : `game_main.c` lit la longueur de `fze.str` et du
+   module d'exemple (`fze.sample.rel`) à l'offset PowerPC, obtient 0, lie un module vide et meurt
+   sur un accès NULL juste après `OSLink`.
 3. R1 (TU collapse) descend à 51 sites communs, tous dans du code SDK que le port remplace.
 4. Le code du jeu est compilé avec `-fcommon` (les définitions provisoires de MWCC). Le port fournit
    `src/compat/` (intrinsics, hooks `fzgx_platform_*` de la décomp, runtime CodeWarrior).

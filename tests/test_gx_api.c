@@ -516,6 +516,8 @@ static void test_platform_hooks(void)
     CHECK(*(volatile u16 *)(__cpReg + 2) == 3 && *(volatile u16 *)(__memReg + 0x50) == 0x1234);
     fzgx_platform_gx_map_registers();
     CHECK(*(volatile u16 *)(__cpReg + 2) == 0 && *(volatile u16 *)(__memReg + 0x50) == 0);
+    /* the FIFO is always drained: GXGetGPStatus reports underflow, read idle and command idle */
+    CHECK(*(volatile u16 *)__cpReg == 0x000E);
     fzgx_platform_gx_init_write_gather();
 }
 

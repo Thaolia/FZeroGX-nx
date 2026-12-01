@@ -224,7 +224,9 @@ appelle `fzgx_platform_mmu_address` hors MWCC.
   dans un cache de 8 entrées (chaque ouverture est un IPC sur la console).
 - Un thread d'E/S fait toutes les lectures, par priorité (0 d'abord, FIFO à priorité égale), avec
   le `DVDCommandBlock` du jeu comme nœud de file. Il n'exécute jamais de code de jeu. Les callbacks
-  tournent sur le thread du jeu depuis `fzgx_dvd_pump()` ; une lecture synchrone attend avec
+  tournent sur le thread du jeu depuis `fzgx_dvd_pump()`, à chaque retrace et à chaque
+  `DVDGetDriveStatus()` (le jeu interroge l'état jusqu'à ce qu'un callback de lecture remette son
+  drapeau à zéro, comme le faisait l'interruption du lecteur) ; une lecture synchrone attend avec
   `fzgx_os_block_begin/end`, donc les autres threads du jeu tournent pendant ce temps.
   `DVDCancelAsync` retire un bloc en file et marque annulé un bloc en cours (son callback reçoit -3,
   puis le callback d'annulation 0).
@@ -533,7 +535,9 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   `fzgx_platform_gx_address` (`dolphin/gx_platform.h`), à laquelle `gx_platform.c` répond avec la
   même carte ; la mise en place matérielle de `GXInit` appelle `fzgx_platform_gx_map_registers`,
   qui fait pointer les bases des registres CP, PE, PI et de l'interface mémoire vers de la mémoire
-  ordinaire (le décodeur lit le flux de commandes, pas ces registres), et
+  ordinaire (le décodeur lit le flux de commandes, pas ces registres ; le registre d'état CP se
+  lit vide et au repos, 0x000E, puisque la FIFO est consommée à mesure qu'elle est écrite, et le jeu
+  attend cet état avant de changer de FIFO), et
   `fzgx_platform_gx_init_write_gather`, qui n'a rien à faire.
 - Le décodeur résout CALL_DL et les registres de tableaux CP (0xA0-0xBF) avec la même carte, et
   `gx_dk` l'utilise quand sa configuration ne donne pas de `resolve`.
@@ -705,12 +709,16 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   rapport les trie selon ce qu'en fait l'ABI AArch64 (structure par valeur contre pointeur, pointeur
   contre entier 32 bits, f32 contre f64, paramètres manquants...).
   Le genre `pointer_storage` est un pointeur déclaré sur une définition de 4 octets par élément.
-- Sur Ryujinx avec le disque USA (`b58578e00`) : `main` passe sa mise en place, garde une arène
-  64 bits (M-033 corrigée), exécute tout `GXInit` et la mise en place de l'affichage de
-  `fn_80071D30` (M-036, première passe) ; il s'arrête sur un accès NULL dans `fn_80070774`, parce
-  qu'un pointeur rangé dans `lbl_801A6D2C`, de 4 octets, met à zéro l'objet suivant (M-037). Un tel
-  plantage bouge avec la disposition de l'édition de liens : un build `make trace-nro` ne s'arrêtait
-  pas là.
+- `nx_watchdog.c` (lancé par `game_run.c` autour du `main` du jeu) : quand le log reste muet 5 s,
+  il met en pause le thread du jeu (`svcSetThreadActivity`), logue son PC, son LR, ses registres et
+  sa chaîne de frames en offsets ELF (`svcGetThreadContext3`) et le relance, trois fois par blocage.
+  Un jeu qui tourne en rond ne logue rien et Ryujinx ne montre aucun PC : résoudre les offsets avec
+  `addr2line` sur `fzerogx_game.elf`. Fonctionne sur Ryujinx 1.1.1375.
+- Sur Ryujinx avec le disque USA (`b7653b012`) : `main` passe sa mise en place, garde une arène
+  64 bits (M-033 corrigée), exécute tout `GXInit`, la mise en place de l'affichage de
+  `fn_80071D30` (M-036 et M-037 corrigées), change de FIFO GX et lit `fze.str` ; il lie ensuite
+  `fze.sample.rel` avec une longueur nulle et meurt sur un accès NULL, parce que `game_main.c` lit
+  `DVDFileInfo` avec sa disposition PowerPC (M-038).
 
 ## Flux de données à l'exécution
 
@@ -746,7 +754,9 @@ les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
   le code du jeu n'est pas lié (étape 4) ; le launcher affiche alors l'erreur et reste au menu.
 - Refuse le mode applet (album) avec un message : le mode application est nécessaire pour la mémoire.
 - `nx_abort.c` remplace le `diagAbortWithResult` faible de libnx pour logger le résultat et la
-  chaîne de frame records (offsets depuis `__start__`) avant le break.
+  chaîne de frame records (offsets depuis `_start` : `__start__` vaut 0 en absolu dans une
+  édition de liens PIE, donc les offsets calculés à partir de lui étaient des adresses
+  d'exécution) avant le break.
 - L'étape de link échoue si l'ELF contient `cntvct_el0`.
 
 ## Carte mémoire (`src/platform/card/gcmc.c`)

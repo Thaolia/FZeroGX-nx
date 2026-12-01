@@ -27,6 +27,7 @@
 #include "gx_game.h"
 #include "launch.h"
 #include "log.h"
+#include "nx_watchdog.h"
 #include "os_port.h"
 #include "pad_port.h"
 #include "vi_port.h"
@@ -212,12 +213,14 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_vi_set_retrace_hook(retrace);
 
     fzgx_log("game: entering main");
+    fzgx_watchdog_start(threadGetCurHandle());
     if (setjmp(g_exit) == 0) {
         static char arg0[] = "fzerogx";
         static char *argv[] = {arg0, NULL};
         fzgx_game_main(1, argv);
         g_exit_code = 0;
     }
+    fzgx_watchdog_stop();
     fzgx_log("game: left main (%d)", g_exit_code);
 
     fzgx_vi_set_retrace_hook(NULL);

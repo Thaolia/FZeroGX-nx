@@ -1,0 +1,100 @@
+/* A game that hangs logs nothing, and Ryujinx shows no PC for a thread that spins. While the
+ * game runs, this thread watches the log: after SILENCE_S seconds without a line it pauses the
+ * game thread, logs its PC, LR and frame-record chain as ELF offsets (resolve them with addr2line
+ * on fzerogx_game.elf), and resumes it. A stall is reported MAX_DUMPS times, then again only once
+ * the log has moved. */
+#include "nx_watchdog.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "log.h"
+
+#define SILENCE_S 5
+#define MAX_DUMPS 3
+
+extern char _start[]; /* the image start, relocated (__start__ is an absolute 0 under PIE) */
+
+static Thread g_thread;
+static Handle g_target;
+static UEvent g_stop;
+static bool g_running;
+
+static unsigned long elf_offset(uint64_t a)
+{
+    return (unsigned long)(a - (uintptr_t)_start);
+}
+
+/* Everything is copied while the thread is paused and logged once it runs again: the paused
+ * thread may hold the log's mutex or a newlib lock. */
+static void dump(int n)
+{
+    if (R_FAILED(svcSetThreadActivity(g_target, ThreadActivity_Paused))) {
+        fzgx_log("watchdog: cannot pause the game thread");
+        return;
+    }
+    ThreadContext ctx;
+    uintptr_t frames[24];
+    int nframes = 0;
+    Result rc = svcGetThreadContext3(&ctx, g_target);
+    if (R_SUCCEEDED(rc)) {
+        const uintptr_t *fp = (const uintptr_t *)ctx.fp;
+        while (nframes < 24 && fp && ((uintptr_t)fp & 7) == 0 && fp[1]) {
+            frames[nframes++] = fp[1];
+            fp = (const uintptr_t *)fp[0];
+        }
+    }
+    svcSetThreadActivity(g_target, ThreadActivity_Runnable);
+
+    if (R_FAILED(rc)) {
+        fzgx_log("watchdog: cannot read the game thread's context (0x%x)", rc);
+        return;
+    }
+    fzgx_log("watchdog: log silent, game thread (%d/%d): pc elf+0x%lx, lr elf+0x%lx, sp 0x%lx", n, MAX_DUMPS,
+             elf_offset(ctx.pc.x), elf_offset(ctx.lr), (unsigned long)ctx.sp);
+    for (int i = 0; i < 29; i += 4)
+        fzgx_log("  x%-2d %016lx %016lx %016lx %016lx", i, (unsigned long)ctx.cpu_gprs[i].x,
+                 (unsigned long)ctx.cpu_gprs[i + 1 < 29 ? i + 1 : i].x,
+                 (unsigned long)ctx.cpu_gprs[i + 2 < 29 ? i + 2 : i].x,
+                 (unsigned long)ctx.cpu_gprs[i + 3 < 29 ? i + 3 : i].x);
+    for (int i = 0; i < nframes; i++) fzgx_log("  frame %2d: elf+0x%lx", i, elf_offset(frames[i]));
+}
+
+static void watch(void *arg)
+{
+    (void)arg;
+    unsigned seen = fzgx_log_count();
+    int dumps = 0;
+    while (R_FAILED(waitSingle(waiterForUEvent(&g_stop), SILENCE_S * 1000000000ULL))) {
+        unsigned now = fzgx_log_count();
+        if (now != seen) {
+            seen = now;
+            dumps = 0;
+            continue;
+        }
+        if (dumps < MAX_DUMPS) dump(++dumps);
+        seen = fzgx_log_count();
+    }
+}
+
+void fzgx_watchdog_start(Handle thread)
+{
+    if (g_running) return;
+    g_target = thread;
+    ueventCreate(&g_stop, false);
+    if (R_FAILED(threadCreate(&g_thread, watch, NULL, NULL, 0x8000, 0x2A, 2)) ||
+        R_FAILED(threadStart(&g_thread))) {
+        fzgx_log("watchdog: not started");
+        return;
+    }
+    g_running = true;
+}
+
+void fzgx_watchdog_stop(void)
+{
+    if (!g_running) return;
+    ueventSignal(&g_stop);
+    threadWaitForExit(&g_thread);
+    threadClose(&g_thread);
+    g_running = false;
+}

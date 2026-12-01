@@ -375,9 +375,13 @@ s32 DVDGetCommandBlockStatus(const DVDCommandBlock *block)
     return s;
 }
 
+/* Finished reads are delivered first: on the console the drive's interrupt ran their callbacks
+ * as soon as they ended, and the game polls this status until a callback has cleared its flag,
+ * without waiting for a retrace (fn_80006354 in game_main_disc.c). */
 s32 DVDGetDriveStatus(void)
 {
     if (!g_mounted) return DVD_STATE_NO_DISK;
+    fzgx_dvd_pump();
     pthread_mutex_lock(&g_lock);
     bool busy = g_current != NULL;
     for (int p = 0; p < NPRIO && !busy; p++) busy = g_queue[p].head != NULL;
