@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `e713847de`
+- HEAD de la décomp : `8e3151434`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -917,7 +917,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `mov x0, #0x0` suivi d'une lecture de `[x0]` ; sur le port, le jeu dépasse la première police.
 ### M-042 · Les appelants du chargeur de fichiers (`fn_1_45730`) passent des tampons à la taille PowerPC pour `LoadFile`
 
-- HEAD de la décomp : `e713847de` · Statut : ouverte
+- HEAD de la décomp : `e713847de` · Statut : corrigée dans `c43b274fa` (`include/rel/main_rel/loadfile.h` ; vérifiée à `8e3151434` : chaque appelant déclare un `LoadFile`. Le jeu s'arrête toujours à la même allocation, pour une autre raison : M-043)
 - Catégorie : disposition des données (trouvée sur Ryujinx ; les appelants déclarent `fn_1_45730`
   avec `void *` ou un type privé, donc ni le probe ni `abi-check` ne comparent l'objet)
 - Symptôme : une fois M-041 corrigée, le jeu décode sa première police. Ensuite `fn_1_47AD4`
@@ -964,6 +964,49 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, le second `OSAllocFromArenaLo` de `fn_1_47AD4` demande la taille du fichier et le jeu
   continue.
+### M-043 · Les objets retail découpés en copies par fonction sont des zones mémoire séparées une fois liés (R2)
+
+- HEAD de la décomp : `8e3151434` · Statut : ouverte
+- Catégorie : propriété des données (le point R2 du périmètre de la décomp ; trouvée sur Ryujinx,
+  mesurée par `link_game.py`)
+- Symptôme : une fois M-042 corrigée, `fn_1_47AD4` demande toujours 0x60000000 octets à l'arène. Le
+  fichier vient de la table de chargement de main_rel (`LoadFile.kind` 1, aucun `DVDOpen` dans le
+  log), et cette table n'est pas un seul objet. `fn_1_46144` (`load.c:1022`) écrit ses
+  emplacements dans `fn_1_46144__fn_1_46144_fzgx_obj_lbl_1_bss_384D8`. `fn_1_45730` (`load.c:410`)
+  lit `lbl_1_bss_384D8`, défini par `data/lbl_1_bss_384D8.c`, que `load_regional.c` et
+  `motasglist_b.c` utilisent aussi. Neuf autres fonctions définissent chacune leur propre copie :
+  - `fn_1_442D8` ;
+  - `fn_1_45BF0` (`:706`) ;
+  - `fn_1_46838` (`:1302`) ;
+  - `fn_1_46A60`/`fn_1_46B44` (`:1473`) ;
+  - `fn_1_46BA0` ;
+  - `fn_1_46BFC` ;
+  - `fn_1_46EE8` ;
+  - `fn_1_4706C` ;
+  - `fn_1_47330`.
+  Le build de matching lie chaque copie à l'adresse retail. Liées comme du C, les onze sont des
+  zones mémoire différentes : ce que le chargeur d'archives enregistre n'est jamais vu par le
+  lecteur, qui lit ce que contient sa propre copie. Plusieurs de ces copies utilisent en plus une
+  vue d'emplacement de 0x10 octets, alors que `LoadEntry` fait 0x18 en LP64.
+- Ampleur : `docs/link_8e3151434.md`, section « Retail objects defined more than once », liste 489
+  objets de données retail qui ont deux copies ou plus, sur les 3 876 objets compilés :
+  - main_rel : 289 dans `.bss`, 20 dans `.data` ;
+  - customize : 86 dans `.bss`, 11 dans `.data` ;
+  - interview : 60 dans `.bss`, 1 dans `.data` ;
+  - title : 18 dans `.bss` ;
+  - movie_module : 3 dans `.bss`, 1 dans `.rodata`.
+  Jusqu'à 23 copies pour un même objet (`lbl_17_bss_0`) ; 473 de ces objets sont dans l'ELF du jeu.
+  Chacun est un état que le jeu peut écrire dans une fonction et lire dans une autre.
+- Correction proposée (R2) : une seule définition par objet retail, avec son vrai type, dans la
+  source qui le possède (ou son unité de données), et `extern` partout ailleurs. Les copies
+  `fzgx_obj_*` et les membres `__fzgx_offset_*` ne restent que sous MWCC, là où les primers de
+  disposition en ont besoin. Commencer par `lbl_1_bss_384D8` et le reste de l'état de `load.c`
+  (`lbl_1_bss_384C0`/`384D0`, `3DCDC`, `3DCE4`, `3DD28`), dont le jeu a besoin pour charger le
+  moindre fichier archivé. Le `split_objects` de `link_game.json` donne la liste complète, avec le
+  nom de chaque copie.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `make link-game` ne liste plus `lbl_1_bss_384D8` et le décompte baisse ; `fn_1_47AD4`
+  obtient une vraie taille de fichier.
 <!-- manual:end -->
 
 ## Entrées automatiques

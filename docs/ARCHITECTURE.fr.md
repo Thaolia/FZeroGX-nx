@@ -26,7 +26,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/tools/dksh_info.py`, `dksh_mesa_schedule.py` | en-têtes de programmes DKSH et contrôle du scratch ; control words réécrits selon les règles d'émission de Mesa |
 | `src/tools/fzgx_disc.py` | outil PC : image disque → arborescence, conversion little-endian |
 | `src/tools/check_third_party.sh` | échoue si le sous-module est modifié ou pas au commit épinglé |
-| `src/tools/compile_game.py`, `link_game.py`, `game_archive.py` | toutes les sources de la décomp compilées pour la Switch, l'analyse d'édition de liens, l'archive du jeu pour `make game-nro` |
+| `src/tools/compile_game.py`, `link_game.py`, `game_archive.py` | toutes les sources de la décomp compilées pour la Switch, l'analyse d'édition de liens (doublons, références non définies, objets retail découpés en plusieurs copies), l'archive du jeu pour `make game-nro` |
 | `src/tools/abi_check.py`, `wrap_trace.py` | incohérences de déclarations d'un fichier à l'autre (`make abi-check`) ; le traceur d'appels de `make trace-nro` |
 | `src/probe_build.py` | probe LP64 de la décomp, écrit `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | tests host (`make test`) |
@@ -722,7 +722,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
 - Un `OSPanic` du jeu logue la chaîne de frames (`fzgx_log_frame_chain`, `nx_abort.c`) après son
   message, en offsets ELF. La frame 0 est `on_panic`, puis viennent `OSPanic` et la fonction du SDK
   qui a paniqué ; l'appelant du jeu suit.
-- Sur Ryujinx avec le disque USA (`e713847de`) :
+- Sur Ryujinx avec le disque USA (`8e3151434`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -730,8 +730,9 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     `enemy_line/line__.bin` (M-039 corrigée). Le jeu lie le module 1, exécute son `_prolog`, puis
     charge et décode `./font/fnt_asc_24x24.bin` (M-040 et M-041 corrigées).
   - Il panique ensuite dans `OSAllocFromArenaLo` sur 0x60000000 octets, demandés par
-    `fn_1_47AD4` (`bitmap.c`) : la taille vient d'un `LoadFile` que le chargeur a écrit au-delà du
-    tampon de l'appelant, dimensionné pour PowerPC (M-042).
+    `fn_1_47AD4` (`bitmap.c`). Une fois M-042 corrigée, la taille vient toujours de la table de
+    chargement de main_rel, dont le chargeur d'archives a rempli une autre copie (M-043, point R2
+    du périmètre de la décomp).
   - Ryujinx arrête l'invité sur un accès non mappé et affiche lui-même sa pile d'appels et ses
     registres, en offsets `rtld:` que `addr2line` résout sur `fzerogx_game.elf`. Un
     `mov x0, #0x0` suivi d'une lecture de `[x0]` dans le désassemblage est le piège de GCC pour un

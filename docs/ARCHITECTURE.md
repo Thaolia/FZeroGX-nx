@@ -26,7 +26,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/tools/fzgx_disc.py` | PC tool: disc image → file tree, little-endian conversion |
 | `src/tools/dksh_info.py`, `dksh_mesa_schedule.py` | DKSH program headers and scratch check; control words rewritten to Mesa's issue rules |
 | `src/tools/check_third_party.sh` | fails if the submodule is modified or not at the pinned commit |
-| `src/tools/compile_game.py`, `link_game.py`, `game_archive.py` | every decomp source compiled for the Switch, the link analysis, the game's archive for `make game-nro` |
+| `src/tools/compile_game.py`, `link_game.py`, `game_archive.py` | every decomp source compiled for the Switch, the link analysis (duplicates, undefined references, retail objects split into several copies), the game's archive for `make game-nro` |
 | `src/tools/abi_check.py`, `wrap_trace.py` | cross-file declaration mismatches (`make abi-check`); the call tracer of `make trace-nro` |
 | `src/probe_build.py` | LP64 probe of the decomp, writes `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | host tests (`make test`) |
@@ -659,15 +659,15 @@ against hand-worked values and projects frustum corners to the texture's corners
 - A game `OSPanic` logs the frame-record chain (`fzgx_log_frame_chain`, `nx_abort.c`) after its
   message, as ELF offsets. Frame 0 is `on_panic`, then `OSPanic` and the SDK function that
   panicked; the game's caller follows.
-- On Ryujinx with the USA disc (`e713847de`):
+- On Ryujinx with the USA disc (`8e3151434`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
     `enemy_line/line__.bin` (M-039 fixed). The game links module 1, runs its `_prolog`, and loads
     and decodes `./font/fnt_asc_24x24.bin` (M-040, M-041 fixed).
   - It then panics in `OSAllocFromArenaLo` on 0x60000000 bytes, asked by `fn_1_47AD4`
-    (`bitmap.c`): the size comes from a `LoadFile` that the loader wrote past the caller's
-    PowerPC-sized buffer (M-042).
+    (`bitmap.c`). With M-042 fixed, the size still comes from main_rel's load table, of which the
+    archive loader filled another copy (M-043, decomp scope R2).
   - Ryujinx stops the guest on an unmapped access and prints the guest's stack trace and registers
     itself, as `rtld:` offsets that `addr2line` resolves on `fzerogx_game.elf`. A `mov x0, #0x0`
     followed by a load from `[x0]` in the disassembly is GCC's trap for undefined behaviour, not a

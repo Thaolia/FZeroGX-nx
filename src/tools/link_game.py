@@ -10,7 +10,11 @@ Reads each object's global symbols (devkitA64 nm) and reports:
 - undefined references no decomp object defines, attributed through the decomp's config
   (`units.json`, `symbols.txt`, `ldscript.tpl`): defined by the port or the C library, owned by a
   source that failed to compile, by an asm unit, by no unit at all (retail code with no C yet), a
-  linker-script symbol, or unknown.
+  linker-script symbol, or unknown;
+- retail data objects that several objects define under their own layout-scaffolding name
+  (`*fzgx_obj_lbl_M_SECTION_ADDR`, `*lbl_M_SECTION_ADDR__fzgx_offset_N`, local ones included): the
+  matching build gives each split function its own copy, so in one executable they are separate
+  storage and state written through one copy is not seen through another.
 
     python3 src/tools/link_game.py --decomp DIR --objs DIR --port-objs DIR [--json FILE] [--md FILE]
 """
@@ -36,6 +40,10 @@ LDSCRIPT_SYMBOL = re.compile(r"^\s*(\w+)\s*=", re.M)
 INTERIOR = re.compile(r"__fzgx_offset_[0-9A-Fa-f]+$")
 SPLIT_LINE = re.compile(r"^\s+(\.\w+)\s+start:0x([0-9A-Fa-f]+) end:0x([0-9A-Fa-f]+)")
 TOOLING = re.compile(r"fzgx|primer|(^|_)pool_")
+# A layout-scaffolding copy of a retail object: the retail label, and the offset into it if any.
+SCAFFOLD = re.compile(r"(?:^|_)(?:fzgx_obj_)?lbl_(\d+)_(bss|data|rodata|sdata|sbss|sdata2|sbss2)_([0-9A-F]+)"
+                      r"(?:__fzgx_offset_([0-9A-Fa-f]+))?$")
+DATA_KINDS = set("bBdDrRsSgGC")  # C: -fcommon tentative definitions
 
 
 def nm(path: Path) -> list[tuple[str, str]]:
@@ -46,6 +54,23 @@ def nm(path: Path) -> list[tuple[str, str]]:
         parts = line.split()
         if len(parts) >= 2 and not line.endswith(":"):
             out.append((parts[0], parts[1]))
+    return out
+
+
+def scaffold_copies(path: Path) -> list[tuple[tuple[int, str, int], str, bool]]:
+    """((module, section, retail address), symbol, is_global) for each layout-scaffolding data symbol
+    the object defines, local symbols included."""
+    r = subprocess.run([str(NM), "-P", "--defined-only", str(path)], capture_output=True, text=True,
+                       errors="replace")
+    out = []
+    for line in r.stdout.splitlines():
+        parts = line.split()
+        if len(parts) < 2 or parts[1] not in DATA_KINDS or "fzgx" not in parts[0] or "fzgx_pool" in parts[0]:
+            continue
+        m = SCAFFOLD.search(parts[0])
+        if m:
+            addr = int(m.group(3), 16) + (int(m.group(4), 16) if m.group(4) else 0)
+            out.append(((int(m.group(1)), m.group(2), addr), parts[0], parts[1].isupper()))
     return out
 
 
@@ -114,13 +139,18 @@ def main() -> int:
     compiled = {r["source"] for r in results}
 
     def scan(r: dict):
-        return r, nm(args.objs / "obj" / (r["source"][:-2] + ".o"))
+        obj = args.objs / "obj" / (r["source"][:-2] + ".o")
+        return r, nm(obj), scaffold_copies(obj)
 
     defs = collections.defaultdict(list)      # name -> [(source, module)]
     weak = collections.defaultdict(list)
     refs = collections.defaultdict(set)       # name -> {source}
+    copies = collections.defaultdict(set)    # (module, section, retail address) -> {(symbol, source)}
     with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count()) as ex:
-        for r, syms in ex.map(scan, ok):
+        for r, syms, scaffold in ex.map(scan, ok):
+            for key, name, is_global in scaffold:
+                # one global name is one storage once linked; a local one is per object
+                copies[key].add((name, "" if is_global else r["source"]))
             for name, kind in syms:
                 if kind == "U":
                     refs[name].add(r["source"])
@@ -211,7 +241,9 @@ def main() -> int:
                              "cross_module": dup_cross},
               "port_clash": {k: sorted(v) for k, v in sorted(port_clash.items())},
               "libc_clash": {k: sorted(v) for k, v in sorted(libc_clash.items())},
-              "undefined": by_cause}
+              "undefined": by_cause,
+              "split_objects": {f"lbl_{k[0]}_{k[1]}_{k[2]:X}": sorted(f"{s} ({src})" if src else s for s, src in v)
+                                for k, v in sorted(copies.items()) if len(v) > 1}}
     out_json = args.json or args.objs / "link_game.json"
     out_json.write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
 
@@ -247,6 +279,20 @@ def summary(rep: dict) -> str:
             for name, where in sorted(dup[key].items()):
                 lines.append(f"- `{name}`: " + ", ".join(f"`{s}`" for s, _ in where))
             lines.append("")
+    split = rep.get("split_objects", {})
+    by_mod = collections.Counter(name.split("_")[1] + " " + name.split("_")[2] for name in split)
+    lines += ["## Retail objects defined more than once", "",
+              f"{len(split)} retail data objects have several layout-scaffolding copies "
+              "(`fzgx_obj_*`, `*__fzgx_offset_*`) defined by different objects. The matching build "
+              "binds them to one address; linked as C they are separate storage, so a write through "
+              "one copy is not seen through the others (decomp scope R2).", ""]
+    if split:
+        lines += ["By module and section: " + ", ".join(f"{k} {n}" for k, n in
+                                                     sorted(by_mod.items(), key=lambda kv: (-kv[1], kv[0]))), "",
+                  "Most copied (the full list is in `link_game.json`):", ""]
+        for name, where in sorted(split.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:25]:
+            lines.append(f"- `{name}`: {len(where)} copies, e.g. `{where[0].split(' ')[0]}`")
+        lines.append("")
     lines += ["## Decomp definitions that the port or the C library also has", "",
               f"- defined by the port's own objects: {sum(map(len, rep['port_clash'].values()))} symbols in "
               f"{len(rep['port_clash'])} decomp sources (the SDK the port replaces: left out of the link)",
