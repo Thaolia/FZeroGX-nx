@@ -652,11 +652,13 @@ against hand-worked values and projects frustum corners to the texture's corners
   chain as ELF offsets (`svcGetThreadContext3`) and resumes it, three times per stall. A game that
   spins logs nothing and Ryujinx shows no PC: resolve the offsets with `addr2line` on
   `fzerogx_game.elf`. Works on Ryujinx 1.1.1375.
-- On Ryujinx with the USA disc (`b7653b012`): `main` gets past its set-up, keeps a 64-bit arena
+- On Ryujinx with the USA disc (`555aac3ae`): `main` gets past its set-up, keeps a 64-bit arena
   (M-033 fixed), runs the whole of `GXInit`, the display set-up of `fn_80071D30` (M-036, M-037
-  fixed), switches GX FIFOs and reads `fze.str`; it then links `fze.sample.rel` with a length of
-  0 and dies on a NULL access, because `game_main.c` reads `DVDFileInfo` with its PowerPC layout
-  (M-038).
+  fixed), switches GX FIFOs, reads `fze.str`, links `fze.sample.rel` (M-038 fixed) and runs its
+  `_prolog`. That `_prolog` builds the file name `enemy_line/line__.bin` in host byte order, so it
+  asks `DVDOpen` for `hxSry_lien/line__.bi..`, which does not exist. The arena allocation that
+  follows then panics on an undefined length (M-039). The log shows the bad name: the platform's
+  `DVDOpen` logs every file it cannot find.
 
 ## Run-time data flow
 

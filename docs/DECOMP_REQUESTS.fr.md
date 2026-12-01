@@ -10,9 +10,8 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `b7653b012`
-- fichiers concernés : 10, sites : 50
-  - `ptr_int_cast`: 50
+- HEAD de la décomp : `555aac3ae`
+- fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
 ## Entrées manuelles
@@ -788,7 +787,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `make abi-check` du port ne signale plus de `pointer_storage`.
 ### M-038 · Des structures du SDK recopiées avec leur disposition PowerPC
 
-- HEAD de la décomp : `b7653b012` · Statut : ouverte
+- HEAD de la décomp : `b7653b012` · Statut : corrigée dans `09f9e3d1a` (types du SDK, `include/dol/avfile.h` ; vérifiée à `555aac3ae` : `fze.str` reçoit un tampon de 0x280 octets et `fze.sample.rel` se lie)
 - Catégorie : disposition des données (trouvée sur Ryujinx ; ni le probe ni `abi-check` ne peuvent
   la voir)
 - Symptôme : une fois M-037 corrigée, le jeu ouvre `fze.str`, lui alloue 0 octet, puis ouvre
@@ -810,121 +809,48 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le port,
   le jeu journalise `DVDOpen(fze.str)` avec une allocation non nulle et lie `fze.sample.rel` sans
   « REL version 0 ».
+### M-039 · `rel/sample/_prolog.c` construit le nom de fichier et déchiffre `line__.bin` dans l'ordre d'octets de l'hôte
 
+- HEAD de la décomp : `555aac3ae` · Statut : ouverte
+- Catégorie : boutisme (trouvée sur Ryujinx ; aucun diagnostic du compilateur ni d'`abi-check`)
+- Symptôme : une fois M-038 corrigée, le jeu lie `fze.sample.rel`. Son `_prolog` ouvre alors
+  `hxSry_lien/line__.bi` suivi de deux octets parasites, au lieu de `enemy_line/line__.bin`.
+  `DVDOpen` ne trouve pas ce fichier, `file.length` reste indéfini et `OSAllocFromArenaHi` panique
+  sur une demande de 1 Gio. Un modèle de `_prolog.c:44-63` dans les deux ordres d'octets donne
+  exactement ces deux noms. Trois endroits lisent ou écrivent une valeur de plusieurs octets dans
+  l'ordre de l'hôte, là où la version retail suppose le big-endian :
+  - le nom : `:47` `*(u32 *)magic` (le littéral `"FUCK"` lu comme un mot), `:56`
+    `*(u16 *)(name+8) = half`, `:62` `*(u32 *)(name+20) ^= 0x62A782`. Les `__stwbrx`/`__lhbrx` de
+    `:47`, `:51` et `:55` sont des accès little-endian explicites, donc déjà portables ;
+  - le déchiffrement : `:71-74` `data[i] ^= v1` combine par XOR des mots du disque, qui sont
+    big-endian, avec une clé calculée dans l'ordre de l'hôte ;
+  - l'en-tête du REL décodé : `:79-80` lisent `module->offset` (0x48, `fixSize`) et
+    `module->size` (0x20, `bssSize`) directement dans des données big-endian. `module->entry`
+    (`:84`) passe par `FZGX_MODULE_ENTRY` et ne pose pas de problème. `sample_lz_decode` lit son
+    en-tête avec `__lwbrx` et ne pose pas de problème non plus.
+  Vérifié sur `enemy_line/line__.bin` du GFZE01 de l'utilisateur (1 038 355 octets) : avec des mots
+  big-endian, le déchiffrement donne un en-tête LZ de 1 038 347/2 221 812, qui se décode en un REL
+  d'id 1, version 3, `bssSize` 0x8FEA4 et `fixSize` 0x1BA03C. Avec des mots dans l'ordre d'un hôte
+  little-endian, l'en-tête LZ est déjà faux.
+- Correction proposée : rendre ces accès big-endian quel que soit l'hôte :
+  - lire le magic avec `(m[0] << 24) | (m[1] << 16) | (m[2] << 8) | m[3]` ;
+  - écrire `half` avec `name[8] = half >> 8; name[9] = half;` ;
+  - appliquer le XOR à `name[20..23]` octet par octet, avec `0x00`, `0x62`, `0xA7` et `0x82` ;
+  - dans la boucle, charger chaque mot en big-endian, appliquer le XOR, puis le réécrire en
+    big-endian ;
+  - lire `bssSize` et `fixSize` dans l'image avec une lecture 32 bits big-endian.
+  MWCC produit le même code pour ces écritures ; on peut aussi les garder sous
+  `#ifndef __MWERKS__`. Une petite paire de fonctions de lecture et d'écriture big-endian dans un
+  en-tête portable (à côté de `include/ppc_ops.h`) servirait aussi aux autres chargeurs qui lisent
+  des structures du disque.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, le jeu logge `DVDOpen(enemy_line/line__.bin)` puis l'`OSLinkFixed` du module 1.
 <!-- manual:end -->
 
 ## Entrées automatiques
 
 <!-- auto:begin -->
-
-### P-c7296a · `src/rel/main_rel/game.c`
-
-- HEAD de la décomp : `b7653b012` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×24
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/game.c:6141` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/game.c:6143` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/game.c:6852` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/game.c:7214` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/game.c:7951` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/game.c:8082` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/game.c:8181` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/game.c:8282` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/game.c:9314` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/game.c:10023` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/game.c:10057` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/game.c:10704` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - … 12 autres sites
-
-### P-71248f · `src/rel/main_rel/coli.c`
-
-- HEAD de la décomp : `b7653b012` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×13
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/coli.c:6002` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/coli.c:6007` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/coli.c:6012` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/coli.c:6020` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/coli.c:6025` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/coli.c:6030` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/coli.c:6050` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/coli.c:6056` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/coli.c:6062` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/coli.c:6135` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/coli.c:6137` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/coli.c:6161` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - … 1 autres sites
-
-### P-1f9905 · `src/rel/main_rel/load.c`
-
-- HEAD de la décomp : `b7653b012` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×3
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/load.c:318` `ptr_int_cast` (warning): cast to smaller integer type 's32' (aka 'int') from 'void (*)(void)'
-  - `src/rel/main_rel/load.c:348` `ptr_int_cast` (warning): cast to smaller integer type 's32' (aka 'int') from 'void (*)(void)'
-  - `src/rel/main_rel/load.c:566` `ptr_int_cast` (warning): cast to smaller integer type 's32' (aka 'int') from 'void (*)(uptr)' (aka 'void (*)(unsigned long)')
-
-### P-2f5c20 · `src/dol/trk/gdev/main.c`
-
-- HEAD de la décomp : `b7653b012` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×2
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/dol/trk/gdev/main.c:141` `ptr_int_cast` (warning): cast to 'u8 **' (aka 'unsigned char **') from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/dol/trk/gdev/main.c:141` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-003cfc · `src/rel/pilotpoint/pilotpoint.c`
-
-- HEAD de la décomp : `b7653b012` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×2
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/pilotpoint/pilotpoint.c:695` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/pilotpoint/pilotpoint.c:698` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-a398ba · `src/rel/title/title.c`
-
-- HEAD de la décomp : `b7653b012` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×2
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/title/title.c:182` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/title/title.c:183` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-602488 · `src/rel/main_rel/prog.c`
-
-- HEAD de la décomp : `b7653b012` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/prog.c:537` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-c84846 · `src/rel/main_rel/replay.c`
-
-- HEAD de la décomp : `b7653b012` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/replay.c:343` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-446aad · `src/rel/movie/movie.c`
-
-- HEAD de la décomp : `b7653b012` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/movie/movie.c:374` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-
-### P-a53c7b · `src/rel/sel/sel.c`
-
-- HEAD de la décomp : `b7653b012` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×1
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/sel/sel.c:8429` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+Aucune.
 <!-- auto:end -->
 
 ## Corrigées (plus signalées par le probe)
@@ -1119,4 +1045,14 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - P-3cd004 · `src/rel/sel/sel_b.c` — corrigée à `b7653b012`
 - P-eb6f4c · `src/rel/story/story_mode.c` — corrigée à `b7653b012`
 - P-9298ee · `src/rel/winning/winning.c` — corrigée à `b7653b012`
+- P-2f5c20 · `src/dol/trk/gdev/main.c` — corrigée à `555aac3ae`
+- P-71248f · `src/rel/main_rel/coli.c` — corrigée à `555aac3ae`
+- P-c7296a · `src/rel/main_rel/game.c` — corrigée à `555aac3ae`
+- P-1f9905 · `src/rel/main_rel/load.c` — corrigée à `555aac3ae`
+- P-602488 · `src/rel/main_rel/prog.c` — corrigée à `555aac3ae`
+- P-c84846 · `src/rel/main_rel/replay.c` — corrigée à `555aac3ae`
+- P-446aad · `src/rel/movie/movie.c` — corrigée à `555aac3ae`
+- P-003cfc · `src/rel/pilotpoint/pilotpoint.c` — corrigée à `555aac3ae`
+- P-a53c7b · `src/rel/sel/sel.c` — corrigée à `555aac3ae`
+- P-a398ba · `src/rel/title/title.c` — corrigée à `555aac3ae`
 <!-- fixed:end -->

@@ -714,11 +714,14 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   sa chaîne de frames en offsets ELF (`svcGetThreadContext3`) et le relance, trois fois par blocage.
   Un jeu qui tourne en rond ne logue rien et Ryujinx ne montre aucun PC : résoudre les offsets avec
   `addr2line` sur `fzerogx_game.elf`. Fonctionne sur Ryujinx 1.1.1375.
-- Sur Ryujinx avec le disque USA (`b7653b012`) : `main` passe sa mise en place, garde une arène
+- Sur Ryujinx avec le disque USA (`555aac3ae`) : `main` passe sa mise en place, garde une arène
   64 bits (M-033 corrigée), exécute tout `GXInit`, la mise en place de l'affichage de
-  `fn_80071D30` (M-036 et M-037 corrigées), change de FIFO GX et lit `fze.str` ; il lie ensuite
-  `fze.sample.rel` avec une longueur nulle et meurt sur un accès NULL, parce que `game_main.c` lit
-  `DVDFileInfo` avec sa disposition PowerPC (M-038).
+  `fn_80071D30` (M-036 et M-037 corrigées), change de FIFO GX, lit `fze.str`, lie
+  `fze.sample.rel` (M-038 corrigée) et exécute son `_prolog`. Ce `_prolog` construit le nom de
+  fichier `enemy_line/line__.bin` dans l'ordre d'octets de l'hôte, et demande donc à `DVDOpen`
+  `hxSry_lien/line__.bi..`, qui n'existe pas. L'allocation d'arène qui suit panique alors sur une
+  longueur indéfinie (M-039). Le log montre le mauvais nom : le `DVDOpen` de la plateforme logue
+  chaque fichier qu'il ne trouve pas.
 
 ## Flux de données à l'exécution
 
