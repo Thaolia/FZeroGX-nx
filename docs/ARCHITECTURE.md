@@ -688,7 +688,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`c0ed0790e`):
+- On Ryujinx with the USA disc (`1108ee231`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -742,6 +742,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     opens the sound effect bank `/snd/normal_se/PACK0.bin`. Its copy into a bank slot faults at
     0x2FE000: the slots' base is the sound engine's work buffer cut to 32 bits, because
     `fn_80068BFC` takes it as `u32` through an unprototyped call (M-055).
+  - At `1108ee231` (M-055 fixed) the sound effect bank is copied, and the title's task runner `fn_8_AA8`
+    selects a task pool that reads 0: the `_prolog` stored it through a view of `lbl_8_bss_0` that
+    spans several retail objects (M-056). `fn_1_407C` then faults reading the pool manager.
+    Ryujinx reports a faulting address rounded down to its page (0x2FED00 showed as 0x2FE000, a
+    read at `NULL + 0x1C` as 0): compare it with the registers before trusting it.
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =

@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `c0ed0790e`
+- HEAD de la décomp : `1108ee231`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1358,7 +1358,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-055 · `fn_80068BFC` reçoit le tampon de travail du moteur de son en `u32`, par un appel sans prototype
 
-- HEAD de la décomp : `c0ed0790e` · Statut : ouverte
+- HEAD de la décomp : `c0ed0790e` · Statut : **corrigée dans `fe10d8294`** (vérifié à `1108ee231` : plus d'accès à 0x2FE000 ; le titre atteint la boucle de son sous-mode)
 - Catégorie : largeur des pointeurs (trouvée sur Ryujinx, après M-054)
 - Symptôme : le code du sous-mode du titre charge la banque d'effets sonores
   `/snd/normal_se/PACK0.bin`, et `fn_80066C14` (`dol/sasnd/sasnd_core.c`) la copie dans une case de
@@ -1380,6 +1380,35 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus d'accès à 0x2FE000 après `DVDFastOpen(3247)`, et la banque d'effets sonores est copiée
   dans sa case.
+
+### M-056 · Le `_prolog` du titre écrit son état à travers une seule vue de `lbl_8_bss_0` sur plusieurs objets retail
+
+- HEAD de la décomp : `1108ee231` · Statut : ouverte
+- Catégorie : propriété des données (R2, comme M-043 et M-050 ; trouvée sur Ryujinx, après M-055)
+- Symptôme : `fn_8_AA8` (`rel/title/title.c:346`), qui exécute les tâches du titre à chaque image,
+  sélectionne chaque réserve de tâches par `fn_1_435C(lbl_8_bss_234)` et `fn_1_435C(lbl_8_bss_238)`
+  (`:347`, `:350`) et l'exécute avec `fn_1_407C`, qui relit le gestionnaire de la réserve dans
+  `lbl_1_bss_DAC`. La réserve vaut 0, et `fn_1_407C` faute à sa première lecture du gestionnaire
+  (`mgr + 0x1C` ; Ryujinx donne la page, l'adresse 0). Le `_prolog` a rangé les deux réserves
+  (`:230`-`:233`) par `p_lbl_8_bss_0`, l'adresse de `lbl_8_bss_0` convertie en
+  `struct _prolog_lbl_8_bss_0` (`:205`), une vue de 0x23E octets avec `unk_234` et `unk_238` en
+  `uptr` et les octets `unk_23C`/`unk_23D` (écrits à `:240`). Les unités de données définissent ces
+  objets retail séparément : `lbl_8_bss_0` (1 octet), `lbl_8_bss_20` (0x204), `lbl_8_bss_234`
+  (`uptr`, `data/lbl_8_bss_230.c:10`), `lbl_8_bss_238` (`u8[112]`, `data/lbl_8_bss_238.c:8`), et
+  l'édition de liens du port les place où elle veut (`nm` : `lbl_8_bss_0` à +0, `lbl_8_bss_20` à
+  +0x40, `lbl_8_bss_234` à +0x260). Les écritures du `_prolog` tombent dans les derniers octets de
+  `lbl_8_bss_20` ; `fn_8_AA8` lit `lbl_8_bss_234`, toujours à 0. `link_game.py` liste aussi
+  `lbl_8_bss_234` et `lbl_8_bss_238` sous `split_objects` (avec des copies `_prolog__fzgx_obj_`).
+- Sur AArch64, la vue elle-même ne correspond plus à la disposition retail : `unk_238` fait 8
+  octets et recouvre 0x23C-0x23D, les octets que le `_prolog` écrit ensuite.
+- Correction proposée : une seule définition de l'état du titre (les objets de `lbl_8_bss_0`
+  jusqu'à la fin de `lbl_8_bss_238`), une structure aux tailles LP64 que le `_prolog`, `fn_8_AA8` et
+  les autres utilisateurs atteignent par champ, comme M-050 l'a fait pour l'état de mode de
+  main_rel ; ou faire écrire au `_prolog` les objets nommés. `make heapcheck-nro` ne verra pas ce
+  cas : les écritures restent dans le `.bss` du module.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `lbl_8_bss_234`/`_238` absents de `split_objects`, et plus de faute dans `fn_1_407C` après
+  `DVDFastOpen(3247)`.
 <!-- manual:end -->
 
 ## Entrées automatiques

@@ -756,7 +756,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`c0ed0790e`) :
+- Sur Ryujinx avec le disque USA (`1108ee231`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -818,6 +818,12 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     une case de banque faute à 0x2FE000 : la base des cases est le tampon de travail du moteur de
     son tronqué à 32 bits, parce que `fn_80068BFC` le reçoit en `u32` par un appel sans prototype
     (M-055).
+  - À `1108ee231` (M-055 corrigée), la banque d'effets sonores est copiée, et l'exécuteur de tâches du
+    titre `fn_8_AA8` sélectionne une réserve de tâches qui vaut 0 : le `_prolog` l'a rangée par une
+    vue de `lbl_8_bss_0` qui couvre plusieurs objets retail (M-056). `fn_1_407C` faute ensuite en
+    lisant le gestionnaire de la réserve. Ryujinx donne l'adresse fautive arrondie à sa page
+    (0x2FED00 est sortie en 0x2FE000, une lecture à `NULL + 0x1C` en 0) : la comparer avec les
+    registres avant de s'y fier.
   - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
     entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
     chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du

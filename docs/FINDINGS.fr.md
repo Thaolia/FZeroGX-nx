@@ -1,9 +1,10 @@
 > English version: [FINDINGS.md](FINDINGS.md)
 
-# Ce qui bloque un portage natif — résultats du probe (décomp `c0ed0790e`, 2026-12-01)
+# Ce qui bloque un portage natif — résultats du probe (décomp `1108ee231`, 2026-12-01)
 
-Chiffres bruts : [probe_c0ed0790e.md](probe_c0ed0790e.md), avec src/compat :
-[probe_compat_c0ed0790e.md](probe_compat_c0ed0790e.md) (runs précédents : [probe_233ecb4dc.md](probe_233ecb4dc.md),
+Chiffres bruts : [probe_1108ee231.md](probe_1108ee231.md), avec src/compat :
+[probe_compat_1108ee231.md](probe_compat_1108ee231.md) (runs précédents : [probe_c0ed0790e.md](probe_c0ed0790e.md),
+[probe_233ecb4dc.md](probe_233ecb4dc.md),
 [probe_2a6b85d69.md](probe_2a6b85d69.md),
 [probe_71b216520.md](probe_71b216520.md),
 [probe_9c81825b4.md](probe_9c81825b4.md),
@@ -40,7 +41,8 @@ Chiffres bruts : [probe_c0ed0790e.md](probe_c0ed0790e.md), avec src/compat :
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Analyse au niveau de l'édition de liens : [link_c0ed0790e.md](link_c0ed0790e.md) (précédentes :
+Analyse au niveau de l'édition de liens : [link_1108ee231.md](link_1108ee231.md) (précédentes :
+[link_c0ed0790e.md](link_c0ed0790e.md),
 [link_233ecb4dc.md](link_233ecb4dc.md),
 [link_2a6b85d69.md](link_2a6b85d69.md),
 [link_71b216520.md](link_71b216520.md),
@@ -103,7 +105,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 2. **Erreurs propres à AArch64 : aucune.** Les deux cibles signalent maintenant les mêmes erreurs.
    Les 21 dernières étaient des tables de portée fichier initialisées avec `(u32)&symbole`
    (demande M-002, corrigée dans `4939c80ae` ; 22 à `29f94a5a2`).
-3. **Casts entier → pointeur : aucun** à `c0ed0790e`. Les 50 derniers, dans 10 fichiers à
+3. **Casts entier → pointeur : aucun** à `1108ee231`. Les 50 derniers, dans 10 fichiers à
    `b7653b012` (24 dans `game.c`, 13 dans `coli.c`), sont corrigés dans `09f9e3d1a`. Il y en avait
    75 dans 25 fichiers à `b58578e00` et aucun à `6416ee51c` : la première passe de M-036
    (`8b84a42c5`) avait accordé des appels à leur définition en castant en pointeurs (et
@@ -166,7 +168,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     et copie ses octets depuis le `main.dol` du disque de l'utilisateur au démarrage, pour la
     version dont le code est compilé (GFZE01) ; il n'intègre jamais de données du disque à
     l'exécutable.
-12. **Édition de liens** ([link_c0ed0790e.md](link_c0ed0790e.md)), sur les 3 876 objets et ceux du port :
+12. **Édition de liens** ([link_1108ee231.md](link_1108ee231.md)), sur les 3 876 objets et ceux du port :
     - Les objets du port définissent 204 symboles de 43 sources de la décomp (le SDK qu'il
       remplace, laissé hors de l'édition de liens) et newlib 44 symboles de 24 sources (le runtime
       MSL et fdlibm).
@@ -179,10 +181,10 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
       non défini ni doublon.
     - 119 objets de données retail sont définis plusieurs fois sous des noms d'échafaudage de
       disposition (`fzgx_obj_*`, `*__fzgx_offset_*` ; 489 à `8e3151434`), voir le constat 19.
-13. **Déclarations qui contredisent une définition d'un autre fichier** ([abi_c0ed0790e.md](abi_c0ed0790e.md),
+13. **Déclarations qui contredisent une définition d'un autre fichier** ([abi_1108ee231.md](abi_1108ee231.md),
     `make abi-check`) : la fusion de types de GCC à l'édition de liens sur l'archive du jeu, avec un
     balayage des sources à la recherche de valeurs utilisées depuis des fonctions `void`, en trouve
-    1 126 à `c0ed0790e` (1 123 à `233ecb4dc`, `2a6b85d69` et `71b216520` ; 1 122 à `9c81825b4`, 1 123 à `ee372625b`, 1 238 à `cce01cffc`, dont 59 du balayage ; GCC seul : 1 179 à `cce01cffc` et `e40aa622b`,
+    1 126 à `1108ee231` et `c0ed0790e` (1 123 à `233ecb4dc`, `2a6b85d69` et `71b216520` ; 1 122 à `9c81825b4`, 1 123 à `ee372625b`, 1 238 à `cce01cffc`, dont 59 du balayage ; GCC seul : 1 179 à `cce01cffc` et `e40aa622b`,
     1 352 à `0c06854e3`, `a8529f28e` et `ddd53323b`, 1 354 à `8e3151434`, 1 355 à `e713847de`,
     1 350 à `1ffbd8eb0`, 1 352 à `555aac3ae` et `6a161fc74`, 1 366 à `b7653b012`, 1 724 à
     `b58578e00`, 2 476 à `6416ee51c`) :
@@ -246,7 +248,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     cours) : pour le matching, une fonction séparée de son unité de compilation retail définit sa
     propre copie de chaque objet qu'elle touche (`fzgx_obj_lbl_…`, `lbl_…__fzgx_offset_N`). Le build
     de matching lie chaque copie à l'adresse retail ; liée comme du C, chaque copie est une zone
-    mémoire séparée. `link_game.py` les compte ([link_c0ed0790e.md](link_c0ed0790e.md), « Retail
+    mémoire séparée. `link_game.py` les compte ([link_1108ee231.md](link_1108ee231.md), « Retail
     objects defined more than once »). Il y en avait 489 à `8e3151434`, dont la table de chargement
     `lbl_1_bss_384D8` de main_rel, en onze copies : le chargeur d'archives en remplissait une et le
     lecteur en lisait une autre. Selon ce décompte, il en reste 80 à `ee372625b` et 111 à `cce01cffc` et `e40aa622b` (118 de `ddd53323b` à `0c06854e3`) ; l'état du son `lbl_1_bss_6EAD0` n'en fait plus partie. `a9e87bf76` a fait de l'état de
@@ -257,7 +259,10 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     rodata 13). Le premier que le jeu rencontre est l'état de mode de main_rel (M-050) : `fn_1_ECC`
     lit sa propre copie du mode demandé, qui reste à 0 depuis le `.bss`, et charge
     `fze.advertise.rel`, absent du disque USA. `bcd0c2a9d` a fait de l'état de mode un seul objet et
-    a transformé d'autres copies en alias : 123 de `9c81825b4` à `233ecb4dc`, 119 à `c0ed0790e` après les lots de l'audit LP64 (`cc31fb752`).
+    a transformé d'autres copies en alias : 123 de `9c81825b4` à `233ecb4dc`, 119 à `c0ed0790e` et `1108ee231` après les lots de l'audit LP64 (`cc31fb752`). Le `_prolog` du titre écrit
+    son état comme l'état de mode de M-050 l'était, par une seule vue de `lbl_8_bss_0` sur plusieurs
+    objets retail : ses réserves de tâches ont atterri dans un autre objet, et l'exécuteur de tâches
+    du titre a lu 0 (M-056).
 20. **Données du disque lues en ordre natif** (M-044, trouvée sur Ryujinx, corrigée dans
     `50f0155f9`) : le premier analyseur d'asset que le jeu atteint, `fn_1_47AD4` (`bitmap.c`),
     lisait en ordre natif le nombre de textures de `bmp_e/bmp_com.tpl.lz`. Ce nombre vaut 19, lu
