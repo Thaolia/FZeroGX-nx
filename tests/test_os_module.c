@@ -27,13 +27,15 @@ static void put_be32(unsigned char *p, unsigned v)
     p[2] = (unsigned char)(v >> 8); p[3] = (unsigned char)v;
 }
 
-/* A REL header as read from the disc: big-endian id, version and bss size. */
+/* A REL header as read from the disc: big-endian id, version and bss size; version 3 adds fixSize
+ * (0x48) and is 0x4C bytes long. */
 static void make_header(unsigned char *h, unsigned id, unsigned version, unsigned bss)
 {
-    memset(h, 0, 0x40);
+    memset(h, 0, 0x50);
     put_be32(h + 0x00, id);
     put_be32(h + 0x1C, version);
     put_be32(h + 0x20, bss);
+    if (version >= 3) put_be32(h + 0x48, 0x4C);
 }
 
 int main(void)
@@ -45,7 +47,7 @@ int main(void)
     static const fzgx_module NO_ID = { 0, "x", NULL, NULL, NULL };
     CHECK(fzgx_os_register_module(&NO_ID) == -1);
 
-    _Alignas(32) unsigned char title[0x40], sample[0x40], unknown[0x40], bad[0x40];
+    _Alignas(32) unsigned char title[0x50], sample[0x50], unknown[0x50], bad[0x50];
     unsigned char bss[64];
     make_header(title, 8, 3, 48);
     make_header(sample, 18, 2, 0);
@@ -76,6 +78,13 @@ int main(void)
     CHECK(!OSUnlink((OSModuleInfo *)title));
     CHECK(fzgx_platform_module_entry(title, FZGX_MODULE_PROLOG) == NULL);
     CHECK(OSLink((OSModuleInfo *)title, NULL));          /* linkable again */
+
+    /* A bss inside the module's image (a loader that read fixSize as 0, M-052) is reported, and the
+     * image is not cleared. */
+    CHECK(OSUnlink((OSModuleInfo *)title));
+    CHECK(OSLinkFixed((OSModuleInfo *)title, title));
+    CHECK(title[3] == 8 && title[0x1F] == 3);            /* id and version still there */
+    CHECK(fzgx_platform_module_entry(title, FZGX_MODULE_PROLOG) == prolog);
     (void)epilog_calls;
 
     if (failures) {

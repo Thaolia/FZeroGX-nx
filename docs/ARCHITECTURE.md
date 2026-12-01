@@ -682,7 +682,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`71b216520`):
+- On Ryujinx with the USA disc (`2a6b85d69`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -723,6 +723,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     corrupt right after it: `fn_1_A5AA0` read the REL header's bss size natively (0x556 on the
     disc, 0x56050000 read) and asked the resize for that much. The next allocation from heap 1
     returns 0 and a write through it faults at address 0 (M-052).
+  - At `2a6b85d69` the heap stays sound and the title module links, though with its own image as bss:
+    the header structure's function pointer moves fixSize to 0x50 on AArch64 (M-052, reopened).
+    `OSLink` now logs a bss inside the module's image and does not clear it. The title then asks
+    for submode 158, and `fn_8_B7C` reads the submode table with a 16-byte PowerPC entry: it calls
+    a name string, and Ryujinx stops on an undefined instruction (M-053).
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =

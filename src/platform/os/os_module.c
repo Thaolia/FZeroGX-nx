@@ -27,6 +27,7 @@ void OSReport(const char *msg, ...);
 #define HDR_VERSION 0x1C
 #define HDR_BSS_SIZE 0x20
 #define HDR_MIN_SIZE 0x40
+#define HDR_FIX_SIZE 0x48 /* REL version 3 */
 #define REL_MAX_VERSION 3
 
 static const fzgx_module *g_registry[MAX_MODULES];
@@ -85,7 +86,16 @@ static BOOL link_module(OSModuleInfo *newModule, void *bss, const char *who)
     /* The SDK clears the bss buffer it is given; the module's own variables are already in the
      * executable, but the game may read this buffer back. */
     u32 bss_size = be32(h + HDR_BSS_SIZE);
-    if (bss && bss_size) memset(bss, 0, bss_size);
+    /* A bss inside the image (the loader read fixSize as 0) would clear the module's own header:
+     * report it and keep the image. */
+    const unsigned char *b = (const unsigned char *)bss;
+    u32 fixed = version >= 3 ? be32(h + HDR_FIX_SIZE) : HDR_MIN_SIZE;
+    if (b && b >= h && b < h + (fixed > HDR_MIN_SIZE ? fixed : HDR_MIN_SIZE)) {
+        OSReport("%s: module %u's bss %p lies inside its image %p (fixSize %#x); not cleared\n", who, id,
+                 bss, (void *)newModule, fixed);
+    } else if (b && bss_size) {
+        memset(bss, 0, bss_size);
+    }
     g_linked[slot].image = newModule;
     g_linked[slot].module = m;
     return TRUE;

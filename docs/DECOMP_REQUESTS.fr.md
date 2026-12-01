@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `71b216520`
+- HEAD de la décomp : `2a6b85d69`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1276,7 +1276,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-052 · Le chargeur de modules de main_rel `fn_1_A5AA0` lit les tailles de l'en-tête REL en ordre natif
 
-- HEAD de la décomp : `71b216520` · Statut : ouverte
+- HEAD de la décomp : `71b216520` · Statut : **rouverte** (`16c66c223` lit les tailles en big-endian, vérifié à `2a6b85d69` : le tas est sain et le module titre se lie ; fixSize est encore lu au mauvais offset, voir plus bas)
 - Catégorie : ordre des octets des données du disque (trouvée sur Ryujinx avec
   `make heapcheck-nro`, après M-051)
 - Symptôme : `fn_1_A5AA0` (`rel/main_rel/sound.c:5793`, la version USA ; `sound_regional.c` n'est
@@ -1295,6 +1295,38 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `make heapcheck-nro` ne signale aucun échec après `DVDFastOpen(1359)`, et le module titre se
   lie et exécute son `_prolog`.
+- Reste à `2a6b85d69` : `Fn1A5AA0Section` (`sound.c:5780`) décrit l'en-tête du disque avec un pointeur
+  de fonction, `unk34` (`:5784`, l'offset de 32 bits du prologue). Sur AArch64 ce champ prend
+  8 octets, donc `unk48` se trouve à 0x50 (mesuré avec le GCC de devkitA64), et
+  `FZGX_BE32_LOAD(&s->unk48)` (`:5831`) lit l'offset 0x50 de l'en-tête, qui vaut 0 sur le disque.
+  `link` vaut alors l'adresse du module lui-même, et le module est lié avec sa propre image comme
+  bss : `OSLinkFixed(0x2003df920, 0x2003df920)` dans la trace. L'`OSLink` du port refuse
+  maintenant d'effacer un bss situé dans l'image et le logue. Correction : donner à la structure
+  d'en-tête des champs de 32 bits là où le disque a des offsets de 32 bits (`u32 unk34`), ou lire
+  les champs à leur offset d'octets (`(u8 *)s + 0x48`).
+
+### M-053 · `fn_8_B7C` de `title.c` lit la table des sous-modes `lbl_8_data_318` avec une entrée PowerPC de 16 octets
+
+- HEAD de la décomp : `2a6b85d69` · Statut : ouverte
+- Catégorie : disposition des données (trouvée sur Ryujinx, après M-052)
+- Symptôme : le module titre se lie et son `_prolog` demande le sous-mode 158. `fn_1_ECC` appelle
+  l'entrée du sous-mode, `fn_1_A97E4`, qui appelle `lbl_1_bss_71684`, que le `_prolog` du titre a
+  réglé sur `fn_8_B7C` (`rel/title/title.c:239`). `fn_8_B7C` (`:391`) indexe `lbl_8_data_318` par
+  `sous-mode - 153` (`:396`) à travers une structure locale (`:380`) : 4 octets de remplissage, un
+  `uptr`, puis deux `u32` qu'elle range dans `lbl_1_bss_71688` et `_7168C` (`:397`-`:398`) avant
+  d'appeler le `uptr` (`:399`). Cela fait 24 octets sur AArch64. Le type propre de la table
+  (`include/rel/title/data/lbl_8_data_318.h:6`) a, par entrée, un pointeur de nom et trois
+  pointeurs de fonction, soit 32 octets sur AArch64. Pour le sous-mode 158, le lecteur prend
+  l'entrée 5 à l'offset 0x78 et appelle le mot à 0x80, qui est le pointeur de nom de l'entrée 4 :
+  le jeu saute dans `lbl_8_data_2D4`, une chaîne, et Ryujinx s'arrête sur une instruction indéfinie
+  (ses octets se lisent « menu »).
+- Correction proposée : lire la table avec son propre type d'entrée (un pointeur de nom et trois
+  pointeurs de fonction), en gardant les deuxième et troisième fonctions comme pointeurs quand elles
+  vont dans `lbl_1_bss_71688`/`_7168C`. `make abi-check` ne peut pas voir une telle vue locale : le
+  lecteur convertit `&lbl_8_data_318` au lieu de le déclarer.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus d'instruction indéfinie après l'`OSLinkFixed` du module titre, et les fonctions du
+  sous-mode du titre s'exécutent.
 <!-- manual:end -->
 
 ## Entrées automatiques
