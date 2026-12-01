@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `6a161fc74`
+- HEAD de la décomp : `1ffbd8eb0`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -847,7 +847,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, le jeu logge `DVDOpen(enemy_line/line__.bin)` puis l'`OSLinkFixed` du module 1.
 ### M-040 · Les deux fiches de carte de `memcard.c` (`lbl_1_bss_716C8`) lues par des vues de tailles différentes
 
-- HEAD de la décomp : `6a161fc74` · Statut : ouverte
+- HEAD de la décomp : `6a161fc74` · Statut : corrigée dans `9ea40de64` (`include/rel/main_rel/memcard_card.h` ; vérifiée à `1ffbd8eb0` : le jeu dépasse `DVDOpen(./font/fnt_asc_24x24.bin)`)
 - Catégorie : disposition des données (trouvée sur Ryujinx ; ni le probe ni `abi-check` ne peuvent
   la voir, les vues sont des casts à l'intérieur d'un même module)
 - Symptôme : une fois M-039 corrigée, le jeu déchiffre `line__.bin`, lie le module 1, exécute son
@@ -885,6 +885,36 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   Les offsets retail peuvent être vérifiés sous MWCC avec `CHECK_OFFSET`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, le jeu dépasse `DVDOpen(./font/fnt_asc_24x24.bin)`.
+### M-041 · Des décodeurs LZSS renvoient l'adresse d'une variable locale (`return &size;`)
+
+- HEAD de la décomp : `1ffbd8eb0` · Statut : ouverte
+- Catégorie : comportement indéfini (trouvée sur Ryujinx ; le jeu est compilé avec `-w`, qui cache
+  le `-Wreturn-local-addr` de GCC)
+- Symptôme : une fois M-040 corrigée, le jeu charge `./font/fnt_asc_24x24.bin` et meurt sur un accès
+  NULL dans `fn_1_12860` (`live_camera.c`). Trois décodeurs LZSS finissent par `return &size;`,
+  l'adresse de leur propre variable locale `size`, et leurs appelants la lisent après le retour :
+  - `live_camera.c:3956` (`fn_1_1289C`), lu par `fn_1_12860` (`return fn_1_1289C(...)[0];`). Le
+    commentaire à cet endroit dit que le bogue de durée de vie retail est gardé exprès ;
+  - `som.c:151` (`fn_1_1304C`), lu par `live_camera.c:4057` (`fn_1_12F78`) et `:4071`
+    (`fn_1_12FD4`) ;
+  - `rel/sample/_prolog.c:186` (`fn_18_444`), lu par `sample_lz_decode` (`:109`), dont `_prolog`
+    ignore le résultat.
+  Sur PowerPC, l'appelant lisait l'emplacement de pile mort avant que quoi que ce soit ne l'écrase.
+  GCC considère l'adresse d'une variable locale morte comme invalide : il renvoie NULL, et là où il
+  insère l'appel en ligne, il compile la lecture en piège (`mov x0, #0; ldr w0, [x0]` à la fin de
+  `fn_1_12860`).
+- Correction proposée : hors MWCC, renvoyer la valeur par un stockage qui survit à l'appel, par
+  exemple `static u32 fzgx_size; fzgx_size = size; return &fzgx_size;` sous `#ifndef __MWERKS__`.
+  Mieux encore, donner aux trois décodeurs un résultat `u32` là où les appelants le permettent.
+  MWCC garde le code retail.
+- À regarder aussi : GCC a transformé deux autres chemins en écriture ou en lecture via NULL.
+  `movie_module/sfh_main.c:155` (`fn_12_3310C`) écrit `last->used` quand aucune entrée libre n'a
+  été trouvée et que `last` vaut encore 0. `replay.c` (`fn_1_F2820`, à partir de `:165`) lit
+  `entry` alors qu'il vaut encore NULL. Ce sont peut-être des chemins retail jamais exécutés ;
+  compiler les sources du jeu avec `-Wreturn-local-addr -Wnull-dereference` liste ces cas.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; le
+  `aarch64-none-elf-objdump -d` de `live_camera.o` ne montre plus, dans `fn_1_12860`, de
+  `mov x0, #0x0` suivi d'une lecture de `[x0]` ; sur le port, le jeu dépasse la première police.
 <!-- manual:end -->
 
 ## Entrées automatiques

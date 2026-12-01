@@ -652,15 +652,18 @@ against hand-worked values and projects frustum corners to the texture's corners
   chain as ELF offsets (`svcGetThreadContext3`) and resumes it, three times per stall. A game that
   spins logs nothing and Ryujinx shows no PC: resolve the offsets with `addr2line` on
   `fzerogx_game.elf`. Works on Ryujinx 1.1.1375.
-- On Ryujinx with the USA disc (`6a161fc74`): `main` gets past its set-up, keeps a 64-bit arena
-  (M-033 fixed), runs the whole of `GXInit`, the display set-up of `fn_80071D30` (M-036, M-037
-  fixed), switches GX FIFOs, reads `fze.str`, links `fze.sample.rel` (M-038 fixed). Its `_prolog`
-  decrypts `enemy_line/line__.bin` (M-039 fixed), and the game links module 1 and runs its
-  `_prolog`. While the first font loads (`./font/fnt_asc_24x24.bin`), the DVD wait loop calls the
-  module's idle hook `fn_1_B7E48`. That hook reads a pointer of `memcard.c`'s card records at the
-  PowerPC offset and faults at 0xFD000000 (M-040). The crash has no `nx_abort` dump: Ryujinx
-  stops the guest on an unmapped access and prints the guest's stack trace and registers itself,
-  as `rtld:` offsets that `addr2line` resolves on `fzerogx_game.elf`.
+- On Ryujinx with the USA disc (`1ffbd8eb0`):
+  - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
+    and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
+  - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
+    `enemy_line/line__.bin` (M-039 fixed). The game links module 1, runs its `_prolog` and loads
+    `./font/fnt_asc_24x24.bin` (M-040 fixed).
+  - It then dies on a NULL read in `fn_1_12860`, which reads the result of an LZSS decoder that
+    returns the address of its own local (M-041).
+  - Ryujinx stops the guest on such an access and prints the guest's stack trace and registers
+    itself, as `rtld:` offsets that `addr2line` resolves on `fzerogx_game.elf`. A
+    `mov x0, #0x0` followed by a load from `[x0]` in the disassembly is GCC's trap for undefined
+    behaviour, not a pointer the game computed.
 
 ## Run-time data flow
 

@@ -714,16 +714,19 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   sa chaîne de frames en offsets ELF (`svcGetThreadContext3`) et le relance, trois fois par blocage.
   Un jeu qui tourne en rond ne logue rien et Ryujinx ne montre aucun PC : résoudre les offsets avec
   `addr2line` sur `fzerogx_game.elf`. Fonctionne sur Ryujinx 1.1.1375.
-- Sur Ryujinx avec le disque USA (`6a161fc74`) : `main` passe sa mise en place, garde une arène
-  64 bits (M-033 corrigée), exécute tout `GXInit`, la mise en place de l'affichage de
-  `fn_80071D30` (M-036 et M-037 corrigées), change de FIFO GX, lit `fze.str` et lie
-  `fze.sample.rel` (M-038 corrigée). Son `_prolog` déchiffre `enemy_line/line__.bin` (M-039
-  corrigée), puis le jeu lie le module 1 et exécute son `_prolog`. Pendant le chargement de la
-  première police (`./font/fnt_asc_24x24.bin`), la boucle d'attente DVD appelle le hook d'attente
-  `fn_1_B7E48` du module. Ce hook lit un pointeur des fiches de carte de `memcard.c` à l'offset
-  PowerPC et plante à 0xFD000000 (M-040). Le plantage n'a pas de dump `nx_abort` : Ryujinx arrête
-  l'invité sur un accès non mappé et affiche lui-même sa pile d'appels et ses registres, en
-  offsets `rtld:` que `addr2line` résout sur `fzerogx_game.elf`.
+- Sur Ryujinx avec le disque USA (`1ffbd8eb0`) :
+  - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
+    `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
+    change de FIFO GX.
+  - Il lit `fze.str` et lie `fze.sample.rel` (M-038 corrigée), dont le `_prolog` déchiffre
+    `enemy_line/line__.bin` (M-039 corrigée). Le jeu lie le module 1, exécute son `_prolog` et
+    charge `./font/fnt_asc_24x24.bin` (M-040 corrigée).
+  - Il meurt ensuite sur une lecture NULL dans `fn_1_12860`, qui lit le résultat d'un décodeur
+    LZSS renvoyant l'adresse de sa propre variable locale (M-041).
+  - Ryujinx arrête l'invité sur un tel accès et affiche lui-même sa pile d'appels et ses
+    registres, en offsets `rtld:` que `addr2line` résout sur `fzerogx_game.elf`. Un
+    `mov x0, #0x0` suivi d'une lecture de `[x0]` dans le désassemblage est le piège de GCC pour un
+    comportement indéfini, pas un pointeur calculé par le jeu.
 
 ## Flux de données à l'exécution
 
