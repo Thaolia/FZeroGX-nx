@@ -52,6 +52,27 @@ class AbiCheckTests(unittest.TestCase):
         self.assertEqual(kinds["tbl"], "pointer_storage")
         self.assertEqual(kinds["cb2"], "benign")
 
+    def test_value_expected_from_a_void_function(self):
+        # MWCC left r3 in place through a void wrapper that tail-calls a hook; AArch64 does not.
+        log = (block("a.c", 1, "alloc", "extern u32 alloc(u32);", "b.c", 2, "return value type mismatch",
+                     "void alloc(u32 lab_unused0) {")
+               + block("a.c", 3, "f", "extern void f(int);", "b.c", 4, "return value type mismatch",
+                       "s32 f(int x) {"))
+        kinds = self.kinds(log)
+        self.assertEqual(kinds["alloc"], "void_return")
+        self.assertEqual(kinds["f"], "benign")  # a caller that ignores the value loses nothing
+
+    def test_value_used_from_a_void_function_in_sources(self):
+        # GCC's LTO merging is silent when only the return type differs: the sources are scanned.
+        sources = {
+            "load.c": "void alloc(u32 size) {\n    hook();\n}\nvoid quiet(int a) {\n}\n",
+            "mat.c": "extern u32 alloc(u32);\nextern u32 quiet(int);\nvoid f(void) {\n"
+                     "    table = alloc(n * 48);\n    quiet(1);\n}\n",
+        }
+        rows = abi_check.void_value_uses(sources)
+        self.assertEqual([(r["sym"], r["decl"], r["def"], r["kind"]) for r in rows],
+                         [("alloc", "mat.c:4", "load.c:1", "void_return")])
+
     def test_function_taking_a_function_pointer_is_a_function(self):
         log = block("a.c", 1, "reg", "extern void reg(void (*cb)(int), Color c);", "b.c", 2,
                     "type mismatch in parameter 2", "void reg(void (*cb)(int), u32 *c) {")

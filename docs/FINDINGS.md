@@ -1,9 +1,10 @@
 > Version française : [FINDINGS.fr.md](FINDINGS.fr.md)
 
-# What blocks a native port — probe findings (decomp `e40aa622b`, 2026-12-01)
+# What blocks a native port — probe findings (decomp `cce01cffc`, 2026-12-01)
 
-Raw numbers: [probe_e40aa622b.md](probe_e40aa622b.md), with src/compat:
-[probe_compat_e40aa622b.md](probe_compat_e40aa622b.md) (previous runs: [probe_0c06854e3.md](probe_0c06854e3.md),
+Raw numbers: [probe_cce01cffc.md](probe_cce01cffc.md), with src/compat:
+[probe_compat_cce01cffc.md](probe_compat_cce01cffc.md) (previous runs: [probe_e40aa622b.md](probe_e40aa622b.md),
+[probe_0c06854e3.md](probe_0c06854e3.md),
 [probe_a8529f28e.md](probe_a8529f28e.md),
 [probe_ddd53323b.md](probe_ddd53323b.md),
 [probe_8e3151434.md](probe_8e3151434.md),
@@ -33,7 +34,8 @@ Raw numbers: [probe_e40aa622b.md](probe_e40aa622b.md), with src/compat:
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Link-level analysis: [link_e40aa622b.md](link_e40aa622b.md) (previous: [link_0c06854e3.md](link_0c06854e3.md),
+Link-level analysis: [link_cce01cffc.md](link_cce01cffc.md) (previous: [link_e40aa622b.md](link_e40aa622b.md),
+[link_0c06854e3.md](link_0c06854e3.md),
 [link_a8529f28e.md](link_a8529f28e.md),
 [link_ddd53323b.md](link_ddd53323b.md),
 [link_8e3151434.md](link_8e3151434.md),
@@ -87,7 +89,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 2. **AArch64-only errors: none.** Both targets now report the same errors. The last 21 were
    file-scope tables initialised with `(u32)&symbol` (request M-002, fixed in `4939c80ae`; 22 at
    `29f94a5a2`).
-3. **Integer-to-pointer casts: none** at `e40aa622b`. The last 50, in 10 files at `b7653b012` (24
+3. **Integer-to-pointer casts: none** at `cce01cffc`. The last 50, in 10 files at `b7653b012` (24
    in `game.c`, 13 in `coli.c`), are fixed in `09f9e3d1a`. There were 75 in 25 files at
    `b58578e00` and none at `6416ee51c`: M-036's first pass (`8b84a42c5`) made calls agree with
    their definitions by casting 32-bit integers that hold addresses to pointers (and back), and its
@@ -141,7 +143,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     image `game_main.c` draws: the port defines it and copies its bytes from the user's own
     `main.dol` at start, for the version the code is built from (GFZE01); it never builds disc data
     into the executable.
-12. **Link level** ([link_e40aa622b.md](link_e40aa622b.md)), over the 3,876 objects and the port's own:
+12. **Link level** ([link_cce01cffc.md](link_cce01cffc.md)), over the 3,876 objects and the port's own:
     - The port's objects define 204 symbols of 43 decomp sources (the SDK it replaces, left out of
       the link) and newlib 44 symbols of 24 sources (the MSL runtime and fdlibm).
     - The undefined references of the whole object set (18 linker-script register blocks and
@@ -152,14 +154,15 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
       undefined symbol and no duplicate.
     - 111 retail data objects are defined more than once under layout-scaffolding names
       (`fzgx_obj_*`, `*__fzgx_offset_*`; 489 at `8e3151434`), see item 19.
-13. **Declarations that contradict a definition in another file** ([abi_e40aa622b.md](abi_e40aa622b.md),
+13. **Declarations that contradict a definition in another file** ([abi_cce01cffc.md](abi_cce01cffc.md),
     `make abi-check`): GCC's link-time type merging over the game archive finds 1,179 of them at
-    `e40aa622b` (1,352 at `0c06854e3`, `a8529f28e` and `ddd53323b`, 1,354 at `8e3151434`, 1,355 at `e713847de`,
+    `cce01cffc` and `e40aa622b`, and a scan of the sources 59 more (item 25) (1,352 at `0c06854e3`, `a8529f28e` and `ddd53323b`, 1,354 at `8e3151434`, 1,355 at `e713847de`,
     1,350 at `1ffbd8eb0`, 1,352 at `555aac3ae` and `6a161fc74`, 1,366 at `b7653b012`, 1,724 at
     `b58578e00`, 2,476 at `6416ee51c`):
     - The tool measures object sizes. 7 declarations are larger than their definition on AArch64
       (`overflow`, M-047, item 23; 180 at `0c06854e3`): a write through them lands on the next object.
-      No other dangerous kind is left. An object that holds a function pointer is judged by its
+      105 values are used from functions defined `void` (`void_return`, M-049, item 25). No other
+      dangerous kind is left. An object that holds a function pointer is judged by its
       storage (`uptr` is benign): read as a function, the 7 such objects `1bf8c8bf2` retyped to
       `uptr` showed up as `struct_by_value`.
     - M-036 and M-037 are fixed: no structure by value against pointer, no pointer stored in a
@@ -169,7 +172,8 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     - What remains is data declared with another type (624; 629 at `0c06854e3` once its 180 overflows
       were counted apart; 809 at `ddd53323b`, among them 5 new rows, `sel_static_disp.c`'s
       `extern` declarations of `lbl_1_rodata_*` tables, come from compiling with
-      `-fno-strict-aliasing`, not from a decomp change), widths and signedness (525) and lines
+      `-fno-strict-aliasing`, not from a decomp change), widths and signedness (479, 525 before the 46
+      `void_return` rows were counted apart) and lines
       to read by hand (23).
     MWCC passed structures by value through a pointer and left registers in place, so the retail
     build did not care. A pointer stored in a 4-byte object overwrites the next one, whichever the
@@ -213,9 +217,9 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     function split out of its retail translation unit defines its own copy of each object it
     touches (`fzgx_obj_lbl_…`, `lbl_…__fzgx_offset_N`). The matching build binds every copy to the
     retail address; linked as C, each copy is separate storage. `link_game.py` counts them
-    ([link_e40aa622b.md](link_e40aa622b.md), "Retail objects defined more than once"). There were
+    ([link_cce01cffc.md](link_cce01cffc.md), "Retail objects defined more than once"). There were
     489 at `8e3151434`, among them main_rel's load table `lbl_1_bss_384D8` with eleven copies: the
-    archive loader filled one and the reader read another. There are 111 at `e40aa622b` (118 from `ddd53323b` to `0c06854e3`); the sound state `lbl_1_bss_6EAD0` is no longer among them.
+    archive loader filled one and the reader read another. There are 111 at `cce01cffc` and `e40aa622b` (118 from `ddd53323b` to `0c06854e3`); the sound state `lbl_1_bss_6EAD0` is no longer among them.
     `a9e87bf76` made `load.c`'s state one typed object per retail object, and `b0c619d57`'s codemod
     turned the pointer-free copies into aliases of their owner outside MWCC.
 20. **Disc data read natively** (M-044, found on Ryujinx, fixed in `50f0155f9`): the first asset
@@ -246,13 +250,20 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     object's size, and listed 180 such declarations at `0c06854e3` ([abi_0c06854e3.md](abi_0c06854e3.md),
     `overflow`). `1bf8c8bf2` fixed 173 of them; 7 are left at `e40aa622b`, and the heap's state is no
     longer overwritten.
-24. **Interface tables whose reserved words stay 32-bit** (M-048, found on Ryujinx): CRI's stream
+24. **Interface tables whose reserved words stay 32-bit** (M-048, found on Ryujinx, fixed in
+    `bb961e5a9`): CRI's stream
     joints and the movie player call through tables that start with three reserved words. The
     readers declare them pointer-sized (`void *reserved[3]`), the data units `u32`. On AArch64
     every function after them sits one slot off for the reader: ADXT create asks the ring
     buffer for its data count (`get_count`, two arguments) and calls `get_chunk` (four
     arguments), which stores its result through a NULL fourth argument. The reader reaches the
     table through an object's pointer, not by its name, so `make abi-check` cannot see it.
+25. **Values used from functions defined `void`** (M-049, found on Ryujinx): MWCC's void wrappers
+    that end in a call left the callee's r3 for a caller that declares a return value. The display's
+    allocation wrapper `fn_80071794` also passed its size to the hook only through r3; on AArch64
+    the hook got the hook's own address as a size, and the caller got 0. GCC's LTO merging is silent
+    when only the return type differs, so `abi_check.py` scans the sources for such uses: 105 of
+    86 functions at `cce01cffc`, most of them working only while GCC makes the last call a tail call.
 
 ## Consequence for the Switch port
 

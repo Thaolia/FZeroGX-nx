@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `e40aa622b`
+- HEAD de la décomp : `cce01cffc`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1145,7 +1145,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-048 · Des tables d'interface CRI définies avec des mots réservés de 32 bits, lues avec des cases de la taille d'un pointeur
 
-- HEAD de la décomp : `e40aa622b` · Statut : ouverte
+- HEAD de la décomp : `e40aa622b` · Statut : **corrigée dans `bb961e5a9`** (vérifié à `cce01cffc` : le démarrage du son dépasse `fn_8004CD70`)
 - Catégorie : disposition des données (trouvée sur Ryujinx, après M-047)
 - Symptôme : le démarrage du son entre maintenant dans la création ADXT (`fn_8004CD70`) et
   s'arrête sur une écriture à NULL dans `fn_80057DB8` (`dol/adx/sj_rbf.c:64`). `fn_8004B4E0` →
@@ -1170,6 +1170,44 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   mêmes 4 octets, donc les données retail ne changent pas.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `offsetof(Data_lbl_80132300, at_24)` vaut 72 et le jeu dépasse `fn_8004CD70`.
+
+### M-049 · Des valeurs utilisées depuis des fonctions définies `void` (à commencer par `fn_80071794`, le crochet d'allocation de l'affichage)
+
+- HEAD de la décomp : `cce01cffc` · Statut : ouverte
+- Catégorie : convention d'appel (trouvée sur Ryujinx, après M-048 ; mesurée par le genre
+  `void_return` de `make abi-check`)
+- Symptôme : après le démarrage du son, le `_prolog` de main_rel (`fn_1_ECC` → `fn_1_A96FC` →
+  `fn_1_451C`) appelle `fn_8007785C` (`dol/av/avdisp_mat.c:1047`), qui alloue les tables de
+  matrices par `fn_80071794` et meurt sur une écriture à l'adresse 0. `avload.c:427` définit
+  `void fn_80071794(u32)`, dont le corps appelle le crochet d'allocation `lbl_801A6D0C` sans
+  argument (`avload.c:428`). Sur PowerPC, la taille reste dans r3 pour le crochet, et le résultat
+  du crochet reste dans r3 pour l'appelant, qui déclare `u32 fn_80071794(u32)`
+  (`avdisp_mat.c:1045`, `avdisp_tail.c:90`). Sur AArch64, GCC charge l'adresse du crochet par x0 :
+  le crochet reçoit donc cette adresse comme taille, échoue et renvoie 0. La boucle de
+  `avdisp_mat.c:1064` écrit ensuite à travers ce 0.
+- Deux autres défauts dans la même fonction, que la correction fera apparaître :
+  - le résultat est un pointeur gardé dans un `u32` (le `mov w0, w0` après chaque appel le
+    tronque) ;
+  - la table des pointeurs de matrices est dimensionnée `count * 4` (`:1055`, `:1061`) et remplie
+    d'entrées de 32 bits (`:1064`), alors que `avdisp_tail.c:72` la lit comme `void **`, 8 octets
+    par entrée.
+- Ampleur : la fusion de types de GCC à l'édition de liens ne signale pas une déclaration qui ne
+  diffère de sa définition que par un retour `void`. `abi_check.py` balaie donc aussi les sources du
+  jeu à la recherche de valeurs utilisées depuis des fonctions définies `void`.
+  `docs/abi_cce01cffc.md`, section `void_return`, liste 105 utilisations de ce genre pour 86
+  fonctions : 46 où les paramètres diffèrent aussi (lignes de GCC), 59 trouvées par le balayage. La
+  plupart sont des enveloppes qui finissent par un appel (`fn_80041530`, `adx_sjd.c:262` : des
+  accesseurs du décodeur ADX que lit le serveur du son ; `fn_1_12A32C`, `archive.c:427`, dont
+  `car.c`, `rob.c` et `sel.c` gardent le résultat ; `camera_forward_status`, `camera.c:721`). Elles
+  ne marchent sur AArch64 que tant que GCC fait de cet appel un appel terminal avec x0 intact.
+- Correction proposée : donner à chaque fonction le type de retour que déclarent ses appelants et
+  renvoyer (`return`) la valeur de l'appel qui la termine (`void *fn_80071794(u32 size)`, qui
+  renvoie le résultat du crochet appelé avec `size` ; le type du crochet prend une taille et renvoie
+  un pointeur). Dans `fn_8007785C`, garder les résultats dans des pointeurs et dimensionner la table
+  à `count * sizeof(void *)`, dans le chemin du tas comme dans celui de l'arène. MWCC génère le même
+  code pour les enveloppes.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, le décompte `void_return` de `make abi-check` tombe à 0 et le jeu dépasse `fn_8007785C`.
 <!-- manual:end -->
 
 ## Entrées automatiques

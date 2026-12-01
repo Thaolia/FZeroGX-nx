@@ -13,6 +13,8 @@ the probe. MWCC's PowerPC ABI forgave most of them; AArch64's does not:
   structures by value through a pointer to a copy; AArch64 passes small ones in registers);
 - float_double: f32 against f64 (s0 against d0: the bits are reinterpreted);
 - float_int: a floating-point type against an integer (different register files);
+- void_return: a value expected from a function defined void (MWCC's void wrappers that tail-call
+  a hook passed its r3 through; on AArch64 the caller reads whatever x0 holds);
 - arg_count: fewer parameters declared than defined (the rest is whatever the registers hold);
 - unprototyped: `T f();` called with arguments the definition does not take;
 - pointer_storage: a pointer (or array of pointers) declared over a definition that reserves 4
@@ -60,12 +62,17 @@ NOTE = re.compile(r"^(?P<file>\S+?):(?P<line>\d+):\d+: note: (?P<what>.*)$")
 SRC = re.compile(r"^\s*\d+ \| (?P<text>.*)$")
 
 
-def compile_lto(decomp: Path, game: Path, work: Path, jobs: int) -> list[Path]:
-    flags = [f for f in compile_game.gcc_flags(decomp, game / "include") if f != "-w"] + ["-flto"]
+def game_sources(game: Path) -> list[str]:
+    """The decomp sources the game's archive holds: compiled, and not replaced by the port or newlib."""
     compiled = json.loads((game / "compile_game.json").read_text())
     link = json.loads((game / "link_game.json").read_text())
     left_out = (set(link["port_clash"]) | set(link["libc_clash"])) - {GAME_MAIN}
-    sources = [e["source"] for e in compiled if e["ok"] and e["source"] not in left_out]
+    return [e["source"] for e in compiled if e["ok"] and e["source"] not in left_out]
+
+
+def compile_lto(decomp: Path, game: Path, work: Path, jobs: int) -> list[Path]:
+    flags = [f for f in compile_game.gcc_flags(decomp, game / "include") if f != "-w"] + ["-flto"]
+    sources = game_sources(game)
     work.mkdir(parents=True, exist_ok=True)
 
     def one(rel: str) -> Path | None:
@@ -185,7 +192,7 @@ def classify(log: str) -> list[dict]:
     return out
 
 
-SEVERITY = ["overflow", "pointer_storage", "struct_by_value", "pointer", "float_double", "float_int", "arg_count", "unprototyped", "data",
+SEVERITY = ["overflow", "pointer_storage", "struct_by_value", "pointer", "float_double", "float_int", "void_return", "arg_count", "unprototyped", "data",
             "unparsed", "benign"]
 
 
@@ -245,7 +252,8 @@ def judge(r: dict) -> str:
         return "benign" if "bounds" in r["what"] else "unparsed"
     (dret, dargs), (fret, fargs) = d, f
     dvoid, fvoid = dargs in ([], ["void"]), fargs in ([], ["void"])
-    kinds = [kind_of(dret, fret)]
+    void_d, void_f = base_type(dret) == ("void", False), base_type(fret) == ("void", False)
+    kinds = ["void_return" if void_f and not void_d else "benign" if void_d else kind_of(dret, fret)]
     if not dargs and not fvoid:
         kinds.append("unprototyped")
     elif not dvoid and not fvoid:
@@ -255,6 +263,39 @@ def judge(r: dict) -> str:
     elif dvoid != fvoid:
         kinds.append("arg_count")
     return min(kinds, key=SEVERITY.index)
+
+
+VOID_DEF = re.compile(r"^void\s+(?P<name>\w+)\s*\([^;]*\)\s*\{?\s*$")
+VALUE_DECL = re.compile(r"^\s*(?:extern\s+)?(?:const\s+|unsigned\s+|signed\s+|struct\s+)*"
+                        r"(?!void\b|return\b|typedef\b|else\b)\w+\s*\**\s*(?P<name>\w+)\s*\([^;{}]*\)\s*;")
+NOT_FUNCTIONS = {"if", "while", "for", "switch", "sizeof", "return"}
+
+
+def void_value_uses(sources: dict[str, str]) -> list[dict]:
+    """Values used from functions defined void. GCC's LTO merging does not report a declaration that
+    differs from its definition only by a void return, and MWCC's void wrappers that end in a call left
+    the callee's r3 for the caller. On AArch64 x0 survives only if GCC makes that call a tail call with
+    x0 unchanged: `fn_80071794` loads its hook through x0 and its caller got 0 back. One row per
+    declaring file whose code uses the value (assigned, compared, passed or returned)."""
+    defs, decls = {}, collections.defaultdict(list)
+    for src, text in sources.items():
+        for i, line in enumerate(text.splitlines(), 1):
+            m = VOID_DEF.match(line)
+            if m:
+                defs.setdefault(m["name"], f"{src}:{i}")
+            m = VALUE_DECL.match(line)
+            if m and m["name"] not in NOT_FUNCTIONS:
+                decls[m["name"]].append(src)
+    out = []
+    for name, defined in defs.items():
+        use = re.compile(r"(?:[=(,+\-*/&|!<>?:\[]|\breturn)\s*(?:\([^()]*\)\s*)?" + re.escape(name) + r"\s*\(")
+        for src in sorted(set(decls.get(name, ()))):
+            for i, line in enumerate(sources[src].splitlines(), 1):
+                if use.search(line) and not VALUE_DECL.match(line):
+                    out.append({"sym": name, "decl": f"{src}:{i}", "def": defined, "decl_text": line.strip(),
+                                "def_text": "", "what": "value used from a void function", "kind": "void_return"})
+                    break
+    return out
 
 
 NM_PATH = compile_game.GCC.parent / "aarch64-none-elf-nm"
@@ -382,6 +423,13 @@ def main() -> int:
     log = lto_log(objs, args.work, args.jobs)
     (args.work / "lto.log").write_text(log)
     recs = classify(log)
+    sources = {s: (decomp / "src" / s).read_text(errors="replace") for s in game_sources(args.game)}
+    seen = {(r["sym"], r["decl"].rsplit(":", 1)[0]) for r in recs}
+    recs += [r for r in void_value_uses(sources)
+             if (r["sym"], str(decomp / "src" / r["decl"].rsplit(":", 1)[0])) not in seen]
+    for r in recs:
+        if r["what"] == "value used from a void function":
+            r["decl"], r["def"] = str(decomp / "src" / r["decl"]), str(decomp / "src" / r["def"])
     measured = measure_sizes(recs, decomp, args.game, args.work, args.jobs)
     print(f"object sizes measured for {measured} data declarations")
     args.md.write_text(report(recs, decomp, head))

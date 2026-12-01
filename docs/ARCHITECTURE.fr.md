@@ -721,7 +721,9 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   grande que sa définition écrit sur l'objet suivant, où que l'édition de liens le place. Un objet
   qui contient un pointeur de fonction est jugé sur son stockage, pas comme une fonction. Une table
   lue par le pointeur d'un objet (les stream joints de CRI, M-048) échappe au contrôle : GCC ne
-  compare que ce que le nom d'un symbole relie.
+  compare que ce que le nom d'un symbole relie. GCC ne dit rien non plus quand seul un retour `void`
+  diffère : l'outil balaie donc les sources du jeu à la recherche de valeurs utilisées depuis des
+  fonctions définies `void` (`void_return`).
 - `nx_watchdog.c` (lancé par `game_run.c` autour du `main` du jeu) : quand le log reste muet 5 s,
   il met en pause le thread du jeu (`svcSetThreadActivity`), logue son PC, son LR, ses registres et
   sa chaîne de frames en offsets ELF (`svcGetThreadContext3`) et le relance, trois fois par blocage.
@@ -736,7 +738,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`e40aa622b`) :
+- Sur Ryujinx avec le disque USA (`cce01cffc`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -758,8 +760,14 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     (`fn_8004CD70` → `fn_8004B4E0`). Il meurt là sur une écriture à l'adresse 0 dans
     `fn_80057DB8` : la table de fonctions du stream joint garde des mots réservés de 32 bits, donc
     l'appel de `get_count` (offset 72) tombe sur `get_chunk`, une case plus loin, qui écrit par un
-    quatrième argument absent (M-048). La chaîne de frames donne les appels ; le PC (`mutexUnlock`,
-    `x0` = 0) est le début du bloc JIT fautif, pas l'instruction fautive.
+    quatrième argument absent (M-048, corrigée dans `bb961e5a9`). La chaîne de frames donne les
+    appels ; le PC (`mutexUnlock`, `x0` = 0) est le début du bloc JIT fautif, pas l'instruction
+    fautive.
+  - À `cce01cffc`, le démarrage du son va jusqu'au bout. Le `_prolog` de main_rel appelle ensuite
+    `fn_8007785C` (`fn_1_ECC` → `fn_1_A96FC` → `fn_1_451C`), qui alloue les tables de matrices de
+    l'affichage par `fn_80071794`, une enveloppe `void` dont les appelants attendent une valeur.
+    Son crochet ne reçoit pas de taille et renvoie 0, et le remplissage de la table écrit à
+    l'adresse 0 (M-049).
   - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
     entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
     chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du
