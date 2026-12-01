@@ -1,9 +1,10 @@
 > Version française : [FINDINGS.fr.md](FINDINGS.fr.md)
 
-# What blocks a native port — probe findings (decomp `233ecb4dc`, 2026-12-01)
+# What blocks a native port — probe findings (decomp `c0ed0790e`, 2026-12-01)
 
-Raw numbers: [probe_233ecb4dc.md](probe_233ecb4dc.md), with src/compat:
-[probe_compat_233ecb4dc.md](probe_compat_233ecb4dc.md) (previous runs: [probe_2a6b85d69.md](probe_2a6b85d69.md),
+Raw numbers: [probe_c0ed0790e.md](probe_c0ed0790e.md), with src/compat:
+[probe_compat_c0ed0790e.md](probe_compat_c0ed0790e.md) (previous runs: [probe_233ecb4dc.md](probe_233ecb4dc.md),
+[probe_2a6b85d69.md](probe_2a6b85d69.md),
 [probe_71b216520.md](probe_71b216520.md),
 [probe_9c81825b4.md](probe_9c81825b4.md),
 [probe_ee372625b.md](probe_ee372625b.md),
@@ -39,7 +40,8 @@ Raw numbers: [probe_233ecb4dc.md](probe_233ecb4dc.md), with src/compat:
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Link-level analysis: [link_233ecb4dc.md](link_233ecb4dc.md) (previous: [link_2a6b85d69.md](link_2a6b85d69.md),
+Link-level analysis: [link_c0ed0790e.md](link_c0ed0790e.md) (previous: [link_233ecb4dc.md](link_233ecb4dc.md),
+[link_2a6b85d69.md](link_2a6b85d69.md),
 [link_71b216520.md](link_71b216520.md),
 [link_9c81825b4.md](link_9c81825b4.md),
 [link_ee372625b.md](link_ee372625b.md),
@@ -99,7 +101,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 2. **AArch64-only errors: none.** Both targets now report the same errors. The last 21 were
    file-scope tables initialised with `(u32)&symbol` (request M-002, fixed in `4939c80ae`; 22 at
    `29f94a5a2`).
-3. **Integer-to-pointer casts: none** at `233ecb4dc`. The last 50, in 10 files at `b7653b012` (24
+3. **Integer-to-pointer casts: none** at `c0ed0790e`. The last 50, in 10 files at `b7653b012` (24
    in `game.c`, 13 in `coli.c`), are fixed in `09f9e3d1a`. There were 75 in 25 files at
    `b58578e00` and none at `6416ee51c`: M-036's first pass (`8b84a42c5`) made calls agree with
    their definitions by casting 32-bit integers that hold addresses to pointers (and back), and its
@@ -153,7 +155,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     image `game_main.c` draws: the port defines it and copies its bytes from the user's own
     `main.dol` at start, for the version the code is built from (GFZE01); it never builds disc data
     into the executable.
-12. **Link level** ([link_233ecb4dc.md](link_233ecb4dc.md)), over the 3,876 objects and the port's own:
+12. **Link level** ([link_c0ed0790e.md](link_c0ed0790e.md)), over the 3,876 objects and the port's own:
     - The port's objects define 204 symbols of 43 decomp sources (the SDK it replaces, left out of
       the link) and newlib 44 symbols of 24 sources (the MSL runtime and fdlibm).
     - The undefined references of the whole object set (18 linker-script register blocks and
@@ -162,11 +164,11 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
       holds 3,812 objects, 64 sources being left out (42 replaced by the port, 22 more by newlib),
       and the link takes what the game's main and its fifteen module entry points reach, with no
       undefined symbol and no duplicate.
-    - 123 retail data objects are defined more than once under layout-scaffolding names
+    - 119 retail data objects are defined more than once under layout-scaffolding names
       (`fzgx_obj_*`, `*__fzgx_offset_*`; 489 at `8e3151434`), see item 19.
-13. **Declarations that contradict a definition in another file** ([abi_233ecb4dc.md](abi_233ecb4dc.md),
+13. **Declarations that contradict a definition in another file** ([abi_c0ed0790e.md](abi_c0ed0790e.md),
     `make abi-check`): GCC's link-time type merging over the game archive, with a scan of the
-    sources for values used from `void` functions, finds 1,123 of them at `233ecb4dc`, `2a6b85d69` and `71b216520` (1,122 at `9c81825b4`, 1,123 at `ee372625b`, 1,238 at `cce01cffc`,
+    sources for values used from `void` functions, finds 1,126 of them at `c0ed0790e` (1,123 at `233ecb4dc`, `2a6b85d69` and `71b216520`; 1,122 at `9c81825b4`, 1,123 at `ee372625b`, 1,238 at `cce01cffc`,
     of which 59 from the scan; GCC alone: 1,179 at `cce01cffc` and `e40aa622b`, 1,352 at `0c06854e3`,
     `a8529f28e` and `ddd53323b`, 1,354 at `8e3151434`, 1,355 at `e713847de`, 1,350 at `1ffbd8eb0`,
     1,352 at `555aac3ae` and `6a161fc74`, 1,366 at `b7653b012`, 1,724 at `b58578e00`, 2,476 at
@@ -178,8 +180,8 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     - An object that holds a function pointer is judged by its storage (`uptr` is benign).
     - M-036 and M-037 are fixed: no structure by value against pointer, no pointer stored in a
       4-byte object, no f32/f64 or float/integer swap, no unprototyped call.
-    - What remains is data declared with another type (611; 809 at `ddd53323b`), widths and
-      signedness (483) and lines to read by hand (23).
+    - What remains is data declared with another type (608; 809 at `ddd53323b`), widths and
+      signedness (489) and lines to read by hand (23).
     MWCC passed structures by value through a pointer and left registers in place, so the retail
     build did not care. A pointer stored in a 4-byte object overwrites the next one, whichever the
     link puts there: such a bug moves or hides when the layout changes.
@@ -222,7 +224,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     function split out of its retail translation unit defines its own copy of each object it
     touches (`fzgx_obj_lbl_…`, `lbl_…__fzgx_offset_N`). The matching build binds every copy to the
     retail address; linked as C, each copy is separate storage. `link_game.py` counts them
-    ([link_233ecb4dc.md](link_233ecb4dc.md), "Retail objects defined more than once"). There were
+    ([link_c0ed0790e.md](link_c0ed0790e.md), "Retail objects defined more than once"). There were
     489 at `8e3151434`, among them main_rel's load table `lbl_1_bss_384D8` with eleven copies: the
     archive loader filled one and the reader read another. By that count there are 80 at `ee372625b` and 111 at `cce01cffc` and `e40aa622b` (118 from `ddd53323b` to `0c06854e3`); the sound state `lbl_1_bss_6EAD0` is no longer among them.
     `a9e87bf76` made `load.c`'s state one typed object per retail object, and `b0c619d57`'s codemod
@@ -231,7 +233,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     retail definition as one more storage: 254 split objects (bss 142, data 99, rodata 13). The first
     the game meets is main_rel's mode state (M-050): `fn_1_ECC` reads its own copy of the pending
     mode, which stays 0 from `.bss`, and loads `fze.advertise.rel`, which the USA disc lacks.
-    `bcd0c2a9d` made the mode state one object and aliased more copies: 123 from `9c81825b4` to `233ecb4dc`.
+    `bcd0c2a9d` made the mode state one object and aliased more copies: 123 from `9c81825b4` to `233ecb4dc`, 119 at `c0ed0790e` after the LP64 audit lots (`cc31fb752`).
 20. **Disc data read natively** (M-044, found on Ryujinx, fixed in `50f0155f9`): the first asset
     parser the game reaches, `fn_1_47AD4` (`bitmap.c`), read the texture count of
     `bmp_e/bmp_com.tpl.lz` natively. The count is 19, read as 0x13000000, which gave an arena
@@ -257,6 +259,9 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     So is a literal size given to an allocator (M-054): the task-node pool is allocated as 0x173C
     bytes in the title, sel and winning modules and needs 0x2420 on AArch64. `make heapcheck-nro`
     named it: the corrupted cell header, and the 0x173C block from `title.c:230` just below it.
+    A declaration without a prototype (`extern s32 f();`) hides the same kind of mismatch from GCC's
+    LTO merging: `sound.c` passed the sound engine's work buffer to `fn_80068BFC`, which takes it as
+    `u32` (M-055).
 23. **Objects declared larger than they are defined** (M-047, found on Ryujinx, fixed in
     `b80cc72c9`): `sasnd.h` declares
     the sound engine's track table `SndTrack[16]`, 0x580 bytes on AArch64, and its data unit defines

@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `233ecb4dc`
+- HEAD de la décomp : `c0ed0790e`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1330,7 +1330,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-054 · La réserve de nœuds de tâches `fn_1_3CF0` est allouée avec sa taille PowerPC (`0x173C`) et remplit ses cases à 4 octets d'intervalle
 
-- HEAD de la décomp : `233ecb4dc` · Statut : ouverte
+- HEAD de la décomp : `233ecb4dc` · Statut : **corrigée dans `cc31fb752`** (vérifié à `c0ed0790e` : `make heapcheck-nro` ne signale aucun échec ; la banque de textures du logo se charge)
 - Catégorie : disposition des données (trouvée sur Ryujinx avec `make heapcheck-nro`, après M-053)
 - Symptôme : le `_prolog` du titre alloue deux réserves de `0x173C` octets (`rel/title/title.c:230`,
   `:232`) et initialise chacune avec `fn_1_3CF0(buf, 0x80)` (`rel/main_rel/_prolog_b.c:2119`). La
@@ -1355,6 +1355,31 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   mêmes écritures.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le port,
   `make heapcheck-nro` ne signale aucun échec après `DVDFastOpen(104)`.
+
+### M-055 · `fn_80068BFC` reçoit le tampon de travail du moteur de son en `u32`, par un appel sans prototype
+
+- HEAD de la décomp : `c0ed0790e` · Statut : ouverte
+- Catégorie : largeur des pointeurs (trouvée sur Ryujinx, après M-054)
+- Symptôme : le code du sous-mode du titre charge la banque d'effets sonores
+  `/snd/normal_se/PACK0.bin`, et `fn_80066C14` (`dol/sasnd/sasnd_core.c`) la copie dans une case de
+  banque par `memcpy` vers `unk_104[slot]` ; Ryujinx s'arrête sur un accès à 0x2FE000 dans
+  `memcpy`, dont la destination est 0x2FED00, la moitié basse de l'adresse de tas 0x2002FED00 du
+  tampon de travail de 0x28000 octets. La table des cases est en `uptr`
+  (`include/sasnd/sasnd.h:314`) et le corps de `fn_80065B08` pour le port la remplit en typé ; sa
+  base `unk_104[0]` vient de `unk_100` (`sasnd_core.c:1242`), que `fn_80068BFC` règle à partir de son
+  `arg3` (`:1223`). `fn_80068BFC` est définie avec `u32 arg3` (`sasnd_core.c:1202`, les cinq premiers
+  paramètres sont des `u32`), et `rel/main_rel/sound.c:518` lui passe `SND_CONTROL.work`, un
+  pointeur, à travers `extern s32 fn_80068BFC();` (`sound.c:147`), une déclaration sans prototype :
+  le pointeur de 64 bits part dans x3 et la définition garde w3.
+- `make abi-check` ne l'a pas vu : la fusion de types de GCC ne compare pas une déclaration sans
+  prototype avec les paramètres de la définition.
+- Correction proposée : déclarer le paramètre du tampon comme un pointeur (`void *` ou `uptr`,
+  `arg3` de `fn_80068BFC`), et donner à `sound.c` le prototype depuis un en-tête au lieu de
+  `fn_80068BFC()`. Les autres déclarations sans prototype des sources du jeu méritent le même
+  traitement.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus d'accès à 0x2FE000 après `DVDFastOpen(3247)`, et la banque d'effets sonores est copiée
+  dans sa case.
 <!-- manual:end -->
 
 ## Entrées automatiques

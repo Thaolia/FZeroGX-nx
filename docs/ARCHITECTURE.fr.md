@@ -756,7 +756,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`233ecb4dc`) :
+- Sur Ryujinx avec le disque USA (`c0ed0790e`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -813,6 +813,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     `make heapcheck-nro` signale le tas 1 corrompu avant l'allocation de la banque de textures : les
     réserves de nœuds de tâches que le `_prolog` a allouées avec leur taille PowerPC (0x173C, 0x2420
     nécessaires) ont débordé sur la cellule suivante (M-054).
+  - À `c0ed0790e` (M-054 corrigée), la vérification du tas reste muette, la banque de textures du logo se
+    charge, et le titre ouvre la banque d'effets sonores `/snd/normal_se/PACK0.bin`. Sa copie dans
+    une case de banque faute à 0x2FE000 : la base des cases est le tampon de travail du moteur de
+    son tronqué à 32 bits, parce que `fn_80068BFC` le reçoit en `u32` par un appel sans prototype
+    (M-055).
   - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
     entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
     chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du
