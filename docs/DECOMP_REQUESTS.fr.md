@@ -10,9 +10,9 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `77554535f`
+- HEAD de la décomp : `fc5340282`
 - fichiers concernés : 0, sites : 0
-- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 55
+- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
 ## Entrées manuelles
 
@@ -1730,7 +1730,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   accepte `vehicle/rgaze_e.arc.lz`.
 ### M-072 · L'initialisation de l'objet burner lit son pointeur propriétaire en `u32` à un offset PowerPC
 
-- HEAD de la décomp : `77554535f` · Statut : ouverte
+- HEAD de la décomp : `77554535f` · Statut : corrigée dans `0bafe3fc7` (vérifiée à `fc5340282` : plus de faute dans `fn_1_9885C` ; la faute suivante est M-074)
 - Catégorie : largeur des pointeurs, vues locales d'un même objet (trouvée sur Ryujinx, après
   M-071 ; même classe que M-053 et M-062)
 - Symptôme : après le chargement des archives de course, `game_start_burner` → `fn_1_82724` →
@@ -1750,7 +1750,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-073 · `dvd.c` ne compile plus hors MWCC : une macro prend le nom d'un membre
 
-- HEAD de la décomp : `77554535f` · Statut : ouverte
+- HEAD de la décomp : `77554535f` · Statut : corrigée dans `0bafe3fc7` (vérifiée à `fc5340282` : de nouveau 51 erreurs communes)
 - Catégorie : régression du probe (les erreurs communes à PPC32 et AArch64 passent de 51 à 55)
 - Symptôme : `dol/dvd/dvd.c:90` définit `DummyCommandBlock` comme
   `(fzgx_dvd_bss.DummyCommandBlock)` hors MWCC, et quatre instructions nomment aussi le membre à
@@ -1762,6 +1762,25 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `bss->`.
 - Vérification : `ninja` → `16 files OK` ; `make probe` côté port → de nouveau 51 erreurs
   communes.
+### M-074 · Les cartes d'ombre de la course sont allouées en enregistrements de 0x4C octets, et `ShadowMap` en fait 0x60
+
+- HEAD de la décomp : `fc5340282` · Statut : ouverte
+- Catégorie : largeur des pointeurs, tailles PowerPC et vues locales (trouvée sur Ryujinx, après
+  M-072 ; même classe que M-054, M-066 et M-068)
+- Symptôme : pendant la préparation de la course, juste après le chargement du fichier 3510 du
+  disque, le contrôle du tas trouve le tas 3 corrompu : le `prev` d'une cellule vaut 0, et le bloc
+  en dessous est un `alloc(0x8e8)` que le jeu a étiqueté `car.c:1996`, qui se termine 24 octets
+  avant cet en-tête. C'est `rel/main_rel/car.c:6763`, `fn_1_4630(..., count * 0x4c, ...)` pour 30
+  cartes d'ombre, que `fn_1_5672C` (`shadowmap.c:156`, appelée à `car.c:6767`) initialise ensuite
+  comme des enregistrements `ShadowMap` (`shadowmap.c:34`-`:43` : trois mots, une matrice 3×4 et
+  quatre pointeurs). `ShadowMap` fait 0x4C octets sur PowerPC et 0x60 sur AArch64, donc les 30
+  cartes dépassent le bloc de 0x258 octets. `car.c` parcourt les mêmes enregistrements à travers
+  une vue opaque `CarShadow` de 0x4C octets (`car.c:734`-`:736`, boucle à `:6791`), et
+  `rob.c:671`-`:673` a une autre copie de cette vue. Le jeu fait ensuite une faute à 0x3E3B6000.
+- Correction proposée : mettre `ShadowMap` dans un en-tête, allouer `count * sizeof(ShadowMap)` à
+  `car.c:6763`, et remplacer les deux vues `CarShadow` par ce type.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de corruption du tas après la mise en place des cartes d'ombre.
 <!-- manual:end -->
 
 ## Entrées automatiques

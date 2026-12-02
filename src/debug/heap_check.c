@@ -57,11 +57,14 @@ extern char *lbl_801A673C;  /* ArenaStart */
 extern char *lbl_801A6738;  /* ArenaEnd */
 extern char _start[];
 
-/* The live blocks the wrappers handed out: who asked, for how much. */
+/* The live blocks the wrappers handed out: who asked, for how much, and the source file and line
+ * the game's allocator was given (NULL and 0 for the calls that take none). */
 #define RECORDS 1024
 static struct {
     uintptr_t ptr, size;
     unsigned long caller;
+    const char *file;
+    int line;
 } g_rec[RECORDS];
 
 static unsigned long elf_offset(void *ret)
@@ -69,7 +72,7 @@ static unsigned long elf_offset(void *ret)
     return (unsigned long)((uintptr_t)ret - (uintptr_t)_start);
 }
 
-static void record(void *ptr, uintptr_t size, void *ret)
+static void record(void *ptr, uintptr_t size, void *ret, const char *file, int line)
 {
     if (!ptr) return;
     for (int i = 0; i < RECORDS; i++) {
@@ -77,6 +80,8 @@ static void record(void *ptr, uintptr_t size, void *ret)
             g_rec[i].ptr = (uintptr_t)ptr;
             g_rec[i].size = size;
             g_rec[i].caller = elf_offset(ret);
+            g_rec[i].file = file;
+            g_rec[i].line = line;
             return;
         }
     }
@@ -104,13 +109,16 @@ static void describe(const char *what, const HCell *c)
         if (g_rec[i].ptr < at && (below < 0 || g_rec[i].ptr > g_rec[below].ptr)) below = i;
     }
     if (own >= 0)
-        fzgx_log("heapcheck:   %s %p: block of alloc(%#lx) from elf+0x%lx", what, (void *)c,
-                 (unsigned long)g_rec[own].size, g_rec[own].caller);
+        fzgx_log("heapcheck:   %s %p: block of alloc(%#lx) from elf+0x%lx%s%s:%d", what, (void *)c,
+                 (unsigned long)g_rec[own].size, g_rec[own].caller, g_rec[own].file ? ", " : "",
+                 g_rec[own].file ? g_rec[own].file : "", g_rec[own].line);
     else
         fzgx_log("heapcheck:   %s %p: block not handed out through a checked call", what, (void *)c);
     if (below >= 0)
-        fzgx_log("heapcheck:   below it: block %#lx of alloc(%#lx) from elf+0x%lx, ending %ld bytes before this header",
+        fzgx_log("heapcheck:   below it: block %#lx of alloc(%#lx) from elf+0x%lx%s%s:%d, ending %ld bytes before "
+                 "this header",
                  (unsigned long)g_rec[below].ptr, (unsigned long)g_rec[below].size, g_rec[below].caller,
+                 g_rec[below].file ? ", " : "", g_rec[below].file ? g_rec[below].file : "", g_rec[below].line,
                  (long)(at - (g_rec[below].ptr + g_rec[below].size)));
 }
 
@@ -174,7 +182,7 @@ void *__wrap_fn_80008E34(int heap, u32 size)
 {
     before("alloc", heap, size, 0);
     void *p = __real_fn_80008E34(heap, size);
-    record(p, size, __builtin_return_address(0));
+    record(p, size, __builtin_return_address(0), NULL, 0);
     check("alloc", heap, size, 0, (uintptr_t)p);
     return p;
 }
@@ -212,7 +220,7 @@ void *__wrap_fn_80009830(int heap, u32 size, const char *file, int line)
 {
     before("alloc", heap, size, (uintptr_t)line);
     void *p = __real_fn_80009830(heap, size, file, line);
-    record(p, size, __builtin_return_address(0));
+    record(p, size, __builtin_return_address(0), file, line);
     check("alloc", heap, size, (uintptr_t)line, (uintptr_t)p);
     return p;
 }
@@ -230,7 +238,7 @@ long __wrap_fn_80009CAC(void *ptr, u32 size)
 {
     before("resize", lbl_801A6410, (uintptr_t)ptr, size);
     long r = __real_fn_80009CAC(ptr, size);
-    if (r) record(ptr, size, __builtin_return_address(0));
+    if (r) record(ptr, size, __builtin_return_address(0), NULL, 0);
     check("resize", lbl_801A6410, (uintptr_t)ptr, size, (uintptr_t)r);
     return r;
 }
@@ -239,7 +247,7 @@ long __wrap_fn_80009CD4(void *ptr, u32 size, const char *file, int line)
 {
     before("resize", lbl_801A6410, (uintptr_t)ptr, size);
     long r = __real_fn_80009CD4(ptr, size, file, line);
-    if (r) record(ptr, size, __builtin_return_address(0));
+    if (r) record(ptr, size, __builtin_return_address(0), file, line);
     check("resize", lbl_801A6410, (uintptr_t)ptr, size, (uintptr_t)r);
     return r;
 }

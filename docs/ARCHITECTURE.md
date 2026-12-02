@@ -679,7 +679,8 @@ against hand-worked values and projects frustum corners to the texture's corners
   recorded block just below its header, with who allocated each and how far that block ends from
   the header. An overrun of the lower block is the usual cause (M-054). The callers are those of
   the heap call; when the game allocates through a wrapper of its own (`fn_1_45D0`), find the real
-  caller from the `line` argument the report prints.
+  caller from the file and line the report prints: the wrappers pass the game's own source tag
+  (`car.c:1996`, retail line numbers) to the allocator, and the heap check keeps it with each block.
 - `make abi-check` (`src/tools/abi_check.py`) compiles the game archive with `-flto` and lets GCC's
   type merging compare every declaration with its definition in another file; the report sorts
   them by what AArch64's ABI makes of them (structure by value against a pointer, pointer against a
@@ -706,7 +707,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`77554535f`):
+- On Ryujinx with the USA disc (`fc5340282`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -838,6 +839,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     18.2 to 21.7 s, the `.arc.lz` ones decompressed), then the burner object's init `fn_1_9885C`
     reads its owner pointer as a `u32` at the PowerPC offset 0x48 and faults at 0x7C at 22.1 s
     (M-072).
+  - At `fc5340282` (M-072 fixed) the burner objects initialise; the race set-up loads its models
+    (the game's own `ARCOpen` warnings for `gazelle_100.tpl` and `.gma` under `/chara/` are
+    followed by reads from the disc) and sets up 30 shadow maps in a block sized for 0x4C-byte
+    records while `ShadowMap` is 0x60: the heap check names the block `car.c:1996` (M-074), and
+    the game faults at 0x3E3B6000 at 17.7 s.
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =
