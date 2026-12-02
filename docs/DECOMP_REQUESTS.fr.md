@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `32f4b7e82`
+- HEAD de la décomp : `f6a18f4dd`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2115,7 +2115,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-089 · Le serveur de flux ADX reçoit un handle CVFS dont la moitié basse vaut 0 et la moitié haute 0x3D800
 
-- HEAD de la décomp : `32f4b7e82` · Statut : ouverte (cause pas encore localisée)
+- HEAD de la décomp : `32f4b7e82` · Statut : corrigée dans `241f10025` (vérifiée à `f6a18f4dd` : le serveur de flux dépasse la lecture du statut d'`execServer_A80C` ; la faute suivante est M-091)
 - Catégorie : largeur des pointeurs, valeur 32 bits rangée dans la moitié haute d'un pointeur
   (trouvée sur Ryujinx, après M-088 ; même forme que M-084)
 - Symptôme : M-088 corrigée, le thread du jeu ne fait plus de faute. Environ 2 s après la frame
@@ -2139,7 +2139,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-090 · Le fondu de sortie du logo AV sort rouge : sa rampe d'alpha atterrit dans le canal rouge
 
-- HEAD de la décomp : `32f4b7e82` · Statut : ouverte (chemin de la couleur pas encore localisé)
+- HEAD de la décomp : `32f4b7e82` · Statut : corrigée dans `4a94ff096` (vérifiée à `f6a18f4dd` : les frames 290, 295 et 300 font maintenant en moyenne (11, 11, 11), (5, 5, 5) et (1, 1, 1))
 - Catégorie : ordre des octets, mots de couleur (trouvée avec les captures d'images du port ;
   classe M-081)
 - Symptôme : le propriétaire voit un écran rouge entre le logo AV et l'écran de la carte mémoire,
@@ -2160,6 +2160,28 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   la mémoire.
 - Vérification : sur le port, les captures des frames 285-305 assombrissent vers le noir avec R, V
   et B égaux.
+
+### M-091 · Les deux vtables de périphériques CVFS font 0xA8 octets sur AArch64, et `cvFsOpen` appelle un emplacement à 0xC0
+
+- HEAD de la décomp : `f6a18f4dd` · Statut : ouverte
+- Catégorie : largeur des pointeurs, données typées par leurs relocations (trouvée sur Ryujinx,
+  après M-089 ; même classe que M-084)
+- Symptôme : M-089 corrigée, le thread serveur ADX ouvre le fichier de son flux. `cvFsOpen`
+  (`fn_80054B6C`, `dol/adx/cri_cvfs.c:606`), appelée depuis `fn_8004A5F4`, saute alors à
+  `0xFF7012BF0370CD3D` : un appel indirect par la `CvFsInterface` du périphérique à +0xC0,
+  emplacement 24 (`OptFn1`, appelé avec `(NULL, 100, 0, 0)`). `CvFsInterface` (`cri_cvfs.c:22`)
+  contient 26 pointeurs de fonction, soit 0xD0 octets sur AArch64. Les deux vtables que renvoient
+  `fn_80056584` (`gcci.c:590`) et `fn_8005A5A8` (`mfci.c:461`), `lbl_80132260` et `lbl_801324F0`
+  (`dol/data/lbl_8012D9B8.c:4333` et `:4448`), sont typées `Data_lbl_80132260`/`Data_lbl_801324F0`
+  (`include/dol/data/lbl_80132260.h`, `lbl_801324F0.h`) : 15 emplacements en pointeurs de fonction
+  avec des trous `u32`, puis onze mots `u32` pour les emplacements 15 à 25. Elles font 0xA8 octets
+  dans l'ELF. Les emplacements à partir du 15 sont lus par paires de mots, et l'emplacement 24 à
+  0xC0 tombe au-delà de l'objet, dans les données suivantes. Sur PowerPC, c'est le mot nul à 0x60,
+  donc `cvFsOpen` saute l'appel.
+- Correction proposée : définir les deux vtables comme des `CvFsInterface` (avec NULL pour les
+  emplacements vides), et utiliser ce type dans les en-têtes de l'unité de données.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `cvFsOpen` renvoie un handle pour le fichier du flux ADX.
 <!-- manual:end -->
 
 ## Entrées automatiques

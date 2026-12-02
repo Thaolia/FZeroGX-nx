@@ -799,7 +799,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`32f4b7e82`) :
+- Sur Ryujinx avec le disque USA (`f6a18f4dd`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -1047,6 +1047,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     et heapcheck ne signale rien ; environ 2 s après la frame 300, le thread serveur ADX fait une
     faute à 0 dans `fn_800546A0` sur un handle CVFS `0x0003D80000000000` (M-089), la première fois
     qu'un flux audio tourne. Le fondu de sortie AV est toujours rouge dans les captures (M-090).
+  - À `f6a18f4dd` (M-089 et M-090 corrigées), le fondu de sortie AV s'assombrit vers le noir dans les
+    captures, et le thread serveur ADX ouvre le fichier de son flux : `cvFsOpen` appelle
+    l'emplacement 24 de la vtable du périphérique à +0xC0, au-delà de la vtable de 0xA8 octets
+    terminée par des `u32`, et saute à une adresse aberrante (M-091).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
