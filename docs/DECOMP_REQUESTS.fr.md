@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `a54c17c07`
+- HEAD de la décomp : `0c60fd91a`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -1934,7 +1934,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-082 · Le filtre de modèles du burner parcourt les entrées du `.gma` chargé comme des enregistrements `{s32, char *}` de 16 octets
 
-- HEAD de la décomp : `a54c17c07` · Statut : ouverte
+- HEAD de la décomp : `a54c17c07` · Statut : corrigée dans `94466d3da` (vérifiée à `0c60fd91a` : `fn_1_9CF78` reconnaît les noms du modèle du décor et appelle le filtre du décor ; la faute suivante est M-083)
 - Catégorie : largeur des pointeurs, vues locales de données chargées (trouvée sur Ryujinx, après
   M-081 ; même classe que M-072, M-075 et M-080)
 - Symptôme : M-081 corrigée, `fn_1_9AABC` charge `bg/bg_<décor>.tpl.lz` et `.gma.lz`, puis appelle
@@ -1962,6 +1962,33 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   des types `s32`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `fn_1_9CF78` reconnaît les noms du modèle du décor et `fn_1_9AABC` revient.
+
+### M-083 · Le burner garde le bloc de travail du décor dans une copie de `lbl_1_data_2A7E0` que les callbacks du décor ne lisent jamais
+
+- HEAD de la décomp : `0c60fd91a` · Statut : ouverte
+- Catégorie : propriété des données, copies d'échafaudage (trouvée sur Ryujinx, après M-082 ;
+  même classe que M-071 et M-079)
+- Symptôme : M-082 corrigée, `fn_1_9CF78` reconnaît les noms du modèle du décor et appelle le
+  filtre du décor, `fn_1_DCB9C` (`rel/main_rel/bg_san_d.c:492`), qui fait une faute en écrivant à
+  0x1584 (`obj->unk_1584 = *data`, `:498`) : `obj = lbl_1_data_2A7E0.unk_3C` (`:495`) est NULL.
+  `fn_1_9AABC` alloue ce bloc dans `fzgx_pool_init_fzgx_burner_state.v.work`
+  (`rel/main_rel/background.c:4163`), et y lit et remet à zéro `current`, `buffer` et `work`
+  (`:4128`-`:4142`). Ce pool (`:3755`, `fn_1_9AABC_state`) est l'objet retail
+  `lbl_1_data_2A7E0` (`work` est son `unk_3C`), mais hors MWCC c'est une mémoire séparée
+  (0x88 octets ; le propriétaire fait 0x120 octets ailleurs dans `.data`). Les 89 lecteurs de
+  `lbl_1_data_2A7E0.unk_3C` dans 21 fichiers (`bg_*.c`, `ranking_c.c`, `ranking_d.c`, `spline.c`,
+  `effect_car.c`, ...) ne voient jamais le bloc ; le premier callback du décor fait la faute. La
+  copie d'échafaudage `fn_1_9A1E8__fzgx_obj_lbl_1_data_2A7E0` (`background.c:1523`, `:1538`) est
+  encore le même objet.
+- Correction proposée : faire utiliser `lbl_1_data_2A7E0` lui-même par `fn_1_9AABC` (et
+  `fn_1_9A1E8`), avec `current`, `unk38`, `work` et `buffer` comme membres de `Obj_1_data_2A7E0` à
+  leurs offsets hôte, et supprimer les copies.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `lbl_1_data_2A7E0.unk_3C` contient le bloc alloué par `fn_1_9AABC` quand `fn_1_DCB9C`
+  s'exécute.
+- Pas encore creusé : à partir de 15,6 s, le log répète quelques dizaines de fois
+  `ARCOpen(): file 'gazelle_100.tpl'` et `.gma` « not found under /chara/ in the archive » avant la
+  faute.
 <!-- manual:end -->
 
 ## Entrées automatiques

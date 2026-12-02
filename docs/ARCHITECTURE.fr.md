@@ -780,7 +780,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`a54c17c07`) :
+- Sur Ryujinx avec le disque USA (`0c60fd91a`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -996,6 +996,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     handles 32 bits lus comme un seul pointeur : le filtre parcourt les entrées de 8 octets du
     modèle comme des enregistrements de 16 octets (M-082). Le mode `HostMappedUnsafe` ne montre
     que la mort de Ryujinx ; `HostMapped` donne la faute côté jeu.
+  - À `0c60fd91a` (M-082 corrigée), le filtre reconnaît les noms du modèle du décor et appelle le
+    callback du décor `fn_1_DCB9C`, qui écrit à 0x1584 par un `lbl_1_data_2A7E0.unk_3C` NULL :
+    `fn_1_9AABC` a rangé le bloc de travail du décor dans sa propre copie de cet objet (M-083).
+    Les avertissements `ARCOpen()` sur `gazelle_100.tpl`/`.gma` sous `/chara/` ne sont pas encore
+    creusés.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
