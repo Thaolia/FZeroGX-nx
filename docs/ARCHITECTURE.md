@@ -666,6 +666,9 @@ against hand-worked values and projects frustum corners to the texture's corners
   jumps to the real function with its argument registers intact (`src/tools/wrap_trace.py`,
   `-Wl,--wrap`). Read the trace in Ryujinx's own log
   (`svcOutputDebugString`): the virtual SD loses the last lines when the process dies.
+- The cell walk also checks each cell's size (at least the 0x40-byte header, a multiple of 32, inside
+  the arena) and names the first bad one, since OSCheckHeap's `0 < ftotal && ftotal <= hd->size`
+  fails on an overwritten size whose links are intact.
 - Unmapped handles: the heapcheck build also wraps `fzgx_platform_mmu_address` and logs the first
   16 translations whose result is unmapped (`svcQueryMemory`), with the value and the caller, as
   `heapcheck: FZGX_MMU_ADDR(<va>) = <p> is unmapped, called from elf+0x...`.
@@ -713,7 +716,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`fdcf4abf5`):
+- On Ryujinx with the USA disc (`7804d27d0`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -918,6 +921,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     the course's CPU zone table, still in disc byte order, so its -1.0 terminator never comes
     (M-087). The screen stays on its last frame and the emulator keeps responding. Here the
     watchdog's pause worked on Ryujinx: three dumps at the entry of `fn_1_214C4`.
+  - At `7804d27d0` (M-087 fixed) the line builder ends, and the outcome changes from run to run: a fault
+    at 0xF00000000 in `fn_1_C40A0`, or heap 2 found corrupt at the motion loader's next allocation.
+    Both come from `fn_1_C40A0` stepping through the machines with a 0x628-byte view of the
+    0x640-byte `CarBody` and writing through the `ai` pointers it misreads (M-088).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

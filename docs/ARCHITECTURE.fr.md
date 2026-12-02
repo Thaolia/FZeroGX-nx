@@ -730,6 +730,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   à la vraie fonction avec ses registres d'arguments intacts (`src/tools/wrap_trace.py`,
   `-Wl,--wrap`). Lire la trace dans le log de Ryujinx lui-même (`svcOutputDebugString`) : la SD
   virtuelle perd les dernières lignes quand le process meurt.
+- Le parcours des cellules vérifie aussi la taille de chaque cellule (au moins l'en-tête de 0x40
+  octets, un multiple de 32, dans l'arène) et nomme la première fautive, puisque la condition
+  `0 < ftotal && ftotal <= hd->size` d'OSCheckHeap échoue sur une taille écrasée dont les liens sont
+  intacts.
 - Handles non mappés : le build heapcheck enveloppe aussi `fzgx_platform_mmu_address` et logue
   les 16 premières traductions dont le résultat n'est pas mappé (`svcQueryMemory`), avec la
   valeur et l'appelant, sous la forme
@@ -784,7 +788,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`fdcf4abf5`) :
+- Sur Ryujinx avec le disque USA (`7804d27d0`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -1023,6 +1027,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     disque : son terminateur -1.0 n'arrive jamais (M-087). L'écran reste sur sa dernière image et
     l'émulateur répond encore. Ici, la pause du watchdog a fonctionné sur Ryujinx : trois dumps à
     l'entrée de `fn_1_214C4`.
+  - À `7804d27d0` (M-087 corrigée), le constructeur de lignes se termine, et la suite change d'un run à
+    l'autre : une faute à 0xF00000000 dans `fn_1_C40A0`, ou le tas 2 trouvé corrompu à la
+    prochaine allocation du chargeur de mouvements. Les deux viennent de `fn_1_C40A0`, qui parcourt
+    les machines par une vue de 0x628 octets du `CarBody` de 0x640 et écrit à travers les
+    pointeurs `ai` qu'il lit de travers (M-088).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

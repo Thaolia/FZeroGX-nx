@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `fdcf4abf5`
+- HEAD de la décomp : `7804d27d0`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2063,7 +2063,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-087 · La table de zones des CPU reste dans l'ordre des octets du disque, et le constructeur de lignes ne trouve jamais son terminateur -1.0
 
-- HEAD de la décomp : `fdcf4abf5` · Statut : ouverte
+- HEAD de la décomp : `fdcf4abf5` · Statut : corrigée dans `0ef676d61` (vérifiée à `7804d27d0` : le constructeur de lignes ne boucle plus ; la faute suivante est M-088)
 - Catégorie : ordre des octets, données du disque lues en natif (trouvée sur Ryujinx, après M-086 ;
   même classe que M-070)
 - Symptôme : M-086 corrigée, `fn_1_C3A0C` (`rel/main_rel/enemy_ctrl.c:2069`) passe `fn_1_207DC`,
@@ -2083,6 +2083,35 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `FZGX_BE_F32_LOAD` dans `enemy_ctrl.c`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `fn_1_C3A0C` revient et la mise en place de la course continue.
+
+### M-088 · `enemy_ctrl.c` parcourt les machines par une vue `Machine` locale de 0x628 octets ; `CarBody` fait 0x640 sur AArch64
+
+- HEAD de la décomp : `7804d27d0` · Statut : ouverte
+- Catégorie : largeur des pointeurs, vues locales d'un même objet (trouvée sur Ryujinx, après
+  M-087 ; même classe que M-072, M-075, M-080 et M-086)
+- Symptôme : M-087 corrigée, `fn_1_C3A0C` construit les lignes des CPU. La suite varie d'un run à
+  l'autre :
+  - une faute à 0xF00000000 dans `fn_1_C40A0` (`rel/main_rel/enemy_ctrl.c:2182`, appelée via
+    `fn_1_C3A0C` ; le dump de Ryujinx commence dans `fn_1_86624`, le bloc JIT ayant continué après
+    son retour) ;
+  - ou le tas 2 trouvé corrompu (`OSCheckHeap: Failed 0 < ftotal && ftotal <= hd->size`) à
+    l'allocation suivante du chargeur de mouvements `fn_1_9D420`, puis une faute à 0xC80A6B000.
+
+  `fn_1_C40A0` parcourt `count` machines depuis `lbl_1_bss_6D838` (`car.c:8174`) par `racer++`
+  (`:2463`) et écrit `sub->lane` à travers `sub = racer->ai` (`:2456`-`:2461`) pour chaque machine
+  CPU. Son `Machine` (`:2412`-`:2432`, `ai` à 0x484 en retail, complété jusqu'à 0x620) fait 0x628
+  octets sur AArch64. Le tableau des machines contient des `CarBody`
+  (`include/game/main_rel/car_types.h:241`), de 0x640 octets sur cette cible, avec `unk_484` à
+  0x488 (mesuré avec GCC devkitA64). À partir de la deuxième machine, chaque vue tombe 0x18 octets
+  plus court de plus, si bien que `ai` est lu au milieu de la machine précédente : des valeurs du
+  genre `0x0000000F00000000`. L'écriture de `lane` tombe alors là où ça pointe, dans le tas 2
+  quand la valeur est par hasard mappée, d'où le tas corrompu. Le même `Machine` est déclaré trois
+  autres fois dans le fichier (`:214`-`:234`, `:1571`-`:1591`, `:2530`-`:2550`).
+- Correction proposée : utiliser `CarBody` (ou une vue de taille `sizeof(CarBody)` avec `ai` à
+  `offsetof(CarBody, unk_484)`) aux quatre endroits, avec un `_Static_assert` hôte sur la taille.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `fn_1_C40A0` lit un `ai` valide pour chaque machine CPU, et heapcheck ne signale aucun
+  échec.
 <!-- manual:end -->
 
 ## Entrées automatiques

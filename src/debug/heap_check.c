@@ -135,6 +135,14 @@ static void walk(const char *name, const HCell *c)
             fzgx_log("heapcheck: %s list: cell %p lies outside the arena", name, (const void *)c);
             return;
         }
+        /* OSCheckHeap's "0 < ftotal && ftotal <= hd->size" fails on a cell whose size was overwritten
+           while its links stay intact: name that cell too. */
+        if (c->size < CELL_HEADER || (c->size & 31) || (const char *)c + c->size > lbl_801A6738) {
+            fzgx_log("heapcheck: %s list: cell %p has size %#lx (prev %p, next %p)", name, (const void *)c,
+                     (unsigned long)c->size, (const void *)c->prev, (const void *)c->next);
+            describe("cell", c);
+            return;
+        }
         const HCell *next = c->next;
         if (next && (!in_arena(next) || next->prev != c)) {
             fzgx_log("heapcheck: %s list: cell %p (size %#lx) -> next %p, whose prev is %p", name, (const void *)c,
