@@ -698,7 +698,10 @@ against hand-worked values and projects frustum corners to the texture's corners
   for 5 s it pauses the game thread (`svcSetThreadActivity`), logs its PC, LR, registers and frame
   chain as ELF offsets (`svcGetThreadContext3`) and resumes it, three times per stall. A game that
   spins logs nothing and Ryujinx shows no PC: resolve the offsets with `addr2line` on
-  `fzerogx_game.elf`. Works on Ryujinx 1.1.1375.
+  `fzerogx_game.elf`. Works on Ryujinx 1.1.1375 for a thread that waits or makes system calls;
+  for a guest thread that spins (the race set-up hang at `5c6638905`), Ryujinx never returns from
+  the pause, so the watchdog logs `pausing the game thread` first and then nothing: that line
+  alone means a spin, to be located on the console or with a trace build.
 - A game `OSPanic` logs the frame-record chain (`fzgx_log_frame_chain`, `nx_abort.c`) after its
   message, as ELF offsets. Frame 0 is `on_panic`, then `OSPanic` and the SDK function that
   panicked; the game's caller follows.
@@ -707,7 +710,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`5c6638905`):
+- On Ryujinx with the USA disc (`77db8c473`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -853,9 +856,12 @@ against hand-worked values and projects frustum corners to the texture's corners
     `.gma` from the disc), no frame is presented and nothing is logged, while one guest thread
     keeps a host core busy. A trace build places it after the sixth `fn_80071268` call from
     `fn_1_A8270`, which never returns to a traced call; `fn_80071268` itself is bounded by a
-    count `fn_80078DA8` reads big-endian. The watchdog logged nothing (its pause of the game
-    thread may not complete on Ryujinx; not checked yet), and a finer trace build faulted earlier
-    at 0xFF, the layout-dependent jump seen once before. Cause not found yet.
+    count `fn_80078DA8` reads big-endian. The watchdog's pause of the spinning thread never
+    returns on Ryujinx (see the watchdog above), and a finer trace build faulted earlier at 0xFF,
+    the layout-dependent jump seen once before. Cause not found yet.
+  - At `77db8c473` `fn_1_A8270` reads the `.gma` record's flags big-endian (`771e5a9d3`); the hang
+    remains at the same point (14.5 s). `fn_80077F8C`'s model walk reads its counts big-endian and
+    is bounded too.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

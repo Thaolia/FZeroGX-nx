@@ -766,7 +766,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   il met en pause le thread du jeu (`svcSetThreadActivity`), logue son PC, son LR, ses registres et
   sa chaîne de frames en offsets ELF (`svcGetThreadContext3`) et le relance, trois fois par blocage.
   Un jeu qui tourne en rond ne logue rien et Ryujinx ne montre aucun PC : résoudre les offsets avec
-  `addr2line` sur `fzerogx_game.elf`. Fonctionne sur Ryujinx 1.1.1375.
+  `addr2line` sur `fzerogx_game.elf`. Fonctionne sur Ryujinx 1.1.1375 pour un thread qui attend ou
+  fait des appels système ; pour un thread invité qui tourne en boucle (le blocage de la
+  préparation de la course à `5c6638905`), Ryujinx ne revient jamais de la mise en pause, donc le
+  watchdog logue d'abord `pausing the game thread` puis plus rien : cette ligne seule signifie une
+  boucle, à localiser sur la console ou avec une build de trace.
 - Un `OSPanic` du jeu logue la chaîne de frames (`fzgx_log_frame_chain`, `nx_abort.c`) après son
   message, en offsets ELF. La frame 0 est `on_panic`, puis viennent `OSPanic` et la fonction du SDK
   qui a paniqué ; l'appelant du jeu suit.
@@ -776,7 +780,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`5c6638905`) :
+- Sur Ryujinx avec le disque USA (`77db8c473`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -946,10 +950,13 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     image n'est présentée et plus rien n'est journalisé, tandis qu'un thread invité occupe un cœur
     de l'hôte. Une build de trace le situe après le sixième appel à `fn_80071268` depuis
     `fn_1_A8270`, qui ne revient jamais à un appel tracé ; `fn_80071268` elle-même est bornée par
-    un nombre que `fn_80078DA8` lit en big-endian. Le watchdog n'a rien journalisé (sa mise en
-    pause du thread du jeu ne se termine peut-être pas sur Ryujinx ; pas encore vérifié), et une
-    build de trace plus fine a fait une faute plus tôt à 0xFF, le saut dépendant de la disposition
-    déjà vu une fois. Cause pas encore trouvée.
+    un nombre que `fn_80078DA8` lit en big-endian. La mise en pause du thread qui boucle par le
+    watchdog ne revient jamais sur Ryujinx (voir le watchdog plus haut), et une build de trace plus
+    fine a fait une faute plus tôt à 0xFF, le saut dépendant de la disposition déjà vu une fois.
+    Cause pas encore trouvée.
+  - À `77db8c473`, `fn_1_A8270` lit les drapeaux de l'enregistrement `.gma` en big-endian
+    (`771e5a9d3`) ; le blocage reste au même endroit (14,5 s). Le parcours du modèle de
+    `fn_80077F8C` lit ses compteurs en big-endian et est borné lui aussi.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

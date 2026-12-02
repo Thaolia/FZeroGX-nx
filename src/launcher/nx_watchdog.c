@@ -29,6 +29,8 @@ static unsigned long elf_offset(uint64_t a)
  * thread may hold the log's mutex or a newlib lock. */
 static void dump(int n)
 {
+    /* Logged before the pause: if the dump never follows, the pause itself did not return. */
+    fzgx_log("watchdog: log silent for %d s, pausing the game thread (%d/%d)", SILENCE_S, n, MAX_DUMPS);
     if (R_FAILED(svcSetThreadActivity(g_target, ThreadActivity_Paused))) {
         fzgx_log("watchdog: cannot pause the game thread");
         return;
