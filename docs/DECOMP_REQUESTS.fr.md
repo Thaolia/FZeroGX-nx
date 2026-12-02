@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `d1e0b7ac4`
+- HEAD de la décomp : `b4f661d35`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -1809,7 +1809,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, plus de faute dans `fn_80071268` appelée par `fn_1_A8270`.
 ### M-076 · Le nom du fichier de carte de la piste est formaté depuis une copie de pool coupée avant son terminateur
 
-- HEAD de la décomp : `d1e0b7ac4` · Statut : ouverte
+- HEAD de la décomp : `d1e0b7ac4` · Statut : corrigée dans `8e58e3a8f` (vérifiée à `b4f661d35` : les octets retail sont `"%sst%02d.gma.lz"` ; la carte de la piste se charge et la faute suivante est M-077)
 - Catégorie : propriété des données, copies de chaînes de pool (trouvée sur Ryujinx, après le
   blocage de la préparation de la course)
 - Symptôme : juste après le chargement des modèles de pilote, `fn_1_7ACDC`
@@ -1829,6 +1829,24 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   terminateur).
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `fn_1_D3768` ouvre `stage/stNN.gma.lz` et `fn_80077BD4` reçoit une liste de cartes.
+### M-077 · Les deux tables de cinq pointeurs du chargeur de mouvements sont allouées sur 0x14 octets
+
+- HEAD de la décomp : `b4f661d35` · Statut : ouverte
+- Catégorie : largeur des pointeurs, tailles PowerPC (trouvée sur Ryujinx, après M-076 ; même
+  classe que M-054, M-066 et M-068)
+- Symptôme : après le chargement de la carte de la piste, `fn_1_7ACDC` → `fn_1_13B98` →
+  `fn_1_9D420` (`rel/main_rel/background.c:5927`) fait une faute à 0xA00000000 (en mode
+  `HostMappedUnsafe`, Ryujinx lui-même meurt sur une AccessViolationException ; `HostMapped` donne
+  la faute guest). `fn_1_9D420` alloue les tables de mouvements `lbl_1_bss_6EA78` (`.mta`) et
+  `lbl_1_bss_6EA7C` (`.skl`) sur 0x14 octets chacune (`:6026`, `:6027`), cinq pointeurs de 4 octets
+  sur PowerPC, puis les indexe comme des `void *[5]` pour `j` de 0 à 4 (`:6030`, `:6039`-`:6040`,
+  `:6056`-`:6057`). Sur AArch64, il leur faut 0x28 octets : les entrées 3 et 4 sont au-delà du bloc,
+  leur test « déjà chargé » lit ce qui suit, et les chargeurs y rangent leurs pointeurs.
+- Correction proposée : allouer `5 * sizeof(void *)` pour les deux tables (ou les typer en
+  `void *[5]`).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de faute dans `fn_1_9D420` et plus de corruption du tas après le remplissage des
+  tables de mouvements.
 <!-- manual:end -->
 
 ## Entrées automatiques
