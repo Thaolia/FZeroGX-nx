@@ -694,7 +694,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`6cff9afe3`):
+- On Ryujinx with the USA disc (`1306f8689`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -757,6 +757,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     `bmp_e/bmp_adv.tpl.lz` through main_rel's file loader into a work buffer whose address was cut
     to 32 bits at start-up (M-057). The DVD layer refuses the read and the game stops on its own
     `OSPanic("load.c", 0x150, "cannot read file")`, back to the launcher.
+  - At `1306f8689` (M-057 fixed) the title loads its banks and draws 300 frames, then `fn_1_F7A20`
+    fills its time tables through `fn_1_F2740`, which indexes a table with `(a - 1) * 6 + b` in
+    `u32` for `a == 0`: the read lands 16 GiB past the table (0x40897C000; M-058). The register
+    dump gives the index away: the table base plus `4 * 0xFFFFFFFA`.
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =

@@ -10,10 +10,10 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `6cff9afe3`
+- HEAD de la décomp : `1306f8689`
 - fichiers concernés : 1, sites : 5
   - `ptr_int_cast`: 5
-- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
+- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 52
 
 ## Entrées manuelles
 
@@ -1413,7 +1413,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-057 · Le découpage de l'arène de main_rel range les adresses des tampons de chargement dans des objets `u32`
 
-- HEAD de la décomp : `6cff9afe3` · Statut : ouverte
+- HEAD de la décomp : `6cff9afe3` · Statut : corrigée dans `a0e222ab7` (vérifiée à `1306f8689` : `DVDFastOpen(43)` lit sans ligne `refused`, et le titre dessine 300 images)
 - Catégorie : largeur des pointeurs (trouvée sur Ryujinx, après M-056)
 - Symptôme : le titre charge `bmp_e/bmp_adv.tpl.lz` par le chargeur de fichiers de main_rel
   (`fn_1_451E4`, `rel/main_rel/load.c:285`), qui lit le fichier dans `lbl_1_bss_3DD28.buffer`. La
@@ -1437,6 +1437,29 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   vérifier qui d'autre lit le premier mot de `lbl_1_bss_C`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de ligne `DVD: read ... refused` après `DVDFastOpen(43)`.
+
+### M-058 · `fn_1_F2740` indexe sa table de temps avec une expression non signée qui passe sous zéro
+
+- HEAD de la décomp : `1306f8689` · Statut : ouverte
+- Catégorie : largeur des pointeurs, index non signé (trouvée sur Ryujinx, après M-057)
+- Symptôme : après 300 images du titre, le jeu faute à 0x40897C000 (Ryujinx : `Invalid memory
+  access`, PC dans `fn_1_F2740`, appelée par `fn_1_FA1D8` depuis `fn_1_F7A20`, depuis `fn_8_25F8` du
+  titre). `fn_1_F7A20` (`rel/main_rel/spline.c:1610`) appelle `fn_1_FA1D8(i / 6, i % 6, ...)` pour
+  `i` de 0 à 0x2F, qui appelle `fn_1_F2740(a, b)` (`rel/main_rel/ghost.c:9493`). Cette fonction ne
+  rejette que `a >= 6` et `b >= 6`, puis lit `((u32 *)lbl_1_data_3E5B4)[(a - 1) * 6 + b]` (`:9500`).
+  Pour `a == 0`, l'index `u32` boucle à 0xFFFFFFFA + `b` : PowerPC l'ajoute à une adresse 32 bits et
+  tombe 24 octets avant la table, soit sur les six derniers mots de `lbl_1_data_3E53C`
+  (`.data:0x3E53C`, taille 0x78, juste avant `lbl_1_data_3E5B4` à 0x3E5B4) ; AArch64 étend l'index
+  par des zéros et lit 16 Gio après la table. `ghost.c:9229` indexe la même table avec
+  `(group - 1) * 6 + entry` (`u32` aussi).
+- Correction proposée : calculer l'index en signé (`s32`, ou `sptr`) dans les deux fonctions, pour
+  que `a == 0` reste 24 octets sous la table. Pour garder les valeurs de la version retail, la
+  lecture doit atteindre la fin de `lbl_1_data_3E53C` : les deux tables (0x3E53C-0x3E62C,
+  `data/lbl_1_data_3E538.c:23` et le `FZGX_OWNER` de `ghost.c:3304`) ont besoin d'un seul
+  propriétaire qui les garde adjacentes, ou la fonction d'un cas `a == 0` explicite qui lit
+  `lbl_1_data_3E53C[24 + b]`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, le titre dépasse `fn_1_F7A20` (images après 300, plus de faute dans `fn_1_F2740`).
 <!-- manual:end -->
 
 ## Entrées automatiques
@@ -1445,15 +1468,15 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-5d5332 · `src/rel/main_rel/ranking.c`
 
-- HEAD de la décomp : `6cff9afe3` · Statut : ouverte
+- HEAD de la décomp : `1306f8689` · Statut : ouverte
 - Catégorie : `ptr_int_cast` ×5
 - Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 
-  - `src/rel/main_rel/ranking.c:1041` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/ranking.c:1314` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/ranking.c:1373` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/ranking.c:1491` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/ranking.c:1915` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/ranking.c:1057` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/ranking.c:1330` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/ranking.c:1389` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/ranking.c:1507` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+  - `src/rel/main_rel/ranking.c:1931` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
 <!-- auto:end -->
 
 ## Corrigées (plus signalées par le probe)
