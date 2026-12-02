@@ -1005,6 +1005,9 @@ against hand-worked values and projects frustum corners to the texture's corners
     (2.0f, a countdown, two words). The draw walk then calls it (M-101). The probe also logged the
     current task of `fn_1_407C`'s manager: none is running at the write, so the writer is in the
     frame loop or the draw pass. The captures still end at frame 360.
+  - At `6ebe4d985` (the order-table split fixed) M-101 is gone, and three runs fault in three places
+    (M-102). One is a return to a garbage address with no frame chain, the first sign of a stack
+    overwrite on this port.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

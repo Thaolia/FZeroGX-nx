@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `38c84bf68e`
+- HEAD de la décomp : `6ebe4d9853`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2433,7 +2433,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_DC454` dépasse `fn_1_1030D4`.
 ### M-101 · La tête `entries[0]` de la table d'ordre reçoit un enregistrement de 16 octets à +8 à chaque frame, et le parcours d'affichage l'appelle
 
-- HEAD de la décomp : `38c84bf68` · Statut : ouverte (écrivain non identifié)
+- HEAD de la décomp : `38c84bf68` · Statut : non revue à `6ebe4d985` sur 3 runs (`356326d5a` : la coupe de la table d'ordre pour la seconde passe de `background.c` passe maintenant par les membres d'`OrdTblWork`, et `lbl_1_data_2A7E0.unk_68` garde le pointeur `entries` entier). Pas prouvée comme l'écrivain ; les fautes suivantes sont M-102
 - Catégorie : encore inconnue (trouvée sur Ryujinx avec un thread de surveillance, après M-099 et
   M-100)
 - Symptôme : sur deux runs sur trois, avant la première frame de la course, le thread principal
@@ -2464,6 +2464,30 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `entries[0].drawFunc` reste NULL tant qu'aucun nœud n'est inséré, et la course présente ses
   premières frames.
+### M-102 · Trois fautes différentes avant la première frame de la course à `6ebe4d985`
+
+- HEAD de la décomp : `6ebe4d985` · Statut : ouverte (pas encore de cause unique)
+- Catégorie : encore inconnue (trouvée sur Ryujinx, après M-101 ; chaque run fait une faute
+  ailleurs, cette entrée note donc les issues et les pistes, pas un défaut unique)
+- Symptôme : trois runs, trois issues ; les captures s'arrêtent toujours à la frame 360 :
+  1. Faute à 0 après `fn_1_84860` (`car.c`) → `fn_1_5745C` (`shadowmap.c:468`) → `fn_1_54384`.
+     L'entrée de table d'ordre renvoyée est saine (`entries + 0x3270`), donc le NULL est lu
+     ensuite par le code des ombres. `fn_1_5745C` écrit la position de la caméra dans le bloc de
+     travail partagé par `ShadowCam` (`pos` à +0xD4, `shadowmap.c:500`), le décalage retail, que
+     les autres vues gardent aussi.
+  2. Faute à 0 dans `fn_80036104`, appelée depuis le hook `bg_san` `fn_1_D7274` (`bg_san.c:72`). À
+     `38c84bf68`, la même ligne de hooks faisait une faute dans `fn_80077B64` depuis `fn_1_D75CC`.
+  3. Un retour vers `0x843C070` (juste sous la base de l'image, 0x8500000), avec PC = LR et aucune
+     chaîne de trames lisible : une adresse de retour sauvée a été écrasée sur la pile. La seule
+     piste du dump est `x25` = `background.c` `fn_1_9A5CC`.
+- Correction proposée : pour 2, auditer la ligne de hooks `bg_san` (`fn_1_D720C` … `fn_1_D8FC4`)
+  et les appels GX qu'elle fait avec les données du décor (`fn_80036104`, `fn_80077B64`), à la
+  recherche de pointeurs rangés en `u32` ou lus à leur décalage PowerPC. Pour 3, vérifier les
+  variables locales du chemin de décor par frame (`fn_1_9A5CC` et ses appelés) : tampons
+  dimensionnés sur des structures retail ou écrits au pas PowerPC. Pour 1, vérifier ce que
+  `fn_1_5745C` déréférence après `fn_1_54384`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, trois runs de suite atteignent les premières frames de la course.
 <!-- manual:end -->
 
 ## Entrées automatiques

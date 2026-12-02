@@ -1124,6 +1124,9 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     d'affichage l'appelle ensuite (M-101). La sonde a aussi noté la tâche courante du gestionnaire de
     `fn_1_407C` : aucune ne tourne au moment de l'écriture, donc l'écrivain est dans la boucle de
     frame ou la passe d'affichage. Les captures s'arrêtent toujours à la frame 360.
+  - À `6ebe4d985` (coupe de la table d'ordre corrigée), M-101 disparaît, et trois runs font une faute
+    à trois endroits (M-102). L'une est un retour vers une adresse aberrante sans chaîne de trames :
+    le premier signe d'un écrasement de pile sur ce port.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
