@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `ee114bb512`
+- HEAD de la décomp : `f53c4ff39f`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2348,7 +2348,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_545B8` parcourt la table et la course présente ses premières frames.
 ### M-098 · La requête de collision des roues de la tâche de course fait une faute à 0 dans `coli.c` `fn_1_17098`
 
-- HEAD de la décomp : `ee114bb51` · Statut : ouverte (instruction fautive non identifiée)
+- HEAD de la décomp : `ee114bb51` · Statut : non revue à `f53c4ff39` sur 3 runs (`ed783c3b7` a sorti les pointeurs d'`OrdTblWork` et la liste d'ordre des sprites de `ColiWork` dans le bloc partagé). Pas confirmée corrigée : à `ee114bb51`, la build normale a fauté à un endroit différent sur chacun de 3 runs (`bg_san.c` `fn_1_D8F4C`, `som.c` `fn_1_1361C`, `memmove`), et M-099 corrompt l'état partagé avant le départ de la course
 - Catégorie : encore inconnue (trouvée sur Ryujinx, après M-097 ; vue d'abord à `662269b34`, masquée
   à `142df4454` et `e3fab6214` par les fautes du décor qui venaient plus tôt dans la frame)
 - Symptôme : avant que la course présente sa première frame (les captures s'arrêtent toujours à la
@@ -2375,6 +2375,39 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, les requêtes des roues de la tâche de course reviennent et la course présente ses premières
   frames.
+### M-099 · `_prolog.c` lit le pointeur d'arène du tampon de la table d'ordre par une vue `u32` et passe sa moitié basse à `fn_1_54868`
+
+- HEAD de la décomp : `f53c4ff39` · Statut : ouverte
+- Catégorie : largeur des pointeurs, vues d'échafaudage (trouvée sur Ryujinx avec un thread de
+  surveillance ; source d'une corruption, pas une faute isolée)
+- Symptôme : depuis `ed783c3b7`, deux runs sur trois font une faute avant la première frame de la
+  course à `0x26B000` ou `0x270000`, dans `ord_tbl.c` `fn_1_54384` et `fn_1_548AC`. Un thread côté
+  port a surveillé les pointeurs d'`OrdTblWork` du bloc de travail partagé (`lbl_801A66CC` à
+  `LC + 0x1C00`, pointeurs à +0x930). Dans les deux runs, vers 8,8 s, `currPtr` (+0x948) et
+  `initPtr` (+0x950) sont passés ensemble de 0 à `0x270DC0`/`0x270E60` : la moitié basse d'un
+  pointeur du tas `0x2_00270xxx`.
+
+  La cause est une écriture et une lecture de `lbl_1_bss_C` à des largeurs différentes :
+  - La mise en place de l'arène, `fn_1_668` (`_prolog.c:508`), range un pointeur complet de
+    8 octets dans `lbl_1_bss_C[0]` (le slot `uptr *` de `lbl_1_data_8`,
+    `data/lbl_1_data_0.c:75`).
+  - `_prolog.c:347` passe ce même slot à `fn_1_54868` par `_prolog__fzgx_obj_lbl_1_bss_C`, une vue
+    `u32` (`_prolog.c:135`). L'allocateur de nœuds `fn_1_548AC` taille donc tous les nœuds de la
+    table d'ordre dans la mémoire basse non mappée.
+
+  Les mêmes vues placent un `CardSlot` à +4 (`_prolog.c:136`) et à +0x24, là où le pointeur de
+  8 octets de l'hôte a déjà sa moitié haute. L'écriture de l'arène et l'état des slots de carte
+  s'écrasent mutuellement. Sur PowerPC le slot faisait 4 octets, et l'objet fait 0x48 octets sur
+  toutes les cibles (`lbl_1_bss_0.c:15`).
+- Correction proposée :
+  - donner à `lbl_1_bss_C` un agencement hôte : le pointeur d'arène en `uptr` à +0, puis les deux
+    `CardSlot` et le `u32` après lui, donc l'objet passe à 0x4C plus remplissage ;
+  - lire le slot en `uptr` à `_prolog.c:347` ;
+  - vérifier de la même façon toutes les autres vues de `lbl_1_bss_C` et les slots de
+    `lbl_1_data_8`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `OrdTblWork.initPtr` vaut le bloc d'arène que `fn_1_668` a rangé, et les nœuds de la table
+  d'ordre vivent dans le tas.
 <!-- manual:end -->
 
 ## Entrées automatiques

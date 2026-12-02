@@ -987,6 +987,17 @@ against hand-worked values and projects frustum corners to the texture's corners
     A `--wrap` probe on `fn_1_15578` showed its `TrackQuery` arguments are sound. Ryujinx's dump
     gives the registers at the function's entry, so the faulting instruction inside the
     1,832-byte function is still unknown. The captures still end at frame 360.
+  - The fault point at `ee114bb51` moved from run to run, even on the plain build: three runs gave
+    `bg_san.c` `fn_1_D8F4C`, `som.c` `fn_1_1361C` and `memmove`. So the faults were symptoms, and
+    the work turned to finding the corruption itself. Two tools did not help on Ryujinx:
+    - the game's own exception handler (`nx_abort.c`): Ryujinx never delivers the exception to it;
+    - recompiling one unit with `-fsanitize=null` and a minimal handler: any relink moves the objects,
+      and the boot then fails elsewhere first.
+
+    What worked was a watch thread in the heapcheck build. At `f53c4ff39` it saw `OrdTblWork.currPtr`
+    and `initPtr` become `0x270DC0` at 8.8 s: `_prolog.c` reads the 8-byte arena pointer
+    `fn_1_668` stored through a `u32` view (M-099). The shared work block itself sits at `LC + 0x1C00`,
+    clear of `avdisp`'s locked-cache buffer at `LC + 0x2800`.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
