@@ -271,7 +271,16 @@ BOOL DVDClose(DVDFileInfo *fileInfo)
 
 s32 DVDConvertPathToEntrynum(const char *pathPtr)
 {
-    return g_mounted ? dvdfs_lookup(pathPtr, g_cwd) : -1;
+    /* Callers that test the result themselves (avfile.c's loader) report nothing on a miss: name the
+       first few misses here, with the directory a relative path was looked up in. */
+    static int misses;
+    s32 e = g_mounted ? dvdfs_lookup(pathPtr, g_cwd) : -1;
+    if (e < 0 && misses < 16) {
+        misses++;
+        OSReport("DVDConvertPathToEntrynum: no '%s' (mounted %d, current directory entry %d)\n",
+                 pathPtr ? pathPtr : "(null)", (int)g_mounted, (int)g_cwd);
+    }
+    return e;
 }
 
 BOOL DVDConvertEntrynumToPath(s32 entrynum, char *path, u32 maxlen)

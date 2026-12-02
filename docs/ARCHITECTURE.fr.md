@@ -780,7 +780,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`c5ec3810f`) :
+- Sur Ryujinx avec le disque USA (`9821e4f78`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -985,6 +985,12 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     locales de 0x50 octets, donc la chaîne du nom de modèle lit NULL (M-080). Le décodeur ADX lit
     maintenant son flux en big-endian ; le run n'atteint pas encore la lecture audio, donc il
     n'est pas jugé.
+  - À `9821e4f78` (M-080 corrigée), le chargeur de mouvements passe, et `fn_1_9AABC` fait une
+    faute à 0 sur le NULL que renvoie `fn_1_D3A4C` : elle demande au disque `s0x8895780t.`. Ses
+    copies de pool gardent les octets retail en mots `u32` lus par une vue `char`, si bien que
+    chaque groupe de quatre octets sort inversé sur AArch64, et son second format n'a pas de
+    terminateur (M-081). `DVDConvertPathToEntrynum` logge maintenant ses 16 premiers échecs avec le
+    répertoire courant, puisque le chargeur du jeu n'en signale aucun.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

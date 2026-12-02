@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `c5ec3810f`
+- HEAD de la décomp : `9821e4f78`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -1889,7 +1889,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_9D420` trouve les noms des mouvements et ouvre leurs fichiers `.skl` et `_test.mta`.
 ### M-080 · Le chargeur de mouvements parcourt les objets placés de la piste par une vue de 0x50 octets sur des enregistrements de 0x58
 
-- HEAD de la décomp : `c5ec3810f` · Statut : ouverte
+- HEAD de la décomp : `c5ec3810f` · Statut : corrigée dans `7afb3aad6` (vérifiée à `9821e4f78` : `fn_1_9D420` passe ; la faute suivante est M-081)
 - Catégorie : largeur des pointeurs, vues locales d'un même objet (trouvée sur Ryujinx, après
   M-079 ; même classe que M-072 et M-075)
 - Symptôme : M-079 corrigée, les noms de mouvements sont bons, mais `fn_1_9D420` fait toujours une
@@ -1907,6 +1907,30 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   locales.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `fn_1_9D420` ouvre les fichiers `.skl` et `_test.mta` correspondants.
+
+### M-081 · Les copies du pool lues octet par octet gardent leurs octets retail en mots `u32` natifs
+
+- HEAD de la décomp : `9821e4f78` · Statut : ouverte
+- Catégorie : ordre des octets, données du pool (trouvée sur Ryujinx, après M-080)
+- Symptôme : après le chargeur de mouvements, `fn_1_9AABC` (`rel/main_rel/background.c:4073`)
+  demande au disque `s0x8895780t.` (loggé par `DVDConvertPathToEntrynum` du port), `fn_1_D3A4C`
+  renvoie NULL et `fn_80077D40` (`dol/av/avdisp_mat.c:1332`) fait une faute à l'adresse 0. Les
+  pools qu'elle formate (`:4061`-`:4072`) sont des `union { u32 w[]; char v[]; }` initialisées
+  avec des mots big-endian (`0x25732573, ...`) et lues par `.v` ; sur un hôte little-endian chaque
+  groupe de quatre octets sort inversé (l'ELF contient `s%s%lpt..zl.` pour `"%s%s.tpl.lz"`).
+  `string_c` ne contient de plus que les quatre octets `"%s%s"`, sans terminateur (classe M-076) :
+  le second `sprintf` (`:4104`) déborde de son tampon de pile de 0x20 octets dans le premier.
+  `fzgx_pool_init_fzgx_burner_indices` (`:3834`, `u8 v[0x70]`) est lu de la même façon (`:4074`),
+  l'indice de décor est donc faux lui aussi. 34 pools ont cette forme (`u32 w[]` avec une vue
+  `char`/`u8`/`s8`) dans `background.c`, `enemy_ctrl.c`, `ghost.c`, `spline.c`, `customize.c`,
+  `_prolog.c` et `emb_memcard.c` ; 30 sont lus par la vue octets.
+- Correction proposée : émettre les pools lus octet par octet en initialiseurs d'octets
+  (`char v[] = "..."` ou listes `u8` dans l'ordre retail) au lieu de mots `u32`, ou choisir
+  l'ordre des mots depuis `fzgx_endian.h` ; donner à `string_c` ses octets retail jusqu'au
+  terminateur (à lire dans le `.data` retail, sans doute `"%s%s.gma.lz"` puisque `fn_1_D3768`
+  charge le modèle `.gma.lz`).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `fn_1_9AABC` ouvre `bg/bg_<décor>.tpl.lz` et `.gma.lz`.
 <!-- manual:end -->
 
 ## Entrées automatiques

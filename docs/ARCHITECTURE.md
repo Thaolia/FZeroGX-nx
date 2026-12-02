@@ -710,7 +710,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`c5ec3810f`):
+- On Ryujinx with the USA disc (`9821e4f78`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -886,6 +886,12 @@ against hand-worked values and projects frustum corners to the texture's corners
     walks the course's `ColiSub54` records (0x58 bytes) as 0x50-byte local views, so the model
     name chain reads NULL (M-080). The ADX decoder now reads its stream big-endian; the run does
     not reach audio playback yet, so it is not judged.
+  - At `9821e4f78` (M-080 fixed) the motion loader gets past, and `fn_1_9AABC` faults at 0 on the
+    NULL `fn_1_D3A4C` returns: it asks the disc for `s0x8895780t.`. Its pool copies hold the
+    retail bytes as `u32` words read through a `char` view, so every four bytes come out reversed
+    on AArch64, and its second format has no terminator (M-081). `DVDConvertPathToEntrynum` now
+    logs its first 16 misses with the current directory, since the game's own loader reports
+    none.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
