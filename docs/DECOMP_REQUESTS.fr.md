@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `1d35b8665`
+- HEAD de la décomp : `142df4454`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2275,7 +2275,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, la mise en place du décor dépasse `fn_1_FB87C`.
 ### M-095 · Première frame de course : `fn_1_864E8` fait une faute en lisant les drapeaux de la machine visée par la caméra
 
-- HEAD de la décomp : `1d35b8665` · Statut : ouverte (cause non trouvée)
+- HEAD de la décomp : `1d35b8665` · Statut : corrigée dans `d9b23c85f` (vérifiée à `142df4454` : plus de faute dans `fn_1_864E8`. Les autres unités indexaient `lbl_1_bss_6D838` par une vue au pas hôte de 0x620, alors que le tableau fait `count * sizeof(CarBody)` = 0x640. À `662269b34`, la faute s'était déplacée sur un curseur `TrackQuery` NULL dans `fn_1_17098`, atteint par `coli_b.c` `fn_1_2A8D0`, et elle a disparu aussi à `142df4454` ; la faute suivante est M-096)
 - Catégorie : encore inconnue (trouvée sur Ryujinx, après M-093 et M-094)
 - Symptôme : M-093 et M-094 corrigées, le démarrage passe l'écran de la carte mémoire (dernière
   frame présentée : 360, « The Game Data has been loaded… » dans les captures du port) et entre
@@ -2297,6 +2297,29 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   hôte de `CarBody`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, la course présente ses premières frames.
+### M-096 · `bg_san.c` `fn_1_D8FC4` range les pointeurs des projecteurs en mots de 4 octets, et `cloth.c` déréférence leur moitié basse
+
+- HEAD de la décomp : `142df4454` · Statut : ouverte
+- Catégorie : largeur des pointeurs, vues locales (trouvée sur Ryujinx, après M-095)
+- Symptôme : avant que la course présente sa première frame (la dernière frame présentée est la
+  360, le message de la carte mémoire, dans les captures du port), le thread principal fait une
+  faute à `0x900000` dans `fn_1_1030D4` (`rel/main_rel/cloth.c`). Le chemin est `fn_1_37AA8` →
+  `fn_1_407C` → `fn_1_DC268` → `fn_1_DC454` (`bg_san_d.c`), qui parcourt le tableau de
+  `LightClothEntry` du décor. `fn_1_1030D4` charge `entry->light.ptr` et lit `obj->anim` à +0x30 ;
+  `light.ptr` contient `0x009xxxxx`, la moitié basse d'un pointeur du tas `0x2_009xxxxx`.
+  `cloth_entry.h` donne à `light` un emplacement de 8 octets à +0x00. Le décor `bg_san`
+  enregistre ses projecteurs par `fn_1_D8FC4` (`bg_san.c:1240`), qui reçoit l'objet en
+  `s32 arg1` et le range par sa propre vue `fn_1_D8FC4_Entry` (`bg_san.c:1227`, `u32 unk_0`) à
+  `:1247`, `:1256`, `:1266` et `:1276`. Seuls les 4 octets bas sont écrits, la moitié haute reste
+  à 0. `bg_lig.c` `fn_1_D5C70` (`u32 *arg1`, `light.ptr` par `LightClothEntry`) et `bg_aur.c:88`
+  ont la bonne forme.
+- Correction proposée : donner à `fn_1_D8FC4` un paramètre pointeur (et le type assorti à son
+  emplacement dans la table de `background.c:1769`), et écrire `LightClothEntry.light.ptr` par
+  `cloth_entry.h`. Par ailleurs, `abi-check` liste une nouvelle ligne `overflow` depuis
+  `662269b34` : `lbl_3_rodata_44` est déclaré sur 0xB4 octets à `rel/customize/_prolog.c:5505` et
+  défini sur 4 octets à `rel/customize/data/lbl_3_rodata_0.c:69`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `fn_1_DC454` dépasse les projecteurs et la course présente ses premières frames.
 <!-- manual:end -->
 
 ## Entrées automatiques

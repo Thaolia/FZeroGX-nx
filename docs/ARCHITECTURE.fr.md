@@ -1086,6 +1086,13 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     et avant sa première frame `fn_1_864E8` fait une faute à `0x7EF654000`, appelée depuis la caméra
     du décor `fn_1_9C724` avec l'indice de la cible de la caméra (M-095). Les registres du dump
     n'expliquent pas l'adresse : la cause reste ouverte.
+  - À `662269b34` (la passe de vues et d'ordre des octets de la décomp), `fn_1_864E8` ne fait plus de
+    faute ; la tâche de course fait une faute à 0 dans `fn_1_17098` sur un curseur `TrackQuery`
+    atteint par `coli_b.c`. À `142df4454` (M-095 corrigée dans `d9b23c85f` : la vue au pas de 0x620 du
+    tableau des machines dans les autres unités), cette faute disparaît aussi, et l'étape du décor
+    fait une faute à `0x900000` dans `cloth.c` `fn_1_1030D4` : les pointeurs des projecteurs du décor
+    étaient rangés en mots de 4 octets par `bg_san.c` `fn_1_D8FC4` (M-096). Les captures s'arrêtent
+    toujours à la frame 360 : la course n'a pas encore présenté de frame.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

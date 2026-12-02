@@ -973,6 +973,12 @@ against hand-worked values and projects frustum corners to the texture's corners
     frame `fn_1_864E8` faults at `0x7EF654000`, called from the background camera `fn_1_9C724` with the
     camera's target index (M-095). The dump's registers do not explain the address, so the cause is
     still open.
+  - At `662269b34` (the decomp's view and byte-order round) `fn_1_864E8` no longer faults; the race
+    task faults at 0 in `fn_1_17098` on a `TrackQuery` cursor reached through `coli_b.c`. At
+    `142df4454` (M-095 fixed in `d9b23c85f`: the other units' 0x620-stride view of the machine array)
+    that fault is gone too, and the background step faults at `0x900000` in `cloth.c` `fn_1_1030D4`:
+    the stage's spot-light pointers were stored as 4-byte words by `bg_san.c` `fn_1_D8FC4` (M-096).
+    The captures still end at frame 360: the race has not presented a frame yet.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
