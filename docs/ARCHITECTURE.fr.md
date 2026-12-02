@@ -1070,6 +1070,17 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     - Un thread qui journalise tout changement des mots surveillés, avec des sondes `--wrap` sur
       les appels de la mise en place : il a donné la fenêtre, entre le second `fn_1_D2FB0` et le
       premier `fn_1_9A578`.
+  - À `9605b0b26` (M-092 corrigée dans `bb9bc9725` : pas une écriture en bloc, mais `game.c`
+    `fn_1_3181C` qui lisait le tableau de `CarBody` par un `Racer` de 0x628 octets), la course de la
+    démo d'attraction tourne. Trois runs, deux issues :
+    - Deux fois, l'étape de suspension des roues fait une faute à `0xB19000` dans `fn_1_17098` : la
+      vue de `coli_b.c` lit `CarBody.unk_498` comme un `u32` à son décalage PowerPC et passe la
+      moitié basse comme pointeur (M-093).
+    - Une fois, la mise en place du décor fait une faute à `0x80AB8000` dans `GXInitTexObjLOD`,
+      appelée avec un handle MMU que `fn_1_FB87C` n'a pas traduit (M-094).
+
+    Le tas 2 ne s'est pas épuisé sur ces runs. La « même fenêtre de 50 µs » de la sonde était la
+    boucle au mauvais pas, qui range tous les emplacements d'un coup.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

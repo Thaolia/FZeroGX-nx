@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `837667198`
+- HEAD de la décomp : `9605b0b26`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2184,8 +2184,8 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `cvFsOpen` renvoie un handle pour le fichier du flux ADX.
 ### M-092 · Départ de course : `fn_1_2E268` lit 28 pointeurs de pilote de `lbl_1_bss_3C30.unk_2C` qui contiennent des flottants
 
-- HEAD de la décomp : `837667198` · Statut : ouverte
-- Catégorie : vues d'agencement (trouvée sur Ryujinx, après M-091 ; écrivain pas encore identifié)
+- HEAD de la décomp : `837667198` · Statut : corrigée dans `bb9bc9725` (vérifiée à `9605b0b26` : `fn_1_2E268` ne fait plus de faute et la course démarre ; les fautes suivantes sont M-093 et M-094. Les valeurs aberrantes venaient d'une lecture au mauvais pas, pas d'une écriture en bloc : `game.c` `fn_1_3181C` parcourait le tableau de `CarBody` par un `Racer` de 0x628 octets et rangeait chaque `unk_49C` dans `unk_2C[i]`)
+- Catégorie : vues d'agencement (trouvée sur Ryujinx, après M-091)
 - Symptôme : environ 24 s après le démarrage, quand la démo d'attraction met en place sa course
   (`fn_1_36330`, ou `fn_1_36B10` → `fn_1_395CC` → `fn_1_35BC4` → `fn_1_359B8`), le thread
   principal faute à `0xF00000000` (adresse aberrante tronquée à 36 bits par Ryujinx) dans
@@ -2233,6 +2233,46 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `unk_2C[i]` contient un pointeur de pilote pour tout `i < unk_9` quand `fn_1_2E268`
   s'exécute.
+### M-093 · L'étape de suspension des roues passe la moitié basse de `CarBody.unk_498` à la requête de collision du circuit
+
+- HEAD de la décomp : `9605b0b26` · Statut : ouverte
+- Catégorie : vues d'agencement, largeur des pointeurs (trouvée sur Ryujinx, après M-092 ; classe de
+  M-086/M-088)
+- Symptôme : sur deux runs sur trois, une fois la course de la démo d'attraction lancée, le thread
+  principal fait une faute à `0xB19000` dans `fn_1_17098` (`rel/main_rel/coli.c:4235`). Le chemin
+  est `fn_1_37AA8` → `fn_1_407C` → `fn_1_83858` → `fn_1_236CC` → `fn_1_289B4` → `fn_1_2AF0C` →
+  `fn_1_2ABD4` (`coli_b.c`) → `fn_1_15578` (`coli.c:3362`) → `fn_1_17098`. Le 7e argument (`x6`)
+  vaut `0x0000000000B19360` alors que les pointeurs du tas voisins valent `0x00000002_00B19xxx`,
+  et `fn_1_17098` y écrit 0. `fn_1_2ABD4` passe `body->f498` comme `arg8` de `fn_1_15578`
+  (`coli_b.c:7276`). Sa vue locale `fn_1_2ABD4_Body` (`coli_b.c:2676`) type ce champ `u32` au
+  décalage PowerPC 0x498. Dans le `CarBody` de l'hôte, cet emplacement est le pointeur `unk_498`,
+  à son décalage élargi : l'appel lit donc le mot bas d'un autre champ et le passe comme pointeur.
+  Les deux autres appels de `fn_1_15578` dans `coli_b.c` (`:7105`, `:7134`) passent
+  `(sptr)...links.unk_498`, le bon membre.
+- Correction proposée : lire `((CarBody *)body)->unk_498` (ou donner à `fn_1_2ABD4_Body`
+  l'agencement de `CarBody`), et passer `view_audit.py` sur les autres vues `0x498`/`0x481` de
+  `CarBody`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, les requêtes de collision de l'étape de suspension passent sans faute.
+
+### M-094 · `bg_cas_b.c` `fn_1_FB87C` passe des handles d'objets texture à `GXInitTexObjLOD` comme des pointeurs
+
+- HEAD de la décomp : `9605b0b26` · Statut : ouverte
+- Catégorie : handles MMU (trouvée sur Ryujinx, après M-092)
+- Symptôme : sur un run sur trois, la mise en place du décor (`fn_1_7ACDC` → `fn_1_9A1E8` →
+  `fn_1_DA7E4`, `bg_san_b.c`) fait une faute à `0x80AB8000` dans `GXInitTexObjLOD`, avec `x0` =
+  `0x80AB8520` : un handle MMU (`0x80000000` + décalage dans l'arène) utilisé comme `GXTexObj *`.
+  `fn_1_DAB5C` (`bg_san_b.c:171`) range le handle de l'objet dans `BgSanBWork.unk_BD4` (un `u32`,
+  `include/rel/main_rel/bg_san_b_work.h:26` ; le commentaire au-dessus dit que les lecteurs passent
+  par `FZGX_MMU_ADDR`). `fn_1_DA7E4` passe `&obj->unk_BD4` à `fn_1_FB87C` (`bg_san_b.c:58`), qui
+  copie chaque valeur dans `lbl_1_bss_85088` et appelle `GXInitTexObjLOD((void *)*dst, ...)`
+  (`bg_cas_b.c:168`) sans la traduire. `fn_80073778` reçoit les mêmes valeurs non traduites à
+  `bg_cas_b.c:470` et `:486`. `bg_san_b.c:15` déclare aussi `fn_1_FB87C(u32 *, u32)` alors que
+  `bg_cas_b.c:150` la définit avec un compte `u8`.
+- Correction proposée : traduire les handles par `FZGX_MMU_ADDR` quand `fn_1_FB87C` les copie (ou
+  ranger des pointeurs dans `lbl_1_bss_85088`), et aligner la déclaration sur la définition.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, la mise en place du décor dépasse `fn_1_FB87C`.
 <!-- manual:end -->
 
 ## Entrées automatiques

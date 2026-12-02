@@ -958,6 +958,16 @@ against hand-worked values and projects frustum corners to the texture's corners
     - A polling thread that logs a change of the watched words, together with `--wrap` probes on
       the calls of the setup path: it gave the window, between the second `fn_1_D2FB0` and the
       first `fn_1_9A578`.
+  - At `9605b0b26` (M-092 fixed in `bb9bc9725`: not a bulk write but `game.c` `fn_1_3181C` reading
+    the `CarBody` array through a 0x628-byte `Racer`) the attract demo's race runs. Three runs, two
+    outcomes:
+    - Twice, the wheel suspension step faults at `0xB19000` in `fn_1_17098`: `coli_b.c`'s view reads
+      `CarBody.unk_498` as a `u32` at its PowerPC offset and passes the low half as a pointer (M-093).
+    - Once, the background setup faults at `0x80AB8000` in `GXInitTexObjLOD`, called with an MMU
+      handle that `fn_1_FB87C` did not translate (M-094).
+
+    Heap 2 did not run out in these runs. The polling probe's "same 50 µs window" was the wrong
+    stride's loop storing every slot at once.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
