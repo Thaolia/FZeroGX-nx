@@ -706,7 +706,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`3cf2aebad`):
+- On Ryujinx with the USA disc (`da0b4b0af`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -808,6 +808,8 @@ against hand-worked values and projects frustum corners to the texture's corners
   - At `3cf2aebad` (M-063 fixed) the name entry runs and draws to frame 900 (273 to 319 draws a
     frame); when it closes, `fn_8_FF9C` reads its task handles at PowerPC offsets and releases
     task 0x70000 (M-064).
+  - At `da0b4b0af` (M-064 fixed) the game goes on to the memory card, whose task runner `fn_1_B4AC0`
+    calls a state handler read at a 4-byte stride from a table of 8-byte pointers (M-065).
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =

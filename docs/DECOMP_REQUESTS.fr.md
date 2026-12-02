@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `3cf2aebad`
+- HEAD de la décomp : `da0b4b0af`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1567,7 +1567,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-064 · La sortie de la saisie de nom du titre lit son objet aux offsets d'octets PowerPC
 
-- HEAD de la décomp : `3cf2aebad` · Statut : ouverte
+- HEAD de la décomp : `3cf2aebad` · Statut : corrigée dans `724d72929` (vérifiée à `da0b4b0af` : plus de faute dans `fn_1_426C` ; la faute suivante est M-065)
 - Catégorie : largeur des pointeurs, offsets PowerPC (trouvée sur Ryujinx, après M-063 ; même
   classe que M-051 et M-060)
 - Symptôme : après environ 15 s de saisie de nom (image 900), `fn_8_FF9C`
@@ -1583,6 +1583,24 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   handles de tâche `u32`), et regarder `fn_8_10084` (`:57`), qui déclare la même vue à un champ.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de faute dans `fn_1_426C` à la fermeture de la saisie de nom.
+
+### M-065 · L'exécuteur de tâches de la carte mémoire indexe sa table de handlers par pas de 4 octets
+
+- HEAD de la décomp : `da0b4b0af` · Statut : ouverte
+- Catégorie : largeur des pointeurs, offsets PowerPC (trouvée sur Ryujinx, après M-064 ; même
+  classe que M-051)
+- Symptôme : après la saisie de nom (image 600), l'exécuteur de tâches de carte mémoire de
+  main_rel, `fn_1_B4AC0` (`rel/main_rel/memcard.c:9198`), appelle un handler à
+  0x08602F6000000000, une adresse de code dans la moitié haute du mot. À un changement d'état, il
+  appelle le handler du nouvel état comme `*(uptr *)(table + (state << 2))` (`:9481`) sur
+  `lbl_1_data_3C670`, que le fichier définit en `static void *[41]` (`:2907`) : des entrées de
+  8 octets lues au pas de 4. La table des handlers par image `lbl_1_data_3C714`, juste après, est
+  indexée comme un tableau (`:9486`) et va bien.
+- Correction proposée : indexer `lbl_1_data_3C670` comme le tableau qu'il est
+  (`lbl_1_data_3C670[state]`, comme `:9486` le fait pour `lbl_1_data_3C714`), typé avec la
+  signature du handler.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de faute dans `fn_1_B4AC0`.
 <!-- manual:end -->
 
 ## Entrées automatiques

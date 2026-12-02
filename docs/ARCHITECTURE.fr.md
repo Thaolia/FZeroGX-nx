@@ -775,7 +775,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`3cf2aebad`) :
+- Sur Ryujinx avec le disque USA (`da0b4b0af`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -894,6 +894,9 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   - À `3cf2aebad` (M-063 corrigée), la saisie de nom tourne et dessine jusqu'à l'image 900 (273 à 319
     draws par image) ; à sa fermeture, `fn_8_FF9C` lit ses handles de tâche aux offsets PowerPC et
     libère la tâche 0x70000 (M-064).
+  - À `da0b4b0af` (M-064 corrigée), le jeu passe à la carte mémoire, dont l'exécuteur de tâches
+    `fn_1_B4AC0` appelle un handler d'état lu au pas de 4 octets dans une table de pointeurs de
+    8 octets (M-065).
   - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
     entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
     chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du
