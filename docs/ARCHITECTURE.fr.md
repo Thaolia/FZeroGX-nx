@@ -1135,6 +1135,12 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   - À `b2cb0efe9` (M-102 et M-103 corrigées), la faute est la même sur les trois runs, pour la
     première fois depuis `0d0e730a2` : un handle MMU gardé comme adresse dans
     `lbl_1_data_2A7E0.unk_7C` (M-104). Les captures s'arrêtent toujours à la frame 360.
+  - À `ae1ef0fb0` (M-104 corrigée), les trois runs font de nouveau une faute à trois endroits :
+    M-101 une fois, et les deux fautes de M-105 (`burner.c` `fn_1_98F28` à `0x00E57000` ;
+    `memmove` à 0 depuis `ARStartDMA`, pour `som.c`). Une sonde de surveillance sur la première
+    tête de la table d'ordre a vu l'enregistrement de M-101 arriver alors que
+    `lbl_1_data_2A7E0.unk_68` et `unk_6C` valaient 0 : la table n'était donc pas coupée à ce moment.
+    Les captures s'arrêtent toujours à la frame 360.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

@@ -1016,6 +1016,11 @@ against hand-worked values and projects frustum corners to the texture's corners
   - At `b2cb0efe9` (M-102 and M-103 fixed) the fault is the same in all three runs for the first
     time since `0d0e730a2`: an MMU handle kept as an address in `lbl_1_data_2A7E0.unk_7C` (M-104).
     The captures still end at frame 360.
+  - At `ae1ef0fb0` (M-104 fixed) the three runs fault in three places again: M-101 once, and the
+    two faults of M-105 (`burner.c` `fn_1_98F28` at `0x00E57000`; `memmove` at 0 from
+    `ARStartDMA`, for `som.c`). A watch probe on the order table's first head saw M-101's record
+    land while `lbl_1_data_2A7E0.unk_68` and `unk_6C` were 0, so the table was not split then.
+    The captures still end at frame 360.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
