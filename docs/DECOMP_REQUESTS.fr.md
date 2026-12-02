@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `f53c4ff39f`
+- HEAD de la décomp : `38c84bf68e`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2377,7 +2377,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   frames.
 ### M-099 · `_prolog.c` lit le pointeur d'arène du tampon de la table d'ordre par une vue `u32` et passe sa moitié basse à `fn_1_54868`
 
-- HEAD de la décomp : `f53c4ff39` · Statut : ouverte
+- HEAD de la décomp : `f53c4ff39` · Statut : corrigée dans `01015fad` (vérifiée à `38c84bf68` : `OrdTblWork.initPtr`/`currPtr` contiennent le bloc d'arène du tas `0x2_00270D80`)
 - Catégorie : largeur des pointeurs, vues d'échafaudage (trouvée sur Ryujinx avec un thread de
   surveillance ; source d'une corruption, pas une faute isolée)
 - Symptôme : depuis `ed783c3b7`, deux runs sur trois font une faute avant la première frame de la
@@ -2410,7 +2410,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   d'ordre vivent dans le tas.
 ### M-100 · `bg_for.c` `fn_1_DCBF4` range les pointeurs des projecteurs en mots de 4 octets, la forme de M-096 dans un autre hook de décor
 
-- HEAD de la décomp : `f53c4ff39` · Statut : ouverte
+- HEAD de la décomp : `f53c4ff39` · Statut : corrigée dans `2d0de70cf` (vérifiée à `38c84bf68` : plus de faute dans `fn_1_1030D4` sur 3 runs ; la faute suivante est M-101)
 - Catégorie : largeur des pointeurs, vues locales (trouvée sur Ryujinx ; un run sur trois à
   `f53c4ff39`, vue aussi à `142df4454` avant la correction de M-096 et à `0d0e730a2`)
 - Symptôme : avant la première frame de la course, le thread principal fait une faute à
@@ -2431,6 +2431,39 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `fn_1_15B70C`, `fn_1_DABB4`, `fn_1_DC1C0`) pour le même paramètre `s32`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `fn_1_DC454` dépasse `fn_1_1030D4`.
+### M-101 · La tête `entries[0]` de la table d'ordre reçoit un enregistrement de 16 octets à +8 à chaque frame, et le parcours d'affichage l'appelle
+
+- HEAD de la décomp : `38c84bf68` · Statut : ouverte (écrivain non identifié)
+- Catégorie : encore inconnue (trouvée sur Ryujinx avec un thread de surveillance, après M-099 et
+  M-100)
+- Symptôme : sur deux runs sur trois, avant la première frame de la course, le thread principal
+  saute à `0x0000056440000000` depuis le parcours d'affichage de la table d'ordre (`ord_tbl.c:186`,
+  `node->drawFunc(node)`, appelé depuis `fn_1_407C`). Le nœud est `entries[0]`, la première tête de
+  `lbl_1_bss_64710` (`ord_tbl.c:25`, 0x1000 × 16 octets sur l'hôte, bien dimensionné).
+  `fn_1_54668` (`ord_tbl.c:154`) remet chaque tête à zéro (`next`, `drawFunc = NULL`) au bon pas.
+  Un thread de surveillance côté port sur `entries[0..3]` a trouvé la trace de l'écrivain :
+  - à partir d'environ 17-19 s, une fois par frame, 16 octets tombent à `&entries[0] + 8`, sur
+    `entries[0].drawFunc` et `entries[1].next` ;
+  - l'enregistrement est un mot `0x40000000` (2.0f), un mot qui baisse de un à chaque frame
+    (0x55F, 0x55E, …), puis deux mots variables (`0x00DB2D60`, `0x0004DA60`, …) ;
+  - `entries[0].next` reste à 0 : c'est une écriture de données, pas une insertion dans la liste ;
+  - les 48 octets avant `entries` (la fin de `lbl_1_bss_6C7DC[100]` d'`objput.c`) restent à 0 ;
+  - `OrdTblWork.entries`/`lastEntry`/`firstEntry`/`currPtr`/`initPtr` sont sains ;
+  - aucune tâche du gestionnaire de `fn_1_407C` n'est en cours à ce moment
+    (`lbl_1_bss_DAC->unk_8` est NULL) : l'écriture vient de la boucle de frame ou de la passe
+    d'affichage, pas d'une tâche.
+
+  Le troisième run fait une faute à `0x9373FF000` dans `fn_80077B64`, appelée par le hook `bg_san`
+  `fn_1_D75CC`.
+- Correction proposée : trouver le code qui écrit un enregistrement `{f32 2.0, compteur u32, …}` par
+  un pointeur égal à `OrdTblWork.entries + 8`. Les candidats les plus probables sont une vue du
+  bloc partagé `lbl_801A66CC` qui lit `entries` (hôte +0x930) comme son propre pointeur, et un nœud
+  dont la charge commence à +8 dans une vue à l'agencement retail. Passer `view_audit.py` sur les
+  vues du bloc partagé (`ShadowCam`, `RankingScratch`, les vues police et caméra, `Obj_801A66CC`
+  dans `game.c`) et sur les utilisateurs de `ColiWork` au-delà de +0x8B4.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `entries[0].drawFunc` reste NULL tant qu'aucun nœud n'est inséré, et la course présente ses
+  premières frames.
 <!-- manual:end -->
 
 ## Entrées automatiques

@@ -1118,6 +1118,12 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     `LC + 0x2800`. L'autre faute de cette ronde, `0x900000` dans `cloth.c` `fn_1_1030D4`, est la
     forme de M-096 dans le hook de projecteurs d'un autre décor, `bg_for.c` `fn_1_DCBF4` (M-100) :
     chaque ligne de la table des hooks de `background.c` a le sien.
+  - À `38c84bf68` (M-099 et M-100 corrigées), les tampons de la table d'ordre sont sains, et un
+    thread de surveillance sur les premières têtes de la table montre un enregistrement de 16 octets
+    écrit sur `entries[0].drawFunc` à chaque frame (2.0f, un compte à rebours, deux mots). Le parcours
+    d'affichage l'appelle ensuite (M-101). La sonde a aussi noté la tâche courante du gestionnaire de
+    `fn_1_407C` : aucune ne tourne au moment de l'écriture, donc l'écrivain est dans la boucle de
+    frame ou la passe d'affichage. Les captures s'arrêtent toujours à la frame 360.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

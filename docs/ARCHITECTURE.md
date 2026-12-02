@@ -1000,6 +1000,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     clear of `avdisp`'s locked-cache buffer at `LC + 0x2800`. The other fault of that round,
     `0x900000` in `cloth.c` `fn_1_1030D4`, is M-096's shape in another stage's light hook,
     `bg_for.c` `fn_1_DCBF4` (M-100): each row of `background.c`'s stage hook table has its own.
+  - At `38c84bf68` (M-099 and M-100 fixed) the order table's buffers are sound, and a watch thread on
+    the table's first heads shows a 16-byte record written over `entries[0].drawFunc` once a frame
+    (2.0f, a countdown, two words). The draw walk then calls it (M-101). The probe also logged the
+    current task of `fn_1_407C`'s manager: none is running at the write, so the writer is in the
+    frame loop or the draw pass. The captures still end at frame 360.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
