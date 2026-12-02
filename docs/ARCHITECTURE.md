@@ -713,7 +713,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`f74079116`):
+- On Ryujinx with the USA disc (`85c52caa3`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -909,6 +909,10 @@ against hand-worked values and projects frustum corners to the texture's corners
   - At `f74079116` (M-084 fixed) `fn_1_9AABC` returns and the game opens about fifteen more files; then
     `fn_1_9A1E8` → `fn_1_DAD6C` → `fn_1_9A508` → `fn_1_9D0EC` faults at 0 on a NULL rule table:
     the stage index comes from a static copy of `lbl_1_data_2A7E0` that nothing writes (M-085).
+  - At `85c52caa3` (M-085 fixed) nothing faults: the game stops itself with `ERROR in coli.c (0)
+    m_search: 00000000` and an `OSPanic` from `fn_1_207DC`, called by the CPU line builder
+    `fn_1_C3A0C`, which reads the collision probes at their PowerPC offset (M-086). The launcher
+    gets exit code -2 and comes back.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

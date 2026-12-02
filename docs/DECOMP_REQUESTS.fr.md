@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `f74079116`
+- HEAD de la décomp : `85c52caa3`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2015,7 +2015,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-085 · `fn_1_9A508` lit l'indice de décor dans une copie statique de `lbl_1_data_2A7E0` que rien n'écrit
 
-- HEAD de la décomp : `f74079116` · Statut : ouverte
+- HEAD de la décomp : `f74079116` · Statut : corrigée dans `7b845f16d` (vérifiée à `85c52caa3` : `fn_1_9A1E8` revient ; l'arrêt suivant est M-086)
 - Catégorie : propriété des données, copies d'échafaudage (trouvée sur Ryujinx, après M-084 ;
   même classe que M-083)
 - Symptôme : M-084 corrigée, `fn_1_9AABC` revient et le jeu ouvre une quinzaine de fichiers de
@@ -2037,6 +2037,29 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   pointeur hôte par rangée.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `fn_1_9D0EC` reçoit la table de règles et le callback du décor, et `fn_1_9A1E8` revient.
+
+### M-086 · Le constructeur de lignes des CPU lit les sondes de collision par une vue locale aux offsets PowerPC
+
+- HEAD de la décomp : `85c52caa3` · Statut : ouverte
+- Catégorie : largeur des pointeurs, vues locales d'un même objet (trouvée sur Ryujinx, après
+  M-085 ; même classe que M-072, M-075 et M-080)
+- Symptôme : M-085 corrigée, la mise en place du décor va jusqu'au bout (pas de faute, la mise en
+  place de la course continue), puis le jeu s'arrête de lui-même : `ERROR in coli.c (0)
+  m_search: 00000000` et `OSPanic` depuis `fn_1_207DC` (`rel/main_rel/coli.c:8395`), appelée par
+  `fn_1_C3A0C` (`rel/main_rel/enemy_ctrl.c`, `:2041` et `:2070`) ; le launcher reçoit le code de
+  sortie -2. `fn_1_C3A0C` prend `fn_1_14F04()` (`coli.c`, `&lbl_801A66CC->radius` dans
+  `ColiWork`, `:2870`-`:2894`) comme un `EnemyTrack` (`enemy_ctrl.c:1659`-`:1664`) : `laneCount`
+  à +0x1C et `lanes[]` de `Sig_fn_1_207DC_A` (0x80 octets, drapeaux à 0x7C, `:1621`-`:1624`) à
+  +0x400. Ce sont les offsets retail de `ColiWork.total` et `ColiWork.probes`. Sur AArch64,
+  `ColiContact` contient un pointeur (`link`, `:2844`) et passe de 0x48 à 0x50 octets ; avec
+  `hits[5]` et `contacts[8]` devant, `probes` se trouve à +0x46C de `radius` (mesuré avec GCC
+  devkitA64 : `radius` 0x1B0, `probes` 0x61C, `ColiProbe` 0x80 avec `mask` à 0x7C). La vue lit
+  0x6C octets trop tôt, dans `contacts[]`, donc `unk_7C` vaut 0 et `fn_1_207DC` panique.
+  `fn_1_207DC_obj` (`coli.c:838`-`:849`) est la même vue de `ColiProbe`.
+- Correction proposée : faire renvoyer `ColiWork *` (ou `ColiProbe *`) par `fn_1_14F04`, et lire
+  `total` et `probes[lane]` par `ColiWork`/`ColiProbe` dans `enemy_ctrl.c` et `fn_1_207DC`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus d'erreur `m_search` et `fn_1_C3A0C` construit les lignes des CPU.
 <!-- manual:end -->
 
 ## Entrées automatiques
