@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `f6a18f4dd`
+- HEAD de la décomp : `837667198`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2163,7 +2163,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-091 · Les deux vtables de périphériques CVFS font 0xA8 octets sur AArch64, et `cvFsOpen` appelle un emplacement à 0xC0
 
-- HEAD de la décomp : `f6a18f4dd` · Statut : ouverte
+- HEAD de la décomp : `f6a18f4dd` · Statut : corrigée dans `8d6547fee` (vérifiée à `837667198` : le serveur ADX ouvre `/snd/adx_bgm/adv_gc.adx` et lit le fichier du flux ; la faute suivante est M-092)
 - Catégorie : largeur des pointeurs, données typées par leurs relocations (trouvée sur Ryujinx,
   après M-089 ; même classe que M-084)
 - Symptôme : M-089 corrigée, le thread serveur ADX ouvre le fichier de son flux. `cvFsOpen`
@@ -2182,6 +2182,57 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   emplacements vides), et utiliser ce type dans les en-têtes de l'unité de données.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `cvFsOpen` renvoie un handle pour le fichier du flux ADX.
+### M-092 · Départ de course : `fn_1_2E268` lit 28 pointeurs de pilote de `lbl_1_bss_3C30.unk_2C` qui contiennent des flottants
+
+- HEAD de la décomp : `837667198` · Statut : ouverte
+- Catégorie : vues d'agencement (trouvée sur Ryujinx, après M-091 ; écrivain pas encore identifié)
+- Symptôme : environ 24 s après le démarrage, quand la démo d'attraction met en place sa course
+  (`fn_1_36330`, ou `fn_1_36B10` → `fn_1_395CC` → `fn_1_35BC4` → `fn_1_359B8`), le thread
+  principal faute à `0xF00000000` (adresse aberrante tronquée à 36 bits par Ryujinx) dans
+  `fn_1_2E268` (`rel/main_rel/game.c:6695`) : `((GameRaceRecord *)state->unk_2C[i])->unk_115`
+  pour `i < unk_9`. Trois runs ont donné le même tableau. Une sonde côté port a vidé la table juste
+  avant l'appel : `unk_9` vaut 30, `unk_E[i]` vaut `i`, `unk_2C[0]` et `[1]` sont des pointeurs
+  du tas, et `unk_2C[2]` à `[29]` (décalages hôte 0x40 à 0x11F) contiennent une suite dense de
+  valeurs de 4 octets : un mot `0x0200FFFF` à +0x44, puis des flottants comme -1,5, -1,2, 1,1,
+  1,2, -1,0, 0,9, 1,5, 1,8, -0,8 et 7,7 à +0x4C, +0x54, … +0x10C. Un thread de surveillance a vu
+  `unk_2C[0]` et `unk_2C[3]` quitter 0 dans la même fenêtre de 50 µs, entre le second
+  `fn_1_D2FB0` (`face.c`) de la mise en place et son premier `fn_1_9A578` (`background.c`). Une
+  seule écriture en bloc remplit donc la table, et c'est un enregistrement au pas de 4 octets, pas
+  les pointeurs de 8 octets que range `fn_1_8B9B8` (`car.c:11265`) (cette fonction écrit aussi
+  `p->unk_115` à travers chaque pointeur et aurait fauté avant). Sur PowerPC, les décalages hôte
+  0x40 à 0x11F vont de `unk_2C[5]` à `unk_D4[0]` : l'écrivain est très probablement une vue
+  d'`Obj3C30`, ou d'un enregistrement copié dedans, qui garde les tailles PowerPC avant 0x120.
+  Pistes vues pendant la recherche (aucune n'écrit cette plage, mais toutes lisent `Obj3C30` aux
+  décalages PowerPC) :
+  - `car.c:1076` `Fn858A8Data` (utilisée par `fn_1_858A8`, `car.c:7958`, via
+    `lbl_1_bss_6D864 = &lbl_1_bss_3C30`) lit `unk_A7` à 0xA7 et `unk_E2` à 0xE2. Sur l'hôte,
+    `unk_A7` est à 0x123, et 0xA7 tombe dans `unk_2C[14]`.
+  - `bg_win.c:1025` et `:1122` calculent un `PlayerRecord` comme
+    `&lbl_1_bss_3C30 + index * 0xA0 + 0xD4`. Le tableau `GamePlayer` de l'hôte commence à un autre
+    décalage, au pas de 0xA8.
+  - `car.c` `Race8B9B8` (la vue de `fn_1_850C4` et `fn_1_8B9B8`) garde `pad_A4[0x1361]` après
+    `unk_2C`, donc `slotMask` et `slots[5]`, que la tâche de course écrit à chaque frame, ne tombent
+    pas sur `unk_1405`/`unk_1408`.
+  - `Racer8A1B4` lit `unk_1474` par le même pointeur.
+
+  Une seconde issue apparaît sur certains runs du même démarrage. Le tas 2 (`lbl_801A6410`)
+  s'épuise : `mdlload.c:122` (`fn_1_45D0`, 0xF73E0 octets) et `som.c:579`/`:580` (0x8000 octets
+  chacun) échouent. L'appelant déréférence alors le bloc NULL, dans `fn_1_1361C` (`som.c`) ou
+  `fn_1_45964` (`load.c`), sur le chemin `fn_1_36330` → `fn_1_30054` → `fn_1_7ACDC` →
+  `fn_1_9AABC` → `fn_1_D3768`. Le chargeur de machines retente `gazelle_100.tpl`/`.gma` sous
+  `/chara/` 29 fois avant cela. Cette partie peut relever du port (taille des tas face aux objets
+  LP64 plus gros) ; elle n'est notée ici que pour que les deux issues soient connues.
+- Correction proposée : trouver le code qui écrit `Obj3C30` aux décalages 0x40 à 0x11F pendant la
+  mise en place de la course (`view_audit.py` sur toutes les vues de `lbl_1_bss_3C30` et des
+  enregistrements copiés dedans) et lui donner les décalages hôte. Retyper aussi en `Obj3C30` les
+  vues listées ci-dessus. Par ailleurs, les quatre déclarations de
+  `dol/data/lbl_8012D9B8.c:4378`, `:4379`, `:4405` et `:4406` (`fn_80057B48`, `fn_80057B54`,
+  `fn_80058434`, `fn_80058440`) donnent encore des paramètres et des retours `u32` là où
+  `sj_mem.c:220`/`:225` et `sj_rbf.c:267`/`:272` prennent et renvoient maintenant des pointeurs
+  (le nouveau type `pointer` d'`abi-check`).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `unk_2C[i]` contient un pointeur de pilote pour tout `i < unk_9` quand `fn_1_2E268`
+  s'exécute.
 <!-- manual:end -->
 
 ## Entrées automatiques

@@ -1051,6 +1051,25 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     captures, et le thread serveur ADX ouvre le fichier de son flux : `cvFsOpen` appelle
     l'emplacement 24 de la vtable du périphérique à +0xC0, au-delà de la vtable de 0xA8 octets
     terminée par des `u32`, et saute à une adresse aberrante (M-091).
+  - À `837667198` (M-091 corrigée), le serveur ADX ouvre `adv_gc.adx` et le démarrage atteint la
+    mise en place de la course de la démo d'attraction, vers 24 s. Deux issues y alternent :
+    - `fn_1_2E268` fait une faute à 0xF00000000. Elle lit les pointeurs de pilote de
+      `lbl_1_bss_3C30.unk_2C`, et seuls les deux premiers sont des pointeurs : une écriture en
+      bloc de flottants de 4 octets remplit les emplacements 2 à 29 (M-092).
+    - Le tas 2 s'épuise (`mdlload.c:122`, `som.c:579`), et l'appelant utilise le bloc NULL.
+
+    Pour situer cette écriture sans débogueur, trois sondes ont été essayées sur la build heapcheck.
+    Seule la troisième a donné une réponse.
+    - Un `--wrap` de `fn_80008BA8` et `fn_800793D4` (la copie et le remplissage du jeu) pour
+      journaliser les écritures dans la plage : le jeu a alors fauté tôt au démarrage, sur un
+      appel par un pointeur de fonction 0xFF, même avec des wrappers qui rendent le `x0` de
+      l'appel réel. Ces deux fonctions ne s'enveloppent pas telles quelles.
+    - La page passée en lecture seule par `svcSetMemoryPermission` : l'appel renvoie 0 sur
+      Ryujinx (HostMapped), mais les écritures du jeu passent quand même, donc une surveillance
+      de page n'y fonctionne pas.
+    - Un thread qui journalise tout changement des mots surveillés, avec des sondes `--wrap` sur
+      les appels de la mise en place : il a donné la fenêtre, entre le second `fn_1_D2FB0` et le
+      premier `fn_1_9A578`.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

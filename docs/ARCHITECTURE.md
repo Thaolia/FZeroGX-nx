@@ -941,6 +941,23 @@ against hand-worked values and projects frustum corners to the texture's corners
   - At `f6a18f4dd` (M-089 and M-090 fixed) the AV fade-out darkens to black in the captures, and the
     ADX server thread opens its stream file: `cvFsOpen` calls the device vtable's slot 24 at
     +0xC0, past the 0xA8-byte `u32`-tailed vtable, and jumps to a wild address (M-091).
+  - At `837667198` (M-091 fixed) the ADX server opens `adv_gc.adx` and the boot reaches the attract
+    demo's race setup, about 24 s in. Two outcomes alternate there:
+    - `fn_1_2E268` faults at 0xF00000000. It reads the racer pointers of `lbl_1_bss_3C30.unk_2C`,
+      and only the first two are pointers: one bulk write of 4-byte floats fills slots 2 to 29
+      (M-092).
+    - Heap 2 runs out (`mdlload.c:122`, `som.c:579`), and the caller uses the NULL block.
+
+    To place that write without a debugger, three probes were tried on the heapcheck build. Only
+    the third gave an answer.
+    - `--wrap` of `fn_80008BA8` and `fn_800793D4` (the game's copy and fill) to log writes to the
+      range: the game then faulted at a call through a 0xFF function pointer early in boot, even
+      with wrappers that return the real call's `x0`. These two cannot be wrapped as they are.
+    - Making the page read-only with `svcSetMemoryPermission`: it returns 0 on Ryujinx
+      (HostMapped), but guest writes still go through, so a page watch does not work there.
+    - A polling thread that logs a change of the watched words, together with `--wrap` probes on
+      the calls of the setup path: it gave the window, between the second `fn_1_D2FB0` and the
+      first `fn_1_9A578`.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
