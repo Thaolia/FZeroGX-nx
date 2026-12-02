@@ -710,7 +710,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`b4b194c0b`):
+- On Ryujinx with the USA disc (`a259a586d`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -877,6 +877,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     writes the buffer whose address `fn_800791A4` cut to 32 bits (M-078). The fault address
     moves with the layout (0 and 0x6C5192000). The heap check now logs any game allocation that
     returns NULL (`fn_1_4630` clears the block even then); it logged none here.
+  - At `a259a586d` (M-078 fixed) the fault stays at address 0 in the same place, which corrects the
+    previous reading: the dumps' registers already showed the 0x28-byte clear done, and the JIT
+    block, started in `LCQueueWait`, ran on through the returns into `fn_1_9D420`, whose motion
+    loop calls `strlen` on a name read from a zero-filled layout copy (M-079). M-078's truncation
+    was real but not this fault.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

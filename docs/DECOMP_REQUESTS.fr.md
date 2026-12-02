@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `b4b194c0b`
+- HEAD de la décomp : `a259a586d`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -1849,7 +1849,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   tables de mouvements.
 ### M-078 · L'adresse du tampon du locked cache est tronquée à 32 bits par une déclaration et une variable locale
 
-- HEAD de la décomp : `b4b194c0b` · Statut : ouverte
+- HEAD de la décomp : `b4b194c0b` · Statut : corrigée dans `6b66f6556` (vérifiée à `a259a586d` : la troncature était réelle, mais la faute qui lui était attribuée est restée : les registres des dumps montrent l'effacement déjà fait, et la faute est le nom NULL de M-079)
 - Catégorie : largeur des pointeurs, déclaration contradictoire (trouvée sur Ryujinx, après M-077)
 - Symptôme : les allocations de `fn_1_9D420` passent par `fn_1_4630`, qui efface chaque bloc avec
   `fn_800793D4` (`dol/av/avdisp_tail.c:525`). Une fois le locked cache mis en place, cet
@@ -1865,6 +1865,28 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   en-tête) et garder le résultat dans une variable locale `uptr`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de faute dans `fn_800793D4` / `fn_800791E8` une fois le locked cache activé.
+### M-079 · Le chargeur de mouvements lit sa table de noms dans une copie de disposition remplie de zéros
+
+- HEAD de la décomp : `a259a586d` · Statut : ouverte
+- Catégorie : propriété des données, copies de disposition (trouvée sur Ryujinx ; même classe que
+  M-063 et que le constat 19 de FINDINGS)
+- Symptôme : pendant la préparation de la course, `fn_1_9D420` (`rel/main_rel/background.c`) fait
+  une faute à l'adresse 0 juste après ses deux allocations de tables (le bloc JIT du dump commence
+  dans le `LCQueueWait` du port et continue à travers `fn_800793D4`, `fn_1_4630` puis de retour dans
+  `fn_1_9D420` ; ses registres montrent l'effacement de 0x28 octets déjà fait). Pour chacun des cinq
+  mouvements, la boucle prend `name = fn_1_9D420__lbl_1_data_2C824__fzgx_offset_C[j].unk_0`
+  (`:6032`) et appelle `strlen(name)` (`:6034`). Cette table est une copie de disposition que le TU
+  de la fonction définit aussi hors MWCC,
+  `fn_1_9D420_Entry fn_1_9D420__lbl_1_data_2C824__fzgx_offset_C[5] = {{NULL, 1}}` (`:5981`, à côté
+  de `fn_1_9D420__fzgx_obj_lbl_1_data_2C824` à `:5980` et des tableaux `fzgx_pool_gap_`), donc tous
+  les noms sont NULL. La table retail, avec les noms des mouvements, est `lbl_1_data_2C824`
+  (`data/lbl_1_data_2BD40.c:946`) à l'offset 0xC ; seul `lbl_1_data_2A0C0` atteint son propriétaire
+  par `FZGX_OWNER` (`:5976`).
+- Correction proposée : hors MWCC, faire de la copie de `:5981` (et de ses voisines) une vue de
+  `lbl_1_data_2C824` + 0xC par `FZGX_OWNER`, comme le TU le fait pour `lbl_1_data_2A0C0`, et vérifier
+  les autres scaffolds `fzgx_obj_`/`fzgx_pool_gap_` définis hors MWCC pour le même problème.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `fn_1_9D420` trouve les noms des mouvements et ouvre leurs fichiers `.skl` et `_test.mta`.
 <!-- manual:end -->
 
 ## Entrées automatiques
