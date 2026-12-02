@@ -762,7 +762,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`1306f8689`) :
+- Sur Ryujinx avec le disque USA (`7b0ea8dd5`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -840,6 +840,12 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     `(a - 1) * 6 + b` en `u32` pour `a == 0` : la lecture tombe 16 Gio après la table
     (0x40897C000 ; M-058). Le dump des registres trahit l'index : la base de la table plus
     `4 * 0xFFFFFFFA`.
+  - À `7b0ea8dd5` (M-058 corrigée), l'écran titre tourne à 60 images par seconde, 173 draws par image,
+    pendant environ 40 s. Le jeu charge ensuite `bmp_e/bmp_selac.tpl.lz` et `init/sel.gma`, et le
+    chargeur de modèles de la bibliothèque AV, `fn_80078DA8`, relocalise le `.gma` à partir de son
+    en-tête lu en ordre natif : il faute à 0xE05E14E0 (M-059). Les lignes « log silent » du
+    watchdog entre deux lignes `gx_dk: frame` (une toutes les 300 images) ne sont pas un blocage
+    quand la ligne d'image suivante arrive.
   - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
     entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
     chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du

@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `1306f8689`
+- HEAD de la décomp : `7b0ea8dd5`
 - fichiers concernés : 1, sites : 5
   - `ptr_int_cast`: 5
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 52
@@ -1440,7 +1440,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-058 · `fn_1_F2740` indexe sa table de temps avec une expression non signée qui passe sous zéro
 
-- HEAD de la décomp : `1306f8689` · Statut : ouverte
+- HEAD de la décomp : `1306f8689` · Statut : corrigée dans `99fdaaff3` (vérifiée à `7b0ea8dd5` : le titre dépasse `fn_1_F7A20` et dessine 1 800 images de 173 draws)
 - Catégorie : largeur des pointeurs, index non signé (trouvée sur Ryujinx, après M-057)
 - Symptôme : après 300 images du titre, le jeu faute à 0x40897C000 (Ryujinx : `Invalid memory
   access`, PC dans `fn_1_F2740`, appelée par `fn_1_FA1D8` depuis `fn_1_F7A20`, depuis `fn_8_25F8` du
@@ -1460,6 +1460,28 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `lbl_1_data_3E53C[24 + b]`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, le titre dépasse `fn_1_F7A20` (images après 300, plus de faute dans `fn_1_F2740`).
+
+### M-059 · Le chargeur de modèles AV relocalise des fichiers `.gma` lus en ordre natif
+
+- HEAD de la décomp : `7b0ea8dd5` · Statut : ouverte
+- Catégorie : ordre des octets des données du disque (trouvée sur Ryujinx, après M-058 ; même
+  classe que M-044)
+- Symptôme : après environ 40 s sur le titre, le jeu charge `init/sel.gma` (FST 1382) et
+  `init/sel.tpl` par `fn_80070F44` (`dol/av/avload.c:77`), qui lit le fichier et appelle
+  `fn_80078DA8` (`dol/av/avdisp_tail.c:291`) ; `fn_80071044` (`avload.c:100`) fait de même depuis
+  l'ARAM. `fn_80078DA8` lit le nombre de modèles et le décalage des données de l'en-tête (`:297`,
+  `:298`) et le décalage de chaque entrée (`:305`) en ordre natif, les ajoute au handle du fichier
+  et lit un `u16` à `+0x18` du résultat par `FZGX_MMU_ADDR`. L'en-tête est big-endian (5 modèles,
+  décalage 0x80) ; lu en little-endian, le décalage vaut 0x80000000 et celui de l'entrée 1
+  0xE0010000, donc l'adresse du deuxième modèle vaut 0xE05E14E0 (le handle du fichier 0x805D14E0
+  plus les deux, sur 32 bits) et la lecture faute. `fn_80078DA8_load` (`:273`) et l'analyse des
+  modèles qui suit lisent le même fichier.
+- Correction proposée : lire l'en-tête et les entrées du `.gma` par `include/fzgx_endian.h`
+  (`fzgx_be32_load`, `fzgx_be16_load` pour le compte à `+0x18`) dans `fn_80078DA8` et dans tout ce
+  qui parcourt un modèle chargé (`fn_80078DA8_load`, `fn_80078F0C`, les lecteurs de display lists
+  et de matériaux), et l'en-tête `.tpl` dans `fn_800718BC` s'il est aussi lu en ordre natif.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de faute après `DVDFastOpen(1382)`.
 <!-- manual:end -->
 
 ## Entrées automatiques
@@ -1468,7 +1490,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### P-5d5332 · `src/rel/main_rel/ranking.c`
 
-- HEAD de la décomp : `1306f8689` · Statut : ouverte
+- HEAD de la décomp : `7b0ea8dd5` · Statut : ouverte
 - Catégorie : `ptr_int_cast` ×5
 - Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
 

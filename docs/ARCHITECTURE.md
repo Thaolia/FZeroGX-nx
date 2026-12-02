@@ -694,7 +694,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`1306f8689`):
+- On Ryujinx with the USA disc (`7b0ea8dd5`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -761,6 +761,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     fills its time tables through `fn_1_F2740`, which indexes a table with `(a - 1) * 6 + b` in
     `u32` for `a == 0`: the read lands 16 GiB past the table (0x40897C000; M-058). The register
     dump gives the index away: the table base plus `4 * 0xFFFFFFFA`.
+  - At `7b0ea8dd5` (M-058 fixed) the title screen runs at 60 frames a second, 173 draws a frame, for
+    about 40 s. The game then loads `bmp_e/bmp_selac.tpl.lz` and `init/sel.gma`, and the AV
+    library's model loader `fn_80078DA8` relocates the `.gma` from its header read natively: it
+    faults at 0xE05E14E0 (M-059). The watchdog's "log silent" lines between two `gx_dk: frame`
+    lines (one every 300 frames) are not a stall when the next frame line follows.
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =
