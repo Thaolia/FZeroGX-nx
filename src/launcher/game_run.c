@@ -17,6 +17,8 @@
 #include <string.h>
 #include <time.h>
 
+#include <sys/stat.h>
+
 #include <switch.h>
 
 #include "ax_port.h"
@@ -24,6 +26,7 @@
 #include "dvd_fs.h"
 #include "dvd_port.h"
 #include "gx_addr.h"
+#include "gx_dk.h"
 #include "gx_game.h"
 #include "launch.h"
 #include "log.h"
@@ -78,6 +81,22 @@ extern unsigned int __OSTVMode; /* vi.c: the TV format fzgx_vi_init chose */
 #define DOL_IMAGE_ADDR 0x80095EC0u
 #define BUILT_GAME_ID "GFZE01"
 #define TRACE_PATH "sdmc:/switch/fzerogx/trace_boot"
+#define CAPTURE_PATH "sdmc:/switch/fzerogx/capture_frames"
+#define CAPTURE_DIR "sdmc:/switch/fzerogx/captures"
+
+/* A capture_frames file on the SD turns on periodic frame captures: its number is the interval in
+ * rendered frames (30 when empty). They show which screen a colour or a hang belongs to. */
+static void start_captures(void)
+{
+    FILE *f = fopen(CAPTURE_PATH, "r");
+    if (!f) return;
+    unsigned every = 0;
+    if (fscanf(f, "%u", &every) != 1 || every == 0) every = 30;
+    fclose(f);
+    mkdir(CAPTURE_DIR, 0777);
+    fzgx_dk_capture_every(every, CAPTURE_DIR);
+    fzgx_log("game: capture_frames present: one frame in %u to %s (320x180)", every, CAPTURE_DIR);
+}
 
 static uint32_t be32(const uint8_t *p)
 {
@@ -249,6 +268,7 @@ int fzgx_game_run(const fzgx_launch *launch)
         return -1;
     }
     fzgx_vi_set_retrace_hook(retrace);
+    start_captures();
 
     got_snapshot();
     fzgx_log("game: entering main");

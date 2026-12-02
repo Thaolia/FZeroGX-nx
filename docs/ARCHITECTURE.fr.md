@@ -738,6 +738,17 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   les 16 premières traductions dont le résultat n'est pas mappé (`svcQueryMemory`), avec la
   valeur et l'appelant, sous la forme
   `heapcheck: FZGX_MMU_ADDR(<va>) = <p> is unmapped, called from elf+0x...`.
+- Captures d'images : un fichier `capture_frames` dans `sdmc:/switch/fzerogx/` fait écrire par tout
+  build du jeu une image rendue sur N (le nombre dans le fichier, 30 s'il est vide) dans
+  `captures/frame_NNNNN.ppm` en 320x180, jusqu'à 200 images (`fzgx_dk_capture_every`,
+  `src/platform/gx/gx_dk.c`). Elles montrent à quel écran appartient une couleur ou un blocage. Les
+  captures du disque de l'utilisateur restent sur la SD ; ne jamais les committer. Le moteur de
+  rendu logue aussi chaque changement de la couleur d'effacement de l'EFB (les 64 premiers) sous la
+  forme `gx_dk: frame N: EFB clear colour now RR GG BB AA`. Premier usage (`7804d27d0`) : l'écran
+  rouge que le propriétaire voyait entre le logo AV et l'écran de la carte mémoire correspond aux
+  frames 290-300, le fondu de sortie de l'écran AV. Son voile passe à 45, 124 puis 205 en rouge,
+  avec le vert et le bleu proches de 0, alors que la couleur d'effacement reste noire : la rampe
+  d'alpha du fondu atterrit dans le canal rouge de la couleur qui le dessine.
 - Vérification du tas : `make heapcheck-nro` (`fzerogx_heapcheck.nro`, on peut y ajouter
   `TRACE_FUNCS`) enveloppe les opérations de tas qu'appellent les autres objets (allocations,
   libérations, redimensionnements et création de tas de `heap.c`, `src/debug/heap_check.c`) et

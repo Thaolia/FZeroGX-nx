@@ -30,6 +30,10 @@ void fzgx_dk_stop(void);
 /* The next presented frame is also written to path as a binary PPM (1280x720). */
 void fzgx_dk_capture_next(const char *path);
 
+/* From now on, every `every`-th rendered frame that is presented is also written to
+ * dir/frame_NNNNN.ppm at a quarter of the size (320x180), up to 200 images; 0 turns it off. */
+void fzgx_dk_capture_every(unsigned every, const char *dir);
+
 /* Switches 16:9 (1) or 4:3 (0) from the next frame on. */
 void fzgx_dk_set_wide(int wide);
 

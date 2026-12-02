@@ -672,6 +672,15 @@ against hand-worked values and projects frustum corners to the texture's corners
 - Unmapped handles: the heapcheck build also wraps `fzgx_platform_mmu_address` and logs the first
   16 translations whose result is unmapped (`svcQueryMemory`), with the value and the caller, as
   `heapcheck: FZGX_MMU_ADDR(<va>) = <p> is unmapped, called from elf+0x...`.
+- Frame captures: a `capture_frames` file in `sdmc:/switch/fzerogx/` makes every game build write one
+  rendered frame in N (the number in the file, 30 when empty) to `captures/frame_NNNNN.ppm` at
+  320x180, up to 200 images (`fzgx_dk_capture_every`, `src/platform/gx/gx_dk.c`). They show which
+  screen a colour or a hang belongs to. Captures of the user's disc stay on the SD; never commit
+  them. The renderer also logs each change of the EFB clear colour (first 64) as `gx_dk: frame N:
+  EFB clear colour now RR GG BB AA`. First use (`7804d27d0`): the red screen the owner saw between
+  the AV logo and the memory card screen is frames 290-300, the AV screen's fade-out. Its overlay
+  goes 45, 124, 205 in red with green and blue near 0, while the clear colour stays black: the
+  fade's alpha ramp lands in the red channel of the colour that draws it.
 - Heap checking: `make heapcheck-nro` (`fzerogx_heapcheck.nro`, `TRACE_FUNCS` may be added) wraps
   the heap operations other objects call (`heap.c`'s allocs, frees, resizes and heap creation,
   `src/debug/heap_check.c`) and runs the game's own `OSCheckHeap` (`fn_800090A4`) on the touched

@@ -56,6 +56,9 @@ typedef struct slot {
     uint32_t data_off;           /* this slot's ring in data_mem */
 } slot;
 
+/* Periodic captures stop after this many images (about 170 KB each at 320x180). */
+#define MAX_PERIODIC_CAPTURES 200
+
 static struct {
     fzgx_dk_config cfg;
     Thread thread;
@@ -76,6 +79,9 @@ static struct {
     unsigned ntex;
     uint32_t tex_epoch;          /* bumped by a frame that invalidated the texture cache */
     char capture_path[256];
+    char capture_dir[200];       /* periodic captures (fzgx_dk_capture_every), 0 when off */
+    volatile unsigned capture_every;
+    unsigned captures;
     volatile unsigned frames;
     unsigned logged_debug;
     uint32_t logged_copy_controls[8];
@@ -560,7 +566,8 @@ static void bind_efb(DkCmdBuf cmd)
 
 /* --- frames --- */
 
-static void write_ppm(const char *path)
+/* step 1 writes the 1280x720 image, step 4 every fourth pixel of every fourth row (320x180). */
+static void write_ppm(const char *path, int step)
 {
     FILE *f = fopen(path, "wb");
     if (!f) {
@@ -568,11 +575,12 @@ static void write_ppm(const char *path)
         return;
     }
     const uint8_t *p = (const uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + g.readback_off;
-    fprintf(f, "P6\n%d %d\n255\n", SCREEN_W, SCREEN_H);
+    const int w = SCREEN_W / step, h = SCREEN_H / step;
+    fprintf(f, "P6\n%d %d\n255\n", w, h);
     uint8_t row[SCREEN_W * 3];
-    for (int y = 0; y < SCREEN_H; y++) {
-        for (int x = 0; x < SCREEN_W; x++) memcpy(row + 3 * x, p + ((size_t)y * SCREEN_W + x) * 4, 3);
-        fwrite(row, 1, sizeof row, f);
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) memcpy(row + 3 * x, p + ((size_t)y * step * SCREEN_W + (size_t)x * step) * 4, 3);
+        fwrite(row, 1, (size_t)w * 3, f);
     }
     fclose(f);
     logf_("gx_dk: frame %u captured to %s", g.frames, path);
@@ -666,6 +674,17 @@ static void clear_efb(DkCmdBuf cmd, const fzgx_fr_copy *k)
     DkScissor sc = {(uint32_t)k->x * EFB_SCALE, (uint32_t)k->y * EFB_SCALE, (uint32_t)k->w * EFB_SCALE,
                     (uint32_t)k->h * EFB_SCALE};
     dkCmdBufSetScissors(cmd, 0, &sc, 1);
+    /* A wrong clear colour fills the screen behind everything: log each change (the first 64). */
+    static uint32_t last_rgba = 0xFFFFFFFFu;
+    static unsigned logged;
+    uint32_t rgba = (uint32_t)k->clear_rgba[0] << 24 | (uint32_t)k->clear_rgba[1] << 16 |
+                    (uint32_t)k->clear_rgba[2] << 8 | k->clear_rgba[3];
+    if (rgba != last_rgba && logged < 64) {
+        logged++;
+        logf_("gx_dk: frame %u: EFB clear colour now %02x %02x %02x %02x (RGBA)", g.frames, k->clear_rgba[0],
+              k->clear_rgba[1], k->clear_rgba[2], k->clear_rgba[3]);
+    }
+    last_rgba = rgba;
     dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, k->clear_rgba[0] / 255.0f, k->clear_rgba[1] / 255.0f,
                             k->clear_rgba[2] / 255.0f, k->clear_rgba[3] / 255.0f);
     dkCmdBufClearDepthStencil(cmd, true, (float)k->clear_z / 16777215.0f, 0xFF, 0);
@@ -722,6 +741,13 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     char capture_path[sizeof g.capture_path];
     memcpy(capture_path, g.capture_path, sizeof capture_path);
     g.capture_path[0] = 0;
+    int capture_step = 1;
+    unsigned every = g.capture_every;
+    if (!capture_path[0] && every && frame_no % every == 0 && g.captures < MAX_PERIODIC_CAPTURES) {
+        snprintf(capture_path, sizeof capture_path, "%s/frame_%05u.ppm", g.capture_dir, frame_no);
+        capture_step = 4;
+        g.captures++;
+    }
     if (debug != g.logged_debug) logf_("gx_dk: frame %u: debug shaders 0x%x", frame_no, debug);
     g.logged_debug = debug;
     bind_fixed(cmd, debug);
@@ -796,7 +822,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
               draws, f->ns, f->nv, g.ntex - 1, screen >= 0 ? "presented" : "no display copy");
     if (capture && screen >= 0) {
         wait_slot(s);
-        write_ppm(capture_path);
+        write_ppm(capture_path, capture_step);
     }
     if (screen >= 0) g.frames++;
 }
@@ -869,6 +895,13 @@ void fzgx_dk_stop(void)
 void fzgx_dk_capture_next(const char *path)
 {
     snprintf(g.capture_path, sizeof g.capture_path, "%s", path);
+}
+
+void fzgx_dk_capture_every(unsigned every, const char *dir)
+{
+    snprintf(g.capture_dir, sizeof g.capture_dir, "%s", dir);
+    g.captures = 0;
+    g.capture_every = every;
 }
 
 unsigned fzgx_dk_frames(void) { return g.frames; }
