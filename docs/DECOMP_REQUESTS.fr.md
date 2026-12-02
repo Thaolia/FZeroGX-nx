@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `9605b0b26`
+- HEAD de la décomp : `1d35b8665`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2235,7 +2235,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   s'exécute.
 ### M-093 · L'étape de suspension des roues passe la moitié basse de `CarBody.unk_498` à la requête de collision du circuit
 
-- HEAD de la décomp : `9605b0b26` · Statut : ouverte
+- HEAD de la décomp : `9605b0b26` · Statut : corrigée dans `986bfc935` (vérifiée à `1d35b8665` : plus de faute dans l'étape de suspension ; la faute suivante est M-095)
 - Catégorie : vues d'agencement, largeur des pointeurs (trouvée sur Ryujinx, après M-092 ; classe de
   M-086/M-088)
 - Symptôme : sur deux runs sur trois, une fois la course de la démo d'attraction lancée, le thread
@@ -2257,7 +2257,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-094 · `bg_cas_b.c` `fn_1_FB87C` passe des handles d'objets texture à `GXInitTexObjLOD` comme des pointeurs
 
-- HEAD de la décomp : `9605b0b26` · Statut : ouverte
+- HEAD de la décomp : `9605b0b26` · Statut : corrigée dans `986bfc935` (vérifiée à `1d35b8665` : la mise en place du décor dépasse `fn_1_FB87C` ; la faute suivante est M-095)
 - Catégorie : handles MMU (trouvée sur Ryujinx, après M-092)
 - Symptôme : sur un run sur trois, la mise en place du décor (`fn_1_7ACDC` → `fn_1_9A1E8` →
   `fn_1_DA7E4`, `bg_san_b.c`) fait une faute à `0x80AB8000` dans `GXInitTexObjLOD`, avec `x0` =
@@ -2273,6 +2273,30 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   ranger des pointeurs dans `lbl_1_bss_85088`), et aligner la déclaration sur la définition.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, la mise en place du décor dépasse `fn_1_FB87C`.
+### M-095 · Première frame de course : `fn_1_864E8` fait une faute en lisant les drapeaux de la machine visée par la caméra
+
+- HEAD de la décomp : `1d35b8665` · Statut : ouverte (cause non trouvée)
+- Catégorie : encore inconnue (trouvée sur Ryujinx, après M-093 et M-094)
+- Symptôme : M-093 et M-094 corrigées, le démarrage passe l'écran de la carte mémoire (dernière
+  frame présentée : 360, « The Game Data has been loaded… » dans les captures du port) et entre
+  dans la boucle de course. Avant que la course présente sa première frame, le thread principal
+  fait une faute à `0x7EF654000` dans `fn_1_864E8` (`rel/main_rel/car.c:8280`,
+  `return lbl_1_bss_6D838[index].unk_0;`). Le chemin est `fn_1_37AA8` → `fn_1_407C` →
+  `fn_1_E38D4` (`phys.c:1883`) → `fn_1_9C724` (`background.c:5578`, adresse de retour de la
+  feuille) → `fn_1_864E8`. Dans `fn_1_9C724`, l'indice est `target`, le `s16` étendu en signe de
+  `camera_get_mode()`, testé `>= 0`. Juste avant, `fn_1_862D4(target, &pos)` (`car.c:8226`) lit
+  `lbl_1_bss_6D838[target].pos` avec le même indice sans faute. Les `x0` (`0x04000601`) et `x1`
+  (`0x0000000200AFBE00`) du dump sont ceux du début du bloc JIT et ne donnent pas l'adresse fautive
+  avec un pas de `0x640`. La faute vient donc soit d'un `lbl_1_bss_6D838` abîmé (alloué à
+  `car.c:6707`), soit d'un appel depuis un autre des 63 sites d'appel de `fn_1_864E8`. Vue sur un
+  run, avec les captures de frames actives.
+- Correction proposée : comparer la définition de `camera_get_mode()` aux déclarations `s16`
+  (`bg_common.c:1067`, `:1172`, `bg_tow.c:83` et autres) et le champ de cible de la caméra
+  qu'elle renvoie. Passer aussi `view_audit.py` sur la caméra et les vues locales de
+  `fn_1_9C724` (`fn_1_9C724_Car`, `fn_1_9C724_Progress`), qui lisent les machines aux décalages
+  hôte de `CarBody`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, la course présente ses premières frames.
 <!-- manual:end -->
 
 ## Entrées automatiques

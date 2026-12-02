@@ -1081,6 +1081,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
 
     Le tas 2 ne s'est pas épuisé sur ces runs. La « même fenêtre de 50 µs » de la sonde était la
     boucle au mauvais pas, qui range tous les emplacements d'un coup.
+  - À `1d35b8665` (M-093 et M-094 corrigées), un run avec captures toutes les 15 frames : la dernière
+    frame présentée est la 360, le message de la carte mémoire. La boucle de course tourne ensuite,
+    et avant sa première frame `fn_1_864E8` fait une faute à `0x7EF654000`, appelée depuis la caméra
+    du décor `fn_1_9C724` avec l'indice de la cible de la caméra (M-095). Les registres du dump
+    n'expliquent pas l'adresse : la cause reste ouverte.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

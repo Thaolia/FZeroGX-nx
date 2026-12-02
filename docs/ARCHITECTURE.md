@@ -968,6 +968,11 @@ against hand-worked values and projects frustum corners to the texture's corners
 
     Heap 2 did not run out in these runs. The polling probe's "same 50 µs window" was the wrong
     stride's loop storing every slot at once.
+  - At `1d35b8665` (M-093 and M-094 fixed), one run with frame captures every 15 frames: the last
+    presented frame is 360, the memory card message. The race loop then runs, and before its first
+    frame `fn_1_864E8` faults at `0x7EF654000`, called from the background camera `fn_1_9C724` with the
+    camera's target index (M-095). The dump's registers do not explain the address, so the cause is
+    still open.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
