@@ -1097,6 +1097,12 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     de la frame fait une faute dans `ord_tbl.c` `fn_1_545B8` sur un `next` aberrant : le décor
     `bg_san` alloue ses nœuds de table d'ordre de 24 octets avec les 12 octets de PowerPC (M-097). Les
     captures s'arrêtent toujours à la frame 360.
+  - À `ee114bb51` (M-097 corrigée), la passe d'affichage est saine. La faute vue d'abord à
+    `662269b34` revient : la requête de collision des roues de la tâche de course fait une faute à 0
+    dans `coli.c` `fn_1_17098` (M-098). Une sonde `--wrap` sur `fn_1_15578` a montré que ses
+    arguments `TrackQuery` sont sains. Le dump de Ryujinx donne les registres à l'entrée de la
+    fonction, donc l'instruction fautive, dans cette fonction de 1 832 octets, reste inconnue. Les
+    captures s'arrêtent toujours à la frame 360.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

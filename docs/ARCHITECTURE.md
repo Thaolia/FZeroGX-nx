@@ -982,6 +982,11 @@ against hand-worked values and projects frustum corners to the texture's corners
   - At `e3fab6214` (M-096 fixed) the background step gets past the lights, and the frame's draw pass
     faults in `ord_tbl.c` `fn_1_545B8` on a wild `next`: the `bg_san` stage allocates its 24-byte
     order-table nodes with PowerPC's 12 bytes (M-097). The captures still end at frame 360.
+  - At `ee114bb51` (M-097 fixed) the draw pass is fine. The fault first seen at `662269b34` comes
+    back: the race task's wheel collision query faults at 0 inside `coli.c` `fn_1_17098` (M-098).
+    A `--wrap` probe on `fn_1_15578` showed its `TrackQuery` arguments are sound. Ryujinx's dump
+    gives the registers at the function's entry, so the faulting instruction inside the
+    1,832-byte function is still unknown. The captures still end at frame 360.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

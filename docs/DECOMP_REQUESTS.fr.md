@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `e3fab62144`
+- HEAD de la décomp : `ee114bb512`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2322,7 +2322,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_DC454` dépasse les projecteurs et la course présente ses premières frames.
 ### M-097 · Les nœuds de la table d'ordre sont alloués à leur taille PowerPC : un nœud de 24 octets en reçoit 12 et écrase le `next` du suivant
 
-- HEAD de la décomp : `e3fab6214` · Statut : ouverte
+- HEAD de la décomp : `e3fab6214` · Statut : corrigée dans `4791cfaf3` (vérifiée à `ee114bb51` : plus de faute dans `fn_1_545B8` ; la faute suivante est M-098)
 - Catégorie : tailles d'allocation (trouvée sur Ryujinx, après M-096)
 - Symptôme : avant que la course présente sa première frame (les captures s'arrêtent toujours à la
   frame 360), le thread principal fait une faute à `0x9C1407000` dans `ord_tbl.c` `fn_1_545B8`
@@ -2346,6 +2346,35 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   ces nœuds avec `OrdTblNode` comme premier membre.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `fn_1_545B8` parcourt la table et la course présente ses premières frames.
+### M-098 · La requête de collision des roues de la tâche de course fait une faute à 0 dans `coli.c` `fn_1_17098`
+
+- HEAD de la décomp : `ee114bb51` · Statut : ouverte (instruction fautive non identifiée)
+- Catégorie : encore inconnue (trouvée sur Ryujinx, après M-097 ; vue d'abord à `662269b34`, masquée
+  à `142df4454` et `e3fab6214` par les fautes du décor qui venaient plus tôt dans la frame)
+- Symptôme : avant que la course présente sa première frame (les captures s'arrêtent toujours à la
+  frame 360), la tâche de course fait une faute à 0 dans `fn_1_17098`
+  (`rel/main_rel/coli.c:4235`), sur le chemin `fn_1_37AA8` → `fn_1_407C` → `fn_1_850C4` (`car.c`)
+  → `fn_1_266A8` → `fn_1_25A14` → `fn_1_2A8D0` (`coli_b.c`) → `fn_1_15578` (`coli.c:3362`) →
+  `fn_1_17098`. Arguments au moment de la faute : drapeaux `0x3020005`, `arg4` = 1, `ctx` = le
+  premier `TrackQuery` de la machine (`CarBody.unk_488[0]`), `arg6` = son `unk_498`. Une sonde côté
+  port sur `fn_1_15578` a montré ce qui est sain :
+  - les quatre emplacements `unk_488` et `unk_498` sont des blocs du tas distincts, espacés de
+    0x120 ;
+  - les deux curseurs de chaque `TrackQuery` pointent dans ses propres `data` et `data + 0x5C` ;
+  - aucun appel n'a atteint `fn_1_15578` avec un curseur NULL.
+
+  Le NULL est donc lu plus loin dans `fn_1_17098`, après ses écritures par `ctx` et `arg6`. Le dump
+  JIT donne les registres à l'entrée de la fonction, pas l'instruction fautive. Une branche écrit
+  par `lbl_801A66CC` à +0x1B8, que `coli.c:2821` type `ColiWork *` et `ord_tbl.c:12`
+  `OrdTblWork *`. Il est posé une seule fois (`dol/av/game_main.c:232`), et la table d'ordre s'en
+  sert à chaque frame : il est peu probable qu'il soit NULL.
+- Correction proposée : passer `view_audit.py` sur `fn_1_17098` et les enregistrements de collision
+  du circuit qu'elle parcourt (cellules de `COLI_HDR->objects`, listes de `ColiNode`, listes
+  d'éléments et d'indices lues par `arg3`/`list`), à la recherche d'un pointeur lu à son décalage
+  ou à sa largeur PowerPC.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, les requêtes des roues de la tâche de course reviennent et la course présente ses premières
+  frames.
 <!-- manual:end -->
 
 ## Entrées automatiques
