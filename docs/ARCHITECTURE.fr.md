@@ -776,7 +776,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`fc5340282`) :
+- Sur Ryujinx avec le disque USA (`232f2dc3d`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -936,6 +936,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     dans un bloc prévu pour des enregistrements de 0x4C octets alors que `ShadowMap` en fait
     0x60 : le contrôle du tas nomme le bloc `car.c:1996` (M-074), et le jeu fait une faute à
     0x3E3B6000 à 17,7 s.
+  - À `232f2dc3d` (M-074 corrigée), le tas reste sain pendant toute la préparation de la course, et la
+    faute à 0x3E3B6000 reste (14,9 s) : `fn_1_A8270` passe le champ `unk_104` de l'objet modèle du
+    pilote à `fn_80071268`, et ce champ contient 0x3E3B60AF, un flottant que `fn_1_A7B5C` a rangé
+    par une autre vue du même objet (M-075).
   - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
     entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
     chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du

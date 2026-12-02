@@ -707,7 +707,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`fc5340282`):
+- On Ryujinx with the USA disc (`232f2dc3d`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -844,6 +844,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     followed by reads from the disc) and sets up 30 shadow maps in a block sized for 0x4C-byte
     records while `ShadowMap` is 0x60: the heap check names the block `car.c:1996` (M-074), and
     the game faults at 0x3E3B6000 at 17.7 s.
+  - At `232f2dc3d` (M-074 fixed) the heap stays sound through the race set-up, and the fault at
+    0x3E3B6000 remains (14.9 s): `fn_1_A8270` passes the driver model object's `unk_104` to
+    `fn_80071268`, and that field holds 0x3E3B60AF, a float `fn_1_A7B5C` stored through another
+    view of the same object (M-075).
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =

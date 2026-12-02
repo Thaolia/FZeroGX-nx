@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `fc5340282`
+- HEAD de la décomp : `232f2dc3d`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1764,7 +1764,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   communes.
 ### M-074 · Les cartes d'ombre de la course sont allouées en enregistrements de 0x4C octets, et `ShadowMap` en fait 0x60
 
-- HEAD de la décomp : `fc5340282` · Statut : ouverte
+- HEAD de la décomp : `fc5340282` · Statut : corrigée dans `d12d8d9a8` (vérifiée à `232f2dc3d` : plus de corruption du tas pendant la préparation de la course ; la faute à 0x3E3B6000 reste et c'est M-075)
 - Catégorie : largeur des pointeurs, tailles PowerPC et vues locales (trouvée sur Ryujinx, après
   M-072 ; même classe que M-054, M-066 et M-068)
 - Symptôme : pendant la préparation de la course, juste après le chargement du fichier 3510 du
@@ -1781,6 +1781,32 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `car.c:6763`, et remplacer les deux vues `CarShadow` par ce type.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de corruption du tas après la mise en place des cartes d'ombre.
+### M-075 · Trois vues de l'objet modèle du pilote divergent après 0xFC : un flottant écrase le pointeur du modèle
+
+- HEAD de la décomp : `232f2dc3d` · Statut : ouverte
+- Catégorie : largeur des pointeurs, vues locales d'un même objet (trouvée sur Ryujinx, après
+  M-074 ; même classe que M-072)
+- Symptôme : pendant la préparation de la course (`game_start_burner` → `fn_1_8DBB0` →
+  `fn_1_84860` → `fn_1_A7854` → `fn_1_A8270`), le jeu fait une faute à 0x3E3B6000 dans
+  `fn_80071268` (`dol/av/avload.c:195`), dont l'argument modèle vaut 0x3E3B60AF, les bits d'un
+  flottant. Chaque objet modèle de pilote est un bloc de 0x30C octets
+  (`rel/main_rel/driver.c:700`) décrit de trois façons :
+  - `FnA7E60Object` (`:196`-`:202`), par lequel `fn_1_A7E60` (`:1323`) range le modèle dans
+    `unk_104` (`:1345`) : après `pad_fc[0xfc]` et le pointeur `unk_fc`, AArch64 place `unk_100` à
+    0x108, `unk_104` à 0x110 et `unk_108` à 0x118 ;
+  - `A7B5C_Obj` (`:473`-`:495`), uniquement des flottants jusqu'à 0x128, que remplit `fn_1_A7B5C`
+    (`:1112`, appelée juste après à `:1349`) : `unk_114` (`:1119`), `unk_10c` (`:1134`) et
+    `unk_110` (`:1135`), à leurs offsets PowerPC 0x10C à 0x11F sur les deux cibles ;
+  - `struct fn_1_A8270_Arg0` (`:223`), par laquelle `fn_1_A8270` (`:1473`) lit `unk_104` à 0x110
+    (`:1482`) et le passe à `fn_80071268` (`:1487`).
+  Sur AArch64, le pointeur du modèle et celui des textures sont donc là où `fn_1_A7B5C` range
+  `unk_110` et `unk_114`, et le flottant remplace le modèle. `Slot` (`:715`-`:718`) lit aussi
+  `unk_108` derrière `pad_0[0x108]`, un quatrième offset pour le même champ.
+- Correction proposée : un seul type pour l'objet modèle du pilote (les flottants et matrices
+  d'`A7B5C_Obj`, puis les pointeurs), utilisé par `fn_1_A7E60`, `fn_1_A7B5C`, `fn_1_A8270`, le
+  `Slot` de `fn_1_A744C` et l'allocation de `:700` (`sizeof` au lieu de 0x30C).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de faute dans `fn_80071268` appelée par `fn_1_A8270`.
 <!-- manual:end -->
 
 ## Entrées automatiques
