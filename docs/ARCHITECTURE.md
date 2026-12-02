@@ -706,7 +706,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`a7f9ff445`):
+- On Ryujinx with the USA disc (`bf3ac65fb`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -814,6 +814,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     heap check finds heap 1 corrupt: `game.c` allocated its 20-node task pool at its PowerPC size
     (0x80C bytes, 0xE68 on AArch64) and `fn_1_3CF0` wrote past it into the next cell (M-066). The
     game faults at address 0 a second later.
+  - At `bf3ac65fb` (M-066 fixed) the heap stays sound. After the title (frame 300 at 24 s) the game
+    reloads `/snd/normal_se/PACK0.bin` and sets up the race machines; the machine reset
+    `fn_1_22F90` reads the body's pointer slots at PowerPC offsets and `memset`s
+    0x00b0778000000000 (M-067). In `HostMappedUnsafe` mode this kills Ryujinx itself
+    (AccessViolationException in the Windows event log); `HostMapped` gives the guest fault.
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =

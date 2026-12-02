@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `a7f9ff445`
+- HEAD de la décomp : `bf3ac65fb`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1603,7 +1603,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, plus de faute dans `fn_1_B4AC0`.
 ### M-066 · Les pools de tâches sont alloués à leur taille PowerPC
 
-- HEAD de la décomp : `a7f9ff445` · Statut : ouverte
+- HEAD de la décomp : `a7f9ff445` · Statut : corrigée dans `88e28cf48` (vérifiée à `bf3ac65fb` : plus de corruption du tas ; la faute suivante est M-067)
 - Catégorie : largeur des pointeurs, tailles PowerPC (trouvée sur Ryujinx, après M-065)
 - Symptôme : juste après la lecture de `./memcard/sys_e.bin`, le contrôle du tas trouve le tas 1
   corrompu (une cellule libre 20 octets après la fin d'un bloc, taille 0, `next` 0x75), puis le
@@ -1626,6 +1626,26 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   chaque appel ; sur PowerPC la macro redonne les mêmes valeurs.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de corruption du tas après le chargement de la carte mémoire.
+### M-067 · La remise à zéro des machines lit les pointeurs du corps aux offsets PowerPC
+
+- HEAD de la décomp : `bf3ac65fb` · Statut : ouverte
+- Catégorie : largeur des pointeurs, offsets PowerPC (trouvée sur Ryujinx, après M-066 ; même
+  classe que M-051, M-060 et M-064)
+- Symptôme : en entrant en course (`fn_1_3181C` → `fn_1_83070` → `fn_1_2277C`), la remise à zéro
+  des machines `fn_1_22F90` (`rel/main_rel/coli_b.c:4674`) appelle `memset` sur
+  0x00b0778000000000 (une valeur dont l'adresse est dans la moitié haute ; en mode
+  `HostMappedUnsafe`, Ryujinx lui-même meurt sur une AccessViolationException). La fonction écrit
+  le corps uniquement par offsets d'octets PowerPC (`arg0 + 148` à `arg0 + 1564`), et sa dernière
+  boucle (`:4774`-`:4776`) passe `*(T **)(p2 + 0x488)` avec `p2 += 4` à `fn_1_235C8` (`:4805`),
+  qui efface 200 octets. Sur AArch64, `CarBody` (`include/game/main_rel/car_types.h`) a
+  `unk_484` (un `uptr`) à 0x488 et `unk_488[4]` à 0x490, espacés de 8 octets, et fait 0x640
+  octets au lieu de 0x620 : la boucle lit un mot à cheval sur deux champs, et tous les champs que
+  la fonction écrit au-delà de 0x484 sont décalés.
+- Correction proposée : écrire le corps à travers `CarBody` (`((CarBody *)arg0)->unk_488[i2]`
+  pour la boucle, ses membres pour les autres champs). `fn_1_2C688` (`:9246`) lit aussi
+  `*(u32 *)(v1 + 1160)` : à vérifier dans la même passe.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de faute dans `fn_1_22F90`.
 <!-- manual:end -->
 
 ## Entrées automatiques

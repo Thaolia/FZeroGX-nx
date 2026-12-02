@@ -1,9 +1,10 @@
 > Version française : [FINDINGS.fr.md](FINDINGS.fr.md)
 
-# What blocks a native port — probe findings (decomp `a7f9ff445`, 2026-12-02)
+# What blocks a native port — probe findings (decomp `bf3ac65fb`, 2026-12-02)
 
-Raw numbers: [probe_a7f9ff445.md](probe_a7f9ff445.md), with src/compat:
-[probe_compat_a7f9ff445.md](probe_compat_a7f9ff445.md) (previous runs: [probe_da0b4b0af.md](probe_da0b4b0af.md),
+Raw numbers: [probe_bf3ac65fb.md](probe_bf3ac65fb.md), with src/compat:
+[probe_compat_bf3ac65fb.md](probe_compat_bf3ac65fb.md) (previous runs: [probe_a7f9ff445.md](probe_a7f9ff445.md),
+[probe_da0b4b0af.md](probe_da0b4b0af.md),
 [probe_3cf2aebad.md](probe_3cf2aebad.md),
 [probe_1bb31d8da.md](probe_1bb31d8da.md),
 [probe_60c6e5b85.md](probe_60c6e5b85.md),
@@ -51,7 +52,8 @@ Raw numbers: [probe_a7f9ff445.md](probe_a7f9ff445.md), with src/compat:
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Link-level analysis: [link_a7f9ff445.md](link_a7f9ff445.md) (previous: [link_da0b4b0af.md](link_da0b4b0af.md),
+Link-level analysis: [link_bf3ac65fb.md](link_bf3ac65fb.md) (previous: [link_a7f9ff445.md](link_a7f9ff445.md),
+[link_da0b4b0af.md](link_da0b4b0af.md),
 [link_3cf2aebad.md](link_3cf2aebad.md),
 [link_1bb31d8da.md](link_1bb31d8da.md),
 [link_60c6e5b85.md](link_60c6e5b85.md),
@@ -123,7 +125,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
 2. **AArch64-only errors: none.** Both targets now report the same errors. The last 21 were
    file-scope tables initialised with `(u32)&symbol` (request M-002, fixed in `4939c80ae`; 22 at
    `29f94a5a2`).
-3. **Integer-to-pointer casts: none** at `a7f9ff445`, `da0b4b0af`, `3cf2aebad`, `1bb31d8da`, `60c6e5b85`, `c5c21abf9` and `b57f8d4d6` (`bc41f9325`). There were 5 at `7b0ea8dd5`, `1306f8689` and `6cff9afe3`, all in `ranking.c` (automatic request P-5d5332; none at `1108ee231`). The last 50, in 10 files at `b7653b012` (24
+3. **Integer-to-pointer casts: none** at `bf3ac65fb`, `a7f9ff445`, `da0b4b0af`, `3cf2aebad`, `1bb31d8da`, `60c6e5b85`, `c5c21abf9` and `b57f8d4d6` (`bc41f9325`). There were 5 at `7b0ea8dd5`, `1306f8689` and `6cff9afe3`, all in `ranking.c` (automatic request P-5d5332; none at `1108ee231`). The last 50, in 10 files at `b7653b012` (24
    in `game.c`, 13 in `coli.c`), are fixed in `09f9e3d1a`. There were 75 in 25 files at
    `b58578e00` and none at `6416ee51c`: M-036's first pass (`8b84a42c5`) made calls agree with
    their definitions by casting 32-bit integers that hold addresses to pointers (and back), and its
@@ -177,7 +179,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     image `game_main.c` draws: the port defines it and copies its bytes from the user's own
     `main.dol` at start, for the version the code is built from (GFZE01); it never builds disc data
     into the executable.
-12. **Link level** ([link_a7f9ff445.md](link_a7f9ff445.md)), over the 3,876 objects and the port's own:
+12. **Link level** ([link_bf3ac65fb.md](link_bf3ac65fb.md)), over the 3,876 objects and the port's own:
     - The port's objects define 204 symbols of 43 decomp sources (the SDK it replaces, left out of
       the link) and newlib 44 symbols of 24 sources (the MSL runtime and fdlibm).
     - The undefined references of the whole object set (18 linker-script register blocks and
@@ -188,9 +190,9 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
       undefined symbol and no duplicate.
     - 61 retail data objects are defined more than once under layout-scaffolding names
       (`fzgx_obj_*`, `*__fzgx_offset_*`; 62 at `1bb31d8da`, 63 at `7b0ea8dd5`, 117 at `6cff9afe3`, 489 at `8e3151434`), see item 19.
-13. **Declarations that contradict a definition in another file** ([abi_a7f9ff445.md](abi_a7f9ff445.md),
+13. **Declarations that contradict a definition in another file** ([abi_bf3ac65fb.md](abi_bf3ac65fb.md),
     `make abi-check`): GCC's link-time type merging over the game archive, with a scan of the
-    sources for values used from `void` functions, finds 1,088 of them at `a7f9ff445` (1,090 at `da0b4b0af`, `3cf2aebad`, `1bb31d8da`, `60c6e5b85`, `c5c21abf9` and `b57f8d4d6`; 1,093 at `7b0ea8dd5` and `1306f8689`; 1,115 at `6cff9afe3`; 1,126 at `1108ee231` and `c0ed0790e`; 1,123 at `233ecb4dc`, `2a6b85d69` and `71b216520`; 1,122 at `9c81825b4`, 1,123 at `ee372625b`, 1,238 at `cce01cffc`,
+    sources for values used from `void` functions, finds 1,084 of them at `bf3ac65fb` (1,088 at `a7f9ff445`; 1,090 at `da0b4b0af`, `3cf2aebad`, `1bb31d8da`, `60c6e5b85`, `c5c21abf9` and `b57f8d4d6`; 1,093 at `7b0ea8dd5` and `1306f8689`; 1,115 at `6cff9afe3`; 1,126 at `1108ee231` and `c0ed0790e`; 1,123 at `233ecb4dc`, `2a6b85d69` and `71b216520`; 1,122 at `9c81825b4`, 1,123 at `ee372625b`, 1,238 at `cce01cffc`,
     of which 59 from the scan; GCC alone: 1,179 at `cce01cffc` and `e40aa622b`, 1,352 at `0c06854e3`,
     `a8529f28e` and `ddd53323b`, 1,354 at `8e3151434`, 1,355 at `e713847de`, 1,350 at `1ffbd8eb0`,
     1,352 at `555aac3ae` and `6a161fc74`, 1,366 at `b7653b012`, 1,724 at `b58578e00`, 2,476 at
@@ -246,7 +248,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     function split out of its retail translation unit defines its own copy of each object it
     touches (`fzgx_obj_lbl_…`, `lbl_…__fzgx_offset_N`). The matching build binds every copy to the
     retail address; linked as C, each copy is separate storage. `link_game.py` counts them
-    ([link_a7f9ff445.md](link_a7f9ff445.md), "Retail objects defined more than once"). There were
+    ([link_bf3ac65fb.md](link_bf3ac65fb.md), "Retail objects defined more than once"). There were
     489 at `8e3151434`, among them main_rel's load table `lbl_1_bss_384D8` with eleven copies: the
     archive loader filled one and the reader read another. By that count there are 80 at `ee372625b` and 111 at `cce01cffc` and `e40aa622b` (118 from `ddd53323b` to `0c06854e3`); the sound state `lbl_1_bss_6EAD0` is no longer among them.
     `a9e87bf76` made `load.c`'s state one typed object per retail object, and `b0c619d57`'s codemod
@@ -259,7 +261,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     state the same way M-050's mode state was written, through one view of `lbl_8_bss_0` over
     several retail objects: its task pools landed in another object, and the title's task runner
     read 0 (M-056, fixed in `007868f0d`; 117 split objects at `6cff9afe3`). The X/P lots of the LP64 audit
-    (`fca87d122`) gave owners to ranges that relied on link adjacency: 63 at `1306f8689` and `7b0ea8dd5`, 62 at `b57f8d4d6`, `c5c21abf9`, `60c6e5b85` and `1bb31d8da`, 61 at `3cf2aebad`, `da0b4b0af` and `a7f9ff445`. The name entry's NG-word filter read two
+    (`fca87d122`) gave owners to ranges that relied on link adjacency: 63 at `1306f8689` and `7b0ea8dd5`, 62 at `b57f8d4d6`, `c5c21abf9`, `60c6e5b85` and `1bb31d8da`, 61 at `3cf2aebad`, `da0b4b0af`, `a7f9ff445` and `bf3ac65fb`. The name entry's NG-word filter read two
     such copies of its word tables, zero-filled, through NULL pointers (M-063, fixed in `8685196ad`).
 20. **Disc data read natively** (M-044, found on Ryujinx, fixed in `50f0155f9`): the first asset
     parser the game reaches, `fn_1_47AD4` (`bitmap.c`), read the texture count of
@@ -297,7 +299,7 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     `game.c` allocates its three pools as 0x215C, 0x161C and 0x80C bytes, and its 20-node pool
     (0xE68 bytes on AArch64) overwrote the next heap cell right after the memory card load; the
     option, pilotpoint, replay, car_colchg, interview, profile and movie modules do the same
-    (M-066).
+    (M-066, fixed in `88e28cf48`).
 23. **Objects declared larger than they are defined** (M-047, found on Ryujinx, fixed in
     `b80cc72c9`): `sasnd.h` declares
     the sound engine's track table `SndTrack[16]`, 0x580 bytes on AArch64, and its data unit defines
@@ -335,7 +337,9 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     pointers at +4 to +16, while the same file types the table as `MenuEntry`. Its exit,
     `fn_8_FF9C`, reads the name-entry object's task handles at +4 and +24 past two `uptr` fields
     (M-064). The memory card task runner calls its state handlers from a table of pointers indexed
-    with `state << 2` (M-065, fixed in `f89145bab`).
+    with `state << 2` (M-065, fixed in `f89145bab`). The machine reset `fn_1_22F90` writes the
+    whole body by PowerPC offsets and reads its four pointer slots at `+ 0x488` in 4-byte steps,
+    where `CarBody` has them at 0x490 in 8-byte steps (M-067).
 27. **Local views of a data table** (M-053, found on Ryujinx): `title.c`'s `fn_8_B7C` reads the
     submode table `lbl_8_data_318` through a structure of its own, cast from the table's address,
     with PowerPC widths (16 bytes per entry, two function pointers in `u32`). The table's type has
