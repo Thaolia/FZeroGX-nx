@@ -2478,8 +2478,9 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   2. Faute à 0 dans `fn_80036104`, appelée depuis le hook `bg_san` `fn_1_D7274` (`bg_san.c:72`). À
      `38c84bf68`, la même ligne de hooks faisait une faute dans `fn_80077B64` depuis `fn_1_D75CC`.
   3. Un retour vers `0x843C070` (juste sous la base de l'image, 0x8500000), avec PC = LR et aucune
-     chaîne de trames lisible : une adresse de retour sauvée a été écrasée sur la pile. La seule
-     piste du dump est `x25` = `background.c` `fn_1_9A5CC`.
+     chaîne de trames lisible : une adresse de retour sauvée a été écrasée sur la pile. Le `x25` du dump
+     (`background.c` `fn_1_9A5CC`) n'était que la fonction d'une autre tâche ; la trame est
+     `live_camera.c` `fn_1_EE44` (M-103).
 - Correction proposée : pour 2, auditer la ligne de hooks `bg_san` (`fn_1_D720C` … `fn_1_D8FC4`)
   et les appels GX qu'elle fait avec les données du décor (`fn_80036104`, `fn_80077B64`), à la
   recherche de pointeurs rangés en `u32` ou lus à leur décalage PowerPC. Pour 3, vérifier les
@@ -2488,6 +2489,25 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `fn_1_5745C` déréférence après `fn_1_54384`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, trois runs de suite atteignent les premières frames de la course.
+### M-103 · `live_camera.c` `fn_1_EE44` passe un seul `s16` à `fn_8006F4E0`, qui en écrit trois : la pile est écrasée
+
+- HEAD de la décomp : `6ebe4d985` · Statut : ouverte
+- Catégorie : tailles de variables locales (trouvée sur Ryujinx avec une build
+  `-fstack-protector-all` ; explique la troisième issue de M-102)
+- Symptôme : le troisième run de M-102 est revenu vers `0x843C070` avec PC = LR et sans chaîne de
+  trames. Une build de diagnostic de tous les objets du jeu avec `-fstack-protector-all` et un
+  `__stack_chk_fail` qui journalise a désigné la trame : `fn_1_EE44`
+  (`rel/main_rel/live_camera.c:1663`), exécutée comme tâche par `fn_1_407C`. Sa variable locale
+  `s16 rotation;` (`:1670`) est passée à `fn_8006F4E0(&rotation)` (`:1767`), et `fn_8006F4E0`
+  (`dol/av/mathutil.c:3111`) écrit `arg0[0]`, `arg0[1]` et `arg0[2]`. Cela fait 6 octets dans une
+  variable de 2, donc la trame de GCC perd 4 octets à côté (ici la garde ; sans elle, des registres
+  sauvés ou l'adresse de retour). `fn_1_549F4(&arg0->unk_1C, &rotation, …)` lit ensuite les trois
+  angles. Les autres appelants prévoient la place de trois : `camera_b.c:1214` `s16 loc_30[4]`,
+  `alloc_b.c:157` une structure de 8 octets, et `interview/interview.c:2880` `u8 local[8]`.
+- Correction proposée : déclarer `rotation` en `s16 rotation[3]` (ou la structure de 3 angles que
+  prend `fn_1_549F4`), et la passer comme tableau.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, la build `-fstack-protector-all` ne signale plus `fn_1_EE44`.
 <!-- manual:end -->
 
 ## Entrées automatiques

@@ -1126,7 +1126,12 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     frame ou la passe d'affichage. Les captures s'arrêtent toujours à la frame 360.
   - À `6ebe4d985` (coupe de la table d'ordre corrigée), M-101 disparaît, et trois runs font une faute
     à trois endroits (M-102). L'une est un retour vers une adresse aberrante sans chaîne de trames :
-    le premier signe d'un écrasement de pile sur ce port.
+    le premier signe d'un écrasement de pile sur ce port. Pour nommer la trame, tous les objets du jeu
+    ont été recompilés avec `-fstack-protector-all` dans une archive à part, liée avec un
+    `__stack_chk_fail` qui journalise son adresse de retour et la chaîne de trames. Contrairement à
+    UBSan, l'option ajoute du code et un seul global (`__stack_chk_guard`), mais aucune donnée par
+    unité : le run a donc atteint le même point. Son rapport a désigné `live_camera.c` `fn_1_EE44`
+    (M-103). Cette build sert seulement au diagnostic et ne fait pas partie du Makefile.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

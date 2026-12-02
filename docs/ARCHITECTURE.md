@@ -1007,7 +1007,12 @@ against hand-worked values and projects frustum corners to the texture's corners
     frame loop or the draw pass. The captures still end at frame 360.
   - At `6ebe4d985` (the order-table split fixed) M-101 is gone, and three runs fault in three places
     (M-102). One is a return to a garbage address with no frame chain, the first sign of a stack
-    overwrite on this port.
+    overwrite on this port. To name the frame, every game object was compiled again with
+    `-fstack-protector-all` into a separate archive, linked with a `__stack_chk_fail` that logs its
+    return address and the frame chain. Unlike UBSan, the option adds code and one global
+    (`__stack_chk_guard`) but no data per unit, so the run reached the same point. Its report named
+    `live_camera.c` `fn_1_EE44` (M-103). That build is diagnostic only and is not part of the
+    Makefile.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

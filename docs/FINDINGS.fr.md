@@ -503,7 +503,9 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     16 octets sur la première tête de la table d'ordre, que le parcours d'affichage appelle ensuite
     (M-101, non revue à
     `6ebe4d985` depuis que la coupe de table de `background.c` passe par les membres d'`OrdTblWork`).
-    Trois runs y font encore une faute à trois endroits avant la première frame de la course (M-102). Le filtre de modèles du burner
+    Trois runs y font encore une faute à trois endroits avant la première frame de la course (M-102).
+    L'une d'elles est un écrasement de pile : `live_camera.c` `fn_1_EE44` donne à `fn_8006F4E0` un seul
+    `s16` là où elle en écrit trois (M-103). Le filtre de modèles du burner
     `fn_1_9CF78` parcourt les entrées du `.gma` chargé, des paires de handles de 8 octets, comme
     des enregistrements `{s32, char *}` de 16 octets (M-082, corrigée dans `94466d3da`), et sa liste de groupes, `lbl_1_data_2CC30`, se
     termine par un `u32` de 4 octets là où elle lit un pointeur de 8 octets (M-084, corrigée dans `260554a83`).

@@ -457,7 +457,8 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     and M-100 fixed (`38c84bf68`), something writes a 16-byte record over the order table's first
     head every frame, and the draw walk then calls it (M-101, not seen at
     `6ebe4d985` once `background.c`'s table split used `OrdTblWork`'s members). Three runs there
-    still fault in three places before the race's first frame (M-102). The burner's model filter
+    still fault in three places before the race's first frame (M-102). One of them is a stack
+    overwrite: `live_camera.c` `fn_1_EE44` gives `fn_8006F4E0` a single `s16` where it writes three (M-103). The burner's model filter
     `fn_1_9CF78` walks the loaded `.gma` entries, 8-byte pairs of handles, as 16-byte `{s32, char *}`
     records (M-082, fixed in `94466d3da`), and its list of groups, `lbl_1_data_2CC30`, ends with a
     4-byte `u32` where it reads an 8-byte pointer (M-084, fixed in `260554a83`).
