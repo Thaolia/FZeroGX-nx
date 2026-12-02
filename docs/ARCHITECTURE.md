@@ -707,7 +707,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`232f2dc3d`):
+- On Ryujinx with the USA disc (`5c6638905`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -848,6 +848,18 @@ against hand-worked values and projects frustum corners to the texture's corners
     0x3E3B6000 remains (14.9 s): `fn_1_A8270` passes the driver model object's `unk_104` to
     `fn_80071268`, and that field holds 0x3E3B60AF, a float `fn_1_A7B5C` stored through another
     view of the same object (M-075).
+  - At `5c6638905` (M-075 fixed) the race set-up hangs instead of faulting, in the heap-check and the
+    plain game builds alike: after frame 300 and the driver models' loads (`gazelle_100.tpl` and
+    `.gma` from the disc), no frame is presented and nothing is logged, while one guest thread
+    keeps a host core busy. A trace build places it after the sixth `fn_80071268` call from
+    `fn_1_A8270`, which never returns to a traced call; `fn_80071268` itself is bounded by a
+    count `fn_80078DA8` reads big-endian. The watchdog logged nothing (its pause of the game
+    thread may not complete on Ryujinx; not checked yet), and a finer trace build faulted earlier
+    at 0xFF, the layout-dependent jump seen once before. Cause not found yet.
+  - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
+    `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
+    `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
+    lists them as undefined, the game link does not need them.
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =

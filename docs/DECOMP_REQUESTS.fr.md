@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `232f2dc3d`
+- HEAD de la décomp : `5c6638905`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1783,7 +1783,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, plus de corruption du tas après la mise en place des cartes d'ombre.
 ### M-075 · Trois vues de l'objet modèle du pilote divergent après 0xFC : un flottant écrase le pointeur du modèle
 
-- HEAD de la décomp : `232f2dc3d` · Statut : ouverte
+- HEAD de la décomp : `232f2dc3d` · Statut : corrigée dans `7cbae3891` (vérifiée à `5c6638905` : plus de faute dans `fn_80071268` ; la préparation de la course se bloque ensuite, cause pas encore trouvée, voir ARCHITECTURE)
 - Catégorie : largeur des pointeurs, vues locales d'un même objet (trouvée sur Ryujinx, après
   M-074 ; même classe que M-072)
 - Symptôme : pendant la préparation de la course (`game_start_burner` → `fn_1_8DBB0` →
