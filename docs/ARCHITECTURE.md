@@ -713,7 +713,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`85c52caa3`):
+- On Ryujinx with the USA disc (`fdcf4abf5`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -913,6 +913,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     m_search: 00000000` and an `OSPanic` from `fn_1_207DC`, called by the CPU line builder
     `fn_1_C3A0C`, which reads the collision probes at their PowerPC offset (M-086). The launcher
     gets exit code -2 and comes back.
+  - At `fdcf4abf5` (M-086 fixed, and the decomp's sweep of the M-081 to M-085 shapes) nothing faults or
+    panics: the game thread loops in `fn_1_C3A0C`, which calls `fn_1_214C4` for every record of
+    the course's CPU zone table, still in disc byte order, so its -1.0 terminator never comes
+    (M-087). The screen stays on its last frame and the emulator keeps responding. Here the
+    watchdog's pause worked on Ryujinx: three dumps at the entry of `fn_1_214C4`.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

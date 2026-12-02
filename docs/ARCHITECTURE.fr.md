@@ -784,7 +784,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`85c52caa3`) :
+- Sur Ryujinx avec le disque USA (`fdcf4abf5`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -1017,6 +1017,12 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     (0) m_search: 00000000` et un `OSPanic` de `fn_1_207DC`, appelée par le constructeur de lignes
     des CPU `fn_1_C3A0C`, qui lit les sondes de collision à leur offset PowerPC (M-086). Le
     launcher reçoit le code de sortie -2 et reprend la main.
+  - À `fdcf4abf5` (M-086 corrigée, et balayage des formes M-081 à M-085 dans la décomp), ni faute ni
+    panique : le thread du jeu boucle dans `fn_1_C3A0C`, qui appelle `fn_1_214C4` pour chaque
+    enregistrement de la table de zones des CPU de la piste, toujours dans l'ordre des octets du
+    disque : son terminateur -1.0 n'arrive jamais (M-087). L'écran reste sur sa dernière image et
+    l'émulateur répond encore. Ici, la pause du watchdog a fonctionné sur Ryujinx : trois dumps à
+    l'entrée de `fn_1_214C4`.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

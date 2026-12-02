@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `85c52caa3`
+- HEAD de la décomp : `fdcf4abf5`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2040,7 +2040,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-086 · Le constructeur de lignes des CPU lit les sondes de collision par une vue locale aux offsets PowerPC
 
-- HEAD de la décomp : `85c52caa3` · Statut : ouverte
+- HEAD de la décomp : `85c52caa3` · Statut : corrigée dans `d040f90af` (vérifiée à `fdcf4abf5` : plus de panique `m_search` ; l'arrêt suivant est M-087)
 - Catégorie : largeur des pointeurs, vues locales d'un même objet (trouvée sur Ryujinx, après
   M-085 ; même classe que M-072, M-075 et M-080)
 - Symptôme : M-085 corrigée, la mise en place du décor va jusqu'au bout (pas de faute, la mise en
@@ -2060,6 +2060,29 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `total` et `probes[lane]` par `ColiWork`/`ColiProbe` dans `enemy_ctrl.c` et `fn_1_207DC`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus d'erreur `m_search` et `fn_1_C3A0C` construit les lignes des CPU.
+
+### M-087 · La table de zones des CPU reste dans l'ordre des octets du disque, et le constructeur de lignes ne trouve jamais son terminateur -1.0
+
+- HEAD de la décomp : `fdcf4abf5` · Statut : ouverte
+- Catégorie : ordre des octets, données du disque lues en natif (trouvée sur Ryujinx, après M-086 ;
+  même classe que M-070)
+- Symptôme : M-086 corrigée, `fn_1_C3A0C` (`rel/main_rel/enemy_ctrl.c:2069`) passe `fn_1_207DC`,
+  puis le thread du jeu se bloque : à partir de 20 s, le watchdog le trouve trois fois de suite à
+  l'entrée de `fn_1_214C4` (`rel/main_rel/coli.c:8742`), appelée depuis `fn_1_C3A0C`. L'écran
+  reste sur sa dernière image alors que l'émulateur répond encore. `fn_1_C3A0C` fait
+  `lbl_1_bss_7AC8C = fn_1_14DC4()` (`:2140`), c'est-à-dire `lbl_1_bss_3BE0->unk_14`.
+  `GenerateLines` (`:2037`) le parcourt ensuite comme des enregistrements `LineEntry` jusqu'à ce
+  que `e->unk_4 > -1.0` devienne faux (`:2046`), en appelant `fn_1_214C4` pour chacun.
+  `stcoli.c:1013` range `unk_14` comme un pointeur brut dans l'image disque (`COLI_RP`, `:495`)
+  et ne convertit aucun de ses enregistrements. Tous les floats y sont encore big-endian : le
+  terminateur -1.0 (`BF 80 00 00`) se lit comme un minuscule dénormal positif, et le parcours ne
+  finit jamais.
+- Correction proposée : convertir les enregistrements de zone (`CpuZone`/`LineEntry`, 0x14 octets :
+  quatre `f32`, deux `u8`) dans l'ordre natif quand `stcoli.c` construit l'en-tête, comme pour les
+  autres enregistrements, terminateur compris. L'autre option est de les lire par
+  `FZGX_BE_F32_LOAD` dans `enemy_ctrl.c`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `fn_1_C3A0C` revient et la mise en place de la course continue.
 <!-- manual:end -->
 
 ## Entrées automatiques
