@@ -445,7 +445,7 @@ trace-nro: check $(NX_DIR)/fzerogx_trace.nro
 # Debug: the game's OSCheckHeap after every heap operation another object calls, the first failures
 # logged with the operation and the frame chain (src/debug/heap_check.c). TRACE_FUNCS traces too.
 HEAP_CHECK_FUNCS := fn_80008E34 fn_80008E5C fn_80008F60 fn_80008F88 fn_80008FB0 fn_80009830 fn_80009AA8 \
-                    fn_80009CAC fn_80009CD4
+                    fn_80009CAC fn_80009CD4 fzgx_platform_mmu_address
 HEAP_CHECK_TRACE := $(if $(strip $(TRACE_FUNCS)),$(NX_DIR)/trace_wrap.o)
 $(NX_DIR)/fzerogx_heapcheck.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB) $(NX_DIR)/obj/debug/heap_check.o $(HEAP_CHECK_TRACE)
 	$(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_heapcheck.map) $(NX_OBJ) $(NX_GAME_OBJ) \

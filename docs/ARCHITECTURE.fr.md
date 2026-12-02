@@ -730,6 +730,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   à la vraie fonction avec ses registres d'arguments intacts (`src/tools/wrap_trace.py`,
   `-Wl,--wrap`). Lire la trace dans le log de Ryujinx lui-même (`svcOutputDebugString`) : la SD
   virtuelle perd les dernières lignes quand le process meurt.
+- Handles non mappés : le build heapcheck enveloppe aussi `fzgx_platform_mmu_address` et logue
+  les 16 premières traductions dont le résultat n'est pas mappé (`svcQueryMemory`), avec la
+  valeur et l'appelant, sous la forme
+  `heapcheck: FZGX_MMU_ADDR(<va>) = <p> is unmapped, called from elf+0x...`.
 - Vérification du tas : `make heapcheck-nro` (`fzerogx_heapcheck.nro`, on peut y ajouter
   `TRACE_FUNCS`) enveloppe les opérations de tas qu'appellent les autres objets (allocations,
   libérations, redimensionnements et création de tas de `heap.c`, `src/debug/heap_check.c`) et
@@ -780,7 +784,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`0c60fd91a`) :
+- Sur Ryujinx avec le disque USA (`269e77d6b`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -1001,6 +1005,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     `fn_1_9AABC` a rangé le bloc de travail du décor dans sa propre copie de cet objet (M-083).
     Les avertissements `ARCOpen()` sur `gazelle_100.tpl`/`.gma` sous `/chara/` ne sont pas encore
     creusés.
+  - À `269e77d6b` (M-083 corrigée), le filtre reconnaît les 39 noms du modèle du décor de feu et le
+    callback du décor écrit dans le bloc de travail ; le parcours lit ensuite sa liste de groupes
+    au-delà d'un terminateur de 4 octets, `0x6D6F746900000000`, que Ryujinx rapporte comme
+    0x900000000 (M-084).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

@@ -12,9 +12,15 @@
  * of its conditions failed through OSReport. On the first failure the heap's cell lists are walked:
  * the cell whose links disagree is logged with the block it holds and the recorded block just below
  * its header, with who allocated each (an overrun of that lower block is the usual cause).
+ *
+ * Game code turns 32-bit handles back into pointers through fzgx_platform_mmu_address; a value that
+ * is no handle comes back unchanged. The wrapper logs the first translations that land on unmapped
+ * memory, with the value and the caller, so a fault on such a pointer names the word it came from.
  */
 #include <stddef.h>
 #include <stdint.h>
+
+#include <switch.h>
 
 #include "../launcher/log.h"
 #include "../launcher/nx_abort.h"
@@ -254,4 +260,24 @@ long __wrap_fn_80009CD4(void *ptr, u32 size, const char *file, int line)
     if (r) record(ptr, size, __builtin_return_address(0), file, line);
     check("resize", lbl_801A6410, (uintptr_t)ptr, size, (uintptr_t)r);
     return r;
+}
+
+void *__real_fzgx_platform_mmu_address(uintptr_t va);
+
+#define REPORTED_BAD_ADDRESSES 16
+
+void *__wrap_fzgx_platform_mmu_address(uintptr_t va)
+{
+    static unsigned reported;
+    void *p = __real_fzgx_platform_mmu_address(va);
+    if (p && reported < REPORTED_BAD_ADDRESSES) {
+        MemoryInfo mi;
+        u32 pi;
+        if (R_SUCCEEDED(svcQueryMemory(&mi, &pi, (u64)(uintptr_t)p)) && mi.type == MemType_Unmapped) {
+            reported++;
+            fzgx_log("heapcheck: FZGX_MMU_ADDR(%#lx) = %p is unmapped, called from elf+0x%lx", (unsigned long)va, p,
+                     elf_offset(__builtin_return_address(0)));
+        }
+    }
+    return p;
 }

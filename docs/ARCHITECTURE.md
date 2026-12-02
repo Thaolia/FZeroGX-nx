@@ -666,6 +666,9 @@ against hand-worked values and projects frustum corners to the texture's corners
   jumps to the real function with its argument registers intact (`src/tools/wrap_trace.py`,
   `-Wl,--wrap`). Read the trace in Ryujinx's own log
   (`svcOutputDebugString`): the virtual SD loses the last lines when the process dies.
+- Unmapped handles: the heapcheck build also wraps `fzgx_platform_mmu_address` and logs the first
+  16 translations whose result is unmapped (`svcQueryMemory`), with the value and the caller, as
+  `heapcheck: FZGX_MMU_ADDR(<va>) = <p> is unmapped, called from elf+0x...`.
 - Heap checking: `make heapcheck-nro` (`fzerogx_heapcheck.nro`, `TRACE_FUNCS` may be added) wraps
   the heap operations other objects call (`heap.c`'s allocs, frees, resizes and heap creation,
   `src/debug/heap_check.c`) and runs the game's own `OSCheckHeap` (`fn_800090A4`) on the touched
@@ -710,7 +713,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`0c60fd91a`):
+- On Ryujinx with the USA disc (`269e77d6b`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -900,6 +903,9 @@ against hand-worked values and projects frustum corners to the texture's corners
     callback `fn_1_DCB9C`, which writes at 0x1584 through a NULL `lbl_1_data_2A7E0.unk_3C`:
     `fn_1_9AABC` stored the stage work block in its own copy of that object (M-083). The
     `ARCOpen()` warnings about `gazelle_100.tpl`/`.gma` under `/chara/` are not chased yet.
+  - At `269e77d6b` (M-083 fixed) the filter matches all 39 names of the fire stage model and the stage
+    callback writes into the work block; the walk then reads its list of groups past a 4-byte
+    terminator, `0x6D6F746900000000`, which Ryujinx reports as 0x900000000 (M-084).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

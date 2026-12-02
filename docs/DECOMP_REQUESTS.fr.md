@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `0c60fd91a`
+- HEAD de la décomp : `269e77d6b`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -1965,7 +1965,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-083 · Le burner garde le bloc de travail du décor dans une copie de `lbl_1_data_2A7E0` que les callbacks du décor ne lisent jamais
 
-- HEAD de la décomp : `0c60fd91a` · Statut : ouverte
+- HEAD de la décomp : `0c60fd91a` · Statut : corrigée dans `aeff80a22` (vérifiée à `269e77d6b` : le callback du décor écrit dans le bloc de travail ; la faute suivante est M-084)
 - Catégorie : propriété des données, copies d'échafaudage (trouvée sur Ryujinx, après M-082 ;
   même classe que M-071 et M-079)
 - Symptôme : M-082 corrigée, `fn_1_9CF78` reconnaît les noms du modèle du décor et appelle le
@@ -1989,6 +1989,29 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Pas encore creusé : à partir de 15,6 s, le log répète quelques dizaines de fois
   `ARCOpen(): file 'gazelle_100.tpl'` et `.gma` « not found under /chara/ in the archive » avant la
   faute.
+
+### M-084 · Le filtre de modèles du burner parcourt `lbl_1_data_2CC30` comme une liste de pointeurs dont le terminateur est un `u32` de 4 octets
+
+- HEAD de la décomp : `269e77d6b` · Statut : ouverte
+- Catégorie : largeur des pointeurs, données typées par leurs relocations (trouvée sur Ryujinx,
+  après M-083)
+- Symptôme : M-083 corrigée, `fn_1_9CF78` (`rel/main_rel/background.c`) reconnaît tous les noms
+  du modèle du décor (39 noms pour le décor de feu, le dernier `S_GRID`) et le callback du décor
+  s'exécute. Le parcours fait ensuite une faute en lisant à 0x900000000.
+  `p = (TblGroup ***)&lbl_1_data_2CC30` (`:5872`) avance par `p++` (`:5877`, `:5921`) jusqu'à
+  `*p == 0` (`:5874`). L'unité de données type le bloc comme `{ u8 *at_0; u32 at_4; u32 at_8; ... }`
+  (`rel/main_rel/data/lbl_1_data_2CC30.c:11`, `include/rel/main_rel/data/lbl_1_data_2CC30.h`) : sur
+  AArch64, le NULL qui termine la liste est le `at_4` de 4 octets. Le second `*p` lit donc `at_4`
+  et `at_8` ensemble, ce qui donne `0x6D6F746900000000`, les octets de `"moti"` dans la moitié
+  haute ; Ryujinx en garde 36 bits. Les mots qui suivent (`at_8`-`at_34` : `"motion"`, `"_SKL0"`,
+  `"%s.skl"`, `"%s_test.mta"`, `".."`) sont des mots `u32` natifs : lus en `char`, ils sortent
+  inversés sur un hôte little-endian (l'ELF contient `itom` ; classe M-081).
+  `include/rel/main_rel/background.h:57`-`:62` déclare aussi `lbl_1_data_2CC30` avec un autre type,
+  `Obj_1_data_2CC30`.
+- Correction proposée : typer le bloc comme une liste `void *[2]` terminée par NULL, suivie des
+  chaînes en tableaux `char` dans l'ordre retail, et utiliser le même type dans `background.h`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `fn_1_9CF78` revient après le modèle du décor et `fn_1_9AABC` appelle le `enter` du décor.
 <!-- manual:end -->
 
 ## Entrées automatiques
