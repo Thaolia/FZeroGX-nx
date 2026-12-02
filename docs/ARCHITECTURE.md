@@ -1013,6 +1013,9 @@ against hand-worked values and projects frustum corners to the texture's corners
     (`__stack_chk_guard`) but no data per unit, so the run reached the same point. Its report named
     `live_camera.c` `fn_1_EE44` (M-103). That build is diagnostic only and is not part of the
     Makefile.
+  - At `b2cb0efe9` (M-102 and M-103 fixed) the fault is the same in all three runs for the first
+    time since `0d0e730a2`: an MMU handle kept as an address in `lbl_1_data_2A7E0.unk_7C` (M-104).
+    The captures still end at frame 360.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

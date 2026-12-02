@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `6ebe4d9853`
+- HEAD de la décomp : `b2cb0efe9d`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2466,7 +2466,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   premières frames.
 ### M-102 · Trois fautes différentes avant la première frame de la course à `6ebe4d985`
 
-- HEAD de la décomp : `6ebe4d985` · Statut : ouverte (pas encore de cause unique)
+- HEAD de la décomp : `6ebe4d985` · Statut : corrigée dans `7e955c433` (vérifiée à `b2cb0efe9` : aucune des trois issues sur 3 runs ; la faute suivante est M-104)
 - Catégorie : encore inconnue (trouvée sur Ryujinx, après M-101 ; chaque run fait une faute
   ailleurs, cette entrée note donc les issues et les pistes, pas un défaut unique)
 - Symptôme : trois runs, trois issues ; les captures s'arrêtent toujours à la frame 360 :
@@ -2491,7 +2491,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, trois runs de suite atteignent les premières frames de la course.
 ### M-103 · `live_camera.c` `fn_1_EE44` passe un seul `s16` à `fn_8006F4E0`, qui en écrit trois : la pile est écrasée
 
-- HEAD de la décomp : `6ebe4d985` · Statut : ouverte
+- HEAD de la décomp : `6ebe4d985` · Statut : corrigée dans `7e955c433` (vérifiée à `b2cb0efe9` : plus de retour vers une adresse aberrante sur 3 runs)
 - Catégorie : tailles de variables locales (trouvée sur Ryujinx avec une build
   `-fstack-protector-all` ; explique la troisième issue de M-102)
 - Symptôme : le troisième run de M-102 est revenu vers `0x843C070` avec PC = LR et sans chaîne de
@@ -2508,6 +2508,29 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   prend `fn_1_549F4`), et la passer comme tableau.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, la build `-fstack-protector-all` ne signale plus `fn_1_EE44`.
+### M-104 · `background.c` `fn_1_9D93C` garde le handle MMU d'un objet du décor dans `lbl_1_data_2A7E0.unk_7C`, et `fn_1_9DB04` lit à travers lui
+
+- HEAD de la décomp : `b2cb0efe9` · Statut : ouverte
+- Catégorie : handles MMU (trouvée sur Ryujinx, après M-102 et M-103 ; la même faute sur les
+  3 runs)
+- Symptôme : avant la première frame de la course, le thread principal fait une faute à
+  `0x80A98000`, `0x809DD000` et `0x80A2E000` (un run chacun) dans la copie de vecteur
+  `lbl_8006E1B0`. Le LR de la feuille est `fn_1_9DB04`, et la chaîne de trames est `fn_1_9AD88` →
+  `fn_1_9CC6C`, appelées depuis les hooks de décor `fn_1_D3E08` et `fn_1_DAEFC`. `x0` vaut
+  `0x80A986A8`, `0x809DD9E8` et `0x80A2E708` : un handle MMU (`0x80000000` + décalage dans
+  l'arène) plus 8.
+  - La copie est `lbl_8006E1B0((void *)(lbl_1_data_2A7E0.unk_7C + 8), v)` (`background.c:6544`),
+    et `:6545` lit `*(f32 *)(unk_7C + 0x14)` de la même façon.
+  - `unk_7C` est posé par `fn_1_9D93C(s32, u32 *arg1)` (`:6328`) en `unk_7C = *arg1` (`:6332`) :
+    le handle de l'objet du décor, lu dans un emplacement `u32` de son enregistrement. Le cas 0
+    range `unk_80 = *arg1` (`:6330`) de la même façon.
+  - Aucune de ces écritures ne passe par `FZGX_MMU_ADDR`, et les lecteurs utilisent la valeur comme
+    une adresse.
+- Correction proposée : ranger `FZGX_MMU_ADDR(*arg1)` dans `unk_7C` et `unk_80` (déjà des
+  `uptr`), ou traduire à chaque lecteur (`:6544`, `:6545`, et partout où `unk_80` est
+  déréférencé).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `fn_1_9DB04` lit la position de l'objet et la course présente ses premières frames.
 <!-- manual:end -->
 
 ## Entrées automatiques

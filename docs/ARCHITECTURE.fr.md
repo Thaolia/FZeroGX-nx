@@ -1132,6 +1132,9 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     UBSan, l'option ajoute du code et un seul global (`__stack_chk_guard`), mais aucune donnée par
     unité : le run a donc atteint le même point. Son rapport a désigné `live_camera.c` `fn_1_EE44`
     (M-103). Cette build sert seulement au diagnostic et ne fait pas partie du Makefile.
+  - À `b2cb0efe9` (M-102 et M-103 corrigées), la faute est la même sur les trois runs, pour la
+    première fois depuis `0d0e730a2` : un handle MMU gardé comme adresse dans
+    `lbl_1_data_2A7E0.unk_7C` (M-104). Les captures s'arrêtent toujours à la frame 360.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
