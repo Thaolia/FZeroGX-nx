@@ -775,7 +775,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`ae4996421`) :
+- Sur Ryujinx avec le disque USA (`77554535f`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -925,6 +925,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     le chargeur le lit brut, parce que son test de suffixe lit `d + 0x58` depuis un objet de
     4 octets (M-071). Le LZSS de la décomp, appliqué au même fichier sur le PC, donne la magic
     ARC : les données et le décodeur sont sains.
+  - À `77554535f` (M-071 corrigée), la préparation de la course charge ses archives (une quarantaine de
+    `DVDFastOpen` de 18,2 à 21,7 s, les `.arc.lz` décompressées), puis l'initialisation de l'objet
+    burner `fn_1_9885C` lit son pointeur propriétaire en `u32` à l'offset PowerPC 0x48 et fait une
+    faute à 0x7C à 22,1 s (M-072).
   - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
     entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
     chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du

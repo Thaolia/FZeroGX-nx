@@ -706,7 +706,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`ae4996421`):
+- On Ryujinx with the USA disc (`77554535f`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -834,6 +834,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     and a trace build (`make trace-nro TRACE_FUNCS=...`) shows the loader reading it raw, because
     its suffix test reads `d + 0x58` from a 4-byte object (M-071). The decomp's LZSS, run on the
     same file on the PC, gives the ARC magic: the data and the decoder are sound.
+  - At `77554535f` (M-071 fixed) the race set-up loads its archives (some forty `DVDFastOpen` from
+    18.2 to 21.7 s, the `.arc.lz` ones decompressed), then the burner object's init `fn_1_9885C`
+    reads its owner pointer as a `u32` at the PowerPC offset 0x48 and faults at 0x7C at 22.1 s
+    (M-072).
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =

@@ -10,9 +10,9 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `ae4996421`
+- HEAD de la décomp : `77554535f`
 - fichiers concernés : 0, sites : 0
-- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
+- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 55
 
 ## Entrées manuelles
 
@@ -1686,7 +1686,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, plus de faute dans `fn_1_C489C`.
 ### M-070 · Le lecteur d'archives ARC lit son en-tête et ses entrées big-endian en ordre natif
 
-- HEAD de la décomp : `0c150c85a` · Statut : corrigée dans `5aff19aa3` (vérifiée à `ae4996421` : le lecteur ne reçoit pas encore d'archive, puisque le chargeur passe les octets compressés ; voir M-071)
+- HEAD de la décomp : `0c150c85a` · Statut : corrigée dans `5aff19aa3` (vérifiée à `77554535f` : `ARCInitHandle` accepte les archives décompressées une fois M-071 corrigée)
 - Catégorie : ordre des octets des données du disque (trouvée sur Ryujinx, après M-069 ; même
   décision que M-044 : le jeu lit les fichiers du disque en big-endian via
   `include/fzgx_endian.h`)
@@ -1704,7 +1704,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, plus de panique dans `ARCInitHandle`.
 ### M-071 · Le chargeur d'archives cherche ses chaînes à des offsets d'un objet de 4 octets
 
-- HEAD de la décomp : `ae4996421` · Statut : ouverte
+- HEAD de la décomp : `ae4996421` · Statut : corrigée dans `4e2d65d09` (vérifiée à `77554535f` : les archives de course se chargent, `vehicle/*.arc.lz` compris ; la faute suivante est M-072)
 - Catégorie : propriété des données, objets adressés depuis une base de TU (trouvée sur Ryujinx,
   après M-070 ; même classe que les objets dédoublés du constat 19 de FINDINGS)
 - Symptôme : la préparation de la course charge `vehicle/rgaze_e.arc.lz` (fichier 3907 du disque)
@@ -1728,6 +1728,40 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `fn_1_12A4B0` prend la branche compressée pour les archives `.lz` et `ARCInitHandle`
   accepte `vehicle/rgaze_e.arc.lz`.
+### M-072 · L'initialisation de l'objet burner lit son pointeur propriétaire en `u32` à un offset PowerPC
+
+- HEAD de la décomp : `77554535f` · Statut : ouverte
+- Catégorie : largeur des pointeurs, vues locales d'un même objet (trouvée sur Ryujinx, après
+  M-071 ; même classe que M-053 et M-062)
+- Symptôme : après le chargement des archives de course, `game_start_burner` → `fn_1_82724` →
+  `fn_1_983CC` (`rel/main_rel/burner.c:279`) fait une faute à 0x7C dans `lbl_8006D7DC`, appelée
+  depuis `fn_1_9885C` (`:496`). `fn_1_983CC` remplit un enregistrement de travail dont `unk_48`
+  est un `void *` (`:268`, écrit à `:285`, à 0x50 sur AArch64), et `fn_1_98640` le recopie en
+  entier dans un `BurnerObj` (`:419`) puis appelle l'initialisation de son type (`:421`, table à
+  `:111`). Cette initialisation, `fn_1_9885C`, lit l'objet à travers sa propre vue
+  `struct fn_1_9885C_Arg0` (`:485`), où `unk_48` est un `u32` à 0x48 (`:491`, lu à `:497`) : elle
+  lit 32 bits 8 octets trop tôt (0 ici) et passe `v0 + 124` à `lbl_8006D7DC`. `BurnerObj`
+  lui-même ne type que `prev`, `next` et `type` et laisse le reste en `body[0x4A0]`.
+- Correction proposée : un seul type pour le corps de l'objet burner (la disposition de
+  l'enregistrement de travail), utilisé par `fn_1_983CC`, `fn_1_98640` et les initialisations de
+  type, avec `unk_48` en pointeur.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de faute dans `fn_1_9885C`.
+
+### M-073 · `dvd.c` ne compile plus hors MWCC : une macro prend le nom d'un membre
+
+- HEAD de la décomp : `77554535f` · Statut : ouverte
+- Catégorie : régression du probe (les erreurs communes à PPC32 et AArch64 passent de 51 à 55)
+- Symptôme : `dol/dvd/dvd.c:90` définit `DummyCommandBlock` comme
+  `(fzgx_dvd_bss.DummyCommandBlock)` hors MWCC, et quatre instructions nomment aussi le membre à
+  travers un pointeur, `bss->DummyCommandBlock` (`:594`, `:643`, `:668`, `:699`), que la macro
+  transforme en `bss->(...)` : clang signale `expected identifier` sur chacune. Le port remplace la
+  bibliothèque DVD par la sienne (`src/platform/dvd`), donc le jeu n'est pas touché ; le probe et
+  quiconque compile ce fichier du SDK le sont.
+- Correction proposée : renommer la macro ou le membre, ou écrire ces quatre instructions sans
+  `bss->`.
+- Vérification : `ninja` → `16 files OK` ; `make probe` côté port → de nouveau 51 erreurs
+  communes.
 <!-- manual:end -->
 
 ## Entrées automatiques
