@@ -233,12 +233,41 @@ static void test_broken(const char *dir)
     gcmc_free(&mc);
 }
 
+/* A probe of an unmounted card reads the image once: the game probes every frame. A save through
+ * this layer forgets the size, and a new configuration starts over. */
+static void test_probe_cache(const char *dir)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/card_probe.raw", dir);
+    remove(path);
+    new_card(path, 16, 0);
+    fzgx_card_configure(0, path, "GFZE", "8P", 0);
+    s32 mem = 0;
+    EQ(CARDProbeEx(0, &mem, NULL), READY);
+    EQ(mem, 16);
+    remove(path);
+    mem = 0;
+    EQ(CARDProbeEx(0, &mem, NULL), READY); /* the image is not read again */
+    EQ(mem, 16);
+    new_card(path, 32, 0);
+    EQ(run(CARDMountAsync(0, NULL, NULL, cb)), READY);
+    EQ(run(CARDFormatAsync(0, cb)), READY); /* saves: the next probe reads the file */
+    EQ(CARDUnmount(0), READY);
+    mem = 0;
+    EQ(CARDProbeEx(0, &mem, NULL), READY);
+    EQ(mem, 32);
+    remove(path);
+    fzgx_card_configure(0, path, "GFZE", "8P", 0);
+    EQ(CARDProbeEx(0, &mem, NULL), FZGX_CARD_RESULT_NOCARD);
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : ".";
     test_mount(dir);
     test_files(dir);
     test_broken(dir);
+    test_probe_cache(dir);
     if (failures) {
         fprintf(stderr, "test_card_api: %d failure(s)\n", failures);
         return 1;

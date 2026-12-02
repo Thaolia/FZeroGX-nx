@@ -10,10 +10,9 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `7b0ea8dd5`
-- fichiers concernés : 1, sites : 5
-  - `ptr_int_cast`: 5
-- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 52
+- HEAD de la décomp : `b57f8d4d6`
+- fichiers concernés : 0, sites : 0
+- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 57
 
 ## Entrées manuelles
 
@@ -1463,7 +1462,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-059 · Le chargeur de modèles AV relocalise des fichiers `.gma` lus en ordre natif
 
-- HEAD de la décomp : `7b0ea8dd5` · Statut : ouverte
+- HEAD de la décomp : `7b0ea8dd5` · Statut : corrigée dans `6b95f9442` (vérifiée à `b57f8d4d6` : `init/sel.gma` se charge ; la faute suivante est M-060)
 - Catégorie : ordre des octets des données du disque (trouvée sur Ryujinx, après M-058 ; même
   classe que M-044)
 - Symptôme : après environ 40 s sur le titre, le jeu charge `init/sel.gma` (FST 1382) et
@@ -1482,23 +1481,35 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   et de matériaux), et l'en-tête `.tpl` dans `fn_800718BC` s'il est aussi lu en ordre natif.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de faute après `DVDFastOpen(1382)`.
+
+### M-060 · La saisie de nom du titre parcourt ses entrées de menu par offsets d'octets PowerPC
+
+- HEAD de la décomp : `b57f8d4d6` · Statut : ouverte
+- Catégorie : largeur des pointeurs, offsets PowerPC (trouvée sur Ryujinx, après M-059 ; même
+  classe que M-051)
+- Symptôme : juste après le chargement de `init/sel.gma`, `strncpy` faute sur l'adresse source
+  0x0878D25800000000 (une adresse 32 bits dans la moitié haute du mot ; dans le mode mémoire non
+  vérifié par défaut de Ryujinx, l'émulateur lui-même a planté avec une
+  `AccessViolationException`, et le mode vérifié a donné la pile de l'invité : `strncpy` depuis
+  `fn_8_EFA4`, depuis `fn_1_407C`). `fn_8_EFA4` (`rel/title/operation_c.c:1415`) prend l'entrée de
+  menu courante comme `unk_3C + unk_D * 0x14` (`:1440`) et lit ses pointeurs comme
+  `*(uptr *)(base + 4)`, `+ 8`, `+ 12` (`:1630`-`:1636`) et `+ 16` (`:1668`) : l'entrée PowerPC de
+  20 octets. Le même fichier type cette table en `MenuEntry` (`:815`, utilisé par `fn_8_E440` à
+  `:855`), dont les pointeurs donnent des entrées de 40 octets sur AArch64 ; la lecture de 8 octets
+  à +4 chevauche donc la paire de `u16` et le premier pointeur.
+- Correction proposée : indexer la table en `MenuEntry *` dans `fn_8_EFA4` et lire `p4`/`p8`/`pC`
+  et le dernier champ (un pointeur aussi, vu le `const char *` de `:1668`) à travers elle ;
+  vérifier le type du dernier membre de `MenuEntry`, et les copies du même code de saisie de nom
+  dans les autres modules (`rel/option/name_entry.c`, `rel/sel/name_entry.c`) pour les mêmes
+  offsets.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de faute dans `strncpy` après `DVDFastOpen(1382)`.
 <!-- manual:end -->
 
 ## Entrées automatiques
 
 <!-- auto:begin -->
-
-### P-5d5332 · `src/rel/main_rel/ranking.c`
-
-- HEAD de la décomp : `7b0ea8dd5` · Statut : ouverte
-- Catégorie : `ptr_int_cast` ×5
-- Correction proposée (`ptr_int_cast`) : un entier porte une adresse : le retyper `uptr`/`sptr` (`tools/portable/ptrcast.py`, `ptrbases.py`, `ptrfields.py`, `ptrglobals.py` ou `ptrreturns.py` selon le site ; `i2p_census.py` indique lequel)
-
-  - `src/rel/main_rel/ranking.c:1057` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/ranking.c:1330` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/ranking.c:1389` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/ranking.c:1507` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
-  - `src/rel/main_rel/ranking.c:1931` `ptr_int_cast` (warning): cast to 'void *' from smaller integer type 'u32' (aka 'unsigned int')
+Aucune.
 <!-- auto:end -->
 
 ## Corrigées (plus signalées par le probe)
@@ -1703,4 +1714,5 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - P-003cfc · `src/rel/pilotpoint/pilotpoint.c` — corrigée à `555aac3ae`
 - P-a53c7b · `src/rel/sel/sel.c` — corrigée à `555aac3ae`
 - P-a398ba · `src/rel/title/title.c` — corrigée à `555aac3ae`
+- P-5d5332 · `src/rel/main_rel/ranking.c` — corrigée à `b57f8d4d6`
 <!-- fixed:end -->

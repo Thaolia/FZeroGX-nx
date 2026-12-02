@@ -694,7 +694,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`7b0ea8dd5`):
+- On Ryujinx with the USA disc (`b57f8d4d6`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -766,6 +766,20 @@ against hand-worked values and projects frustum corners to the texture's corners
     library's model loader `fn_80078DA8` relocates the `.gma` from its header read natively: it
     faults at 0xE05E14E0 (M-059). The watchdog's "log silent" lines between two `gx_dk: frame`
     lines (one every 300 frames) are not a stall when the next frame line follows.
+  - At `b57f8d4d6` (M-059 fixed) `init/sel.gma` loads, and the title's name entry `fn_8_EFA4` reads
+    its menu entries at PowerPC offsets: `strncpy` gets a source of 0x0878D25800000000 (M-060).
+    In Ryujinx's default memory mode (`HostMappedUnsafe`) such a wild access kills the emulator
+    itself, with nothing in the guest log; Windows' Application log then shows an
+    `AccessViolationException` in `ARMeilleure.Translation.Translator.Execute`. Running once with
+    `memory_manager_mode` set to `HostMapped` in `Config.json` (backed up and restored, md5
+    checked) gives the guest fault with its stack and registers instead.
+  - Before the probe fix below, some runs drew three frames and then nothing: the game probes the
+    memory card every frame while it is not mounted, and each probe loaded the whole 2 MiB image
+    from the SD (a watchdog sample of such a run was inside that load; 3 of 5 runs stalled before
+    the fix, and neither of the 2 complete runs after it did). A traced build once also jumped to
+    0xFF through `lg_view.c`'s draw hook
+    `lbl_801A6CAC`, which nothing in the source writes with that value: a stray write that only
+    that build's layout put there, not chased further.
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =
@@ -850,6 +864,8 @@ name or number, rename.
   (`card_port.h`); the game's files are those of the disc's game and maker codes. Another game's
   file is visible to `CARDGetStatus` only if public, and never opened or deleted.
 - Every change is written back to the file at once (`gcmc_save`).
+- `CARDProbeEx` on a card that is not mounted reads the image once and keeps its size (the game
+  probes every frame); a save through this layer forgets it, and so does a new configuration.
 - Asynchronous calls do the work at once, then read `BUSY` until `fzgx_card_pump()` (once a
   frame, and from `CARDGetResultCode`) completes them and calls their callback, never inside the
   call that started them. A call made while one is pending returns `BUSY`.

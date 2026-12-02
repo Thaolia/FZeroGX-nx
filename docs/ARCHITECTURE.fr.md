@@ -762,7 +762,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`7b0ea8dd5`) :
+- Sur Ryujinx avec le disque USA (`b57f8d4d6`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -846,6 +846,23 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     en-tête lu en ordre natif : il faute à 0xE05E14E0 (M-059). Les lignes « log silent » du
     watchdog entre deux lignes `gx_dk: frame` (une toutes les 300 images) ne sont pas un blocage
     quand la ligne d'image suivante arrive.
+  - À `b57f8d4d6` (M-059 corrigée), `init/sel.gma` se charge, et la saisie de nom du titre,
+    `fn_8_EFA4`, lit ses entrées de menu aux offsets PowerPC : `strncpy` reçoit une source de
+    0x0878D25800000000 (M-060). Dans le mode mémoire par défaut de Ryujinx (`HostMappedUnsafe`), un
+    tel accès sauvage tue l'émulateur lui-même, sans rien dans le log de l'invité ; le journal
+    Application de Windows montre alors une `AccessViolationException` dans
+    `ARMeilleure.Translation.Translator.Execute`. Un essai avec `memory_manager_mode` à `HostMapped`
+    dans `Config.json` (sauvegardé puis restauré, md5 vérifié) donne à la place la faute de
+    l'invité avec sa pile et ses registres.
+  - Avant le correctif du probe ci-dessous, certains essais dessinaient trois images puis plus
+    rien : le jeu sonde la carte mémoire à chaque image tant qu'elle n'est pas montée, et chaque
+    sondage chargeait toute l'image de 2 Mio depuis la SD (un échantillon du watchdog dans un tel
+    essai était dans ce chargement ; 3 essais sur 5 bloqués avant le correctif, aucun des 2 essais
+    complets après lui).
+    Une build tracée a aussi sauté une fois
+    à 0xFF par le hook de dessin `lbl_801A6CAC` de `lg_view.c`, que rien dans la source n'écrit avec
+    cette valeur : une écriture égarée que seule la disposition de cette build plaçait là, pas
+    poursuivie.
   - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
     entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
     chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du
@@ -935,6 +952,8 @@ numéro, renommage.
   d'un autre jeu n'est visible par `CARDGetStatus` que s'il est public, et n'est jamais ouvert ni
   supprimé.
 - Chaque changement est réécrit tout de suite dans le fichier (`gcmc_save`).
+- `CARDProbeEx` sur une carte non montée lit l'image une fois et garde sa taille (le jeu sonde à
+  chaque image) ; une sauvegarde par cette couche l'oublie, une nouvelle configuration aussi.
 - Les appels asynchrones font le travail tout de suite, puis lisent `BUSY` jusqu'à ce que
   `fzgx_card_pump()` (une fois par frame, et depuis `CARDGetResultCode`) les termine et appelle
   leur callback, jamais dans l'appel qui les a lancés. Un appel fait pendant qu'un autre est en

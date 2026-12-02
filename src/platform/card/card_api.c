@@ -35,6 +35,7 @@ typedef struct slot {
     CARDCallback pending_cb;
     s32 xferred;             /* bytes of the last read or write (CARDGetXferredBytes) */
     DVDDiskID disk_id;       /* what CARDGetDiskID hands out: game and maker codes */
+    s32 probed_mbits;        /* size a probe of the unmounted card read, 0 until one succeeds */
 } slot;
 
 static slot g_slots[NUM_CHANS];
@@ -115,6 +116,7 @@ static slot *mounted_slot(s32 chan, s32 *err)
 
 static s32 save(slot *s)
 {
+    s->probed_mbits = 0;
     return gcmc_save(&s->mc, s->path) == GCMC_OK ? FZGX_CARD_RESULT_READY : FZGX_CARD_RESULT_IOERROR;
 }
 
@@ -169,10 +171,16 @@ s32 CARDProbeEx(s32 chan, s32 *memSize, s32 *sectorSize)
     if (!s->configured) return FZGX_CARD_RESULT_NOCARD;
     if (s->mounted) {
         if (memSize) *memSize = gcmc_size_mbits(&s->mc);
+    } else if (s->probed_mbits) {
+        if (memSize) *memSize = s->probed_mbits;
     } else {
+        /* The game probes every frame while a card is not mounted, and loading the image reads the
+         * whole file from the SD: keep the size, the only thing a probe reports. Only this layer
+         * writes the file (save() forgets it). */
         gcmc t;
         if (gcmc_load(&t, s->path, NULL) == GCMC_OK) {
-            if (memSize) *memSize = gcmc_size_mbits(&t);
+            s->probed_mbits = gcmc_size_mbits(&t);
+            if (memSize) *memSize = s->probed_mbits;
             gcmc_free(&t);
         } else {
             FILE *f = fopen(s->path, "rb");
