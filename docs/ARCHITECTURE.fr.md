@@ -784,7 +784,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`269e77d6b`) :
+- Sur Ryujinx avec le disque USA (`f74079116`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -1009,6 +1009,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     callback du décor écrit dans le bloc de travail ; le parcours lit ensuite sa liste de groupes
     au-delà d'un terminateur de 4 octets, `0x6D6F746900000000`, que Ryujinx rapporte comme
     0x900000000 (M-084).
+  - À `f74079116` (M-084 corrigée), `fn_1_9AABC` revient et le jeu ouvre une quinzaine de fichiers de
+    plus ; puis `fn_1_9A1E8` → `fn_1_DAD6C` → `fn_1_9A508` → `fn_1_9D0EC` fait une faute à 0 sur
+    une table de règles NULL : l'indice de décor vient d'une copie statique de `lbl_1_data_2A7E0`
+    que rien n'écrit (M-085).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

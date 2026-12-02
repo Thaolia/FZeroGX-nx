@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `269e77d6b`
+- HEAD de la décomp : `f74079116`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -1992,7 +1992,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-084 · Le filtre de modèles du burner parcourt `lbl_1_data_2CC30` comme une liste de pointeurs dont le terminateur est un `u32` de 4 octets
 
-- HEAD de la décomp : `269e77d6b` · Statut : ouverte
+- HEAD de la décomp : `269e77d6b` · Statut : corrigée dans `260554a83` (vérifiée à `f74079116` : `fn_1_9AABC` revient ; la faute suivante est M-085)
 - Catégorie : largeur des pointeurs, données typées par leurs relocations (trouvée sur Ryujinx,
   après M-083)
 - Symptôme : M-083 corrigée, `fn_1_9CF78` (`rel/main_rel/background.c`) reconnaît tous les noms
@@ -2012,6 +2012,31 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   chaînes en tableaux `char` dans l'ordre retail, et utiliser le même type dans `background.h`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `fn_1_9CF78` revient après le modèle du décor et `fn_1_9AABC` appelle le `enter` du décor.
+
+### M-085 · `fn_1_9A508` lit l'indice de décor dans une copie statique de `lbl_1_data_2A7E0` que rien n'écrit
+
+- HEAD de la décomp : `f74079116` · Statut : ouverte
+- Catégorie : propriété des données, copies d'échafaudage (trouvée sur Ryujinx, après M-084 ;
+  même classe que M-083)
+- Symptôme : M-084 corrigée, `fn_1_9AABC` revient et le jeu ouvre une quinzaine de fichiers de
+  plus. Ensuite `fn_1_9A1E8` → `fn_1_DAD6C` (`rel/main_rel/bg_san_c.c`) → `fn_1_9A508`
+  (`rel/main_rel/background.c:1802`) → `fn_1_9D0EC` fait une faute à l'adresse 0. Le nom de
+  l'objet placé est valide ; la table de règles `arg2` est NULL et `r->str` lit à 0+8.
+  `fn_1_9A508` prend l'indice dans `fzgx_pool_init_lbl_1_data_2A0C0__fzgx_offset_720.v.index`
+  (`:1803`), un `SelectionState` statique (`:1611`-`:1614`) initialisé avec les octets retail.
+  0x2A0C0 + 0x720 donne `lbl_1_data_2A7E0`, dont `unk_0` contient l'indice de décor que le burner
+  range, mais hors MWCC cette copie est une mémoire séparée que rien n'écrit. GCC la remplace par
+  sa valeur initiale, et l'ELF n'en a aucun symbole. `index` n'est donc jamais le décor,
+  `…_offset_FBC.v[index]` est l'emplacement vide 0, et la table de règles est NULL. Le callback
+  vient de `…_offset_AEC.v[index].callback` (`:1807`). Ce pool est typé `SelectionRow v[34]`
+  (`:1605`-`:1609`, 0x28 octets sur AArch64), mais son initialiseur suit la disposition PowerPC
+  (`:1752`, `u32 w_0[9]; void *p_24[180]; ...`) : ses rangées ne tombent pas sur `v[]`. C'est
+  l'élément déjà listé comme en attente.
+- Correction proposée : lire `index` dans `lbl_1_data_2A7E0.unk_0` (ou faire du pool une vue de
+  cet objet, comme pour M-083), et initialiser `…_offset_AEC` par `SelectionRow`, avec un
+  pointeur hôte par rangée.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `fn_1_9D0EC` reçoit la table de règles et le callback du décor, et `fn_1_9A1E8` revient.
 <!-- manual:end -->
 
 ## Entrées automatiques
