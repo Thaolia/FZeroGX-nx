@@ -694,7 +694,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`b57f8d4d6`):
+- On Ryujinx with the USA disc (`c5c21abf9`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -780,6 +780,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     0xFF through `lg_view.c`'s draw hook
     `lbl_801A6CAC`, which nothing in the source writes with that value: a stray write that only
     that build's layout put there, not chased further.
+  - At `c5c21abf9` (M-060 fixed) the name entry gets past its menu entries and calls the selection
+    screen's `fn_1_133E04`, which dereferences a model's 32-bit MMU handle (0x805D14E0, the
+    first model of `init/sel.gma`) as a pointer (M-061). Ryujinx's register dump starts at
+    `fn_1_56000`, a three-store function the caller had just called: the JIT block went on past
+    its return, and the faulting load was the caller's, after the return address.
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =

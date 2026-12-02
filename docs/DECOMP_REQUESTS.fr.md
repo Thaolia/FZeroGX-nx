@@ -10,9 +10,9 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `b57f8d4d6`
+- HEAD de la décomp : `c5c21abf9`
 - fichiers concernés : 0, sites : 0
-- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 57
+- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
 ## Entrées manuelles
 
@@ -1484,7 +1484,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-060 · La saisie de nom du titre parcourt ses entrées de menu par offsets d'octets PowerPC
 
-- HEAD de la décomp : `b57f8d4d6` · Statut : ouverte
+- HEAD de la décomp : `b57f8d4d6` · Statut : corrigée dans `38e90b0dc` (vérifiée à `c5c21abf9` : `fn_8_EFA4` dépasse la lecture de ses entrées de menu ; la faute suivante est M-061)
 - Catégorie : largeur des pointeurs, offsets PowerPC (trouvée sur Ryujinx, après M-059 ; même
   classe que M-051)
 - Symptôme : juste après le chargement de `init/sel.gma`, `strncpy` faute sur l'adresse source
@@ -1504,6 +1504,24 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   offsets.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de faute dans `strncpy` après `DVDFastOpen(1382)`.
+
+### M-061 · L'écran de sélection déréférence le handle MMU d'un modèle comme un pointeur
+
+- HEAD de la décomp : `c5c21abf9` · Statut : ouverte
+- Catégorie : largeur des pointeurs, handles MMU (trouvée sur Ryujinx, après M-060)
+- Symptôme : depuis la saisie de nom du titre (`fn_8_EFA4`), `fn_1_133E04`
+  (`rel/main_rel/sel_static_disp.c:1458`) faute à 0x805D14E8 (Ryujinx : page 0x805D1000), le
+  handle MMU du premier modèle de `init/sel.gma` plus 8. Elle lit le premier mot d'une entrée de
+  modèle en `u32` (`:1534`) et le déréférence directement (`:1535`). Ce mot est ce que
+  `fn_80078DA8` (`dol/av/avdisp_tail.c:312`) range en relocalisant un `.gma` :
+  `FZGX_MMU_HANDLE(fichier)` plus des décalages, un handle 32 bits (0x80000000 + le décalage dans
+  l'arène), pas une adresse sur AArch64.
+- Correction proposée : lire l'adresse du modèle de l'entrée par `FZGX_MMU_ADDR` dans
+  `fn_1_133E04` (comme `fn_80078DA8` le fait elle-même à `:314`), et chercher les autres lecteurs
+  des mots d'entrée d'un modèle chargé (`unk_0`, et `unk_4` relocalisé de même) qui les
+  déréférencent sans lui.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de faute dans `fn_1_133E04` après `DVDFastOpen(1382)`.
 <!-- manual:end -->
 
 ## Entrées automatiques
