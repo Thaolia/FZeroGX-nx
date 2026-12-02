@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `7804d27d0`
+- HEAD de la décomp : `32f4b7e82`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2086,7 +2086,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-088 · `enemy_ctrl.c` parcourt les machines par une vue `Machine` locale de 0x628 octets ; `CarBody` fait 0x640 sur AArch64
 
-- HEAD de la décomp : `7804d27d0` · Statut : ouverte
+- HEAD de la décomp : `7804d27d0` · Statut : corrigée dans `16fb26b4d` (vérifiée à `32f4b7e82` : plus de faute dans `fn_1_C40A0` ni d'échec du tas ; la faute suivante est M-089)
 - Catégorie : largeur des pointeurs, vues locales d'un même objet (trouvée sur Ryujinx, après
   M-087 ; même classe que M-072, M-075, M-080 et M-086)
 - Symptôme : M-087 corrigée, `fn_1_C3A0C` construit les lignes des CPU. La suite varie d'un run à
@@ -2112,6 +2112,54 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `fn_1_C40A0` lit un `ai` valide pour chaque machine CPU, et heapcheck ne signale aucun
   échec.
+
+### M-089 · Le serveur de flux ADX reçoit un handle CVFS dont la moitié basse vaut 0 et la moitié haute 0x3D800
+
+- HEAD de la décomp : `32f4b7e82` · Statut : ouverte (cause pas encore localisée)
+- Catégorie : largeur des pointeurs, valeur 32 bits rangée dans la moitié haute d'un pointeur
+  (trouvée sur Ryujinx, après M-088 ; même forme que M-084)
+- Symptôme : M-088 corrigée, le thread du jeu ne fait plus de faute. Environ 2 s après la frame
+  300, le thread serveur ADX (le thread OS qui exécute `fn_80058DB4` → `fn_80041330` →
+  `fn_80047608`) fait une faute à l'adresse 0 dans `fn_800546A0` (`dol/adx/cri_cvfs.c:511`). Elle
+  était appelée par `execServer_A80C` (`fn_8004A80C`, `dol/adx/adx_stmc.c:226`,
+  `stat = fn_800546A0(stm->file)` à `:238`). Le handle reçu vaut `0x0003D80000000000` : moitié
+  basse à 0, moitié haute à `0x3D800` (123 secteurs de 2 Kio), que Ryujinx tronque à la page 0.
+  `ADXStream` (`adx_stmc.c:65`-`:95`) est un type natif, et son pool `lbl_8017D708` y est typé
+  hors MWCC (`:106`, 40 x 0x88 octets dans l'ELF). `cvFsOpen` (`cri_cvfs.c:606`) remplit les deux
+  membres du handle. Quelque chose range donc une taille de 32 bits 4 octets après le début de
+  `stm->file` (offset hôte 0x10), ou passe au serveur un mauvais flux. Le `read_size` retail est à
+  0x14, exactement cette moitié haute sur AArch64 : un écrivain qui utilise la disposition PowerPC
+  d'`ADXStream`, ou une copie de flux au pas PowerPC, colle à la valeur. Aucun écrivain de ce genre
+  n'a été trouvé dans `adx_stmc.c`, et les autres fichiers ADX ne tiennent que des `ADXStream *`.
+- Correction proposée : trouver l'écriture (un watchpoint matériel sur `&stm->file` + 4, ou une
+  assertion sur la moitié haute de `stm->file` dans `fn_8004A80C`), et faire utiliser `ADXStream`
+  par cet écrivain.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, le thread serveur ADX dépasse `execServer_A80C`.
+
+### M-090 · Le fondu de sortie du logo AV sort rouge : sa rampe d'alpha atterrit dans le canal rouge
+
+- HEAD de la décomp : `32f4b7e82` · Statut : ouverte (chemin de la couleur pas encore localisé)
+- Catégorie : ordre des octets, mots de couleur (trouvée avec les captures d'images du port ;
+  classe M-081)
+- Symptôme : le propriétaire voit un écran rouge entre le logo AV et l'écran de la carte mémoire,
+  à `7804d27d0` et encore à `32f4b7e82`, après les deux passes de couleurs. Les captures toutes les
+  5 frames (`capture_frames`, 320x180) donnent le fondu de sortie de l'écran AV aux frames 290, 295
+  et 300 avec des couleurs moyennes (45, 11, 11), (124, 5, 5) et (205, 1, 1). Le voile qui devrait
+  assombrir vers le noir ne monte qu'en rouge, et la frame 305 est noire. Le log du moteur de rendu
+  montre la couleur d'effacement de l'EFB qui reste `00 00 00 00`/`00 00 00 ff` pendant ce temps :
+  le rouge est donc une couleur dessinée, une couleur de fondu dont l'octet d'alpha est lu comme du
+  rouge. Ça colle à un `{r, g, b, a}` construit dans un ordre d'octets et envoyé dans l'autre (un
+  `u32` qui porte l'alpha dans son octet de poids faible réinterprété en `GXColor`, ou les octets
+  d'un `GXColor` lus comme un mot natif pour `GX_WRITE_U32`). Le dessin appartient à la séquence
+  de démarrage avant la vérification de la carte mémoire, pas à `fn_1_B8EDC` de `memcard.c` (son
+  fondu écrit l'alpha octet par octet, après `FZGX_BE32_WORD`), et le chemin de la couleur
+  d'effacement est correct.
+- Correction proposée : trouver le dessin du fondu de l'écran AV (le mode qui affiche `bmp_logo` et
+  le fait disparaître avant l'écran de la carte mémoire) et construire sa couleur dans l'ordre de
+  la mémoire.
+- Vérification : sur le port, les captures des frames 285-305 assombrissent vers le noir avec R, V
+  et B égaux.
 <!-- manual:end -->
 
 ## Entrées automatiques

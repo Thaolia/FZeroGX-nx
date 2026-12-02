@@ -725,7 +725,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`7804d27d0`):
+- On Ryujinx with the USA disc (`32f4b7e82`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -934,6 +934,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     at 0xF00000000 in `fn_1_C40A0`, or heap 2 found corrupt at the motion loader's next allocation.
     Both come from `fn_1_C40A0` stepping through the machines with a 0x628-byte view of the
     0x640-byte `CarBody` and writing through the `ai` pointers it misreads (M-088).
+  - At `32f4b7e82` (M-088 fixed, second colour pass) the game thread no longer faults and heapcheck
+    reports nothing; about 2 s after frame 300 the ADX server thread faults at 0 in `fn_800546A0`
+    on a CVFS handle `0x0003D80000000000` (M-089), the first time an audio stream runs. The AV
+    fade-out is still red in the captures (M-090).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

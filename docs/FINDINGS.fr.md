@@ -1,9 +1,10 @@
 > English version: [FINDINGS.md](FINDINGS.md)
 
-# Ce qui bloque un portage natif — résultats du probe (décomp `7804d27d0`, 2026-12-02)
+# Ce qui bloque un portage natif — résultats du probe (décomp `32f4b7e82`, 2026-12-02)
 
-Chiffres bruts : [probe_7804d27d0.md](probe_7804d27d0.md), avec src/compat :
-[probe_compat_7804d27d0.md](probe_compat_7804d27d0.md) (runs précédents : [probe_fdcf4abf5.md](probe_fdcf4abf5.md),
+Chiffres bruts : [probe_32f4b7e82.md](probe_32f4b7e82.md), avec src/compat :
+[probe_compat_32f4b7e82.md](probe_compat_32f4b7e82.md) (runs précédents : [probe_7804d27d0.md](probe_7804d27d0.md),
+[probe_fdcf4abf5.md](probe_fdcf4abf5.md),
 [probe_85c52caa3.md](probe_85c52caa3.md),
 [probe_f74079116.md](probe_f74079116.md),
 [probe_269e77d6b.md](probe_269e77d6b.md),
@@ -74,7 +75,8 @@ Chiffres bruts : [probe_7804d27d0.md](probe_7804d27d0.md), avec src/compat :
 [probe_02a6d0302.md](probe_02a6d0302.md),
 [probe_29f94a5a2.md](probe_29f94a5a2.md),
 [probe_f7b3333.md](probe_f7b3333.md), [probe_143202a.md](probe_143202a.md)).
-Analyse au niveau de l'édition de liens : [link_7804d27d0.md](link_7804d27d0.md) (précédentes :
+Analyse au niveau de l'édition de liens : [link_32f4b7e82.md](link_32f4b7e82.md) (précédentes :
+[link_7804d27d0.md](link_7804d27d0.md),
 [link_fdcf4abf5.md](link_fdcf4abf5.md),
 [link_85c52caa3.md](link_85c52caa3.md),
 [link_f74079116.md](link_f74079116.md),
@@ -171,7 +173,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
 2. **Erreurs propres à AArch64 : aucune.** Les deux cibles signalent maintenant les mêmes erreurs.
    Les 21 dernières étaient des tables de portée fichier initialisées avec `(u32)&symbole`
    (demande M-002, corrigée dans `4939c80ae` ; 22 à `29f94a5a2`).
-3. **Casts entier → pointeur : aucun** à `7804d27d0`, `fdcf4abf5`, `85c52caa3`, `f74079116`, `269e77d6b`, `0c60fd91a`, `a54c17c07`, `9821e4f78`, `c5ec3810f`, `a259a586d`, `b4b194c0b`, `b4f661d35`, `d1e0b7ac4`, `77db8c473`, `5c6638905`, `232f2dc3d`, `fc5340282`, `77554535f`, `ae4996421`, `0c150c85a`, `f04f46a66`, `4fa80e16e`, `bf3ac65fb`, `a7f9ff445`, `da0b4b0af`, `3cf2aebad`, `1bb31d8da`, `60c6e5b85`, `c5c21abf9` et `b57f8d4d6` (`bc41f9325`). Il y en avait 5 à `7b0ea8dd5`, `1306f8689` et `6cff9afe3`, tous dans `ranking.c` (demande automatique P-5d5332 ; aucun à `1108ee231`). Les 50 derniers, dans 10 fichiers à
+3. **Casts entier → pointeur : aucun** à `32f4b7e82`, `7804d27d0`, `fdcf4abf5`, `85c52caa3`, `f74079116`, `269e77d6b`, `0c60fd91a`, `a54c17c07`, `9821e4f78`, `c5ec3810f`, `a259a586d`, `b4b194c0b`, `b4f661d35`, `d1e0b7ac4`, `77db8c473`, `5c6638905`, `232f2dc3d`, `fc5340282`, `77554535f`, `ae4996421`, `0c150c85a`, `f04f46a66`, `4fa80e16e`, `bf3ac65fb`, `a7f9ff445`, `da0b4b0af`, `3cf2aebad`, `1bb31d8da`, `60c6e5b85`, `c5c21abf9` et `b57f8d4d6` (`bc41f9325`). Il y en avait 5 à `7b0ea8dd5`, `1306f8689` et `6cff9afe3`, tous dans `ranking.c` (demande automatique P-5d5332 ; aucun à `1108ee231`). Les 50 derniers, dans 10 fichiers à
    `b7653b012` (24 dans `game.c`, 13 dans `coli.c`), sont corrigés dans `09f9e3d1a`. Il y en avait
    75 dans 25 fichiers à `b58578e00` et aucun à `6416ee51c` : la première passe de M-036
    (`8b84a42c5`) avait accordé des appels à leur définition en castant en pointeurs (et
@@ -183,12 +185,12 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
    `200ed9bb9` (tous dans `OSLink.c`, que le port remplace et que le probe ne compile plus), 110 à
    `d23526cd5`, 237 à `cfd21e501`, 343 à `4f39d395e`, 453 à `5515fbcce`, 587 à `cc36288dc`, 841 à
    `3b7f98a9a`, 881 à `02a6d0302`, 985 à `29f94a5a2`, 1 467 à `f7b3333`.
-4. **Erreurs communes aux deux cibles : 48 sites distincts** à `7804d27d0`, `fdcf4abf5`, `85c52caa3`, `f74079116`, `269e77d6b`, `0c60fd91a`, `a54c17c07`, `9821e4f78`, `c5ec3810f`, `a259a586d`, `b4b194c0b`, `b4f661d35` et `d1e0b7ac4` (`CARDFormat.c` compile
+4. **Erreurs communes aux deux cibles : 48 sites distincts** à `32f4b7e82`, `7804d27d0`, `fdcf4abf5`, `85c52caa3`, `f74079116`, `269e77d6b`, `0c60fd91a`, `a54c17c07`, `9821e4f78`, `c5ec3810f`, `a259a586d`, `b4b194c0b`, `b4f661d35` et `d1e0b7ac4` (`CARDFormat.c` compile
    sous GCC ; 51 à `77db8c473`, `5c6638905`, `232f2dc3d` et `fc5340282` (55 à `77554535f`, où les
    `bss->DummyCommandBlock` de `dvd.c` étaient sous une macro du même nom, M-073, corrigée dans
    `0bafe3fc7` ; 552 à `046ddbe03`, 558 à `54e34b508`, 972 à
    `871ba8e22`, 11 270 à `143202a`). Depuis `66b895148`, les sources SDK, MSL et MetroTRK
-   compilent aussi (3 882 fichiers sur 3 898 sont propres sur les deux cibles à `7804d27d0`, `fdcf4abf5`, `85c52caa3`, `f74079116`, `269e77d6b`, `0c60fd91a`, `a54c17c07`, `9821e4f78`, `c5ec3810f`, `a259a586d`, `b4b194c0b`, `b4f661d35` et `d1e0b7ac4`, 3 881
+   compilent aussi (3 882 fichiers sur 3 898 sont propres sur les deux cibles à `32f4b7e82`, `7804d27d0`, `fdcf4abf5`, `85c52caa3`, `f74079116`, `269e77d6b`, `0c60fd91a`, `a54c17c07`, `9821e4f78`, `c5ec3810f`, `a259a586d`, `b4b194c0b`, `b4f661d35` et `d1e0b7ac4`, 3 881
    avant). Les 16 qui ne le
    sont pas sont du code SDK que le port remplace (les bibliothèques CARD et DVD, `VI.c`,
    `av/mmu.c`) et l'unité de données du point 7.
@@ -238,7 +240,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     et copie ses octets depuis le `main.dol` du disque de l'utilisateur au démarrage, pour la
     version dont le code est compilé (GFZE01) ; il n'intègre jamais de données du disque à
     l'exécutable.
-12. **Édition de liens** ([link_7804d27d0.md](link_7804d27d0.md)), sur les 3 876 objets et ceux du port :
+12. **Édition de liens** ([link_32f4b7e82.md](link_32f4b7e82.md)), sur les 3 876 objets et ceux du port :
     - Les objets du port définissent 204 symboles de 43 sources de la décomp (le SDK qu'il
       remplace, laissé hors de l'édition de liens) et newlib 44 symboles de 24 sources (le runtime
       MSL et fdlibm).
@@ -251,10 +253,10 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
       non défini ni doublon.
     - 61 objets de données retail sont définis plusieurs fois sous des noms d'échafaudage de
       disposition (`fzgx_obj_*`, `*__fzgx_offset_*` ; 62 à `1bb31d8da`, 63 à `7b0ea8dd5`, 117 à `6cff9afe3`, 489 à `8e3151434`), voir le constat 19.
-13. **Déclarations qui contredisent une définition d'un autre fichier** ([abi_7804d27d0.md](abi_7804d27d0.md),
+13. **Déclarations qui contredisent une définition d'un autre fichier** ([abi_32f4b7e82.md](abi_32f4b7e82.md),
     `make abi-check`) : la fusion de types de GCC à l'édition de liens sur l'archive du jeu, avec un
     balayage des sources à la recherche de valeurs utilisées depuis des fonctions `void`, en trouve
-    1 031 à `7804d27d0` et `fdcf4abf5` (le balayage des formes M-081 à M-085 et `coli_work.h`), 1 033 à `85c52caa3` et `f74079116` (`lbl_1_data_2CC30` déclaré comme défini), 1 034 à `269e77d6b`, `0c60fd91a` et `a54c17c07` (la ronde d'ordre des octets de M-081), 1 042 à `9821e4f78` et `c5ec3810f` (150 déclarations alignées sur leurs définitions par la vérification P-decl de
+    1 031 à `32f4b7e82`, `7804d27d0` et `fdcf4abf5` (le balayage des formes M-081 à M-085 et `coli_work.h`), 1 033 à `85c52caa3` et `f74079116` (`lbl_1_data_2CC30` déclaré comme défini), 1 034 à `269e77d6b`, `0c60fd91a` et `a54c17c07` (la ronde d'ordre des octets de M-081), 1 042 à `9821e4f78` et `c5ec3810f` (150 déclarations alignées sur leurs définitions par la vérification P-decl de
     `lp64_audit.py` de la décomp), 1 047 à `a259a586d` (`fn_800702E4` maintenant déclarée comme définie), 1 048 à `b4b194c0b`, `b4f661d35`, `d1e0b7ac4`, `77db8c473` et `5c6638905` (1 055 à `232f2dc3d` ; 1 058 à `fc5340282` ; 1 071 à `77554535f` ; 1 076 à `ae4996421`, aucun de type `pointer` ; 1 083 à `0c150c85a`, dont 6 de type `pointer` : les fonctions du lecteur Sofdec que `mwsfdsl.c`, `mwsfdply.c`, `mwsfdset.c` et `sfd_con.c` définissent prennent désormais des pointeurs typés `MwsPlayer`, que `movie_module/_prolog.c` et `mwsfdcre.c` déclarent encore avec un autre type de pointeur ; 1 085 à `f04f46a66` et `4fa80e16e`, avec une ligne `pointer`, `fn_12_47C8`, corrigée à `0c150c85a` ; 1 084 à `bf3ac65fb` ; 1 088 à `a7f9ff445` ; 1 090 à `da0b4b0af`, `3cf2aebad`, `1bb31d8da`, `60c6e5b85`, `c5c21abf9` et `b57f8d4d6` ; 1 093 à `7b0ea8dd5` et `1306f8689` ; 1 115 à `6cff9afe3` ; 1 126 à `1108ee231` et `c0ed0790e` ; 1 123 à `233ecb4dc`, `2a6b85d69` et `71b216520` ; 1 122 à `9c81825b4`, 1 123 à `ee372625b`, 1 238 à `cce01cffc`, dont 59 du balayage ; GCC seul : 1 179 à `cce01cffc` et `e40aa622b`,
     1 352 à `0c06854e3`, `a8529f28e` et `ddd53323b`, 1 354 à `8e3151434`, 1 355 à `e713847de`,
     1 350 à `1ffbd8eb0`, 1 352 à `555aac3ae` et `6a161fc74`, 1 366 à `b7653b012`, 1 724 à
@@ -319,7 +321,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     cours) : pour le matching, une fonction séparée de son unité de compilation retail définit sa
     propre copie de chaque objet qu'elle touche (`fzgx_obj_lbl_…`, `lbl_…__fzgx_offset_N`). Le build
     de matching lie chaque copie à l'adresse retail ; liée comme du C, chaque copie est une zone
-    mémoire séparée. `link_game.py` les compte ([link_7804d27d0.md](link_7804d27d0.md), « Retail
+    mémoire séparée. `link_game.py` les compte ([link_32f4b7e82.md](link_32f4b7e82.md), « Retail
     objects defined more than once »). Il y en avait 489 à `8e3151434`, dont la table de chargement
     `lbl_1_bss_384D8` de main_rel, en onze copies : le chargeur d'archives en remplissait une et le
     lecteur en lisait une autre. Selon ce décompte, il en reste 80 à `ee372625b` et 111 à `cce01cffc` et `e40aa622b` (118 de `ddd53323b` à `0c06854e3`) ; l'état du son `lbl_1_bss_6EAD0` n'en fait plus partie. `a9e87bf76` a fait de l'état de
@@ -335,7 +337,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     objets retail : ses réserves de tâches ont atterri dans un autre objet, et l'exécuteur de tâches
     du titre a lu 0 (M-056, corrigée dans `007868f0d` ; 117 objets dédoublés à `6cff9afe3`). Les lots X/P de
     l'audit LP64 (`fca87d122`) ont donné un propriétaire aux plages qui comptaient sur l'adjacence à
-    l'édition de liens : 63 à `1306f8689` et `7b0ea8dd5`, 62 à `b57f8d4d6`, `c5c21abf9`, `60c6e5b85` et `1bb31d8da`, 61 à `3cf2aebad`, `da0b4b0af`, `a7f9ff445`, `bf3ac65fb`, `4fa80e16e` et `f04f46a66`, 60 à `0c150c85a`, `ae4996421`, `77554535f`, `fc5340282` et `232f2dc3d`, 56 à `5c6638905` et `77db8c473`, 55 à `d1e0b7ac4`, `b4f661d35`, `b4b194c0b` et `a259a586d`, 34 à `7804d27d0`, `fdcf4abf5`, `85c52caa3`, `f74079116`, `269e77d6b`, `0c60fd91a` et `a54c17c07` (les canaux de fondu de l'écran et d'autres copies fusionnés), 41 à `9821e4f78` et `c5ec3810f` (le `scaffold_audit.py` de la décomp a fait des copies lues par le code de jeu des alias de leurs propriétaires). Le chargeur de mouvements `fn_1_9D420` lit ses cinq noms de
+    l'édition de liens : 63 à `1306f8689` et `7b0ea8dd5`, 62 à `b57f8d4d6`, `c5c21abf9`, `60c6e5b85` et `1bb31d8da`, 61 à `3cf2aebad`, `da0b4b0af`, `a7f9ff445`, `bf3ac65fb`, `4fa80e16e` et `f04f46a66`, 60 à `0c150c85a`, `ae4996421`, `77554535f`, `fc5340282` et `232f2dc3d`, 56 à `5c6638905` et `77db8c473`, 55 à `d1e0b7ac4`, `b4f661d35`, `b4b194c0b` et `a259a586d`, 34 à `32f4b7e82`, `7804d27d0`, `fdcf4abf5`, `85c52caa3`, `f74079116`, `269e77d6b`, `0c60fd91a` et `a54c17c07` (les canaux de fondu de l'écran et d'autres copies fusionnés), 41 à `9821e4f78` et `c5ec3810f` (le `scaffold_audit.py` de la décomp a fait des copies lues par le code de jeu des alias de leurs propriétaires). Le chargeur de mouvements `fn_1_9D420` lit ses cinq noms de
     mouvements dans une telle copie, remplie de zéros hors MWCC, et appelle `strlen` sur NULL (M-079, corrigée dans `c557e0a1d`). Le burner garde le bloc de
     travail du décor dans sa propre copie de `lbl_1_data_2A7E0`, si bien que les callbacks du décor
     lisent un `unk_3C` NULL (M-083, corrigée dans `aeff80a22`) ; `fn_1_9A508` lit l'indice de décor
@@ -464,7 +466,10 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     de la piste reste dans l'ordre des octets du disque : son terminateur -1.0 n'est jamais trouvé
     et le constructeur de lignes boucle (M-087, corrigée dans `0ef676d61`). `enemy_ctrl.c` parcourt
     les machines par une vue `Machine` de 0x628 octets là où `CarBody` en fait 0x640, et écrit à
-    travers les pointeurs `ai` qu'il lit de travers (M-088). Le filtre de modèles du burner
+    travers les pointeurs `ai` qu'il lit de travers (M-088, corrigée dans `16fb26b4d`). Le serveur de
+    flux ADX reçoit ensuite un handle CVFS avec `0x3D800` dans sa moitié haute et 0 dans sa moitié
+    basse (M-089, écrivain pas encore trouvé), et le fondu de sortie du logo AV sort rouge, sa rampe
+    d'alpha dans le canal rouge (M-090). Le filtre de modèles du burner
     `fn_1_9CF78` parcourt les entrées du `.gma` chargé, des paires de handles de 8 octets, comme
     des enregistrements `{s32, char *}` de 16 octets (M-082, corrigée dans `94466d3da`), et sa liste de groupes, `lbl_1_data_2CC30`, se
     termine par un `u32` de 4 octets là où elle lit un pointeur de 8 octets (M-084, corrigée dans `260554a83`).
