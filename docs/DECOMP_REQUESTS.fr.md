@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `da0b4b0af`
+- HEAD de la décomp : `a7f9ff445`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1586,7 +1586,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-065 · L'exécuteur de tâches de la carte mémoire indexe sa table de handlers par pas de 4 octets
 
-- HEAD de la décomp : `da0b4b0af` · Statut : ouverte
+- HEAD de la décomp : `da0b4b0af` · Statut : corrigée dans `f89145bab` (vérifiée à `a7f9ff445` : plus de faute dans `fn_1_B4AC0` ; le jeu ouvre `./memcard/sys_e.bin` ; la faute suivante est M-066)
 - Catégorie : largeur des pointeurs, offsets PowerPC (trouvée sur Ryujinx, après M-064 ; même
   classe que M-051)
 - Symptôme : après la saisie de nom (image 600), l'exécuteur de tâches de carte mémoire de
@@ -1601,6 +1601,31 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   signature du handler.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de faute dans `fn_1_B4AC0`.
+### M-066 · Les pools de tâches sont alloués à leur taille PowerPC
+
+- HEAD de la décomp : `a7f9ff445` · Statut : ouverte
+- Catégorie : largeur des pointeurs, tailles PowerPC (trouvée sur Ryujinx, après M-065)
+- Symptôme : juste après la lecture de `./memcard/sys_e.bin`, le contrôle du tas trouve le tas 1
+  corrompu (une cellule libre 20 octets après la fin d'un bloc, taille 0, `next` 0x75), puis le
+  jeu fait une faute à l'adresse 0. Le bloc sous la cellule est
+  `lbl_1_bss_5100 = fn_1_45D0(heap, 0x80C, ...)` (`rel/main_rel/game.c:9973`), dans lequel
+  `fn_1_3CF0(..., 20)` (`:9974`) construit un pool de tâches. 0x80C est la taille PowerPC du pool
+  (0x98 + 53 nœuds × 0x24) ; en LP64 le gestionnaire fait 0x128 octets et un nœud 0x40, donc
+  `TASK_POOL_SIZE(20)` (`include/rel/main_rel/task_pool.h`) vaut 0xE68 et `fn_1_3CF0` écrit
+  environ 1,6 Kio après le bloc. `sel`, `title`, `story_mode`, `customize` et `winning`
+  dimensionnent déjà leurs pools avec `TASK_POOL_SIZE` ; ces appelants passent encore la taille
+  PowerPC en dur :
+  - `rel/main_rel/game.c:9971`, `:9972`, `:9973` (0x215C, 0x161C, 0x80C : 200, 120, 20 nœuds) ;
+  - `rel/option/_prolog.c:1461`, `:1462` (0xE3C : 0x40 nœuds) ;
+  - `rel/pilotpoint/pilotpoint.c:690`, `:693`, `rel/replay/replay_mode.c:507`,
+    `rel/car_colchg/car_colchg.c:194`, `:196`, `rel/interview/interview.c:2695`, `:2697`
+    (0x173C : 0x80 nœuds) ;
+  - `rel/profile/profile.c:2953`, `:2954` (0x9BC : 0x20 nœuds) ;
+  - `rel/movie/movie.c:365`, `:366`, `:369`, `:370` (0x584 : 2 nœuds).
+- Correction proposée : passer `TASK_POOL_SIZE(count)` avec le nombre donné à `fn_1_3CF0` à
+  chaque appel ; sur PowerPC la macro redonne les mêmes valeurs.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de corruption du tas après le chargement de la carte mémoire.
 <!-- manual:end -->
 
 ## Entrées automatiques
