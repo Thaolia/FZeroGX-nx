@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `0c150c85a`
+- HEAD de la décomp : `ae4996421`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1686,7 +1686,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, plus de faute dans `fn_1_C489C`.
 ### M-070 · Le lecteur d'archives ARC lit son en-tête et ses entrées big-endian en ordre natif
 
-- HEAD de la décomp : `0c150c85a` · Statut : ouverte
+- HEAD de la décomp : `0c150c85a` · Statut : corrigée dans `5aff19aa3` (vérifiée à `ae4996421` : le lecteur ne reçoit pas encore d'archive, puisque le chargeur passe les octets compressés ; voir M-071)
 - Catégorie : ordre des octets des données du disque (trouvée sur Ryujinx, après M-069 ; même
   décision que M-044 : le jeu lit les fichiers du disque en big-endian via
   `include/fzgx_endian.h`)
@@ -1702,6 +1702,32 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `FZGX_BE32_LOAD`, qui reste une lecture simple sous MWCC) partout où `dol/arc.c` les lit.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de panique dans `ARCInitHandle`.
+### M-071 · Le chargeur d'archives cherche ses chaînes à des offsets d'un objet de 4 octets
+
+- HEAD de la décomp : `ae4996421` · Statut : ouverte
+- Catégorie : propriété des données, objets adressés depuis une base de TU (trouvée sur Ryujinx,
+  après M-070 ; même classe que les objets dédoublés du constat 19 de FINDINGS)
+- Symptôme : la préparation de la course charge `vehicle/rgaze_e.arc.lz` (fichier 3907 du disque)
+  via `fn_1_12A350` (`rel/main_rel/archive.c:442`), et `ARCInitHandle` s'arrête toujours sur
+  `bad archive format`. Une build de trace montre que le chargeur prend la branche non compressée
+  de `fn_1_12A4B0` (`:534`) : `fn_1_45B2C` pour la taille, puis `fn_1_458A0` pour 0xe3a0 octets
+  bruts, et `fn_8006A3DC` sur ces octets compressés. L'indicateur de compression vient de
+  `strncmp(&name[len - 3], d + 0x58, 3)` (`:460`) avec `d = (char *)&lbl_1_data_40600` (`:445`) :
+  en retail, les chaînes du fichier sont adressées depuis cette seule base `.data`, mais lié en C,
+  `lbl_1_data_40600` est un `u32` de 4 octets (`data/lbl_1_data_40600.c`) et les chaînes sont des
+  objets séparés (`lbl_1_data_40608` est 0x110 octets après lui dans l'édition de liens du port,
+  pas 8), donc `d + 0x58` n'est pas le suffixe et le test échoue. La même base sert au nom de
+  fichier et aux messages des paniques de `:455`, `:466`, `:469`, et à `strings + 8` et aux
+  offsets de messages de `fn_1_12A4B0` (`:546`, `:552`, `:573`, `:589`). Le LZSS de la décomp
+  (`som.c`) appliqué au fichier du disque donne 0x21000 octets qui commencent par la magic ARC :
+  l'archive, le décodeur et le lecteur de M-070 ne sont pas en cause.
+- Correction proposée : nommer les chaînes qu'utilisent ces deux fonctions (le suffixe, le nom de
+  fichier et les messages des paniques, comme `fn_1_12A734` utilise déjà `lbl_1_data_40608` et
+  `lbl_1_data_40720`), ou définir le bloc de chaînes du TU comme un seul objet dans lequel pointe la
+  base, hors MWCC.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `fn_1_12A4B0` prend la branche compressée pour les archives `.lz` et `ARCInitHandle`
+  accepte `vehicle/rgaze_e.arc.lz`.
 <!-- manual:end -->
 
 ## Entrées automatiques

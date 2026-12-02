@@ -706,7 +706,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`0c150c85a`):
+- On Ryujinx with the USA disc (`ae4996421`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -830,6 +830,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     as an ARC archive, and `ARCInitHandle` (`dol/arc.c`) compares the big-endian magic natively
     and stops with `OSPanic ... bad archive format` at 15.6 s; the launcher logs the panic and
     leaves the game cleanly (M-070).
+  - At `ae4996421` (M-070 fixed) the same panic remains: disc file 3907 is `vehicle/rgaze_e.arc.lz`,
+    and a trace build (`make trace-nro TRACE_FUNCS=...`) shows the loader reading it raw, because
+    its suffix test reads `d + 0x58` from a 4-byte object (M-071). The decomp's LZSS, run on the
+    same file on the PC, gives the ARC magic: the data and the decoder are sound.
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =
