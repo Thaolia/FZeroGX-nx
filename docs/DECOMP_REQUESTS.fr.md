@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `1bb31d8da`
+- HEAD de la décomp : `3cf2aebad`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1546,7 +1546,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-063 · Le filtre des mots interdits lit deux copies à zéro de ses tables de mots
 
-- HEAD de la décomp : `1bb31d8da` · Statut : ouverte
+- HEAD de la décomp : `1bb31d8da` · Statut : corrigée dans `8685196ad` (vérifiée à `3cf2aebad` : la saisie de nom dépasse le filtre et dessine jusqu'à l'image 900 ; la faute suivante est M-064)
 - Catégorie : stockage dédoublé (R2, même classe que M-043 et M-050)
 - Symptôme : après que le menu s'est dessiné (image 600 : 268 draws, 113 textures),
   `fn_1_14CEB8` (`rel/main_rel/sel_static_disp_c.c:3793`), le filtre des mots interdits de la
@@ -1564,6 +1564,25 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   des offsets d'octets).
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de faute dans `fn_1_14CEB8`.
+
+### M-064 · La sortie de la saisie de nom du titre lit son objet aux offsets d'octets PowerPC
+
+- HEAD de la décomp : `3cf2aebad` · Statut : ouverte
+- Catégorie : largeur des pointeurs, offsets PowerPC (trouvée sur Ryujinx, après M-063 ; même
+  classe que M-051 et M-060)
+- Symptôme : après environ 15 s de saisie de nom (image 900), `fn_8_FF9C`
+  (`rel/title/name_entry.c:32`) passe 0x70000 à la libération de tâche `fn_1_426C`, qui faute à
+  l'adresse 0. Elle lit l'objet de saisie comme `*(u32 *)(obj + 4)` et `+ 24` (`:35`, `:36`), et
+  le second chemin de sortie `+ 8` et `+ 28` (`:49`, `:50`), à travers une vue locale à un champ de
+  `lbl_8_bss_550`. Le type de l'objet, `Obj_8_bss_550_Target`
+  (`include/rel/title/name_entry.h:13`), a `uptr unk_4` et `uptr unk_8` : sur AArch64 chaque
+  champ suivant se décale de 8, et +24 tombe sur les champs `u8`/`u16` autour de `unk_12` au lieu
+  de `unk_18`.
+- Correction proposée : lire `unk_4`, `unk_18` et `unk_8`, `unk_1C` par `Obj_8_bss_550_Target`
+  dans `fn_8_FF9C`, à la largeur que prend l'appelé (`fn_1_435C` et `fn_1_426C` prennent des
+  handles de tâche `u32`), et regarder `fn_8_10084` (`:57`), qui déclare la même vue à un champ.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de faute dans `fn_1_426C` à la fermeture de la saisie de nom.
 <!-- manual:end -->
 
 ## Entrées automatiques
