@@ -710,7 +710,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`77db8c473`):
+- On Ryujinx with the USA disc (`d1e0b7ac4`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -862,6 +862,11 @@ against hand-worked values and projects frustum corners to the texture's corners
   - At `77db8c473` `fn_1_A8270` reads the `.gma` record's flags big-endian (`771e5a9d3`); the hang
     remains at the same point (14.5 s). `fn_80077F8C`'s model walk reads its counts big-endian and
     is bounded too.
+  - At `d1e0b7ac4` the hang is gone: `fn_1_3EF14` copied the game task object with its LP64 size into
+    callers' 0x14B8-byte stack buffers, `fn_1_8DBB0`'s on the race set-up path among them
+    (`a6026944d`). The game then faults at address 0 at 21.0 s: `fn_1_7ACDC` formats the course
+    map's file name from a pool copy cut before its terminator, the load returns NULL and
+    `fn_80077BD4` reads it (M-076).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

@@ -780,7 +780,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`77db8c473`) :
+- Sur Ryujinx avec le disque USA (`d1e0b7ac4`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -957,6 +957,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   - À `77db8c473`, `fn_1_A8270` lit les drapeaux de l'enregistrement `.gma` en big-endian
     (`771e5a9d3`) ; le blocage reste au même endroit (14,5 s). Le parcours du modèle de
     `fn_80077F8C` lit ses compteurs en big-endian et est borné lui aussi.
+  - À `d1e0b7ac4`, le blocage a disparu : `fn_1_3EF14` copiait l'objet de tâche du jeu avec sa taille
+    LP64 dans des tampons de pile de 0x14B8 octets, dont celui de `fn_1_8DBB0` sur le chemin de la
+    préparation de la course (`a6026944d`). Le jeu fait ensuite une faute à l'adresse 0 à 21,0 s :
+    `fn_1_7ACDC` formate le nom du fichier de carte de la piste depuis une copie de pool coupée
+    avant son terminateur, le chargement renvoie NULL et `fn_80077BD4` le lit (M-076).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

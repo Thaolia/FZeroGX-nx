@@ -10,9 +10,9 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `77db8c473`
+- HEAD de la décomp : `d1e0b7ac4`
 - fichiers concernés : 0, sites : 0
-- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
+- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
 ## Entrées manuelles
 
@@ -1807,6 +1807,28 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `Slot` de `fn_1_A744C` et l'allocation de `:700` (`sizeof` au lieu de 0x30C).
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de faute dans `fn_80071268` appelée par `fn_1_A8270`.
+### M-076 · Le nom du fichier de carte de la piste est formaté depuis une copie de pool coupée avant son terminateur
+
+- HEAD de la décomp : `d1e0b7ac4` · Statut : ouverte
+- Catégorie : propriété des données, copies de chaînes de pool (trouvée sur Ryujinx, après le
+  blocage de la préparation de la course)
+- Symptôme : juste après le chargement des modèles de pilote, `fn_1_7ACDC`
+  (`rel/main_rel/screen_effect_b.c:2202`, appelée avec la piste à `game.c:7665`) formate le nom du
+  fichier de carte de la piste avec `sprintf(file, str_7E8, str_7E0, course)` (`:2624`), le charge
+  avec `fn_1_D3768` (`:2627`) et passe le résultat à `fn_80077BD4` (`:2629`), qui fait une faute à
+  l'adresse 0 sur le NULL reçu. Les trois copies de pool qu'utilise la fonction (`:2540`-`:2542`)
+  sont dimensionnées par l'écart jusqu'à la copie suivante : `str_7D0` vaut `"%sst%02d.tpl.lz"` avec
+  son terminateur, `str_7E0` vaut `"stage/"`, mais `str_7E8` fait exactement les 8 octets
+  `"%sst%02d"`, sans terminateur et sans copie après lui. Hors MWCC, `sprintf` lit au-delà du
+  tableau, dans ce que l'édition de liens a placé derrière, et le nom ne correspond à aucun fichier.
+  Le dossier `stage/` du disque contient `stNN.tpl.lz` et `stNN.gma.lz` pour chaque piste, donc la
+  chaîne retail continue très probablement par `".gma.lz"` ; lire les octets retail plutôt que
+  cette supposition.
+- Correction proposée : donner à `str_7E8` toute sa chaîne retail, terminateur compris (et
+  vérifier si le générateur de pool a coupé d'autres copies au début de l'objet suivant sans
+  terminateur).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `fn_1_D3768` ouvre `stage/stNN.gma.lz` et `fn_80077BD4` reçoit une liste de cartes.
 <!-- manual:end -->
 
 ## Entrées automatiques
