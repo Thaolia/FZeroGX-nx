@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `bf3ac65fb`
+- HEAD de la décomp : `4fa80e16e`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1628,7 +1628,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, plus de corruption du tas après le chargement de la carte mémoire.
 ### M-067 · La remise à zéro des machines lit les pointeurs du corps aux offsets PowerPC
 
-- HEAD de la décomp : `bf3ac65fb` · Statut : ouverte
+- HEAD de la décomp : `bf3ac65fb` · Statut : corrigée dans `f566a7f6f` (vérifiée à `4fa80e16e` : plus de faute dans `fn_1_22F90` ; la remise à zéro atteint maintenant les enregistrements de requête de piste, et la faute suivante est M-068)
 - Catégorie : largeur des pointeurs, offsets PowerPC (trouvée sur Ryujinx, après M-066 ; même
   classe que M-051, M-060 et M-064)
 - Symptôme : en entrant en course (`fn_1_3181C` → `fn_1_83070` → `fn_1_2277C`), la remise à zéro
@@ -1646,6 +1646,26 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `*(u32 *)(v1 + 1160)` : à vérifier dans la même passe.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de faute dans `fn_1_22F90`.
+### M-068 · Les enregistrements de requête de piste des machines sont alloués à leur taille PowerPC
+
+- HEAD de la décomp : `4fa80e16e` · Statut : ouverte
+- Catégorie : largeur des pointeurs, tailles PowerPC (trouvée sur Ryujinx, après M-067 ; même
+  classe que M-054 et M-066)
+- Symptôme : pendant la préparation des machines de course (`fn_1_3181C`), le contrôle du tas
+  trouve le tas 3 corrompu : le `prev` d'une cellule allouée vaut 0, et le bloc juste en dessous,
+  un `alloc(0xC0)`, se termine à 0 octet de cet en-tête. Le jeu fait une faute à l'adresse 0 dans
+  `fn_1_C487C` une seconde plus tard. `rel/main_rel/car.c:7036` alloue chacun des quatre
+  enregistrements `car->unk_488[j]` sur 0xC0 octets, leur taille PowerPC ; la remise à zéro des
+  machines les efface avec `fn_1_235C8` (`coli_b.c:4561`), `memset(self, 0, sizeof(*self))`, et
+  son type d'enregistrement `Sig_fn_1_235C8_Fn_1_235C8` (`coli_b.c:2250`, recopié à
+  `coli.c:1841` : deux pointeurs et `data[0xb8]`) fait 0xC8 octets sur AArch64. Chaque effacement
+  écrit 8 octets dans l'en-tête de la cellule suivante. C'est M-067 qui a fait arriver la remise à
+  zéro jusqu'à ces enregistrements. Le bloc `unk_498` de 0x194 octets (`car.c:7038`) est cohérent
+  avec son effacement.
+- Correction proposée : donner à l'enregistrement de requête de piste un seul type dans un
+  en-tête (à la place des deux copies locales) et allouer `car.c:7036` avec son `sizeof`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de corruption du tas pendant la préparation des machines.
 <!-- manual:end -->
 
 ## Entrées automatiques

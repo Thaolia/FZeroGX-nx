@@ -775,7 +775,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`bf3ac65fb`) :
+- Sur Ryujinx avec le disque USA (`4fa80e16e`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -908,6 +908,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     0x00b0778000000000 (M-067). En mode `HostMappedUnsafe`, cela tue Ryujinx lui-même
     (AccessViolationException dans le journal d'événements de Windows) ; `HostMapped` donne la
     faute guest.
+  - À `4fa80e16e` (M-067 corrigée), la remise à zéro atteint les enregistrements de requête de piste
+    des machines et efface 0xC8 octets de blocs de 0xC0 : à 18,3 s, le contrôle du tas trouve le
+    tas 3 corrompu (le `prev` d'une cellule vaut 0, l'`alloc(0xC0)` en dessous finit à son
+    en-tête), et le jeu fait une faute à l'adresse 0 dans `fn_1_C487C` une seconde plus tard
+    (M-068).
   - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
     entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
     chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du
