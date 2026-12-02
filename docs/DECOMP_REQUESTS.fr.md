@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `c5c21abf9`
+- HEAD de la décomp : `60c6e5b85`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1507,7 +1507,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-061 · L'écran de sélection déréférence le handle MMU d'un modèle comme un pointeur
 
-- HEAD de la décomp : `c5c21abf9` · Statut : ouverte
+- HEAD de la décomp : `c5c21abf9` · Statut : corrigée dans `32ef08cb4` (vérifiée à `60c6e5b85` : plus de faute dans `fn_1_133E04` ; la faute suivante est M-062)
 - Catégorie : largeur des pointeurs, handles MMU (trouvée sur Ryujinx, après M-060)
 - Symptôme : depuis la saisie de nom du titre (`fn_8_EFA4`), `fn_1_133E04`
   (`rel/main_rel/sel_static_disp.c:1458`) faute à 0x805D14E8 (Ryujinx : page 0x805D1000), le
@@ -1522,6 +1522,27 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   déréférencent sans lui.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de faute dans `fn_1_133E04` après `DVDFastOpen(1382)`.
+
+### M-062 · `fn_8_DD64` lit la table des options de saisie de nom par sa propre vue locale
+
+- HEAD de la décomp : `60c6e5b85` · Statut : ouverte
+- Catégorie : largeur des pointeurs, vue locale d'une table (trouvée sur Ryujinx, après M-061 ;
+  même classe que M-053 et M-060)
+- Symptôme : `strcpy` lit l'adresse 0, appelée depuis `fn_8_DD64` (`rel/title/operation_c.c:471`),
+  la mise à jour du texte de la saisie de nom du titre. Elle indexe la table des options
+  (`unk_3C`, `:530`-`:531`) par une `struct OptionNameEntry` locale (`:485` : deux `u16`, un
+  `char *`, 12 octets de remplissage), de 0x14 octets sur PowerPC mais 32 sur AArch64, et copie
+  depuis son `chars` (`:536` à `:594`). M-060 a typé la même table en `NameEntryOption`
+  (`include/rel/title/name_entry_option.h` : deux `u16` et quatre pointeurs, 40 octets sur
+  AArch64), et `lbl_8_data_A1E8` est défini avec ce type hors MWCC : chaque entrée après la
+  première est lue au mauvais pas, et `chars` tombe sur les mots d'une autre entrée (un pointeur
+  de texte NULL ici).
+- Correction proposée : indexer la table en `NameEntryOption *` dans `fn_8_DD64` et lire
+  `text[0]` pour `chars` (`cursor` et `length` sont `cleared` et `code`, ou les champs que la
+  fonction veut vraiment dire), et chercher d'autres vues locales de la même table dans le titre,
+  `option` et `sel`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de faute dans `strcpy` depuis `fn_8_DD64`.
 <!-- manual:end -->
 
 ## Entrées automatiques
