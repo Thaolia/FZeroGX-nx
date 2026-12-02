@@ -979,6 +979,9 @@ against hand-worked values and projects frustum corners to the texture's corners
     that fault is gone too, and the background step faults at `0x900000` in `cloth.c` `fn_1_1030D4`:
     the stage's spot-light pointers were stored as 4-byte words by `bg_san.c` `fn_1_D8FC4` (M-096).
     The captures still end at frame 360: the race has not presented a frame yet.
+  - At `e3fab6214` (M-096 fixed) the background step gets past the lights, and the frame's draw pass
+    faults in `ord_tbl.c` `fn_1_545B8` on a wild `next`: the `bg_san` stage allocates its 24-byte
+    order-table nodes with PowerPC's 12 bytes (M-097). The captures still end at frame 360.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

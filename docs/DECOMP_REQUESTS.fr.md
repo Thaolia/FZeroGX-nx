@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `142df4454`
+- HEAD de la décomp : `e3fab62144`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2299,7 +2299,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, la course présente ses premières frames.
 ### M-096 · `bg_san.c` `fn_1_D8FC4` range les pointeurs des projecteurs en mots de 4 octets, et `cloth.c` déréférence leur moitié basse
 
-- HEAD de la décomp : `142df4454` · Statut : ouverte
+- HEAD de la décomp : `142df4454` · Statut : corrigée dans `4a834e917` (vérifiée à `e3fab6214` : l'étape du décor dépasse les projecteurs ; la faute suivante est M-097)
 - Catégorie : largeur des pointeurs, vues locales (trouvée sur Ryujinx, après M-095)
 - Symptôme : avant que la course présente sa première frame (la dernière frame présentée est la
   360, le message de la carte mémoire, dans les captures du port), le thread principal fait une
@@ -2320,6 +2320,32 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   défini sur 4 octets à `rel/customize/data/lbl_3_rodata_0.c:69`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `fn_1_DC454` dépasse les projecteurs et la course présente ses premières frames.
+### M-097 · Les nœuds de la table d'ordre sont alloués à leur taille PowerPC : un nœud de 24 octets en reçoit 12 et écrase le `next` du suivant
+
+- HEAD de la décomp : `e3fab6214` · Statut : ouverte
+- Catégorie : tailles d'allocation (trouvée sur Ryujinx, après M-096)
+- Symptôme : avant que la course présente sa première frame (les captures s'arrêtent toujours à la
+  frame 360), le thread principal fait une faute à `0x9C1407000` dans `ord_tbl.c` `fn_1_545B8`
+  (depuis `fn_1_407C`), qui parcourt les `OrdTblNode` chaînés de la table d'ordre
+  (`include/rel/main_rel/ord_tbl_work.h:13` : `next` et `drawFunc`, 16 octets sur AArch64) et
+  appelle la fonction de chaque nœud. Le `next` d'un nœud contient une valeur aberrante. Les nœuds
+  viennent de l'allocateur linéaire `fn_1_548AC(size)` (`ord_tbl.c:220`), et plusieurs appelants
+  passent une taille PowerPC littérale. Le décor `bg_san`, que ce démarrage utilise, enregistre ses
+  callbacks avec 12 octets pour un nœud `{next, callback, contexte}` qui fait 24 octets sur l'hôte :
+  le contexte de chaque nœud tombe donc sur le `next` du nœud suivant.
+  - `bg_san_d.c:289` (`Handler`, `fn_1_DC6FC`) ;
+  - `bg_san.c:481` et `:919` ;
+  - `bg_san_c.c:228` ;
+  - `bg_common.c:728` (`fn_1_103F58`).
+
+  Autres tailles littérales à vérifier face à leurs types hôte : `accessory_b.c:4602` (0x50), et
+  `font_d_regional.c:397`, `:407`, `:476`, `:486`, `:656`, `:667`, `:705`, `:716`, `:770` et
+  `:786` (0x78, 0x30, 0x84).
+- Correction proposée : passer le `sizeof` du type de nœud à chaque appel de `fn_1_548AC` (la
+  plupart des appelants le font déjà : `sizeof(ObjPutNode)`, `sizeof(EffectNode)`, …), et typer
+  ces nœuds avec `OrdTblNode` comme premier membre.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `fn_1_545B8` parcourt la table et la course présente ses premières frames.
 <!-- manual:end -->
 
 ## Entrées automatiques

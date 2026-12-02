@@ -1093,6 +1093,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     fait une faute à `0x900000` dans `cloth.c` `fn_1_1030D4` : les pointeurs des projecteurs du décor
     étaient rangés en mots de 4 octets par `bg_san.c` `fn_1_D8FC4` (M-096). Les captures s'arrêtent
     toujours à la frame 360 : la course n'a pas encore présenté de frame.
+  - À `e3fab6214` (M-096 corrigée), l'étape du décor dépasse les projecteurs, et la passe d'affichage
+    de la frame fait une faute dans `ord_tbl.c` `fn_1_545B8` sur un `next` aberrant : le décor
+    `bg_san` alloue ses nœuds de table d'ordre de 24 octets avec les 12 octets de PowerPC (M-097). Les
+    captures s'arrêtent toujours à la frame 360.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
