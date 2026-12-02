@@ -220,6 +220,10 @@ void *__wrap_fn_80009830(int heap, u32 size, const char *file, int line)
 {
     before("alloc", heap, size, (uintptr_t)line);
     void *p = __real_fn_80009830(heap, size, file, line);
+    /* The game's wrapper (fn_1_4630) clears the block even when the heap had no room: say so. */
+    if (!p)
+        fzgx_log("heapcheck: alloc(%#lx) on heap %d failed (%s:%d), called from elf+0x%lx", (unsigned long)size,
+                 heap, file ? file : "?", line, elf_offset(__builtin_return_address(0)));
     record(p, size, __builtin_return_address(0), file, line);
     check("alloc", heap, size, (uintptr_t)line, (uintptr_t)p);
     return p;

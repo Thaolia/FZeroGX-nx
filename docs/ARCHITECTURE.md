@@ -710,7 +710,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`b4f661d35`):
+- On Ryujinx with the USA disc (`b4b194c0b`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -872,6 +872,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     `HostMappedUnsafe` mode this kills Ryujinx itself; `HostMapped` gives the guest fault. The
     fault's JIT block starts in the port's `LCQueueWait`, a `return 0`: the dump's PC is a
     callee that returned, as the caveat above says.
+  - At `b4b194c0b` (M-077 fixed) the motion tables are allocated as 0x28 bytes, and the game faults
+    while `fn_1_4630` clears the second one: once the locked cache is enabled, `fn_800793D4`
+    writes the buffer whose address `fn_800791A4` cut to 32 bits (M-078). The fault address
+    moves with the layout (0 and 0x6C5192000). The heap check now logs any game allocation that
+    returns NULL (`fn_1_4630` clears the block even then); it logged none here.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

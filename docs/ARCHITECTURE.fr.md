@@ -780,7 +780,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`b4f661d35`) :
+- Sur Ryujinx avec le disque USA (`b4b194c0b`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -968,6 +968,12 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     `HostMapped` donne la faute guest. Le bloc JIT de la faute commence dans le `LCQueueWait` du
     port, un `return 0` : le PC du dump est un appelé déjà revenu, comme l'indique la mise en
     garde plus haut.
+  - À `b4b194c0b` (M-077 corrigée), les tables de mouvements sont allouées sur 0x28 octets, et le jeu
+    fait une faute pendant que `fn_1_4630` efface la seconde : une fois le locked cache activé,
+    `fn_800793D4` écrit dans le tampon dont `fn_800791A4` a tronqué l'adresse à 32 bits (M-078).
+    L'adresse de la faute bouge avec la disposition (0 et 0x6C5192000). Le contrôle du tas
+    journalise maintenant toute allocation du jeu qui renvoie NULL (`fn_1_4630` efface le bloc
+    même dans ce cas) ; il n'en a journalisé aucune ici.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

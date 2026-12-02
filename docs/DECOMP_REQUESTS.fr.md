@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `b4f661d35`
+- HEAD de la décomp : `b4b194c0b`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -1831,7 +1831,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_D3768` ouvre `stage/stNN.gma.lz` et `fn_80077BD4` reçoit une liste de cartes.
 ### M-077 · Les deux tables de cinq pointeurs du chargeur de mouvements sont allouées sur 0x14 octets
 
-- HEAD de la décomp : `b4f661d35` · Statut : ouverte
+- HEAD de la décomp : `b4f661d35` · Statut : corrigée dans `28aea28b3` (vérifiée à `b4b194c0b` : les deux tables sont allouées sur 0x28 octets ; la faute suivante est M-078)
 - Catégorie : largeur des pointeurs, tailles PowerPC (trouvée sur Ryujinx, après M-076 ; même
   classe que M-054, M-066 et M-068)
 - Symptôme : après le chargement de la carte de la piste, `fn_1_7ACDC` → `fn_1_13B98` →
@@ -1847,6 +1847,24 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de faute dans `fn_1_9D420` et plus de corruption du tas après le remplissage des
   tables de mouvements.
+### M-078 · L'adresse du tampon du locked cache est tronquée à 32 bits par une déclaration et une variable locale
+
+- HEAD de la décomp : `b4b194c0b` · Statut : ouverte
+- Catégorie : largeur des pointeurs, déclaration contradictoire (trouvée sur Ryujinx, après M-077)
+- Symptôme : les allocations de `fn_1_9D420` passent par `fn_1_4630`, qui efface chaque bloc avec
+  `fn_800793D4` (`dol/av/avdisp_tail.c:525`). Une fois le locked cache mis en place, cet
+  effacement écrit d'abord dans le tampon `lbl_801A6DB0` puis le recopie avec `LCStoreBlocks` ; le
+  jeu fait une faute là, à une adresse qui bouge avec la disposition (0x6C5192000 et 0 dans deux
+  builds ; en mode `HostMappedUnsafe`, Ryujinx lui-même meurt). `fn_800791A4` fixe le tampon
+  (`:449`-`:457`) : `fn_800702E4` renvoie un `uptr` (`dol/av/avsystem.c:410`), mais
+  `avdisp_tail.c:105` le déclare `extern u32 fn_800702E4(u32)`, et le résultat passe par la variable
+  locale `u32 t1` (`:450`, `:453`) avant `lbl_801A6DB0 = t1` (`:454`), un `uptr`. L'adresse est
+  tronquée deux fois à ses 32 bits bas. Le contrôle du tas du port n'a vu ni allocation ratée ni
+  corruption sur ce chemin.
+- Correction proposée : déclarer `fn_800702E4` comme il est défini (`uptr`, idéalement depuis un
+  en-tête) et garder le résultat dans une variable locale `uptr`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de faute dans `fn_800793D4` / `fn_800791E8` une fois le locked cache activé.
 <!-- manual:end -->
 
 ## Entrées automatiques
