@@ -1103,6 +1103,19 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     arguments `TrackQuery` sont sains. Le dump de Ryujinx donne les registres à l'entrée de la
     fonction, donc l'instruction fautive, dans cette fonction de 1 832 octets, reste inconnue. Les
     captures s'arrêtent toujours à la frame 360.
+  - À `ee114bb51`, le point de faute changeait d'un run à l'autre, même sur la build normale : trois
+    runs ont donné `bg_san.c` `fn_1_D8F4C`, `som.c` `fn_1_1361C` et `memmove`. Les fautes étaient donc
+    des symptômes, et le travail est passé à la recherche de la corruption elle-même. Deux outils
+    n'ont pas aidé sur Ryujinx :
+    - le gestionnaire d'exception du jeu (`nx_abort.c`) : Ryujinx ne lui transmet jamais l'exception ;
+    - la recompilation d'une unité avec `-fsanitize=null` et un gestionnaire minimal : toute
+      réédition de liens déplace les objets, et le démarrage échoue alors d'abord ailleurs.
+
+    Ce qui a marché, c'est un thread de surveillance dans la build heapcheck. À `f53c4ff39`, il a vu
+    `OrdTblWork.currPtr` et `initPtr` devenir `0x270DC0` à 8,8 s : `_prolog.c` lit par une vue
+    `u32` le pointeur d'arène de 8 octets que `fn_1_668` a rangé (M-099). Le bloc de travail partagé
+    est lui-même à `LC + 0x1C00`, à l'écart du tampon d'`avdisp` dans le cache verrouillé, à
+    `LC + 0x2800`.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
