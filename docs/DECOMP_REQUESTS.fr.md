@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `9821e4f78`
+- HEAD de la décomp : `a54c17c07`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -1910,7 +1910,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-081 · Les copies du pool lues octet par octet gardent leurs octets retail en mots `u32` natifs
 
-- HEAD de la décomp : `9821e4f78` · Statut : ouverte
+- HEAD de la décomp : `9821e4f78` · Statut : corrigée dans `58f0c8c18` et `47e0a0943` (vérifiée à `a54c17c07` : `fn_1_9AABC` ouvre `bg/bg_<décor>.tpl.lz` et `.gma.lz` ; la faute suivante est M-082)
 - Catégorie : ordre des octets, données du pool (trouvée sur Ryujinx, après M-080)
 - Symptôme : après le chargeur de mouvements, `fn_1_9AABC` (`rel/main_rel/background.c:4073`)
   demande au disque `s0x8895780t.` (loggé par `DVDConvertPathToEntrynum` du port), `fn_1_D3A4C`
@@ -1931,6 +1931,37 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   charge le modèle `.gma.lz`).
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `fn_1_9AABC` ouvre `bg/bg_<décor>.tpl.lz` et `.gma.lz`.
+
+### M-082 · Le filtre de modèles du burner parcourt les entrées du `.gma` chargé comme des enregistrements `{s32, char *}` de 16 octets
+
+- HEAD de la décomp : `a54c17c07` · Statut : ouverte
+- Catégorie : largeur des pointeurs, vues locales de données chargées (trouvée sur Ryujinx, après
+  M-081 ; même classe que M-072, M-075 et M-080)
+- Symptôme : M-081 corrigée, `fn_1_9AABC` charge `bg/bg_<décor>.tpl.lz` et `.gma.lz`, puis appelle
+  `fn_1_9CF78` (`rel/main_rel/background.c:5810`, depuis `:4166`), qui fait une faute dans
+  `strlen` sur `0x8098637f80986720` (en mode `HostMappedUnsafe`, Ryujinx lui-même meurt d'une
+  AccessViolationException ; `HostMapped` donne la faute côté jeu). `fn_1_9CF78` suit
+  `lbl_1_data_2CC30` jusqu'à `lbl_1_bss_384B4`, le modèle que `fn_1_D3768` a renvoyé, et lit ses
+  entrées par le `TblEntry` local (`:5799`-`:5802`, `{ s32 type; const char *str; }` : 16 octets
+  sur AArch64, `str` à 8) et le `TblGroup` local (`:5804`-`:5808`). Le chargeur garde ces entrées
+  comme les enregistrements de 8 octets du fichier, deux handles 32 bits (`MdlEntry`,
+  `mdlload.c:10`-`:13` ; `fn_800711A8` de `dol/av/avload.c` avance de 8 et passe par
+  `FZGX_MMU_ADDR`). `s = e->str` (`:5833`) lit donc les deux handles de l'enregistrement suivant
+  comme un seul pointeur, et `e++` saute un enregistrement sur deux. Les callbacks du filtre
+  reçoivent `e` et lisent son premier mot (`fn_1_9D93C`, `:6198`), qui n'est juste que pour le
+  premier enregistrement.
+- Vu aussi : les tables de filtres vers lesquelles le pool fait pointer l'`arg0` de `fn_1_9CF78`
+  sont des données retail typées en tableaux `u16` (`lbl_1_data_2A30C`,
+  `rel/main_rel/data/lbl_1_data_28060.c:551`, `{0x0000, 0x0003, ...}`). Lues par `q->type` comme
+  un `s32` sur un hôte little-endian, le type 3 devient 0x30000 et tombe dans `default`. C'est la
+  classe M-081 : ces mots devraient être initialisés comme valeurs `s32` (ou permutés via
+  `fzgx_endian.h`), avec les pointeurs de chaînes au pas de l'hôte.
+- Correction proposée : parcourir les entrées du modèle comme des `MdlEntry` (8 octets, le nom lu par le handle à 4
+  via `FZGX_MMU_ADDR`) dans `fn_1_9CF78` et les callbacks qu'elle alimente ; typer les
+  tables de filtres en enregistrements `{ s32 type; const char *str; }` avec des pointeurs hôte et
+  des types `s32`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `fn_1_9CF78` reconnaît les noms du modèle du décor et `fn_1_9AABC` revient.
 <!-- manual:end -->
 
 ## Entrées automatiques

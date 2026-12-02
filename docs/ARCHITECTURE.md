@@ -710,7 +710,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`9821e4f78`):
+- On Ryujinx with the USA disc (`a54c17c07`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -892,6 +892,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     on AArch64, and its second format has no terminator (M-081). `DVDConvertPathToEntrynum` now
     logs its first 16 misses with the current directory, since the game's own loader reports
     none.
+  - At `a54c17c07` (M-081 fixed) `fn_1_9AABC` loads the stage background's `.tpl.lz` and `.gma.lz`,
+    then faults in `strlen` inside `fn_1_9CF78` on `0x8098637f80986720`, two 32-bit handles read
+    as one pointer: the filter walks the model's 8-byte entries as 16-byte records (M-082).
+    `HostMappedUnsafe` mode only shows Ryujinx dying; `HostMapped` gives the guest fault.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

@@ -780,7 +780,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`9821e4f78`) :
+- Sur Ryujinx avec le disque USA (`a54c17c07`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -991,6 +991,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     chaque groupe de quatre octets sort inversé sur AArch64, et son second format n'a pas de
     terminateur (M-081). `DVDConvertPathToEntrynum` logge maintenant ses 16 premiers échecs avec le
     répertoire courant, puisque le chargeur du jeu n'en signale aucun.
+  - À `a54c17c07` (M-081 corrigée), `fn_1_9AABC` charge le `.tpl.lz` et le `.gma.lz` du décor, puis
+    fait une faute dans `strlen` à l'intérieur de `fn_1_9CF78` sur `0x8098637f80986720`, deux
+    handles 32 bits lus comme un seul pointeur : le filtre parcourt les entrées de 8 octets du
+    modèle comme des enregistrements de 16 octets (M-082). Le mode `HostMappedUnsafe` ne montre
+    que la mort de Ryujinx ; `HostMapped` donne la faute côté jeu.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
