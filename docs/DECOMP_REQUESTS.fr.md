@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `4fa80e16e`
+- HEAD de la décomp : `f04f46a66`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1648,7 +1648,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, plus de faute dans `fn_1_22F90`.
 ### M-068 · Les enregistrements de requête de piste des machines sont alloués à leur taille PowerPC
 
-- HEAD de la décomp : `4fa80e16e` · Statut : ouverte
+- HEAD de la décomp : `4fa80e16e` · Statut : corrigée dans `3440709ff` (vérifiée à `f04f46a66` : plus de corruption du tas pendant la préparation des machines ; la faute suivante est M-069)
 - Catégorie : largeur des pointeurs, tailles PowerPC (trouvée sur Ryujinx, après M-067 ; même
   classe que M-054 et M-066)
 - Symptôme : pendant la préparation des machines de course (`fn_1_3181C`), le contrôle du tas
@@ -1666,6 +1666,24 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   en-tête (à la place des deux copies locales) et allouer `car.c:7036` avec son `sizeof`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de corruption du tas pendant la préparation des machines.
+### M-069 · La mise en place CPU d'une machine lit le pointeur de son bloc CPU à un offset PowerPC
+
+- HEAD de la décomp : `f04f46a66` · Statut : ouverte
+- Catégorie : largeur des pointeurs, offsets PowerPC (trouvée sur Ryujinx, après M-068 ; même
+  classe que M-064 et M-067)
+- Symptôme : pendant la préparation des machines de course (`fn_1_3181C` → `fn_1_83070`, qui
+  appelle `fn_1_C487C(car)` à `rel/main_rel/car.c:7084`), `fn_1_C489C` (`enemy_ctrl.c:3064`) fait
+  une faute à l'adresse 0. Elle lit le pointeur du bloc CPU comme `*(u32 *)((u8 *)arg0 + 1156)`
+  (`:3070`), l'offset PowerPC 0x484 ; sur AArch64, `CarBody` place `unk_484` (un `uptr`, que
+  `car.c:7081` fait pointer sur un bloc de 0x88 octets) à 1160, donc la lecture renvoie les 4
+  octets de rembourrage qui le précèdent, 0, et la lecture suivante de `v0 + 64` fait la faute. La
+  même fonction lit et écrit `arg0 + 1294` (`:3080`, `:3083`), qui est `CarBody.unk_50E`, à 1326
+  sur AArch64. L'effacement de 136 octets du bloc correspond à son allocation de 0x88 octets.
+- Correction proposée : prendre `arg0` en `CarBody *` (le prototype de `car.c:3338` le fait déjà)
+  et lire `unk_484` et `unk_50E` comme membres ; les autres offsets de `arg0` qu'elle utilise sont
+  sous 0x484 et ne changent pas.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de faute dans `fn_1_C489C`.
 <!-- manual:end -->
 
 ## Entrées automatiques
