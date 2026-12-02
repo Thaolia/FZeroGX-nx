@@ -6,7 +6,11 @@
  * run meanwhile, as they did while the console's main thread waited for the GPU.
  */
 #include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
+#include "gx_addr.h"
 #include "gx_dk.h"
 #include "gx_fifo.h"
 #include "gx_frame.h"
@@ -19,6 +23,9 @@ static fzgx_fq g_q;
 static fzgx_gp g_gp;
 static fzgx_recorder g_rec;
 static bool g_running;
+static bool g_flushing;
+static uint8_t *g_copy;
+static size_t g_copy_cap;
 static void (*g_log)(const char *fmt, ...);
 
 static fzgx_frame *frame_done(void *user, fzgx_frame *finished)
@@ -42,6 +49,9 @@ int fzgx_gx_game_start(int wide, void (*log)(const char *fmt, ...))
         return -1;
     }
     fzgx_gp_init(&g_gp);
+    /* CALL_DL targets and indexed vertex arrays carry GX addresses: without the map the decoder
+     * stops at the first display list (the menu's models were the first to call one). */
+    g_gp.resolve = fzgx_gx_addr_resolve;
     fzgx_recorder_init(&g_rec, &g_gp, fzgx_fq_acquire(&g_q), frame_done, NULL);
     g_running = true;
     return 0;
@@ -50,16 +60,60 @@ int fzgx_gx_game_start(int wide, void (*log)(const char *fmt, ...))
 void fzgx_gx_game_flush(void)
 {
     if (!g_running) return;
+    /* Decoding can wait for a free frame, and the game's other threads run meanwhile: one may write
+     * more commands (the FIFO may then move in memory) or flush again. So the decoder reads a copy
+     * of what is there now, and a flush that starts during another one returns at once; commands
+     * written meanwhile stay queued after the ones decoded, for the next flush. */
+    if (g_flushing) return;
     size_t len;
-    const uint8_t *data = fzgx_gx_fifo_data(&len);
+    const uint8_t *fifo = fzgx_gx_fifo_data(&len);
     if (!len) return;
     if (g_gp.error) { /* decoding stopped at an unknown command: drop the stream from there */
         fzgx_gx_fifo_consume(len);
         return;
     }
+    if (len > g_copy_cap) {
+        uint8_t *grown = realloc(g_copy, len);
+        if (!grown) {
+            g_log("gx: no memory to decode %zu bytes; dropped", len);
+            fzgx_gx_fifo_consume(len);
+            return;
+        }
+        g_copy = grown;
+        g_copy_cap = len;
+    }
+    memcpy(g_copy, fifo, len);
+    const uint8_t *data = g_copy;
+    g_flushing = true;
     size_t used = fzgx_gp_run(&g_gp, data, len);
+    g_flushing = false;
     fzgx_gx_fifo_consume(used);
-    if (g_gp.error) g_log("gx: decoder error %d after %zu of %zu bytes; drawing stops", g_gp.error, used, len);
+    if (g_gp.error) {
+        static const char *const what[] = {"", "unknown command", "array not set", "display list not mapped",
+                                           "out of memory"};
+        int e = g_gp.error;
+        g_log("gx: decoder error %d (%s, %#x, size %#x) after %zu of %zu bytes; drawing stops", e,
+              e > 0 && e < (int)(sizeof what / sizeof what[0]) ? what[e] : "?", (unsigned)g_gp.error_detail,
+              (unsigned)g_gp.error_size, used, len);
+        if (e == FZGX_GP_ERR_OPCODE) {
+            const uint8_t *b = g_gp.error_bytes;
+            g_log("gx:   at %#x of %s %u: %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
+                  (unsigned)g_gp.error_pos, g_gp.error_depth ? "display list, depth" : "the FIFO, depth", g_gp.error_depth,
+                  b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
+            /* In the FIFO, what led there: the commands before it, 16 bytes a line, up to 128. */
+            if (!g_gp.error_depth) {
+                size_t from = g_gp.error_pos > 128 ? g_gp.error_pos - 128 : 0;
+                for (size_t o = from; o < g_gp.error_pos && o < len; o += 16) {
+                    char line[16 * 3 + 1];
+                    size_t n = 0;
+                    for (size_t k = o; k < o + 16 && k < g_gp.error_pos && k < len; k++)
+                        n += (size_t)snprintf(line + n, sizeof line - n, "%02x ", data[k]);
+                    line[n] = 0;
+                    g_log("gx:   FIFO %#06zx: %s", o, line);
+                }
+            }
+        }
+    }
 }
 
 void fzgx_gx_game_abort(void)
@@ -78,4 +132,7 @@ void fzgx_gx_game_stop(void)
     fzgx_fq_destroy(&g_q);
     fzgx_frame_free(&g_frames[0]);
     fzgx_frame_free(&g_frames[1]);
+    free(g_copy);
+    g_copy = NULL;
+    g_copy_cap = 0;
 }

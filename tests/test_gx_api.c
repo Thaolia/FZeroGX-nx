@@ -486,9 +486,21 @@ static void test_arrays(void)
     size_t len;
     const uint8_t *d = fzgx_gx_fifo_data(&len);
     fzgx_gx_fifo_consume(fzgx_gp_run(&g_gp, d, len));
-    CHECK(g_gp.error && g_gp.array_base[0] == NULL);
+    CHECK(g_gp.error == FZGX_GP_ERR_ARRAY && g_gp.error_detail == 0 && g_gp.array_base[0] == NULL);
     g_gp.error = 0;
     fzgx_gx_fifo_consume(len);
+    /* An unknown command byte stops decoding with the byte as detail; the first error is kept. */
+    static const uint8_t bad[] = {0x00, 0x07, 0xFF};
+    CHECK(fzgx_gp_run(&g_gp, bad, sizeof bad) == 1);
+    CHECK(g_gp.error == FZGX_GP_ERR_OPCODE && g_gp.error_detail == 0x07);
+    CHECK(g_gp.error_depth == 0 && g_gp.error_pos == 1 && g_gp.error_bytes[0] == 0x07 && g_gp.error_bytes[1] == 0xFF);
+    CHECK(fzgx_gp_run(&g_gp, bad + 2, 1) == 0 && g_gp.error_detail == 0x07);
+    /* A display list the address map does not know. */
+    g_gp.error = 0;
+    static const uint8_t call[] = {0x40, 0x1F, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20};
+    CHECK(fzgx_gp_run(&g_gp, call, sizeof call) == 0);
+    CHECK(g_gp.error == FZGX_GP_ERR_DISPLAY_LIST && g_gp.error_detail == 0x1FFF0000u && g_gp.error_size == 0x20);
+    g_gp.error = 0;
 }
 
 /* --- platform hooks of dolphin/gx_platform.h (gx_platform.c) ----------------------------------- */

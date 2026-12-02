@@ -571,6 +571,19 @@ dessiner des frames précédentes après `GXDrawDone` : la mémoire qu'une frame
 enregistreur ; une file de frames pleine attend via les crochets bloquants de la couche OS. Chaque
 retrace fait aussi un flush, pour qu'une frame atteigne le renderer même si le jeu ne flushe pas.
 
+- Le décodeur reçoit la carte des adresses GX comme `resolve` (`fzgx_gx_addr_resolve`) : sans elle,
+  chaque CALL_DL et chaque tableau de sommets indexé échouait, ce que rien n'a montré avant que les
+  modèles du menu appellent la première display list.
+- Un flush décode une copie privée du FIFO. L'attente d'une frame libre laisse tourner les autres
+  threads du jeu ; l'un d'eux pouvait ajouter au FIFO (ce qui peut le déplacer en mémoire) ou
+  flusher à son tour et faire un `memmove` sous le décodeur : le logo AV décodait alors des
+  flottants comme des commandes et ne dessinait plus rien. Un flush qui commence pendant un autre
+  rend la main tout de suite ; ce qui a été écrit entre-temps attend le suivant.
+- Quand le décodage s'arrête, le log dit pourquoi (`FZGX_GP_ERR_*` : commande inconnue, tableau non
+  défini, display list non mappée, mémoire épuisée), sur quoi (octet, slot, ou adresse et taille),
+  où (FIFO ou profondeur de liste, décalage, les 16 octets à partir de là) et, dans le FIFO, les
+  128 octets qui précèdent.
+
 ## PAD (`src/platform/pad/`)
 
 Les bibliothèques PAD et SI du SDK. Un seul état de manette par port alimente à la fois le
@@ -762,7 +775,7 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   globale montre ainsi où son entrée a été touchée. Le dump de registres de Ryujinx est pris au
   début du bloc JIT fautif, pas à l'instruction fautive : vérifier une hypothèse sur la GOT avec la
   garde avant d'y croire.
-- Sur Ryujinx avec le disque USA (`60c6e5b85`) :
+- Sur Ryujinx avec le disque USA (`1bb31d8da`) :
   - `main` passe sa mise en place, garde une arène 64 bits (M-033 corrigée), exécute tout
     `GXInit` et la mise en place de l'affichage de `fn_80071D30` (M-036 et M-037 corrigées), et
     change de FIFO GX.
@@ -872,6 +885,12 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   - À `60c6e5b85` (M-061 corrigée), la mise en place de l'écran de sélection dépasse le modèle, et
     `fn_8_DD64` de la saisie de nom copie un texte NULL avec `strcpy` : elle lit la table des
     options par une vue locale de la mauvaise taille (M-062).
+  - À `1bb31d8da` (M-062 corrigée), le jeu continuait sans rien dessiner après le chargement des fichiers
+    du menu : le décodeur du port n'avait pas de carte d'adresses (voir le chemin de rendu). Avec
+    elle, et avec le FIFO décodé depuis une copie, le logo AV, le titre et le menu se dessinent
+    (image 600 : 268 draws, 113 textures). Le filtre des mots interdits de la saisie de nom,
+    `fn_1_14CEB8`, lit ensuite des pointeurs de mots NULL dans deux copies à zéro de ses tables
+    (M-063).
   - L'endroit du plantage bougeait à chaque build de trace, ce qui ressemblait à une concurrence
     entre le thread principal et le callback audio ou les threads ADX. C'était la disposition :
     chaque build de trace place les objets autrement. Deux éléments l'ont tranché : un registre du

@@ -523,6 +523,18 @@ not idle yet, unlike on the console.
 recorder; a full frame queue waits through the OS layer's blocking hooks. Each retrace also
 flushes, so a frame reaches the renderer even when the game does not flush.
 
+- The decoder gets the GX address map as its `resolve` (`fzgx_gx_addr_resolve`): without it every
+  CALL_DL and every indexed vertex array failed, which nothing showed until the menu's models
+  called the first display list.
+- A flush decodes a private copy of the FIFO. Waiting for a free frame lets the game's other
+  threads run; one could append to the FIFO (which may move it in memory) or flush again and
+  `memmove` it under the decoder: the AV logo then decoded floats as commands and stopped
+  drawing. A flush that starts during another returns at once; what was written meanwhile waits
+  for the next one.
+- When decoding stops, the log says why (`FZGX_GP_ERR_*`: unknown command, array not set,
+  display list not mapped, out of memory), on what (byte, slot, or address and size), where
+  (FIFO or list depth, offset, the 16 bytes from there) and, in the FIFO, the 128 bytes before.
+
 ## PAD (`src/platform/pad/`)
 
 The SDK's PAD and SI libraries. One controller state per port feeds both the game's `PADRead` and
@@ -694,7 +706,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`60c6e5b85`):
+- On Ryujinx with the USA disc (`1bb31d8da`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -788,6 +800,11 @@ against hand-worked values and projects frustum corners to the texture's corners
   - At `60c6e5b85` (M-061 fixed) the selection screen's set-up gets past the model, and the name
     entry's `fn_8_DD64` copies a NULL text with `strcpy`: it reads the option table through a
     local view of the wrong size (M-062).
+  - At `1bb31d8da` (M-062 fixed) the game ran on with nothing drawn after the menu files loaded: the
+    port's decoder had no address map (see the render path). With it, and with the FIFO decoded
+    from a copy, the AV logo, the title and the menu draw (frame 600: 268 draws, 113 textures).
+    The name entry's NG-word filter `fn_1_14CEB8` then reads NULL word pointers from two zeroed
+    copies of its tables (M-063).
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =

@@ -52,10 +52,23 @@ struct fzgx_gp {
     const uint8_t *(*resolve)(void *user, uint32_t address, uint32_t size);
     void *user;
 
-    int error;                /* set on an unknown command or a missing array; decoding stops */
+    int error;                /* FZGX_GP_ERR_*, set once; decoding stops */
+    uint32_t error_detail;    /* the opcode, array slot or display list address it stopped on */
+    uint32_t error_size;      /* FZGX_GP_ERR_DISPLAY_LIST: the list's size */
+    unsigned error_depth;     /* display list nesting where it stopped (0: the FIFO) */
+    uint32_t error_pos;       /* offset of the command it stopped on, in that list or the FIFO */
+    uint8_t error_bytes[16];  /* the bytes from there (fewer at the end of the buffer: zeros) */
     fzgx_gp_vertex *vbuf;
     unsigned vcap;
     unsigned depth;           /* display list nesting */
+};
+
+/* Why decoding stopped (fzgx_gp.error); error_detail says on what. */
+enum {
+    FZGX_GP_ERR_OPCODE = 1,       /* unknown command byte (detail: the byte) */
+    FZGX_GP_ERR_ARRAY = 2,        /* indexed data from an array never set (detail: the slot) */
+    FZGX_GP_ERR_DISPLAY_LIST = 3, /* CALL_DL address not in the map, or nested too deep (detail: address) */
+    FZGX_GP_ERR_MEMORY = 4,       /* the vertex buffer could not grow (detail: vertex count) */
 };
 
 /* A zeroed decoder with BP masks reset. */

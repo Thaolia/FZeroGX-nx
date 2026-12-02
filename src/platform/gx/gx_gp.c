@@ -188,6 +188,13 @@ static void color(const uint8_t *p, unsigned fmt, uint8_t out[4])
 
 /* Where an attribute's data is: in the stream (direct) or in its array (indexed). Advances the
  * stream cursor; NULL if the array is missing. */
+static void fail(fzgx_gp *gp, int error, uint32_t detail)
+{
+    if (gp->error) return;
+    gp->error = error;
+    gp->error_detail = detail;
+}
+
 static const uint8_t *attr_data(fzgx_gp *gp, const attr_fmt *a, unsigned slot, const uint8_t **cur, unsigned direct_size)
 {
     const uint8_t *p = *cur;
@@ -198,7 +205,7 @@ static const uint8_t *attr_data(fzgx_gp *gp, const attr_fmt *a, unsigned slot, c
     unsigned index = a->type == ATTR_INDEX8 ? p[0] : rd16(p);
     *cur += a->type == ATTR_INDEX8 ? 1 : 2;
     if (!gp->array_base[slot]) {
-        gp->error = 1;
+        fail(gp, FZGX_GP_ERR_ARRAY, slot);
         return NULL;
     }
     return gp->array_base[slot] + (size_t)index * gp->array_stride[slot];
@@ -311,7 +318,7 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             unsigned size = ((w >> 12) & 0xF) + 1, addr = w & 0xFFF;
             const uint8_t *src = gp->array_base[slot];
             if (!src) {
-                gp->error = 1;
+                fail(gp, FZGX_GP_ERR_ARRAY, slot);
                 break;
             }
             src += (size_t)index * gp->array_stride[slot];
@@ -322,7 +329,8 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             uint32_t address = rd32(p + 1), size = rd32(p + 5);
             const uint8_t *list = gp->resolve ? gp->resolve(gp->user, address, size) : NULL;
             if (!list || gp->depth >= MAX_DL_DEPTH) {
-                gp->error = 1;
+                if (!gp->error) gp->error_size = size;
+                fail(gp, FZGX_GP_ERR_DISPLAY_LIST, address);
                 break;
             }
             gp->depth++;
@@ -343,7 +351,7 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             if (count > gp->vcap) {
                 fzgx_gp_vertex *grown = realloc(gp->vbuf, sizeof *grown * count);
                 if (!grown) {
-                    gp->error = 1;
+                    fail(gp, FZGX_GP_ERR_MEMORY, count);
                     break;
                 }
                 gp->vbuf = grown;
@@ -351,12 +359,18 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             }
             const uint8_t *cur = p + 3;
             for (unsigned i = 0; i < count && !gp->error; i++)
-                if (decode_vertex(gp, &f, &cur, &gp->vbuf[i]) != 0) gp->error = 1;
+                if (decode_vertex(gp, &f, &cur, &gp->vbuf[i]) != 0) fail(gp, FZGX_GP_ERR_ARRAY, 0xFF);
             if (gp->error) break;
             if (gp->draw && count) gp->draw(gp->user, gp, prim, vat, gp->vbuf, count);
             pos += need;
         } else {
-            gp->error = 1;
+            if (!gp->error) {
+                gp->error_depth = gp->depth;
+                gp->error_pos = (uint32_t)pos;
+                memset(gp->error_bytes, 0, sizeof gp->error_bytes);
+                memcpy(gp->error_bytes, p, left < sizeof gp->error_bytes ? left : sizeof gp->error_bytes);
+            }
+            fail(gp, FZGX_GP_ERR_OPCODE, op);
         }
     }
     return pos;

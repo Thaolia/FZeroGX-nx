@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `60c6e5b85`
+- HEAD de la décomp : `1bb31d8da`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1525,7 +1525,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-062 · `fn_8_DD64` lit la table des options de saisie de nom par sa propre vue locale
 
-- HEAD de la décomp : `60c6e5b85` · Statut : ouverte
+- HEAD de la décomp : `60c6e5b85` · Statut : corrigée dans `354975a90` (vérifiée à `1bb31d8da` : la saisie de nom et les modèles du menu se dessinent ; la faute suivante est M-063)
 - Catégorie : largeur des pointeurs, vue locale d'une table (trouvée sur Ryujinx, après M-061 ;
   même classe que M-053 et M-060)
 - Symptôme : `strcpy` lit l'adresse 0, appelée depuis `fn_8_DD64` (`rel/title/operation_c.c:471`),
@@ -1543,6 +1543,27 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `option` et `sel`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de faute dans `strcpy` depuis `fn_8_DD64`.
+
+### M-063 · Le filtre des mots interdits lit deux copies à zéro de ses tables de mots
+
+- HEAD de la décomp : `1bb31d8da` · Statut : ouverte
+- Catégorie : stockage dédoublé (R2, même classe que M-043 et M-050)
+- Symptôme : après que le menu s'est dessiné (image 600 : 268 draws, 113 textures),
+  `fn_1_14CEB8` (`rel/main_rel/sel_static_disp_c.c:3793`), le filtre des mots interdits de la
+  saisie de nom, lit l'adresse 0. Il parcourt les listes de mots Shift-JIS et ASCII par
+  `fn_1_14CEB8__lbl_1_data_43C28__fzgx_offset_8` (145 pointeurs) et
+  `fn_1_14CEB8__lbl_1_data_4340C__fzgx_offset_4` (130), que le fichier définit lui-même à `{0}`
+  (`:3758`, `:3760`), des échafaudages de disposition pour les tables retail à 0x43C30 (dans
+  `lbl_1_data_43C28`, `data/lbl_1_data_43618.c:1168`) et 0x43410 (`lbl_1_data_43410`,
+  `data/lbl_1_data_43410.c:139`). La build de matching les lie aux adresses retail ; liées en C,
+  ce sont des mémoires séparées qui restent à zéro, donc chaque pointeur de mot est NULL. La copie
+  voisine `lbl_1_data_42CC8` (`:3752`) lit déjà son propriétaire hors MWCC (`FZGX_OWNER`).
+- Correction proposée : hors MWCC, faire des deux copies des vues de leurs propriétaires comme
+  celle de `lbl_1_data_42CC8` (le membre pointeur à +8 de `lbl_1_data_43C28` et
+  `lbl_1_data_43410`), typées pour AArch64 (des tableaux de `u8 *` à partir de ces membres, pas
+  des offsets d'octets).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de faute dans `fn_1_14CEB8`.
 <!-- manual:end -->
 
 ## Entrées automatiques
