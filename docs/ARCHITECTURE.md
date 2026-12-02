@@ -706,7 +706,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`f04f46a66`):
+- On Ryujinx with the USA disc (`0c150c85a`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -826,6 +826,10 @@ against hand-worked values and projects frustum corners to the texture's corners
   - At `f04f46a66` (M-068 fixed) the heap stays sound through the machine set-up; the CPU set-up
     `fn_1_C489C` reads the CPU block pointer at the PowerPC offset 0x484, gets 0, and faults at
     address 0 at 14.3 s (M-069).
+  - At `0c150c85a` (M-069 fixed) the machine set-up completes; the race loader opens disc file 3907
+    as an ARC archive, and `ARCInitHandle` (`dol/arc.c`) compares the big-endian magic natively
+    and stops with `OSPanic ... bad archive format` at 15.6 s; the launcher logs the panic and
+    leaves the game cleanly (M-070).
   - The place of the crash moved with each trace build, and it looked like a race between the
     main thread and the audio callback or the ADX threads. It was the layout: every trace build
     places the objects differently. Two things settled it: a dump register (`X[08]` =

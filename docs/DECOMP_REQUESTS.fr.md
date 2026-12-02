@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `f04f46a66`
+- HEAD de la décomp : `0c150c85a`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 51
 
@@ -1668,7 +1668,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, plus de corruption du tas pendant la préparation des machines.
 ### M-069 · La mise en place CPU d'une machine lit le pointeur de son bloc CPU à un offset PowerPC
 
-- HEAD de la décomp : `f04f46a66` · Statut : ouverte
+- HEAD de la décomp : `f04f46a66` · Statut : corrigée dans `766bb2826` (vérifiée à `0c150c85a` : plus de faute dans `fn_1_C489C` ; l'arrêt suivant est M-070)
 - Catégorie : largeur des pointeurs, offsets PowerPC (trouvée sur Ryujinx, après M-068 ; même
   classe que M-064 et M-067)
 - Symptôme : pendant la préparation des machines de course (`fn_1_3181C` → `fn_1_83070`, qui
@@ -1684,6 +1684,24 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   sous 0x484 et ne changent pas.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus de faute dans `fn_1_C489C`.
+### M-070 · Le lecteur d'archives ARC lit son en-tête et ses entrées big-endian en ordre natif
+
+- HEAD de la décomp : `0c150c85a` · Statut : ouverte
+- Catégorie : ordre des octets des données du disque (trouvée sur Ryujinx, après M-069 ; même
+  décision que M-044 : le jeu lit les fichiers du disque en big-endian via
+  `include/fzgx_endian.h`)
+- Symptôme : pendant la préparation de la course (`game_start_burner` → `fn_1_818BC`), le
+  chargeur d'archives `fn_1_12A350` (`rel/main_rel/archive.c:442`) ouvre le fichier 3907 du disque
+  et le passe à `ARCInitHandle` (`fn_8006A3DC`, `dol/arc.c:42`), qui s'arrête sur
+  `OSPanic ... ARCInitHandle: bad archive format`. `dol/arc.c` n'inclut pas `fzgx_endian.h` : il
+  compare `src->magic` à 0x55AA382D en ordre natif (`:44`), donc la magic big-endian se lit
+  0x2D38AA55 sur AArch64, et il lit de la même façon tous les autres mots de l'en-tête et des
+  entrées (`ARCHeader`, `ARCEntry` à `:3`-`:14`, `entryNum` à `:52`, et les recherches de
+  `fn_8006A480`, `fn_8006A554`, `fn_8006A768` et `fn_8006A9B4`).
+- Correction proposée : lire les mots d'`ARCHeader` et d'`ARCEntry` avec `fzgx_be32_load` (ou
+  `FZGX_BE32_LOAD`, qui reste une lecture simple sous MWCC) partout où `dol/arc.c` les lit.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, plus de panique dans `ARCInitHandle`.
 <!-- manual:end -->
 
 ## Entrées automatiques
