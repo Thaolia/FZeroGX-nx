@@ -2408,6 +2408,29 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `OrdTblWork.initPtr` vaut le bloc d'arène que `fn_1_668` a rangé, et les nœuds de la table
   d'ordre vivent dans le tas.
+### M-100 · `bg_for.c` `fn_1_DCBF4` range les pointeurs des projecteurs en mots de 4 octets, la forme de M-096 dans un autre hook de décor
+
+- HEAD de la décomp : `f53c4ff39` · Statut : ouverte
+- Catégorie : largeur des pointeurs, vues locales (trouvée sur Ryujinx ; un run sur trois à
+  `f53c4ff39`, vue aussi à `142df4454` avant la correction de M-096 et à `0d0e730a2`)
+- Symptôme : avant la première frame de la course, le thread principal fait une faute à
+  `0x900000` dans `cloth.c` `fn_1_1030D4`. Le chemin est `fn_1_407C` → `fn_1_DC268` → `fn_1_DC454`
+  (`bg_san_d.c`), qui parcourt le tableau de `LightClothEntry` du décor, et `entry->light.ptr`
+  contient `0x009xxxxx`. La ligne de ce décor dans la table des hooks (`background.c`, ligne 20 :
+  `fn_1_DC204` … `fn_1_DCB9C`) enregistre ses projecteurs par `fn_1_DCBF4`, pas par `bg_san.c`
+  `fn_1_D8FC4` (M-096, lignes 18/19). `fn_1_9A508` appelle le hook en
+  `s32 (*)(s32, NameEntry *)` (`background.c:1847`, via `fn_1_9D0EC`), il reçoit donc un pointeur
+  de 64 bits. `fn_1_DCBF4` est défini `(s32 type, s32 data)` (`bg_for.c:258`) et range `data` par
+  `BgForSpotLight.data`, un `s32` à +0 (`bg_for.c:28`), à `:268`, `:277`, `:287` et `:297`. Seule
+  la moitié basse de l'emplacement `light` de 8 octets de `cloth_entry.h` est écrite. Le cas 0 le
+  range aussi dans `unk_1588` (`:263`, `s32`). `bg_for_regional.c:20` a la même vue.
+- Correction proposée : comme pour M-096, donner à `fn_1_DCBF4` un paramètre pointeur, et écrire les
+  projecteurs par `LightClothEntry` (`light.ptr`, `flags`). Typer `unk_1588` selon ce qu'il
+  contient. Vérifier ensuite le 9e hook des autres lignes de décor (`fn_1_DCBF4`, `fn_1_F70C8`,
+  `fn_1_FB798`, `fn_1_1013A0`, `fn_1_154410`, `fn_1_15176C`, `fn_1_101454`, `fn_1_15906C`,
+  `fn_1_15B70C`, `fn_1_DABB4`, `fn_1_DC1C0`) pour le même paramètre `s32`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `fn_1_DC454` dépasse `fn_1_1030D4`.
 <!-- manual:end -->
 
 ## Entrées automatiques

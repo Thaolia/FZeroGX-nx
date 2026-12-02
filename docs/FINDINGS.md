@@ -452,7 +452,8 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     at `f53c4ff39` once `OrdTblWork` and `ColiWork` stopped overlapping in the shared work block). A
     watch thread then found a source of corruption: `_prolog.c` hands the order table the low half of
     an 8-byte arena pointer through a `u32` view of `lbl_1_bss_C`, so its nodes land in unmapped low
-    memory (M-099). The burner's model filter
+    memory (M-099). `bg_for.c` `fn_1_DCBF4`, another stage's light hook, keeps M-096's `s32` light
+    pointer, so `cloth.c` `fn_1_1030D4` still faults at `0x900000` on some runs (M-100). The burner's model filter
     `fn_1_9CF78` walks the loaded `.gma` entries, 8-byte pairs of handles, as 16-byte `{s32, char *}`
     records (M-082, fixed in `94466d3da`), and its list of groups, `lbl_1_data_2CC30`, ends with a
     4-byte `u32` where it reads an 8-byte pointer (M-084, fixed in `260554a83`).

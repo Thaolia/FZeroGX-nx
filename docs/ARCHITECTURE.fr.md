@@ -1115,7 +1115,9 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     `OrdTblWork.currPtr` et `initPtr` devenir `0x270DC0` à 8,8 s : `_prolog.c` lit par une vue
     `u32` le pointeur d'arène de 8 octets que `fn_1_668` a rangé (M-099). Le bloc de travail partagé
     est lui-même à `LC + 0x1C00`, à l'écart du tampon d'`avdisp` dans le cache verrouillé, à
-    `LC + 0x2800`.
+    `LC + 0x2800`. L'autre faute de cette ronde, `0x900000` dans `cloth.c` `fn_1_1030D4`, est la
+    forme de M-096 dans le hook de projecteurs d'un autre décor, `bg_for.c` `fn_1_DCBF4` (M-100) :
+    chaque ligne de la table des hooks de `background.c` a le sien.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

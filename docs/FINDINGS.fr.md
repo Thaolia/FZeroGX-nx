@@ -496,7 +496,9 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     `f53c4ff39` depuis qu'`OrdTblWork` et `ColiWork` ne se chevauchent plus dans le bloc de travail
     partagé). Un thread de surveillance a ensuite trouvé une source de corruption : `_prolog.c` donne
     à la table d'ordre la moitié basse d'un pointeur d'arène de 8 octets par une vue `u32` de
-    `lbl_1_bss_C`, donc ses nœuds tombent dans la mémoire basse non mappée (M-099). Le filtre de modèles du burner
+    `lbl_1_bss_C`, donc ses nœuds tombent dans la mémoire basse non mappée (M-099).
+    `bg_for.c` `fn_1_DCBF4`, le hook de projecteurs d'un autre décor, garde le pointeur `s32` de
+    M-096 : `cloth.c` `fn_1_1030D4` fait donc encore une faute à `0x900000` sur certains runs (M-100). Le filtre de modèles du burner
     `fn_1_9CF78` parcourt les entrées du `.gma` chargé, des paires de handles de 8 octets, comme
     des enregistrements `{s32, char *}` de 16 octets (M-082, corrigée dans `94466d3da`), et sa liste de groupes, `lbl_1_data_2CC30`, se
     termine par un `u32` de 4 octets là où elle lit un pointeur de 8 octets (M-084, corrigée dans `260554a83`).

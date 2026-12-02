@@ -997,7 +997,9 @@ against hand-worked values and projects frustum corners to the texture's corners
     What worked was a watch thread in the heapcheck build. At `f53c4ff39` it saw `OrdTblWork.currPtr`
     and `initPtr` become `0x270DC0` at 8.8 s: `_prolog.c` reads the 8-byte arena pointer
     `fn_1_668` stored through a `u32` view (M-099). The shared work block itself sits at `LC + 0x1C00`,
-    clear of `avdisp`'s locked-cache buffer at `LC + 0x2800`.
+    clear of `avdisp`'s locked-cache buffer at `LC + 0x2800`. The other fault of that round,
+    `0x900000` in `cloth.c` `fn_1_1030D4`, is M-096's shape in another stage's light hook,
+    `bg_for.c` `fn_1_DCBF4` (M-100): each row of `background.c`'s stage hook table has its own.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
