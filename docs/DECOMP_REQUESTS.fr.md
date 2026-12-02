@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `a259a586d`
+- HEAD de la décomp : `c5ec3810f`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -1867,7 +1867,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, plus de faute dans `fn_800793D4` / `fn_800791E8` une fois le locked cache activé.
 ### M-079 · Le chargeur de mouvements lit sa table de noms dans une copie de disposition remplie de zéros
 
-- HEAD de la décomp : `a259a586d` · Statut : ouverte
+- HEAD de la décomp : `a259a586d` · Statut : corrigée dans `c557e0a1d` (vérifiée à `c5ec3810f` : les noms de mouvements sont lus dans `lbl_1_data_2C824` ; la faute à 0 reste et c'est M-080)
 - Catégorie : propriété des données, copies de disposition (trouvée sur Ryujinx ; même classe que
   M-063 et que le constat 19 de FINDINGS)
 - Symptôme : pendant la préparation de la course, `fn_1_9D420` (`rel/main_rel/background.c`) fait
@@ -1887,6 +1887,26 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   les autres scaffolds `fzgx_obj_`/`fzgx_pool_gap_` définis hors MWCC pour le même problème.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `fn_1_9D420` trouve les noms des mouvements et ouvre leurs fichiers `.skl` et `_test.mta`.
+### M-080 · Le chargeur de mouvements parcourt les objets placés de la piste par une vue de 0x50 octets sur des enregistrements de 0x58
+
+- HEAD de la décomp : `c5ec3810f` · Statut : ouverte
+- Catégorie : largeur des pointeurs, vues locales d'un même objet (trouvée sur Ryujinx, après
+  M-079 ; même classe que M-072 et M-075)
+- Symptôme : M-079 corrigée, les noms de mouvements sont bons, mais `fn_1_9D420` fait toujours une
+  faute à l'adresse 0 avant d'ouvrir le moindre `.skl` : `strlen(model)`
+  (`rel/main_rel/background.c:6056`) reçoit NULL de `model = obj->unk_8->unk_8->unk_4` (`:6054`).
+  `stcoli.c:1526` passe `lbl_1_bss_3BE0->sub54`, un tableau de `ColiSub54`
+  (`include/rel/main_rel/coli_course.h:257`-`:270`, 0x58 octets sur AArch64, `unk_38` à 0x48), et
+  `fn_1_9D420` (`:6032`) le parcourt comme son propre `fn_1_9D420_Object` (`:5960`-`:5968`,
+  « 0x40 octets » avec des bourrages PowerPC : 0x50 octets sur AArch64, `unk_38` à 0x40). À partir
+  du deuxième objet, `obj++` (`:6050`) tombe 8 octets trop court à chaque pas, et `unk_38` est
+  `ColiSub54.unk_34` dès le premier. Les vues de la chaîne `unk_8` (`fn_1_9D420_SceneObject`,
+  `fn_1_9D420_Lod`) sont locales elles aussi et sont à vérifier face à `ColiModelEntry`.
+- Correction proposée : prendre un `ColiSub54 *` et lire ses membres (et la chaîne typée
+  `ColiModelEntry`) dans `fn_1_9D420`, et dans ses fonctions auxiliaires qui utilisent les mêmes vues
+  locales.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `fn_1_9D420` ouvre les fichiers `.skl` et `_test.mta` correspondants.
 <!-- manual:end -->
 
 ## Entrées automatiques

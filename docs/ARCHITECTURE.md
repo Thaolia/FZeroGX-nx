@@ -710,7 +710,7 @@ against hand-worked values and projects frustum corners to the texture's corners
   offsets, old and new values). A NULL read through a global then shows where its slot was hit.
   Ryujinx's register dump is taken at the start of the JIT block that faulted, not at the faulting
   instruction: check a GOT theory with the guard before believing it.
-- On Ryujinx with the USA disc (`a259a586d`):
+- On Ryujinx with the USA disc (`c5ec3810f`):
   - `main` gets past its set-up, keeps a 64-bit arena (M-033 fixed), runs the whole of `GXInit`
     and the display set-up of `fn_80071D30` (M-036, M-037 fixed), and switches GX FIFOs.
   - It reads `fze.str` and links `fze.sample.rel` (M-038 fixed), whose `_prolog` decrypts
@@ -882,6 +882,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     block, started in `LCQueueWait`, ran on through the returns into `fn_1_9D420`, whose motion
     loop calls `strlen` on a name read from a zero-filled layout copy (M-079). M-078's truncation
     was real but not this fault.
+  - At `c5ec3810f` (M-079 fixed) the motion names are right and the fault at 0 stays: `fn_1_9D420`
+    walks the course's `ColiSub54` records (0x58 bytes) as 0x50-byte local views, so the model
+    name chain reads NULL (M-080). The ADX decoder now reads its stream big-endian; the run does
+    not reach audio playback yet, so it is not judged.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
