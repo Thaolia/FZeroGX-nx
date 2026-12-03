@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `fc6b07e59`
+- HEAD de la décomp : `6525142af`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -2873,7 +2873,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   plus de panic `ctgr is wrong` après l'écran SELECT MODE.
 ### M-118 · `sel_static_disp.c` `fn_1_140EE8` lit les octets big-endian de `lbl_1_rodata_85AC` comme des identifiants d'image `u32` : un index de bitmap hors bornes, crash sur l'écran de sélection des machines à `429c8c5ca`
 
-- HEAD de la décomp : `429c8c5ca` (code inchangé à `fc6b07e59`) · Statut : ouverte
+- HEAD de la décomp : `429c8c5ca` (code inchangé à `fc6b07e59`) · Statut : corrigée dans `36383f095` (vérifié à `6525142af` : le build heapcheck reste sur SELECT MACHINE sur Ryujinx et passe à l'écran de la coupe ; `lbl_1_rodata_8A5C`, de même forme, typé dans le même commit)
 - Catégorie : boutisme d'un bloc de données initialisé en octets (`const u8 [60]`) et lu en mots
 - Symptôme : sur la console (port `a1ba1ba-dirty`, le build à entrée automatique commité en `580d73a`, 2026-12-03),
   environ 54 s après le boot sur l'écran SELECT MACHINE : data abort, `far` 0x802b9d4de51bf671, `esr`

@@ -58,8 +58,9 @@ typedef struct tex_entry {
     uint32_t epoch;              /* g.tex_epoch at which the source last matched hash */
     uint32_t address, tlut_address;
     uint16_t width, height;
-    uint8_t format, tlut_format, used;
+    uint8_t format, tlut_format;
     uint8_t sampler_key;
+    unsigned frame;              /* last frame that drew it */
     uint8_t efb_copy;            /* an image the EFB is copied into (texture copy), not a decode */
 } tex_entry;
 
@@ -123,6 +124,8 @@ static struct {
     uint32_t desc_off, readback_off, ts_off, tex_pool_off, tex_pool_used, copy_pool_off, copy_pool_used;
     unsigned ncopy;              /* copies at COPY_BASE .. COPY_BASE + ncopy - 1 */
     unsigned tex_resets, copy_resets;
+    unsigned cur_frame;          /* frame being recorded */
+    int reuse_barrier;           /* this frame already waits before overwriting a texture */
     perf_window perf;
     unsigned slow_frames;
     spec_set tev_spec, xf_spec;
@@ -605,19 +608,27 @@ static void make_sampler(DkSampler *s, uint8_t key)
     s->mipFilter = DkMipFilter_None;
 }
 
-/* Puts width x height RGBA8 texels into image id, recorded into cmd. */
-static int upload(DkCmdBuf cmd, slot *s, unsigned id, const uint8_t *rgba, unsigned w, unsigned h, uint8_t key)
+/* Puts width x height RGBA8 texels into image id, recorded into cmd; reuse: id already holds an
+ * image of that size, overwritten in place. */
+static int upload(DkCmdBuf cmd, slot *s, unsigned id, const uint8_t *rgba, unsigned w, unsigned h, uint8_t key,
+                  int reuse)
 {
     uint32_t bytes = w * h * 4;
     if (g.stage_used + bytes > STAGE_SIZE) return -1;
-    DkImageLayout l;
-    image_layout(&l, w, h, DkImageFormat_RGBA8_Unorm, 0);
-    uint32_t align = dkImageLayoutGetAlignment(&l);
-    uint32_t off = align_up(g.tex_pool_used, align);
-    uint32_t size = layout_bytes(&l);
-    if (off + size > TEX_POOL_SIZE) return -2;
-    dkImageInitialize(&g.tex_img[id], &l, g.image_mem, g.tex_pool_off + off);
-    g.tex_pool_used = off + size;
+    if (!reuse) {
+        DkImageLayout l;
+        image_layout(&l, w, h, DkImageFormat_RGBA8_Unorm, 0);
+        uint32_t align = dkImageLayoutGetAlignment(&l);
+        uint32_t off = align_up(g.tex_pool_used, align);
+        uint32_t size = layout_bytes(&l);
+        if (off + size > TEX_POOL_SIZE) return -2;
+        dkImageInitialize(&g.tex_img[id], &l, g.image_mem, g.tex_pool_off + off);
+        g.tex_pool_used = off + size;
+    } else if (!g.reuse_barrier) {
+        /* frames still in flight may sample the old texels */
+        dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
+        g.reuse_barrier = 1;
+    }
 
     uint32_t stage = s->data_off + VTX_SIZE + UBO_SIZE + g.stage_used;
     memcpy((uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + stage, rgba, bytes);
@@ -682,6 +693,7 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
     int indexed = t->format == FZGX_TF_C4 || t->format == FZGX_TF_C8 || t->format == FZGX_TF_C14X2;
     const uint8_t *src = NULL, *tlut = NULL;
     int resolved = 0;
+    unsigned stale = 0; /* a slot of the same shape whose source changed: re-uploaded in place */
     for (unsigned i = 1; i < g.ntex; i++) {
         tex_entry *e = &g.tex[i];
         if (e->efb_copy || e->address != t->address || e->width != t->width || e->height != t->height ||
@@ -695,11 +707,14 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
                 resolved = 1;
             }
             if (!src || content_hash(src, size, tlut, tlut_size) != e->hash) {
-                e->address = 0; /* stale: never matched again */
+                /* animated or rewritten texels: reuse the slot unless this frame already drew it */
+                if (!stale && e->frame != g.cur_frame) stale = i;
+                else e->address = 0; /* never matched again */
                 continue;
             }
             e->epoch = g.tex_epoch;
         }
+        e->frame = g.cur_frame;
         return dkMakeTextureHandle(i, i);
     }
     if (!resolved) {
@@ -711,13 +726,19 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
     if (!rgba) return white;
     unsigned id = 0;
     if (fzgx_tex_decode(rgba, src, t->format, t->width, t->height, tlut, t->tlut_format) == 0) {
-        if (g.ntex == COPY_BASE) reset_textures();
-        id = g.ntex;
-        int rc = upload(cmd, s, id, rgba, t->width, t->height, key);
-        if (rc == -2 && g.ntex > 1) { /* pool full before the descriptors */
-            reset_textures();
+        int rc;
+        if (stale) {
+            id = stale;
+            rc = upload(cmd, s, id, rgba, t->width, t->height, key, 1);
+        } else {
+            if (g.ntex == COPY_BASE) reset_textures();
             id = g.ntex;
-            rc = upload(cmd, s, id, rgba, t->width, t->height, key);
+            rc = upload(cmd, s, id, rgba, t->width, t->height, key, 0);
+            if (rc == -2 && g.ntex > 1) { /* pool full before the descriptors */
+                reset_textures();
+                id = g.ntex;
+                rc = upload(cmd, s, id, rgba, t->width, t->height, key, 0);
+            }
         }
         if (rc == 0) {
             tex_entry *e = &g.tex[id];
@@ -731,7 +752,8 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
             e->tlut_format = t->tlut_format;
             e->sampler_key = key;
             e->efb_copy = 0;
-            g.ntex++;
+            e->frame = g.cur_frame;
+            if (id == g.ntex) g.ntex++;
         } else {
             id = 0;
         }
@@ -1097,6 +1119,8 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     DkCmdBuf cmd = s->cmd;
     dkCmdBufClear(cmd);
     g.stage_used = 0;
+    g.cur_frame = frame_no;
+    g.reuse_barrier = 0;
     if (f->tex_invalidated) g.tex_epoch++;
     uint8_t *cpu = dkMemBlockGetCpuAddr(g.data_mem);
     DkGpuAddr gpu = dkMemBlockGetGpuAddr(g.data_mem);
@@ -1140,10 +1164,9 @@ static void render(const fzgx_frame *f, unsigned frame_no)
         }
         if (resets == g.tex_resets + g.copy_resets || pass == 1) break;
         /* textures were dropped while this frame resolved its maps: handles resolved before name
-         * reused slots, and the uploads recorded so far went to reused memory; resolve again */
-        dkCmdBufClear(cmd);
-        g.stage_used = 0;
-        dkCmdBufReportCounter(cmd, DkCounter_Timestamp, ts);
+         * reused slots; resolve again. The uploads recorded so far stay: the GPU runs them in
+         * order, so a later upload into reused memory wins, and the textures resolved after the
+         * reset need theirs (clearing the command buffer here left them empty for good). */
     }
     dkCmdBufBarrier(cmd, DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors);
 
@@ -1295,7 +1318,7 @@ int fzgx_dk_start(const fzgx_dk_config *cfg)
     static const uint8_t white[4] = {255, 255, 255, 255};
     slot *s = &g.slots[0];
     dkCmdBufClear(s->cmd);
-    if (upload(s->cmd, s, 0, white, 1, 1, 0) != 0) return -1;
+    if (upload(s->cmd, s, 0, white, 1, 1, 0, 0) != 0) return -1;
     dkQueueSubmitCommands(g.queue, dkCmdBufFinishList(s->cmd));
     dkQueueSignalFence(g.queue, &s->fence, false);
     dkQueueFlush(g.queue);

@@ -462,8 +462,14 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   s'exécutent. Les copies vers texture ont leur propre pool de 64 Mo ; 2048 descripteurs sont
   partagés (textures décodées sous 1536, copies au-dessus, l'EFB et sa profondeur en dernier). Un
   pool plein est vidé et la passe préalable de la frame réenregistrée (`gx_dk: decoded textures reset` /
-  `EFB copy images reset` dans le log) ; vider les textures décodées garde les copies. Une copie d'affichage blitte le rectangle EFB copié vers l'écran et présente ; son
-  clear efface le rectangle de l'EFB. Les adresses de textures et de palettes sont celles de la
+  `EFB copy images reset` dans le log) ; vider les textures décodées garde les copies. Une texture dont
+  les octets source ont changé depuis son décodage (texels animés ou réécrits à la même adresse, taille
+  et format) est décodée de nouveau dans son propre slot et sa propre image, derrière une barrière
+  complète par frame, sauf si la frame l'a déjà dessinée : sinon l'écran SELECT MACHINE prenait un
+  nouveau slot à chaque frame et remplissait les 1535 slots en ~600 frames (3 min sur Ryujinx). Un
+  reset au milieu d'une frame garde les uploads déjà enregistrés (le GPU les exécute dans l'ordre) ;
+  vider le command buffer à cet endroit laissait vides les textures résolues après le reset. Une
+  copie d'affichage blitte le rectangle EFB copié vers l'écran et présente ; son clear efface le rectangle de l'EFB. Les adresses de textures et de palettes sont celles de la
   console ; `resolve` les transforme en octets host.
 - La liste de commandes de chaque frame écrit un timestamp GPU au début et à la fin
   (`dkCmdBufReportCounter`, lu une fois la fence du slot signalée ; ticks à 614,4 MHz). Au plus
@@ -1337,6 +1343,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     chiffres inchangés (3 896/3 898, abi-check 979). Le build heapcheck, piloté par `auto_input`,
     atteint SELECT MACHINE (étape 6 à la frame 990, 75 s) et y fait une faute à 175 s sur la pile de
     M-118, à la même adresse (`0xDE51BF000`) que la console.
+  - À `6525142af` (M-118 corrigée) : chiffres inchangés. Le build heapcheck reste 4,5 minutes sur
+    SELECT MACHINE sans faute ; là, les textures décodées ont atteint 1535 slots et leur reset a vidé
+    l'écran, un bug du port corrigé le même jour (slots de textures ci-dessus). Le build jeu reste
+    ensuite vers 617 textures et atteint l'écran de la coupe.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
