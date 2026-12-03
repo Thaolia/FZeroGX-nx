@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `3124ae2e0e`
+- HEAD de la décomp : `7f25e67473`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2552,7 +2552,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_9DB04` lit la position de l'objet et la course présente ses premières frames.
 ### M-105 · `som.c` `fn_1_1304C` lit un flux dans deux tampons de 32 Ko que le tas 2 n'a pas pu donner (NULL, non vérifié)
 
-- HEAD de la décomp : `ae1ef0fb0` · Statut : ouverte. À `3124ae2e0`, une sonde du port autour de `fn_1_9D420` (un contrôle du tas après la lecture du `.skl`, `fn_1_4247C`, la lecture du `.mta`, `fn_1_426E4`/`fn_1_41328`, les allocations 0x8F5/0x8FC/0x907 ; la longueur de chaque lecture face à son bloc ; les 0x40 octets de la cellule suivante après chaque étape ; et une marche de chaque `.mta` au format de `mota_native_anim` avant sa conversion) n'a vu aucune corruption sur 4 runs. Trois runs n'ont chargé aucun squelette (un autre circuit) ; le quatrième a lu un `.skl` de 0x140 octets dans un bloc de 0x140 et un `.mta` de 0x5A0 octets dans un bloc de 0x5A0, dont l'unique animation (240 frames, 5 os) finit à +0x56C, et un second objet a réutilisé le `.mta` converti sans le convertir de nouveau. Sur ce circuit, la conversion du `.mta` reste donc dans son bloc ; le circuit aux fichiers de 0x1CC/0x3E80 octets n'est pas sorti. Avant : à `1083daa2f`, le tas 2 est de nouveau signalé corrompu (1 run sur 3), cette fois **avant** le même `alloc(0xf80, 0x8fc)` de `fn_1_9D420` (← `fn_1_13B98` ← `fn_1_7ACDC`), au même numéro de contrôle qu'à `4feb4aad7` (3288-3289), juste après les lectures sur le disque des fichiers 1961 (0x1CC octets) et 1962 (0x3E80 octets) : le vidage de la lecture anticipée ne l'a pas fait disparaître, et sa place est répétable. À `8c17437c0` (`666ade491` : le tas de course reçoit 2 Mio de plus hors disposition retail, `som.c` vide sa lecture anticipée avant de libérer ses tampons) aucune ligne d'échec ni de corruption du `heap 2` sur 3 runs ; l'espace libre du plus grand circuit n'est pas encore mesuré. À `809795972` (`6f79bd094`), `fn_1_1304C` échoue proprement quand un tampon vaut NULL (un run a loggé les deux échecs `som.c:579`/`:580` et a continué), mais le manque reste : dans ce run, `fn_1_9AABC` (`background.c:4221`) reçoit NULL de `fn_1_D3768` pour le modèle du décor et `fn_80077BD4` fait une faute à 0 dessus. Cause trouvée à `4feb4aad7` ; non revue à `2b2c2ac3f` et `4feb4aad7` (6 runs, tous M-101, qui plante plus tôt)
+- HEAD de la décomp : `ae1ef0fb0` · Statut : ouverte. À `7f25e6747` : tas 2 non signalé corrompu sur 3 runs. À `3124ae2e0`, une sonde du port autour de `fn_1_9D420` (un contrôle du tas après la lecture du `.skl`, `fn_1_4247C`, la lecture du `.mta`, `fn_1_426E4`/`fn_1_41328`, les allocations 0x8F5/0x8FC/0x907 ; la longueur de chaque lecture face à son bloc ; les 0x40 octets de la cellule suivante après chaque étape ; et une marche de chaque `.mta` au format de `mota_native_anim` avant sa conversion) n'a vu aucune corruption sur 4 runs. Trois runs n'ont chargé aucun squelette (un autre circuit) ; le quatrième a lu un `.skl` de 0x140 octets dans un bloc de 0x140 et un `.mta` de 0x5A0 octets dans un bloc de 0x5A0, dont l'unique animation (240 frames, 5 os) finit à +0x56C, et un second objet a réutilisé le `.mta` converti sans le convertir de nouveau. Sur ce circuit, la conversion du `.mta` reste donc dans son bloc ; le circuit aux fichiers de 0x1CC/0x3E80 octets n'est pas sorti. Avant : à `1083daa2f`, le tas 2 est de nouveau signalé corrompu (1 run sur 3), cette fois **avant** le même `alloc(0xf80, 0x8fc)` de `fn_1_9D420` (← `fn_1_13B98` ← `fn_1_7ACDC`), au même numéro de contrôle qu'à `4feb4aad7` (3288-3289), juste après les lectures sur le disque des fichiers 1961 (0x1CC octets) et 1962 (0x3E80 octets) : le vidage de la lecture anticipée ne l'a pas fait disparaître, et sa place est répétable. À `8c17437c0` (`666ade491` : le tas de course reçoit 2 Mio de plus hors disposition retail, `som.c` vide sa lecture anticipée avant de libérer ses tampons) aucune ligne d'échec ni de corruption du `heap 2` sur 3 runs ; l'espace libre du plus grand circuit n'est pas encore mesuré. À `809795972` (`6f79bd094`), `fn_1_1304C` échoue proprement quand un tampon vaut NULL (un run a loggé les deux échecs `som.c:579`/`:580` et a continué), mais le manque reste : dans ce run, `fn_1_9AABC` (`background.c:4221`) reçoit NULL de `fn_1_D3768` pour le modèle du décor et `fn_80077BD4` fait une faute à 0 dessus. Cause trouvée à `4feb4aad7` ; non revue à `2b2c2ac3f` et `4feb4aad7` (6 runs, tous M-101, qui plante plus tôt)
 - Catégorie : échec d'allocation non vérifié (trouvée sur Ryujinx, après M-104 ; un run sur 3 à `ae1ef0fb0`)
 - Symptôme : la faute à l'adresse 0 dans `memmove`, depuis `ARStartDMA` (une copie ARAM → mémoire
   principale) ← `fn_1_45964` (`load.c:518`) ← `fn_1_1361C` (`som.c:265`) ← `fn_1_1304C` ←
@@ -2642,7 +2642,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   octets qui suivent `lbl_80199670` gardent leurs valeurs à travers `fn_8006B188`.
 ### M-107 · Trois nouvelles fautes dans la course à `8c17437c0`, après M-098
 
-- HEAD de la décomp : `8c17437c0` · Statut : #2 et #3 corrigées dans `9f3b062f0` ; #1 ouverte. À `3124ae2e0` (`d3a2fdd91` garde les cas 7-10), la garde s'est déclenchée sur 2 runs sur 4 : `command 60 type 7 has no block (run 60 head 69 flags 1 index 0 remaining 2669568 dvd 0 arq 0 mode 0)`, et la dernière transition avant est `event 2 slot 60 type 7 dvd 1 block a0acfd8` : le chargement **a bien** démarré avec un bloc valide et une lecture disque en cours, puis seul `LoadWork.block` est devenu NULL (`flags`, `index`, `remaining` intacts). Quelque chose écrit donc sur `block` pendant la lecture asynchrone ; les callbacks DVD de `load.c` (`fn_1_45BA4`, `fn_1_45BE0`) n'y touchent pas. Les deux runs ont ensuite continué (l'un jusqu'à la frame 10 200). À `1083daa2f` (`9f3b062f0`) : #2 et #3 non revues sur 3 runs ; #1 revue (run 3). Cause de #1, d'après le désassemblage de cette build : le bloc fautif est à `fn_1_451E4+0x220` (pas l'entrée, contrairement à ce qui est écrit plus bas), il charge le pointeur à `lbl_1_bss_3DD28 + 0x88` (`LoadWork.block`, `load_state.h`) et lit `+8` à travers lui (`block->addr`) : le label `transfer:` (`case 7`/`8`/`9`), `LoadWork.block->addr + LoadWork.index * HALF`, avec `block` NULL. `block` n'est posé qu'au début d'un chargement (`case 1`-`6`) ; une commande reprend donc en 7-9 sans lui, ou `LoadWork` est remis à zéro entre-temps
+- HEAD de la décomp : `8c17437c0` · Statut : #2 et #3 corrigées dans `9f3b062f0` ; #1 ouverte. À `7f25e6747`, la garde s'est déclenchée une fois dans chacun des 3 runs, avec la même ligne, et chaque run a continué. À `3124ae2e0` (`d3a2fdd91` garde les cas 7-10), la garde s'est déclenchée sur 2 runs sur 4 : `command 60 type 7 has no block (run 60 head 69 flags 1 index 0 remaining 2669568 dvd 0 arq 0 mode 0)`, et la dernière transition avant est `event 2 slot 60 type 7 dvd 1 block a0acfd8` : le chargement **a bien** démarré avec un bloc valide et une lecture disque en cours, puis seul `LoadWork.block` est devenu NULL (`flags`, `index`, `remaining` intacts). Quelque chose écrit donc sur `block` pendant la lecture asynchrone ; les callbacks DVD de `load.c` (`fn_1_45BA4`, `fn_1_45BE0`) n'y touchent pas. Les deux runs ont ensuite continué (l'un jusqu'à la frame 10 200). À `1083daa2f` (`9f3b062f0`) : #2 et #3 non revues sur 3 runs ; #1 revue (run 3). Cause de #1, d'après le désassemblage de cette build : le bloc fautif est à `fn_1_451E4+0x220` (pas l'entrée, contrairement à ce qui est écrit plus bas), il charge le pointeur à `lbl_1_bss_3DD28 + 0x88` (`LoadWork.block`, `load_state.h`) et lit `+8` à travers lui (`block->addr`) : le label `transfer:` (`case 7`/`8`/`9`), `LoadWork.block->addr + LoadWork.index * HALF`, avec `block` NULL. `block` n'est posé qu'au début d'un chargement (`case 1`-`6`) ; une commande reprend donc en 7-9 sans lui, ou `LoadWork` est remis à zéro entre-temps
 - Catégorie : inconnue pour l'instant (trouvée sur Ryujinx, après M-098 ; un run chacune)
 - Symptôme (toutes les trois dans la boucle de course, avant que la course présente une frame) :
   - Le run 1 fait une faute à 0 dans `fn_1_451E4` (`load.c:228`), appelée par la boucle principale
@@ -2684,7 +2684,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, aucune des deux fautes sur 3 runs.
 ### M-109 · `effect.c` `fn_1_9CE1C` lit deux handles MMU de 32 bits comme un seul pointeur à `3124ae2e0`
 
-- HEAD de la décomp : `3124ae2e0` · Statut : ouverte
+- HEAD de la décomp : `3124ae2e0` · Statut : corrigée dans `3306fa94a` (vérifié à `7f25e6747` : aucune faute dans `fn_1_9CE1C` sur 3 runs)
 - Catégorie : handles MMU / champs 32 bits lus comme un pointeur (trouvée sur Ryujinx, après M-108 ; 1 run sur 3)
 - Symptôme : la tâche d'effet `fn_1_58994` → `fn_1_6028C` (`effect.c:7254`) → `fn_1_9CE1C`
   (`effect.c`) → `fn_8006FC1C` (`dol/av/mathutil.c`) fait une faute à `0x4809CF000`. `x0` =
@@ -2695,6 +2695,28 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   deux mots en `u32` à travers `FZGX_MMU_ADDR`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, aucune faute dans `fn_1_9CE1C` sur 3 runs.
+### M-110 · `burner.c` `fn_1_9835C` (tâche « BurnerDisp ») tourne avec le pointeur du pool des burners `lbl_1_bss_6EA04` à NULL à `7f25e6747`
+
+- HEAD de la décomp : `7f25e6747` · Statut : ouverte
+- Catégorie : encore inconnue (trouvée sur Ryujinx ; 1 run sur 3)
+- Symptôme : le run 3 fait une faute en page 0 dans le premier bloc JIT de `fn_1_9835C`
+  (`burner.c:153`), appelée par la boucle de tâches `fn_1_407C` (LR juste après son `blr x25`,
+  `x25` = `fn_1_9835C`), vers 41 s, après la frame 600. Ce bloc ne fait que charger
+  `lbl_1_bss_6EA04` par la GOT et lire `->next` à +8 : le pointeur du pool valait donc NULL (ou
+  moins de 0x1000). `lbl_1_bss_6EA04` n'est écrit que par `fn_1_981C4` (`burner.c:107`), qui écrit
+  ensuite `->next` à travers lui, et « BurnerDisp » est enregistrée juste après (`game.c:9439`,
+  `winning.c:2197`) ; `fn_1_982C4` libère le pool sans remettre le pointeur à zéro, donc une tâche
+  restée d'un pool libéré verrait un pointeur pendant, pas 0. Quelque chose écrit donc 0 sur
+  `lbl_1_bss_6EA04` après l'init. Voisins dans l'édition de liens hôte : `lbl_1_bss_6C840` (8),
+  `lbl_1_bss_6C844` (2), `lbl_1_bss_6EA08` (4) avant, `lbl_1_bss_6EA0C` (4) après. Aucun rapport
+  heapcheck dans ce run ; la faute arrive 0,1 s après que le watchdog du port a relancé le thread de
+  jeu.
+- Correction proposée : chercher un effacement ou une copie à la taille retail dont la plage de
+  destination couvre `lbl_1_bss_6EA04` (un `memset`/une copie de structure sur la bss de `burner.c`,
+  ou sur les objets liés avant elle) ; le port peut poser une surveillance sur ce pointeur comme pour
+  M-107 #1.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; côté port,
+  aucune faute dans `fn_1_9835C` sur 3 runs.
 <!-- manual:end -->
 
 ## Entrées automatiques

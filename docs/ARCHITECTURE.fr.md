@@ -1211,6 +1211,13 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     tête de la table d'ordre a vu l'enregistrement de M-101 arriver alors que
     `lbl_1_data_2A7E0.unk_68` et `unk_6C` valaient 0 : la table n'était donc pas coupée à ce moment.
     Les captures s'arrêtent toujours à la frame 360.
+  - À `7f25e6747` (en-têtes GCMF lus en big-endian, M-109 corrigée), la scène 3D derrière l'écran titre
+    s'affiche : les captures jusqu'à la frame 3 900 montrent le logo sur la piste, puis une machine
+    (jusqu'à 128 draws et 235 textures par frame). Deux runs sur trois atteignent 150 s sans faute ;
+    pendant les silences du log, les échantillons du watchdog montrent le thread de jeu dans
+    `VIWaitForRetrace` et dans le décodage GX du port (`fzgx_gp_run`), et les frames continuent. Le
+    troisième run fait une faute dans la tâche d'affichage du burner sur un pointeur de pool NULL
+    (M-110). La garde de M-107 #1 se déclenche une fois dans chaque run.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

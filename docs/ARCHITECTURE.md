@@ -1084,6 +1084,12 @@ against hand-worked values and projects frustum corners to the texture's corners
     5 s of silence. That hang is the port's, not the decomp's. A watch probe on the order table's first head saw M-101's record
     land while `lbl_1_data_2A7E0.unk_68` and `unk_6C` were 0, so the table was not split then.
     The captures still end at frame 360.
+  - At `7f25e6747` (GCMF headers read big-endian, M-109 fixed) the 3D scene behind the title renders:
+    captures up to frame 3,900 show the logo over the track, then a machine (up to 128 draws and 235
+    textures a frame). Two runs of three reach 150 s without a fault; the watchdog's samples during
+    log silences show the game thread in `VIWaitForRetrace` and in the port's GX decoding
+    (`fzgx_gp_run`), still presenting frames. The third run faults in the burner draw task on a NULL
+    pool pointer (M-110). M-107 #1's guard fires once in every run.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
