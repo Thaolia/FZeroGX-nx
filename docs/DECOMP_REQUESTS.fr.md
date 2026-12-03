@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `e8d07ad91b`
+- HEAD de la décomp : `6c391e907a`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2775,7 +2775,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   aucune faute dans `fn_80067974` sur 3 runs.
 ### M-113 · `sasnd_voice.c` `fn_8005D258` lit l'en-tête de note `hdr` d'une voix active alors qu'il est NULL à `e8d07ad91`
 
-- HEAD de la décomp : `e8d07ad91` · Statut : ouverte
+- HEAD de la décomp : `e8d07ad91` · Statut : corrigée dans `b954c88a1` (vérifié à `6c391e907` : aucune faute sur 3 runs ; les mises à jour des voix prennent le verrou d'interruptions, le parcours saute une voix sans `hdr` ni note, le démarrage de note les pose avant `state`)
 - Catégorie : encore inconnue, même classe de fenêtre que M-112 (trouvée sur Ryujinx, après M-112 ; 3 runs sur 3, et 1 sur 1 avec le build qui loggue les accès)
 - Symptôme : chaque run fait une faute en page 0 sur le fil audio avant la frame 600. Le build qui
   loggue les accès (hooks sur chaque lecture et écriture du jeu, tout accès sous 0x10000 loggué)

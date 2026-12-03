@@ -1107,6 +1107,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     port-side checks instead. For a fault at a low address, instrument loads too and log every access
     below 0x10000 with its return address: Ryujinx's PC is the start of a translated unit, which can
     be a callee (`floor`, a hook) far from the faulting load (M-112).
+  - At `6c391e907` (M-113 fixed) three runs end without a fault. Two reach the race at frame 374 and
+    `gx_dk.c` skips every race frame (976 and 986 a run, up to 212,161 vertices, 3,018 states and 60
+    copies): the per-frame GPU buffers are now what stops the game from showing the race. The
+    third run stays in the attract loop to frame 2,700; its log silences are the port's frame queue
+    wait (`condvarWaitTimeout`) and GX decoding, not a hang.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

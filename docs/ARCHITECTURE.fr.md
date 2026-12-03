@@ -1237,6 +1237,12 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     lectures et logguer chaque accès sous 0x10000 avec son adresse de retour : le PC de Ryujinx est le
     début d'une unité traduite, qui peut être un appelé (`floor`, un hook) loin de la lecture fautive
     (M-112).
+  - À `6c391e907` (M-113 corrigée), trois runs se terminent sans faute. Deux atteignent la course à la
+    frame 374 et `gx_dk.c` saute toutes les frames de course (976 et 986 par run, jusqu'à 212 161
+    vertices, 3 018 états et 60 copies) : ce sont maintenant les tampons GPU par frame qui empêchent
+    le jeu de montrer la course. Le troisième run reste dans la boucle de démo jusqu'à la frame
+    2 700 ; ses silences de log sont l'attente de la file de frames du port (`condvarWaitTimeout`) et
+    le décodage GX, pas un blocage.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
