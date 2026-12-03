@@ -2433,7 +2433,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_DC454` dépasse `fn_1_1030D4`.
 ### M-101 · La tête `entries[0]` de la table d'ordre reçoit un enregistrement de 16 octets à +8 à chaque frame, et le parcours d'affichage l'appelle
 
-- HEAD de la décomp : `38c84bf68` · Statut : ouverte ; 3 runs sur 3 à `2b2c2ac3f` et à `4feb4aad7` (après la correction de M-106). Revue à `ae1ef0fb0` (1 run sur 3, saut vers `0x0000056440000000`). Une sonde de surveillance a vu l'enregistrement arriver alors que la table n'était pas coupée : `OrdTblWork.entries` = `&lbl_1_bss_64710[0]`, `maxEntries` 4096, `lbl_1_data_2A7E0.unk_68` = 0 et `unk_6C` = 0 : la coupe de `background.c` n'est donc pas active au moment de l'écriture. La première faute de M-105 (`0x00E57000` après `fn_1_98F28`) est aussi cet enregistrement : une sonde du parcours a trouvé `entries[1].next` = `0x000458C0_00E37520` et `entries[0].drawFunc` = `0x00000564_40000000` à la frame 363, déjà avant la passe d'affichage (aucun callback de cette frame ne l'a donc écrit). Le parcours a atteint `entries[1]` juste après le callback du burner et a suivi ce `next` ; Ryujinx coupe l'adresse à 36 bits. Avant : non revue à `6ebe4d985` sur 3 runs (`356326d5a` : la coupe de la table d'ordre pour la seconde passe de `background.c` passe maintenant par les membres d'`OrdTblWork`, et `lbl_1_data_2A7E0.unk_68` garde le pointeur `entries` entier). Pas prouvée comme l'écrivain ; les fautes suivantes sont M-102
+- HEAD de la décomp : `38c84bf68` · Statut : ouverte, **écrivain trouvé à `4feb4aad7`** (voir « Cause » plus bas) ; 3 runs sur 3 à `2b2c2ac3f` et à `4feb4aad7`. Revue à `ae1ef0fb0` (1 run sur 3, saut vers `0x0000056440000000`). Une sonde de surveillance a vu l'enregistrement arriver alors que la table n'était pas coupée : `OrdTblWork.entries` = `&lbl_1_bss_64710[0]`, `maxEntries` 4096, `lbl_1_data_2A7E0.unk_68` = 0 et `unk_6C` = 0 : la coupe de `background.c` n'est donc pas active au moment de l'écriture. La première faute de M-105 (`0x00E57000` après `fn_1_98F28`) est aussi cet enregistrement : une sonde du parcours a trouvé `entries[1].next` = `0x000458C0_00E37520` et `entries[0].drawFunc` = `0x00000564_40000000` à la frame 363, déjà avant la passe d'affichage (aucun callback de cette frame ne l'a donc écrit). Le parcours a atteint `entries[1]` juste après le callback du burner et a suivi ce `next` ; Ryujinx coupe l'adresse à 36 bits. Avant : non revue à `6ebe4d985` sur 3 runs (`356326d5a` : la coupe de la table d'ordre pour la seconde passe de `background.c` passe maintenant par les membres d'`OrdTblWork`, et `lbl_1_data_2A7E0.unk_68` garde le pointeur `entries` entier). Pas prouvée comme l'écrivain ; les fautes suivantes sont M-102
 - Catégorie : encore inconnue (trouvée sur Ryujinx avec un thread de surveillance, après M-099 et
   M-100)
 - Symptôme : sur deux runs sur trois, avant la première frame de la course, le thread principal
@@ -2461,6 +2461,25 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   dont la charge commence à +8 dans une vue à l'agencement retail. Passer `view_audit.py` sur les
   vues du bloc partagé (`ShadowCam`, `RankingScratch`, les vues police et caméra, `Obj_801A66CC`
   dans `game.c`) et sur les utilisateurs de `ColiWork` au-delà de +0x8B4.
+- Cause (trouvée à `4feb4aad7`) : l'enregistrement n'est pas `{2.0f, compte à rebours}` mais une
+  `LoadEntry` (`include/rel/main_rel/loadfile.h` : `flags` = `0x40000000`, `id` = le numéro du
+  fichier sur le disque, puis `addr` et `size`). Les callbacks de fichiers d'`objput.c`
+  (`fn_1_565F8`, `objput.c:748`) donnent aux chargeurs d'`avload.c` (`fn_80070F44`,
+  `fn_80071484`) le handle de fichier `fn_1_565E8()` = `lbl_1_bss_6C7DC`, un `u8[100]`
+  (`objput.c:89`) dimensionné pour le `LoadFile` retail (0x5C). Sur l'hôte, `LoadFile` contient un
+  `AvFile` (un `DVDFileInfo` à pointeurs) et mesure 0x80 : `fn_1_45730` (`load.c:382`) écrit
+  `result->entry = *entry` à +0x70 (`stp x0, x1, [x19, #112]`, `load.c:390` et `:407`), et
+  `fn_80006C2C` (`load.c:414`) remplit `result->file` jusqu'à +0x70. `lbl_1_bss_64710` suit à +0x68
+  dans toutes les éditions de liens, donc chaque chargement de texture ou de modèle écrit 16 octets
+  sur `entries[0].drawFunc` et `entries[1].next` (et une ouverture sur le disque écrit
+  `entries[0].next`). Trouvé sur le thread principal : le port fait tourner un thread de jeu à la
+  fois (le tour d'`os_thread.c`), le détenteur du tour au moment de l'écriture était
+  `g_default_thread` et aucun callback AX ne tournait ; un contrôle de l'enregistrement dans les
+  wrappers de tas et de `FZGX_MMU_ADDR` du heapcheck a ensuite placé l'écriture entre deux
+  opérations de tas d'un chargement (`fn_80071484` ← `fn_1_41048` ← `fn_1_36330`).
+- Correction proposée (remplace celle ci-dessus) : définir `lbl_1_bss_6C7DC` comme un `LoadFile`
+  (ou `u8[sizeof(LoadFile)]` hors disposition retail), avec `fn_1_565E8` qui le renvoie
+  (`objput.c:758` est le seul appelant de `fn_80070D60`).
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `entries[0].drawFunc` reste NULL tant qu'aucun nœud n'est inséré, et la course présente ses
   premières frames.

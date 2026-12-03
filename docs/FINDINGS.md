@@ -467,7 +467,10 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     that some relinks showed is `lg.c`'s force-feedback block, 0x1508 bytes on the host in a
     0x11F8-byte slot: its init writes 0x310 bytes past `lbl_80199670` at every boot (M-106, fixed
     in `eaa11d5f2`: the entries take the host size, 0x1558). At `2b2c2ac3f` and `4feb4aad7` all six
-    runs fault in the order-table walk on M-101's record, and M-105 is not seen. The burner's model filter
+    runs fault in the order-table walk on M-101's record, and M-105 is not seen. That record is a
+    `LoadEntry`: `objput.c` hands the loaders a 100-byte file handle, `lbl_1_bss_6C7DC`, while the
+    host `LoadFile` is 0x80 bytes, and `fn_1_45730` writes its entry at +0x70, over the order table
+    that follows (M-101). The burner's model filter
     `fn_1_9CF78` walks the loaded `.gma` entries, 8-byte pairs of handles, as 16-byte `{s32, char *}`
     records (M-082, fixed in `94466d3da`), and its list of groups, `lbl_1_data_2CC30`, ends with a
     4-byte `u32` where it reads an 8-byte pointer (M-084, fixed in `260554a83`).

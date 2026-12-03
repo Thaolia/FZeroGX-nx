@@ -1154,7 +1154,16 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   - À `2b2c2ac3f` (ronde r120) et `4feb4aad7` (M-106 corrigée), les six runs font une faute dans le
     parcours de la table d'ordre `fn_1_545B8` sur l'enregistrement de M-101 (`0x56440000000`, ou
     `0xE57000`/`0xE75000`/`0xEA6000` depuis `entries[1].next`) ; les captures s'arrêtent toujours à
-    la frame 360. Une sonde de surveillance sur la première
+    la frame 360.
+  - Trouver un écrivain : le port fait tourner un thread de jeu à la fois (le tour d'`os_thread.c`,
+    `g_running`), et le seul code de jeu hors de ce tour est le callback AX (`ax.c`, entre `enter`
+    et `leave`). Une sonde qui lit le détenteur du tour et un drapeau AX à l'instant où les octets
+    surveillés changent nomme le thread écrivain ; mettre les threads en pause pour lire leurs piles
+    (`svcSetThreadActivity` + `svcGetThreadContext3`) arrive 20 à 45 ms trop tard sur Ryujinx. Sur le
+    thread principal, un contrôle des octets surveillés dans les wrappers de tas et de
+    `FZGX_MMU_ADDR` du heapcheck, que la plupart du code du jeu appelle, encadre l'écriture entre
+    deux de ces appels et y logge la chaîne de frames. C'est ainsi qu'a été trouvé l'écrivain de
+    M-101 (un handle de fichier de 100 octets qui reçoit un `LoadFile` de 0x80 octets). Une sonde de surveillance sur la première
     tête de la table d'ordre a vu l'enregistrement de M-101 arriver alors que
     `lbl_1_data_2A7E0.unk_68` et `unk_6C` valaient 0 : la table n'était donc pas coupée à ce moment.
     Les captures s'arrêtent toujours à la frame 360.

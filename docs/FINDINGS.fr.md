@@ -515,7 +515,10 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     l'hôte dans une case de 0x11F8 : son init écrit 0x310 octets après `lbl_80199670` à chaque boot
     (M-106, corrigée dans `eaa11d5f2` : les entrées prennent la taille hôte, 0x1558). À `2b2c2ac3f`
     et `4feb4aad7`, les six runs font une faute dans le parcours de la table d'ordre sur
-    l'enregistrement de M-101, et M-105 n'est pas revue. Le filtre de modèles du burner
+    l'enregistrement de M-101, et M-105 n'est pas revue. Cet
+    enregistrement est une `LoadEntry` : `objput.c` donne aux chargeurs un handle de fichier de
+    100 octets, `lbl_1_bss_6C7DC`, alors que le `LoadFile` hôte fait 0x80 octets, et `fn_1_45730`
+    écrit son entrée à +0x70, sur la table d'ordre qui suit (M-101). Le filtre de modèles du burner
     `fn_1_9CF78` parcourt les entrées du `.gma` chargé, des paires de handles de 8 octets, comme
     des enregistrements `{s32, char *}` de 16 octets (M-082, corrigée dans `94466d3da`), et sa liste de groupes, `lbl_1_data_2CC30`, se
     termine par un `u32` de 4 octets là où elle lit un pointeur de 8 octets (M-084, corrigée dans `260554a83`).

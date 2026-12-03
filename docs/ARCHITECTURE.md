@@ -1032,7 +1032,15 @@ against hand-worked values and projects frustum corners to the texture's corners
     sample brackets the writer between two calls rather than naming the instruction.
   - At `2b2c2ac3f` (round r120) and `4feb4aad7` (M-106 fixed) all six runs fault in the order-table
     walk `fn_1_545B8` on M-101's record (`0x56440000000`, or `0xE57000`/`0xE75000`/`0xEA6000` from
-    `entries[1].next`); the captures still end at frame 360. A watch probe on the order table's first head saw M-101's record
+    `entries[1].next`); the captures still end at frame 360.
+  - Finding a writer: the port runs one game thread at a time (`os_thread.c`'s turn, `g_running`),
+    and the only game code outside it is the AX callback (`ax.c`, between `enter` and `leave`). A
+    probe that reads the turn holder and an AX flag the moment the watched bytes change names the
+    writing thread; pausing threads to read their stacks (`svcSetThreadActivity` +
+    `svcGetThreadContext3`) lands 20-45 ms late on Ryujinx. On the main thread, a check of the
+    watched bytes in the heapcheck's heap and `FZGX_MMU_ADDR` wrappers, which most game code calls,
+    brackets the write between two such calls and logs the frame chain there. That found M-101's
+    writer (a 100-byte file handle holding a 0x80-byte `LoadFile`). A watch probe on the order table's first head saw M-101's record
     land while `lbl_1_data_2A7E0.unk_68` and `unk_6C` were 0, so the table was not split then.
     The captures still end at frame 360.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
