@@ -1364,6 +1364,12 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     chargeur de visages et fait une faute à 180 s dans `fn_1_86810`, appelée avec l'index de voiture
     160 : `fn_1_D2404` de `face.c` parcourt les entrées de visages avec un enregistrement privé de
     0x64 octets alors qu'elles en font 0x68 en LP64 (M-122).
+  - À `61a6c7b99` (M-122 corrigée) : chiffres inchangés. **La course démarre** sur Ryujinx (frame
+    ~2400, 290 s) : HUD, compte à rebours, la machine du joueur et les 29 autres. Les fichiers du
+    circuit sont lus (`st01.gma.lz`, `COLI_COURSE01.lz`, `bg_mut.gma.lz`), mais ni la piste ni le décor
+    ne sont dessinés et rien ne retient les machines : elles tombent et la course finit en RETIRED
+    (frame ~2700). La course relancée par le menu fait une faute dans `fn_1_D123C`, avec un DMA vers
+    l'adresse 0x20 (un bloc de visage que le tas n'a pas donné). Les deux sont ouverts.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

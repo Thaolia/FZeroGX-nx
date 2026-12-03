@@ -1220,6 +1220,12 @@ against hand-worked values and projects frustum corners to the texture's corners
   - At `fe769c765` (M-121 fixed): numbers unchanged. The race load gets past the face loader and
     faults at 180 s in `fn_1_86810`, called with car index 160: `face.c` `fn_1_D2404` walks the
     face entries with a 0x64-byte private record while they are 0x68 bytes on LP64 (M-122).
+  - At `61a6c7b99` (M-122 fixed): numbers unchanged. **The race starts** on Ryujinx (frame ~2400,
+    290 s): HUD, countdown, the player's machine and the other 29. The stage files are read
+    (`st01.gma.lz`, `COLI_COURSE01.lz`, `bg_mut.gma.lz`), but neither the track nor the background is
+    drawn and nothing holds the machines: they fall and the race ends in RETIRED (frame ~2700). The
+    retry menu's next race faults in `fn_1_D123C` with a DMA to address 0x20 (a face block the heap
+    did not give). Both are open.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `fe769c765`
+- HEAD de la décomp : `61a6c7b99`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -2956,7 +2956,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-122 · `fn_1_D2404` de `face.c` parcourt les entrées de visages avec un `FaceEntry` privé de 0x64 octets, alors qu'elles sont des `Obj_1_bss_7ACD8_Target` de 0x68 octets en LP64 : un mauvais index de voiture, une faute à 0 à `fe769c765`
 
-- HEAD de la décomp : `fe769c765` · Statut : ouverte
+- HEAD de la décomp : `fe769c765` · Statut : corrigée dans `e3b118f51` (vérifié à `61a6c7b99` : la course démarre sur Ryujinx)
 - Catégorie : LP64, une vue d'enregistrement privée qui garde la taille retail pendant que le type possédé s'élargit
 - Symptôme : sur Ryujinx (build heapcheck, port `98835ab` + décomp `fe769c765`, piloté par `auto_input`), vers 180 s
   pendant le chargement de la course (frame ~1850, après le nom du circuit) : `Invalid memory access` à
