@@ -409,6 +409,45 @@ static void test_bump(void)
     CHECK(xv.bnm[0] == 3 && xv.tan[2] == 2 && xv.bnm[1] == 0 && xv.tan[1] == 0);
 }
 
+/* Specialisation key: control words of active channels and texgens kept, the rest cleared. */
+static void test_spec_key(void)
+{
+    static fzgx_xf_uniforms u, v;
+    uint32_t ku[FZGX_XF_KEY_WORDS], kv[FZGX_XF_KEY_WORDS];
+    memset(&u, 0, sizeof u);
+    for (int i = 0; i < 0x58; i++) u.w[736 + i] = 0x5A5A5A5Au;
+    u.w[736 + 0x09] = 1;        /* one colour channel */
+    u.w[736 + 0x3F] = 2;        /* two texgens */
+    u.w[736 + 0x12] = 1;        /* dual transform on */
+    u.w[824] = 0xFFFFFFFFu;
+    u.w[825] = 8;
+    fzgx_xf_spec_key(&u, ku);
+    CHECK(ku[0] == 1);
+    CHECK(ku[1] == 0x5A5A5A5Au && ku[2] == 0 && ku[3] == 0x5A5A5A5Au && ku[4] == 0); /* 0x0E-0x11 */
+    CHECK(ku[5] == 1);
+    CHECK(ku[6] == 0x5A5A5A5Au);                                                    /* 0x26 */
+    CHECK(ku[7] == 2);
+    CHECK(ku[8] == 0x5A5A5A5Au && ku[9] == 0x5A5A5A5Au && ku[10] == 0);             /* 0x40-0x42 */
+    CHECK(ku[16] == (0x5A5A5A5Au & 0x13Fu) && ku[17] == ku[16] && ku[18] == 0);      /* 0x50-0x52 */
+    CHECK(ku[24] == 0x1E000u && ku[25] == 8);
+
+    /* matrices, colours, lights and the 16:9 scale are data; the dual transform switch is not */
+    v = u;
+    v.w[3] = 7;
+    v.w[736 + 0x0A] = 1;
+    v.w[700] = 9;
+    v.w[826] = 0x3F400000u;
+    fzgx_xf_spec_key(&v, kv);
+    CHECK(!memcmp(ku, kv, sizeof ku) && fzgx_xf_spec_hash(ku) == fzgx_xf_spec_hash(kv));
+    v.w[736 + 0x12] = 0;
+    fzgx_xf_spec_key(&v, kv);
+    CHECK(kv[16] == 0 && kv[17] == 0 && fzgx_xf_spec_hash(ku) != fzgx_xf_spec_hash(kv));
+
+    /* the hash src/tools/tev_spec.py's tests check: word i = i * 0x01010101 */
+    for (int i = 0; i < FZGX_XF_KEY_WORDS; i++) ku[i] = (uint32_t)i * 0x01010101u;
+    CHECK(fzgx_xf_spec_hash(ku) == 0x2707B507142354D9ULL);
+}
+
 int main(void)
 {
     test_layout();
@@ -416,6 +455,7 @@ int main(void)
     test_channels();
     test_texgen();
     test_bump();
+    test_spec_key();
     if (g_fail) return 1;
     puts("test_gx_xf: OK");
     return 0;

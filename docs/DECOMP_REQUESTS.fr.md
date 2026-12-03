@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `d8277858c`
+- HEAD de la décomp : `429c8c5ca`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -2853,7 +2853,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-117 · `load.c` `fn_1_479F0` et `fn_1_47A60` lisent les octets big-endian de `lbl_1_data_67F0` comme des `s32` natifs : un index de bitmap inversé, `OSPanic` « ctgr is wrong » à `d8277858c`
 
-- HEAD de la décomp : `d8277858c` (vue aussi à `e1b321d0f`, cinq runs Ryujinx avec le port à `1a15b96`) · Statut : ouverte
+- HEAD de la décomp : `d8277858c` (vue aussi à `e1b321d0f`, cinq runs Ryujinx avec le port à `1a15b96`) · Statut : corrigée dans `9623a0996` (vérifié à `429c8c5ca` : plus de panic `ctgr is wrong` dans les deux runs Ryujinx allés au-delà de l'écran SELECT MODE)
 - Catégorie : boutisme d'un bloc de données initialisé en octets (`u8 pad_8[0x4A8]`) et lu en mots
 - Symptôme : environ 95 s après le démarrage sur Ryujinx (frame ~1280, après l'écran SELECT MODE,
   pendant le chargement des packs de sons), le jeu panique : `OSPanic in bitmap.c:453: Error! : ctgr is

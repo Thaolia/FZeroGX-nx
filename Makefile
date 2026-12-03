@@ -10,8 +10,8 @@
 #   make trace-nro TRACE_FUNCS="f g" the game NRO with calls to f and g traced (fzerogx_trace.nro)
 #   make heapcheck-nro the game NRO with OSCheckHeap after every heap operation (fzerogx_heapcheck.nro)
 #   make shaders  compile the deko3d shaders (uam, devkitPro) into $(BUILD_DIR)/shaders
-#   make tev-keys LOGS="a.log b.log"  merge the TEV keys a run logged into TEV_KEYS; the next NRO
-#                 build compiles one specialised fragment shader per key (src/tools/tev_spec.py)
+#   make spec-keys LOGS="a.log b.log"  merge the TEV and XF keys a run logged into TEV_KEYS and XF_KEYS;
+#                 the next NRO build compiles one specialised shader per key (src/tools/tev_spec.py)
 # Build trees go to BUILD_DIR, on ext4 by default: building on /mnt/c (9p) is several times slower.
 
 BUILD_DIR   ?= $(HOME)/build/fzero-gx-port
@@ -28,7 +28,7 @@ HOST_CC     ?= gcc
 HOST_CFLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
 HOST_GNU_CFLAGS := $(subst -std=c99,-std=gnu11,$(HOST_CFLAGS))
 
-.PHONY: all test check probe compile-game link-game abi-check nro game-nro trace-nro heapcheck-nro shaders tev-keys clean
+.PHONY: all test check probe compile-game link-game abi-check nro game-nro trace-nro heapcheck-nro shaders spec-keys clean
 
 all: check test nro
 
@@ -201,7 +201,7 @@ $(BUILD_DIR)/tests/test_gx_copy: src/platform/gx/gx_copy.c src/platform/gx/gx_co
 	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_copy.c tests/test_gx_copy.c -o $@
 
 $(BUILD_DIR)/tests/test_gx_xf: src/platform/gx/gx_xf.c src/platform/gx/gx_xf.h src/platform/gx/gx_xf_core.inc \
-                               src/platform/gx/gx_gp.h tests/test_gx_xf.c
+                               src/platform/gx/gx_xf_spec_mask.inc src/platform/gx/gx_gp.h tests/test_gx_xf.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_xf.c tests/test_gx_xf.c -lm -o $@
 
@@ -403,21 +403,31 @@ $(NX_DIR)/romfs/shaders/%.dksh: $(SHADER_DIR)/%.dksh
 
 shaders: $(addprefix $(SHADER_DIR)/,$(SHADERS))
 
-# Specialised TEV fragment shaders, one per key a run logged ("gx_dk: tev key"). The keys come from
-# the game's own states, so they stay outside the repository, in TEV_KEYS; without it the pack is
-# empty and the renderer draws everything with the ubershader.
+# Specialised shaders, one per key a run logged ("gx_dk: tev key", "gx_dk: xf key"): TEV fragment
+# and XF vertex. The keys come from the game's own states, so they stay outside the repository, in
+# TEV_KEYS and XF_KEYS; without them a pack is empty and the renderer draws with the ubershaders.
 TEV_KEYS ?= $(BUILD_DIR)/tev_keys.txt
+XF_KEYS  ?= $(BUILD_DIR)/xf_keys.txt
 LOGS     ?=
+SPEC_TOOL_DEPS := src/tools/tev_spec.py src/tools/dksh_mesa_schedule.py src/tools/dksh_info.py
 $(NX_DIR)/romfs/shaders/tev_spec.pack: $(wildcard $(TEV_KEYS)) $(TEV_GLSL) src/platform/gx/gx_tev_spec_mask.inc \
-                                       src/tools/tev_spec.py src/tools/dksh_mesa_schedule.py src/tools/dksh_info.py
+                                       $(SPEC_TOOL_DEPS)
 	@mkdir -p $(@D)
-	python3 -I src/tools/tev_spec.py build $(if $(wildcard $(TEV_KEYS)),--keys $(TEV_KEYS)) \
+	python3 -I src/tools/tev_spec.py build --kind tev $(if $(wildcard $(TEV_KEYS)),--keys $(TEV_KEYS)) \
 		--work $(SHADER_DIR)/tev_spec --uam $(UAM) -o $@
 
-tev-keys:
-	python3 -I src/tools/tev_spec.py collect --keys $(TEV_KEYS) $(LOGS)
+$(NX_DIR)/romfs/shaders/xf_spec.pack: $(wildcard $(XF_KEYS)) $(XF_GLSL) src/platform/gx/gx_xf_spec_mask.inc \
+                                      $(SPEC_TOOL_DEPS)
+	@mkdir -p $(@D)
+	python3 -I src/tools/tev_spec.py build --kind xf $(if $(wildcard $(XF_KEYS)),--keys $(XF_KEYS)) \
+		--work $(SHADER_DIR)/xf_spec --uam $(UAM) -o $@
 
-ROMFS_SHADERS := $(addprefix $(NX_DIR)/romfs/shaders/,$(SHADERS)) $(NX_DIR)/romfs/shaders/tev_spec.pack
+spec-keys:
+	python3 -I src/tools/tev_spec.py collect --kind tev --keys $(TEV_KEYS) $(LOGS)
+	python3 -I src/tools/tev_spec.py collect --kind xf --keys $(XF_KEYS) $(LOGS)
+
+ROMFS_SHADERS := $(addprefix $(NX_DIR)/romfs/shaders/,$(SHADERS)) $(NX_DIR)/romfs/shaders/tev_spec.pack \
+                 $(NX_DIR)/romfs/shaders/xf_spec.pack
 
 # Keep uam's own output next to the rewritten module (make would delete it as intermediate).
 .SECONDARY: $(addprefix $(SHADER_DIR)/,$(SHADERS:.dksh=.uam))

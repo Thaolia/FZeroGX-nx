@@ -26,6 +26,8 @@ XF_GLOBAL float xo_s4, xo_t4, xo_q4, xo_s5, xo_t5, xo_q5, xo_s6, xo_t6, xo_q6, x
 
 /* View-space position, normal, binormal and tangent (the three vectors normalised). */
 XF_GLOBAL float xf_vx, xf_vy, xf_vz, xf_nx, xf_ny, xf_nz;
+/* Light sums of the channel being lit (xf_light_rgb, xf_light_a). */
+XF_GLOBAL float xf_lr, xf_lg, xf_lb, xf_la;
 XF_GLOBAL float xf_bx, xf_by, xf_bz, xf_tx, xf_ty, xf_tz;
 
 XF_FN int xf_bits(int w, int shift, int mask)
@@ -206,6 +208,39 @@ XF_FN float xf_color(int chan, int comp)
     return xo_c1a;
 }
 
+/* Light l's contribution to the RGB (control word cc) or alpha (ac) sums, when the control word
+ * enables it. */
+XF_FN void xf_light_rgb(int cc, int l)
+{
+    if (xf_light_on(cc, l) != 0) {
+        float f = xf_light_factor(cc, l);
+        xf_lr += f * xf_light_color(l, 0);
+        xf_lg += f * xf_light_color(l, 1);
+        xf_lb += f * xf_light_color(l, 2);
+    }
+}
+
+XF_FN void xf_light_a(int ac, int l)
+{
+    if (xf_light_on(ac, l) != 0) xf_la += xf_light_factor(ac, l) * xf_light_color(l, 3);
+}
+
+/* A specialised shader (src/tools/tev_spec.py) replaces these loops with one call per light,
+ * channel or texgen: with its control words constant, the compiler then keeps only the lights
+ * a channel enables. The ubershader keeps the loops (see xf_loop_lights). */
+#ifndef XF_LIGHTS_RGB
+#define XF_LIGHTS_RGB(cc) for (int l = 0; l < xf_loop_lights(); l++) xf_light_rgb(cc, l)
+#endif
+#ifndef XF_LIGHTS_A
+#define XF_LIGHTS_A(ac) for (int l = 0; l < xf_loop_lights(); l++) xf_light_a(ac, l)
+#endif
+#ifndef XF_RUN_CHANNELS
+#define XF_RUN_CHANNELS(n) for (int c = 0; c < (n); c++) xf_channel(c)
+#endif
+#ifndef XF_RUN_TEXGENS
+#define XF_RUN_TEXGENS(n) for (int i = 0; i < (n); i++) xf_texgen(i)
+#endif
+
 /* Colour channel chan: RGB under control register 0x100E + chan, alpha under 0x1010 + chan. */
 XF_FN void xf_channel(int chan)
 {
@@ -216,27 +251,18 @@ XF_FN void xf_channel(int chan)
     float b = xf_material(cc, chan, 2);
     float a = xf_material(ac, chan, 3);
     if (xf_bits(cc, 1, 1) != 0) {
-        float lr = xf_ambient(cc, chan, 0);
-        float lg = xf_ambient(cc, chan, 1);
-        float lb = xf_ambient(cc, chan, 2);
-        for (int l = 0; l < xf_loop_lights(); l++) {
-            if (xf_light_on(cc, l) != 0) {
-                float f = xf_light_factor(cc, l);
-                lr += f * xf_light_color(l, 0);
-                lg += f * xf_light_color(l, 1);
-                lb += f * xf_light_color(l, 2);
-            }
-        }
-        r = r * xf_clamp01(lr);
-        g = g * xf_clamp01(lg);
-        b = b * xf_clamp01(lb);
+        xf_lr = xf_ambient(cc, chan, 0);
+        xf_lg = xf_ambient(cc, chan, 1);
+        xf_lb = xf_ambient(cc, chan, 2);
+        XF_LIGHTS_RGB(cc);
+        r = r * xf_clamp01(xf_lr);
+        g = g * xf_clamp01(xf_lg);
+        b = b * xf_clamp01(xf_lb);
     }
     if (xf_bits(ac, 1, 1) != 0) {
-        float la = xf_ambient(ac, chan, 3);
-        for (int l = 0; l < xf_loop_lights(); l++) {
-            if (xf_light_on(ac, l) != 0) la += xf_light_factor(ac, l) * xf_light_color(l, 3);
-        }
-        a = a * xf_clamp01(la);
+        xf_la = xf_ambient(ac, chan, 3);
+        XF_LIGHTS_A(ac);
+        a = a * xf_clamp01(xf_la);
     }
     xf_set_color(chan, 0, r);
     xf_set_color(chan, 1, g);
@@ -424,16 +450,27 @@ XF_FN void xf_run(void)
         xo_pw = 1.0f;
     }
 
-    for (int k = 0; k < 4; k++) {
-        xf_set_color(0, k, 0.0f);
-        xf_set_color(1, k, 0.0f);
-    }
+    xo_c0r = 0.0f;
+    xo_c0g = 0.0f;
+    xo_c0b = 0.0f;
+    xo_c0a = 0.0f;
+    xo_c1r = 0.0f;
+    xo_c1g = 0.0f;
+    xo_c1b = 0.0f;
+    xo_c1a = 0.0f;
     int ncol = xf_bits(xf_reg(0x09), 0, 3);
     if (ncol > 2) ncol = 2;
-    for (int c = 0; c < ncol; c++) xf_channel(c);
+    XF_RUN_CHANNELS(ncol);
 
-    for (int i = 0; i < 8; i++) xf_set_tex(i, 0.0f, 0.0f, 1.0f);
+    xf_set_tex(0, 0.0f, 0.0f, 1.0f);
+    xf_set_tex(1, 0.0f, 0.0f, 1.0f);
+    xf_set_tex(2, 0.0f, 0.0f, 1.0f);
+    xf_set_tex(3, 0.0f, 0.0f, 1.0f);
+    xf_set_tex(4, 0.0f, 0.0f, 1.0f);
+    xf_set_tex(5, 0.0f, 0.0f, 1.0f);
+    xf_set_tex(6, 0.0f, 0.0f, 1.0f);
+    xf_set_tex(7, 0.0f, 0.0f, 1.0f);
     int ntex = xf_bits(xf_reg(0x3F), 0, 15);
     if (ntex > 8) ntex = 8;
-    for (int i = 0; i < ntex; i++) xf_texgen(i);
+    XF_RUN_TEXGENS(ntex);
 }

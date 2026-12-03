@@ -34,6 +34,41 @@ void fzgx_xf_vertex_pack(fzgx_xf_vertex *out, const fzgx_gp_vertex *v)
 
 /* --- reference evaluation: the shared core, with C definitions of its hooks --- */
 
+static const struct {
+    uint32_t word, mask;
+} SPEC[] = {
+#include "gx_xf_spec_mask.inc"
+};
+_Static_assert(sizeof SPEC / sizeof SPEC[0] == FZGX_XF_KEY_WORDS, "gx_xf_spec_mask.inc and FZGX_XF_KEY_WORDS");
+
+void fzgx_xf_spec_key(const fzgx_xf_uniforms *u, uint32_t key[FZGX_XF_KEY_WORDS])
+{
+    unsigned ncol = u->w[736 + 0x09] & 3u;
+    unsigned ntex = u->w[736 + 0x3F] & 15u;
+    unsigned dual = u->w[736 + 0x12] & 1u;
+    if (ncol > 2) ncol = 2;
+    if (ntex > 8) ntex = 8;
+    for (int k = 0; k < FZGX_XF_KEY_WORDS; k++) {
+        unsigned n = SPEC[k].word - 736; /* XF register, for the register words */
+        uint32_t v = u->w[SPEC[k].word] & SPEC[k].mask;
+        if ((n == 0x0E || n == 0x0F || n == 0x10 || n == 0x11) && (n & 1u) >= ncol) v = 0;
+        if (n >= 0x40 && n < 0x48 && n - 0x40 >= ntex) v = 0;
+        if (n >= 0x50 && n < 0x58 && (!dual || n - 0x50 >= ntex)) v = 0;
+        key[k] = v;
+    }
+}
+
+uint64_t fzgx_xf_spec_hash(const uint32_t key[FZGX_XF_KEY_WORDS])
+{
+    uint64_t h = 0xCBF29CE484222325ull;
+    for (int i = 0; i < FZGX_XF_KEY_WORDS; i++)
+        for (int b = 0; b < 4; b++) {
+            h ^= (key[i] >> (8 * b)) & 0xFFu;
+            h *= 0x100000001B3ull;
+        }
+    return h;
+}
+
 static const fzgx_xf_uniforms *g_u;
 static const fzgx_gp_vertex *g_v;
 

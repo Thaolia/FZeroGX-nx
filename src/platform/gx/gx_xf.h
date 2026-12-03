@@ -25,6 +25,15 @@ typedef struct fzgx_xf_uniforms {
 
 void fzgx_xf_pack(fzgx_xf_uniforms *u, const uint32_t xf[0x1058], uint32_t cp_vcd_lo);
 
+/* Specialisation key of a state (gx_xf_spec_mask.inc: the colour channel and texgen controls,
+ * projection type, vertex colours present, light loop bound), with the controls of inactive
+ * channels and texgens cleared and the dual-transform words cleared when it is off. */
+enum { FZGX_XF_KEY_WORDS = 26 };
+void fzgx_xf_spec_key(const fzgx_xf_uniforms *u, uint32_t key[FZGX_XF_KEY_WORDS]);
+
+/* FNV-1a 64 over the key's words, each as 4 little-endian bytes (as fzgx_tev_spec_hash). */
+uint64_t fzgx_xf_spec_hash(const uint32_t key[FZGX_XF_KEY_WORDS]);
+
 /* Vertex layout the shader reads (attribute locations 0-12): position, normal, colours (RGBA8,
  * normalised), texture coordinates 0-7, then the matrix rows: idx[0] = position/normal |
  * texgen 0-2 << 8, 16, 24; idx[1] = texgens 3-6; idx[2] = texgen 7. 108 bytes. */

@@ -781,16 +781,23 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   clés 10 à 23. Une boucle sur un nombre constant n'est pas déroulée et fait pire que l'ubershader
   (255 registres, 64 Ko de scratch par warp). Il n'y a pas de compilateur à l'exécution : le moteur
   de rendu logue chaque clé absente de son pack (`gx_dk: tev key <hash> n/4: ...`, une fois par
-  clé) et dessine cet état avec l'ubershader ; `make tev-keys LOGS="..."` fusionne les clés loguées
-  dans `TEV_KEYS` (`$BUILD_DIR/tev_keys.txt`, hors du dépôt : les clés viennent des états du jeu),
-  et le build du NRO compile un module par clé (en cache selon la source) dans
-  `romfs:/shaders/tev_spec.pack`, chargé au démarrage ; un module entre dans le bloc de code à sa
-  première utilisation, derrière une invalidation du cache de shaders. Un `capture_frames` qui
+  clé) et dessine cet état avec l'ubershader ; `make spec-keys LOGS="..."` fusionne les clés loguées
+  dans `TEV_KEYS` et `XF_KEYS` (`$BUILD_DIR/tev_keys.txt`, `xf_keys.txt`, hors du dépôt : les clés
+  viennent des états du jeu), et le build du NRO compile un module par clé (en cache selon la
+  source) dans `romfs:/shaders/tev_spec.pack` et `xf_spec.pack`, chargés au démarrage ; un module
+  entre dans le bloc de code à sa première utilisation, derrière une invalidation du cache de
+  shaders. L'ubershader de sommets XF (62 registres, 67 Ko) est spécialisé de la même façon
+  (`fzgx_xf_spec_key`, `gx_xf_spec_mask.inc` : contrôles des canaux de couleur et des texgens,
+  double transformation, type de projection, couleurs présentes dans les sommets ; matrices,
+  couleurs et lumières restent des données uniformes) avec ses canaux, texgens et lumières déroulés
+  (`XF_RUN_CHANNELS`, `XF_RUN_TEXGENS`, `XF_LIGHTS_RGB`/`_A`), si bien que seules les lumières
+  qu'un canal active restent : les 38 premières clés demandent 10 à 31 registres. Un `capture_frames` qui
   contient `20 ab` dessine chaque frame capturée d'abord avec l'ubershader (`frame_N_uber.ppm`) puis
   normalement ; `20 aa` dessine les deux fois avec l'ubershader, ce qui mesure ce qu'un second
   dessin de la même frame change à lui seul (des copies EFB que la frame lit et écrit). Sur Ryujinx,
   A/B et A/A ont donné les mêmes différences frame par frame (identiques jusqu'à la frame 360, puis
-  les mêmes nombres) : les shaders spécialisés dessinent ce que dessine l'ubershader.
+  les mêmes nombres) : les shaders spécialisés dessinent ce que dessine l'ubershader ; avec les
+  shaders XF en plus, les 19 paires A/B d'un run étaient identiques.
 - Captures d'images : un fichier `capture_frames` dans `sdmc:/switch/fzerogx/` fait écrire par tout
   build du jeu une image rendue sur N (le nombre dans le fichier, 30 s'il est vide) dans
   `captures/frame_NNNNN.ppm` en 320x180, jusqu'à 200 images (`fzgx_dk_capture_every`,
@@ -1312,6 +1319,14 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     chargement des packs de sons, le jeu panique « ctgr is wrong » dans `bitmap.c` (`fn_1_48004`) via
     `fn_1_479F0` de `load.c`, qui lit la partie en ordre d'octets du disque de `lbl_1_data_67F0` comme
     des mots natifs (M-117). Même panic dans les cinq runs depuis `e1b321d0f`.
+  - Ryujinx à `429c8c5ca` (M-117 corrigée ; build heapcheck avec les shaders XF spécialisés) : plus de
+    panic après SELECT MODE. De 33 à 93 s, chaque frame a attendu 2 à 8 s sa fence pendant que
+    Ryujinx loguait « GPU processing thread is too slow » et des attentes de syncpoint de plus de
+    1 s ; les frames sont ensuite repassées à 60 fps. Le run sans le pack XF n'avait pas ce blocage :
+    la traduction des nouveaux vertex shaders par Ryujinx sur une machine chargée est le coût
+    probable, à vérifier sur la console. Vers 283 s, sur l'écran de sélection, le thread du jeu fait
+    une faute (`Invalid memory access` à `0x43251000`) sous `fn_1_13C1A0` de `sel_static_disp.c` ←
+    `fn_1_140EE8` ← `fn_1_4E724` de `font_b_regional.c` ; pas encore résolue.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

@@ -712,16 +712,21 @@ against hand-worked values and projects frustum corners to the texture's corners
   modulate stage needs 13 registers, the 98 first keys 10-23. A loop over a constant count is not
   unrolled and is worse than the ubershader (255 registers, 64 KB of scratch per warp). There is no
   run-time compiler: the renderer logs each key its pack lacks (`gx_dk: tev key <hash> n/4: ...`,
-  once per key) and draws that state with the ubershader; `make tev-keys LOGS="..."` merges logged
-  keys into `TEV_KEYS` (`$BUILD_DIR/tev_keys.txt`, outside the repository: the keys come from the
-  game's states), and the NRO build compiles one module per key (cached by source) into
-  `romfs:/shaders/tev_spec.pack`, loaded at start-up; a module goes into the code block on first
-  use, behind a shader-cache invalidation. `capture_frames` containing `20 ab` draws each captured
+  once per key) and draws that state with the ubershader; `make spec-keys LOGS="..."` merges logged
+  keys into `TEV_KEYS` and `XF_KEYS` (`$BUILD_DIR/tev_keys.txt`, `xf_keys.txt`, outside the
+  repository: the keys come from the game's states), and the NRO build compiles one module per key
+  (cached by source) into `romfs:/shaders/tev_spec.pack` and `xf_spec.pack`, loaded at start-up; a
+  module goes into the code block on first use, behind a shader-cache invalidation. The XF vertex
+  ubershader (62 registers, 67 KB) is specialised the same way (`fzgx_xf_spec_key`,
+  `gx_xf_spec_mask.inc`: colour channel and texgen controls, dual transform, projection type,
+  vertex colours present; matrices, colours and lights stay uniform data) with its channels,
+  texgens and lights unrolled (`XF_RUN_CHANNELS`, `XF_RUN_TEXGENS`, `XF_LIGHTS_RGB`/`_A`), so only
+  the lights a channel enables remain: the 38 first keys need 10-31 registers. `capture_frames` containing `20 ab` draws each captured
   frame with the ubershader first (`frame_N_uber.ppm`) then normally; `20 aa` draws both with the
   ubershader, which measures what a second draw of the same frame changes by itself (EFB copies
   the frame both reads and writes). On Ryujinx, A/B and A/A gave the same differences frame by
   frame (identical up to frame 360, then the same counts), so the specialised shaders draw what
-  the ubershader draws.
+  the ubershader draws; with the XF shaders too, the 19 A/B pairs of a run were identical.
 - Frame captures: a `capture_frames` file in `sdmc:/switch/fzerogx/` makes every game build write one
   rendered frame in N (the number in the file, 30 when empty) to `captures/frame_NNNNN.ppm` at
   320x180, up to 200 images (`fzgx_dk_capture_every`, `src/platform/gx/gx_dk.c`). They show which
@@ -1176,6 +1181,14 @@ against hand-worked values and projects frustum corners to the texture's corners
     game panics "ctgr is wrong" in `bitmap.c` (`fn_1_48004`) through `load.c` `fn_1_479F0`, which reads
     the byte-ordered part of `lbl_1_data_67F0` as native words (M-117). Same panic in the five runs
     since `e1b321d0f`.
+  - Ryujinx at `429c8c5ca` (M-117 fixed; heapcheck build with the specialised XF shaders): no panic
+    past SELECT MODE. 33-93 s in, every frame waited 2-8 s on its fence while Ryujinx logged "GPU
+    processing thread is too slow" and syncpoint waits over 1 s; frames then ran at 60 fps again.
+    The run without the XF pack had no such stall: Ryujinx translating the new vertex shaders on a
+    loaded host is the likely cost, to be checked on the console. About 283 s in, on the
+    selection screen, the game thread faults (`Invalid memory access` at `0x43251000`) under
+    `sel_static_disp.c` `fn_1_13C1A0` ← `fn_1_140EE8` ← `font_b_regional.c` `fn_1_4E724`; not yet
+    resolved.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
