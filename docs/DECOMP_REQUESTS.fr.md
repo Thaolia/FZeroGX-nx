@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `4feb4aad75`
+- HEAD de la décomp : `809795972d`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2348,7 +2348,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_545B8` parcourt la table et la course présente ses premières frames.
 ### M-098 · La requête de collision des roues de la tâche de course fait une faute à 0 dans `coli.c` `fn_1_17098`
 
-- HEAD de la décomp : `ee114bb51` · Statut : non revue à `f53c4ff39` sur 3 runs (`ed783c3b7` a sorti les pointeurs d'`OrdTblWork` et la liste d'ordre des sprites de `ColiWork` dans le bloc partagé). Pas confirmée corrigée : à `ee114bb51`, la build normale a fauté à un endroit différent sur chacun de 3 runs (`bg_san.c` `fn_1_D8F4C`, `som.c` `fn_1_1361C`, `memmove`), et M-099 corrompt l'état partagé avant le départ de la course
+- HEAD de la décomp : `ee114bb51` · Statut : ouverte, **revenue à `809795972` sur 2 runs sur 3** une fois M-101 corrigée (même chemin, drapeaux `0x3020005`, `arg4` = 1). Avant : non revue à `f53c4ff39` sur 3 runs (`ed783c3b7` a sorti les pointeurs d'`OrdTblWork` et la liste d'ordre des sprites de `ColiWork` dans le bloc partagé). Pas confirmée corrigée : à `ee114bb51`, la build normale a fauté à un endroit différent sur chacun de 3 runs (`bg_san.c` `fn_1_D8F4C`, `som.c` `fn_1_1361C`, `memmove`), et M-099 corrompt l'état partagé avant le départ de la course
 - Catégorie : encore inconnue (trouvée sur Ryujinx, après M-097 ; vue d'abord à `662269b34`, masquée
   à `142df4454` et `e3fab6214` par les fautes du décor qui venaient plus tôt dans la frame)
 - Symptôme : avant que la course présente sa première frame (les captures s'arrêtent toujours à la
@@ -2433,7 +2433,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_DC454` dépasse `fn_1_1030D4`.
 ### M-101 · La tête `entries[0]` de la table d'ordre reçoit un enregistrement de 16 octets à +8 à chaque frame, et le parcours d'affichage l'appelle
 
-- HEAD de la décomp : `38c84bf68` · Statut : ouverte, **écrivain trouvé à `4feb4aad7`** (voir « Cause » plus bas) ; 3 runs sur 3 à `2b2c2ac3f` et à `4feb4aad7`. Revue à `ae1ef0fb0` (1 run sur 3, saut vers `0x0000056440000000`). Une sonde de surveillance a vu l'enregistrement arriver alors que la table n'était pas coupée : `OrdTblWork.entries` = `&lbl_1_bss_64710[0]`, `maxEntries` 4096, `lbl_1_data_2A7E0.unk_68` = 0 et `unk_6C` = 0 : la coupe de `background.c` n'est donc pas active au moment de l'écriture. La première faute de M-105 (`0x00E57000` après `fn_1_98F28`) est aussi cet enregistrement : une sonde du parcours a trouvé `entries[1].next` = `0x000458C0_00E37520` et `entries[0].drawFunc` = `0x00000564_40000000` à la frame 363, déjà avant la passe d'affichage (aucun callback de cette frame ne l'a donc écrit). Le parcours a atteint `entries[1]` juste après le callback du burner et a suivi ce `next` ; Ryujinx coupe l'adresse à 36 bits. Avant : non revue à `6ebe4d985` sur 3 runs (`356326d5a` : la coupe de la table d'ordre pour la seconde passe de `background.c` passe maintenant par les membres d'`OrdTblWork`, et `lbl_1_data_2A7E0.unk_68` garde le pointeur `entries` entier). Pas prouvée comme l'écrivain ; les fautes suivantes sont M-102
+- HEAD de la décomp : `38c84bf68` · Statut : **corrigée dans `6f79bd094`** (vérifié à `809795972` : aucune faute sur la table d'ordre sur 3 runs ; la tâche de course tourne désormais). Écrivain trouvé à `4feb4aad7` (voir « Cause » plus bas) ; 3 runs sur 3 à `2b2c2ac3f` et à `4feb4aad7`. Revue à `ae1ef0fb0` (1 run sur 3, saut vers `0x0000056440000000`). Une sonde de surveillance a vu l'enregistrement arriver alors que la table n'était pas coupée : `OrdTblWork.entries` = `&lbl_1_bss_64710[0]`, `maxEntries` 4096, `lbl_1_data_2A7E0.unk_68` = 0 et `unk_6C` = 0 : la coupe de `background.c` n'est donc pas active au moment de l'écriture. La première faute de M-105 (`0x00E57000` après `fn_1_98F28`) est aussi cet enregistrement : une sonde du parcours a trouvé `entries[1].next` = `0x000458C0_00E37520` et `entries[0].drawFunc` = `0x00000564_40000000` à la frame 363, déjà avant la passe d'affichage (aucun callback de cette frame ne l'a donc écrit). Le parcours a atteint `entries[1]` juste après le callback du burner et a suivi ce `next` ; Ryujinx coupe l'adresse à 36 bits. Avant : non revue à `6ebe4d985` sur 3 runs (`356326d5a` : la coupe de la table d'ordre pour la seconde passe de `background.c` passe maintenant par les membres d'`OrdTblWork`, et `lbl_1_data_2A7E0.unk_68` garde le pointeur `entries` entier). Pas prouvée comme l'écrivain ; les fautes suivantes sont M-102
 - Catégorie : encore inconnue (trouvée sur Ryujinx avec un thread de surveillance, après M-099 et
   M-100)
 - Symptôme : sur deux runs sur trois, avant la première frame de la course, le thread principal
@@ -2552,7 +2552,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_9DB04` lit la position de l'objet et la course présente ses premières frames.
 ### M-105 · `som.c` `fn_1_1304C` lit un flux dans deux tampons de 32 Ko que le tas 2 n'a pas pu donner (NULL, non vérifié)
 
-- HEAD de la décomp : `ae1ef0fb0` · Statut : ouverte (cause trouvée à `4feb4aad7`) ; non revue à `2b2c2ac3f` et `4feb4aad7` (6 runs, tous M-101, qui plante plus tôt)
+- HEAD de la décomp : `ae1ef0fb0` · Statut : ouverte. À `809795972` (`6f79bd094`), `fn_1_1304C` échoue proprement quand un tampon vaut NULL (un run a loggé les deux échecs `som.c:579`/`:580` et a continué), mais le manque reste : dans ce run, `fn_1_9AABC` (`background.c:4221`) reçoit NULL de `fn_1_D3768` pour le modèle du décor et `fn_80077BD4` fait une faute à 0 dessus. Cause trouvée à `4feb4aad7` ; non revue à `2b2c2ac3f` et `4feb4aad7` (6 runs, tous M-101, qui plante plus tôt)
 - Catégorie : échec d'allocation non vérifié (trouvée sur Ryujinx, après M-104 ; un run sur 3 à `ae1ef0fb0`)
 - Symptôme : la faute à l'adresse 0 dans `memmove`, depuis `ARStartDMA` (une copie ARAM → mémoire
   principale) ← `fn_1_45964` (`load.c:518`) ← `fn_1_1361C` (`som.c:265`) ← `fn_1_1304C` ←

@@ -1187,7 +1187,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     thread principal, un contrôle des octets surveillés dans les wrappers de tas et de
     `FZGX_MMU_ADDR` du heapcheck, que la plupart du code du jeu appelle, encadre l'écriture entre
     deux de ces appels et y logge la chaîne de frames. C'est ainsi qu'a été trouvé l'écrivain de
-    M-101 (un handle de fichier de 100 octets qui reçoit un `LoadFile` de 0x80 octets). Une sonde de surveillance sur la première
+    M-101 (un handle de fichier de 100 octets qui reçoit un `LoadFile` de 0x80 octets).
+  - À `809795972` (M-101 corrigée), la tâche de course tourne pour la première fois : deux runs sur
+    trois font une faute dans `coli.c` `fn_1_17098` (M-098), le troisième à 0 dans `fn_80077BD4` sur
+    le modèle du décor que le tas 2 n'a pas pu charger (M-105). Les captures s'arrêtent toujours à
+    la frame 360. Une sonde de surveillance sur la première
     tête de la table d'ordre a vu l'enregistrement de M-101 arriver alors que
     `lbl_1_data_2A7E0.unk_68` et `unk_6C` valaient 0 : la table n'était donc pas coupée à ce moment.
     Les captures s'arrêtent toujours à la frame 360.

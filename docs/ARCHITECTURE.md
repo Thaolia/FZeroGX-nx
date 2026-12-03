@@ -1063,7 +1063,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     `svcGetThreadContext3`) lands 20-45 ms late on Ryujinx. On the main thread, a check of the
     watched bytes in the heapcheck's heap and `FZGX_MMU_ADDR` wrappers, which most game code calls,
     brackets the write between two such calls and logs the frame chain there. That found M-101's
-    writer (a 100-byte file handle holding a 0x80-byte `LoadFile`). A watch probe on the order table's first head saw M-101's record
+    writer (a 100-byte file handle holding a 0x80-byte `LoadFile`).
+  - At `809795972` (M-101 fixed) the race task runs for the first time: two runs of three fault in
+    `coli.c` `fn_1_17098` (M-098), the third at 0 in `fn_80077BD4` on the stage model heap 2 could
+    not load (M-105). The captures still end at frame 360. A watch probe on the order table's first head saw M-101's record
     land while `lbl_1_data_2A7E0.unk_68` and `unk_6C` were 0, so the table was not split then.
     The captures still end at frame 360.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
