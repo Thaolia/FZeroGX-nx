@@ -1347,6 +1347,13 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     SELECT MACHINE sans faute ; là, les textures décodées ont atteint 1535 slots et leur reset a vidé
     l'écran, un bug du port corrigé le même jour (slots de textures ci-dessus). Le build jeu reste
     ensuite vers 617 textures et atteint l'écran de la coupe.
+  - Sur la console, le même build fait une faute après l'écran de la coupe (`strcmp(NULL)` dans
+    `fn_1_92554` de `rob.c`) : les tables de pièces étaient des tableaux de mots 32 bits lus comme des
+    enregistrements LP64 (M-119).
+  - À `55c8f78e8` (M-119 corrigée) : chiffres inchangés. Le build heapcheck dépasse l'écran de la
+    coupe jusqu'au chargement de la course (frame ~1800, 1023 textures) et fait une faute à 215 s dans
+    `fn_1_A75DC` de `driver.c`, dont la vue privée du modèle de pilote garde les offsets retail
+    (M-120).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

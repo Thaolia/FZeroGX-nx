@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `6525142af`
+- HEAD de la décomp : `55c8f78e8`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -2893,7 +2893,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-119 · les tables de pièces de `rob.c` sont des tableaux de mots `void *` lus comme des enregistrements `Part92554` : en LP64 le nom du deuxième enregistrement vaut NULL, `strcmp(NULL)` après l'écran de la coupe à `6525142af`
 
-- HEAD de la décomp : `6525142af` · Statut : ouverte
+- HEAD de la décomp : `6525142af` · Statut : corrigée dans `a968acc48` (vérifié à `55c8f78e8` : le build heapcheck dépasse l'écran de la coupe jusqu'au chargement de la course sur Ryujinx)
 - Catégorie : disposition LP64 d'une table de données écrite en mots 32 bits (`void *[]`) et lue comme une structure qui contient des pointeurs
 - Symptôme : sur la console (port `c26fec5-dirty`, le build commité en `c5908a4`, 2026-12-03), environ
   90 s après le boot, après l'écran RUBY CUP / NOVICE CLASS : data abort à l'adresse 0 dans `strcmp`
@@ -2915,6 +2915,25 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   peut retrouver les autres tables `void *[]` qui tiennent lieu d'enregistrements.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur Ryujinx et
   sur la console, l'intro de course après l'écran de la coupe dessine les machines sans faute.
+
+### M-120 · `driver.c` `fn_1_A75DC` lit la liste de textures du modèle de pilote par une vue privée aux offsets retail : en LP64 elle lit `unk_100`, une faute à 0 pendant le chargement de la course à `55c8f78e8`
+
+- HEAD de la décomp : `55c8f78e8` · Statut : ouverte
+- Catégorie : disposition LP64, une vue de structure privée avec le padding retail (`u8 pad_0[0x108]`) au lieu du type possédé
+- Symptôme : sur Ryujinx (build heapcheck, port `4dc786c`, piloté par `auto_input`), vers 215 s, après
+  l'écran de la coupe pendant le chargement de la course (frame ~1800, 1023 textures) :
+  `Invalid memory access` à 0 dans `fn_80071470` (`avload.c`) ← `fn_1_A75DC` (`driver.c`) ←
+  `fn_1_38CF4` ← `fn_1_36B10` ← `fn_1_ECC`. `fn_1_A75DC` (`driver.c:699`) voit l'objet de
+  `Car::unk_394` comme un `Fn1A75dcEntry` (`u8 pad_0[0x108]; Fn1A75dcResult *unk_108;`) et appelle
+  `fn_80071470(item->unk_108->unk_8, 0)`. Cet objet est un `DriverModel`
+  (`include/rel/main_rel/driver_model.h`) : en LP64 `unk_fc` s'élargit et passe à 0x100, donc
+  `unk_108` se trouve à 0x118 et l'offset 0x108 contient `unk_100`, un petit compte. L'écrivain
+  `fn_1_A7E60` et les autres lecteurs (`fn_1_A744C`, `fn_1_A7728`) utilisent déjà `DriverModel`.
+- Correction proposée : `typedef DriverModel Fn1A75dcEntry;` (comme `Slot` et `FnA7728Resource`) et
+  lire `item->unk_108` ; chercher les autres vues privées paddées jusqu'à un offset retail situé
+  après un pointeur.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur Ryujinx,
+  le chargement de la course dépasse `fn_1_A75DC`.
 <!-- manual:end -->
 
 ## Entrées automatiques

@@ -1207,6 +1207,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     4.5 minutes without a fault; there the decoded textures reached 1535 slots and their reset blanked
     the screen, a port bug fixed the same day (texture slots above). The game build then stays at
     ~617 textures and reaches the cup screen.
+  - On the console the same build faults after the cup screen (`strcmp(NULL)` in `rob.c`
+    `fn_1_92554`): the part tables were 32-bit word arrays read as LP64 records (M-119).
+  - At `55c8f78e8` (M-119 fixed): numbers unchanged. The heapcheck build gets past the cup screen into
+    the race load (frame ~1800, 1023 textures) and faults at 215 s in `driver.c` `fn_1_A75DC`, whose
+    private view of the driver model keeps retail offsets (M-120).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
