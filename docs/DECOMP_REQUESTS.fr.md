@@ -2570,6 +2570,19 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   se trouve dans les 104 944 octets en dessous. Le tas 2 est donc à la fois trop plein et écrasé
   pendant la mise en place de la course ; reste à savoir si le manque vient d'objets à la taille
   hôte, d'une fuite (les mauvais pas de libération de r120 en étaient une) ou de l'écrasement.
+- Mesuré à `4feb4aad7` (sondes de surveillance, 7 runs, tous finis sur M-101) :
+  - le tas 2 fait 0x630000 octets ; à la mise en place de la course il contient 853 blocs et une
+    seule cellule libre de 0x27580 octets (97,5 % utilisé), avec 0 ou 1 cellule libre pendant la
+    plus grande partie du chargement ;
+  - `fn_80009CD4`/`fn_80009CAC` (la réduction de bloc, qui gère mal un bloc dont le voisin du
+    dessous est libre : `DLInsert` le fusionne dans cette cellule et le code continue de s'en servir)
+    ne sont jamais appelées avant le plantage, et aucune allocation ne tombe dans une cellule libre ;
+  - un thread de surveillance qui compare les en-têtes des cellules libres du tas 2 hors des
+    opérations de tas, avec un anneau des dernières lectures DVD et transferts ARQ, n'a vu aucune
+    écriture sur 5 runs : l'écrasement vu une fois à `4feb4aad7` est rare, et M-101 termine chaque
+    run avant. Le contrôle juste avant cet `alloc(0xf80)` passait et celui d'après échouait,
+    l'écriture était donc concurrente ; le seul thread hôte qui écrit seul dans la mémoire du jeu est
+    le `io_thread` DVD (lectures asynchrones), l'ARQ s'exécute sur le thread appelant.
 - Correction proposée : trouver ce qui remplit le tas 2 avant `fn_1_12F78` (logger le total libre
   d'`OSCheckHeap` du tas 2 à la mise en place de la course, face au retail), trouver ce qui écrit sur
   les cellules libres du tas 2 (un usage après libération, ou une écriture après un bloc qui n'est
