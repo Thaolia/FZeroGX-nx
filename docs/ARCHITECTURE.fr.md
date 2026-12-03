@@ -1201,7 +1201,13 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     (M-098 et M-105 corrigées), les trois runs font une faute à trois nouveaux endroits (M-107).
   - À `1083daa2f` (M-107 #2 et #3 corrigées), les runs font une faute dans la file de chargement
     (M-107 #1), une vue d'effet et `car.c` (M-108) ; la corruption du tas 2 revient au même numéro
-    de contrôle qu'à `4feb4aad7`. Une sonde de surveillance sur la première
+    de contrôle qu'à `4feb4aad7`.
+  - À `3124ae2e0` (M-108 corrigée), un run sur quatre tourne 197 s sans faute, jusqu'à la frame
+    10 200 (écran titre sur une scène 3D noire, 68 draws et 105 textures par frame ; captures avec
+    un fichier `capture_frames` sur la SD, voir `game_run.c`). Un autre cesse de présenter à la
+    frame 600 : le thread de jeu attend dans `fzgx_fq_acquire` (`gx_frame.c`), depuis `on_copy` ←
+    `fzgx_gp_run` ← `fzgx_gx_game_flush`, une frame libre dans la file de frames du port, et le
+    watchdog le signale après 5 s de silence. Ce blocage est celui du port, pas de la décomp. Une sonde de surveillance sur la première
     tête de la table d'ordre a vu l'enregistrement de M-101 arriver alors que
     `lbl_1_data_2A7E0.unk_68` et `unk_6C` valaient 0 : la table n'était donc pas coupée à ce moment.
     Les captures s'arrêtent toujours à la frame 360.

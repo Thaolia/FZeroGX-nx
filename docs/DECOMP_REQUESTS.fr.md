@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `1083daa2fb`
+- HEAD de la décomp : `3124ae2e0e`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2642,7 +2642,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   octets qui suivent `lbl_80199670` gardent leurs valeurs à travers `fn_8006B188`.
 ### M-107 · Trois nouvelles fautes dans la course à `8c17437c0`, après M-098
 
-- HEAD de la décomp : `8c17437c0` · Statut : ouverte. À `1083daa2f` (`9f3b062f0`) : #2 et #3 non revues sur 3 runs ; #1 revue (run 3). Cause de #1, d'après le désassemblage de cette build : le bloc fautif est à `fn_1_451E4+0x220` (pas l'entrée, contrairement à ce qui est écrit plus bas), il charge le pointeur à `lbl_1_bss_3DD28 + 0x88` (`LoadWork.block`, `load_state.h`) et lit `+8` à travers lui (`block->addr`) : le label `transfer:` (`case 7`/`8`/`9`), `LoadWork.block->addr + LoadWork.index * HALF`, avec `block` NULL. `block` n'est posé qu'au début d'un chargement (`case 1`-`6`) ; une commande reprend donc en 7-9 sans lui, ou `LoadWork` est remis à zéro entre-temps
+- HEAD de la décomp : `8c17437c0` · Statut : #2 et #3 corrigées dans `9f3b062f0` ; #1 ouverte. À `3124ae2e0` (`d3a2fdd91` garde les cas 7-10), la garde s'est déclenchée sur 2 runs sur 4 : `command 60 type 7 has no block (run 60 head 69 flags 1 index 0 remaining 2669568 dvd 0 arq 0 mode 0)`, et la dernière transition avant est `event 2 slot 60 type 7 dvd 1 block a0acfd8` : le chargement **a bien** démarré avec un bloc valide et une lecture disque en cours, puis seul `LoadWork.block` est devenu NULL (`flags`, `index`, `remaining` intacts). Quelque chose écrit donc sur `block` pendant la lecture asynchrone ; les callbacks DVD de `load.c` (`fn_1_45BA4`, `fn_1_45BE0`) n'y touchent pas. Les deux runs ont ensuite continué (l'un jusqu'à la frame 10 200). À `1083daa2f` (`9f3b062f0`) : #2 et #3 non revues sur 3 runs ; #1 revue (run 3). Cause de #1, d'après le désassemblage de cette build : le bloc fautif est à `fn_1_451E4+0x220` (pas l'entrée, contrairement à ce qui est écrit plus bas), il charge le pointeur à `lbl_1_bss_3DD28 + 0x88` (`LoadWork.block`, `load_state.h`) et lit `+8` à travers lui (`block->addr`) : le label `transfer:` (`case 7`/`8`/`9`), `LoadWork.block->addr + LoadWork.index * HALF`, avec `block` NULL. `block` n'est posé qu'au début d'un chargement (`case 1`-`6`) ; une commande reprend donc en 7-9 sans lui, ou `LoadWork` est remis à zéro entre-temps
 - Catégorie : inconnue pour l'instant (trouvée sur Ryujinx, après M-098 ; un run chacune)
 - Symptôme (toutes les trois dans la boucle de course, avant que la course présente une frame) :
   - Le run 1 fait une faute à 0 dans `fn_1_451E4` (`load.c:228`), appelée par la boucle principale
@@ -2664,7 +2664,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, aucune des trois fautes sur 3 runs.
 ### M-108 · Deux autres fautes de course à `1083daa2f` : une vue d'`effect.c` oubliée par la correction de M-107, et `car.c` `fn_1_892FC`
 
-- HEAD de la décomp : `1083daa2f` · Statut : ouverte
+- HEAD de la décomp : `1083daa2f` · Statut : corrigée dans `d3a2fdd91` (vérifié à `3124ae2e0` : aucune des deux fautes sur 4 runs)
 - Catégorie : inconnue pour l'instant (trouvée sur Ryujinx, après M-107 #2 et #3 ; un run chacune)
 - Symptôme :
   - Le run 1 fait une faute à `0x100000000` dans `fn_1_A71AC` (`bg_san.c`), appelée par `effect.c`
@@ -2682,6 +2682,19 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   moitié haute).
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, aucune des deux fautes sur 3 runs.
+### M-109 · `effect.c` `fn_1_9CE1C` lit deux handles MMU de 32 bits comme un seul pointeur à `3124ae2e0`
+
+- HEAD de la décomp : `3124ae2e0` · Statut : ouverte
+- Catégorie : handles MMU / champs 32 bits lus comme un pointeur (trouvée sur Ryujinx, après M-108 ; 1 run sur 3)
+- Symptôme : la tâche d'effet `fn_1_58994` → `fn_1_6028C` (`effect.c:7254`) → `fn_1_9CE1C`
+  (`effect.c`) → `fn_8006FC1C` (`dol/av/mathutil.c`) fait une faute à `0x4809CF000`. `x0` =
+  `0x809cf734809cfa20` : deux handles MMU (`0x809cf734`, `0x809cfa20`) lus comme un pointeur de
+  8 octets ; une vue déclare donc un pointeur là où l'enregistrement contient deux handles `u32` (la
+  classe de M-107 #3/M-108).
+- Correction proposée : trouver l'enregistrement que `fn_1_6028C` passe à `fn_1_9CE1C` et lire ces
+  deux mots en `u32` à travers `FZGX_MMU_ADDR`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, aucune faute dans `fn_1_9CE1C` sur 3 runs.
 <!-- manual:end -->
 
 ## Entrées automatiques

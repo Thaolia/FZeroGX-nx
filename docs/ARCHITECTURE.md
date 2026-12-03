@@ -1075,7 +1075,13 @@ against hand-worked values and projects frustum corners to the texture's corners
     cuts to 36 bits and reports as page 0. At `8c17437c0` (M-098 and M-105 fixed) the three runs
     fault in three new places (M-107).
   - At `1083daa2f` (M-107 #2 and #3 fixed) the runs fault in the load queue (M-107 #1), an effect
-    view and `car.c` (M-108); heap 2's corruption is back at the same check count as at `4feb4aad7`. A watch probe on the order table's first head saw M-101's record
+    view and `car.c` (M-108); heap 2's corruption is back at the same check count as at `4feb4aad7`.
+  - At `3124ae2e0` (M-108 fixed) one run of four runs 197 s without a fault, to frame 10,200 (title
+    screen over a black 3D scene, 68 draws and 105 textures a frame; captures with a
+    `capture_frames` file on the SD, see `game_run.c`). Another stops presenting at frame 600: the
+    game thread waits in `fzgx_fq_acquire` (`gx_frame.c`), from `on_copy` ← `fzgx_gp_run` ←
+    `fzgx_gx_game_flush`, for a free frame in the port's frame queue, and the watchdog dumps it after
+    5 s of silence. That hang is the port's, not the decomp's. A watch probe on the order table's first head saw M-101's record
     land while `lbl_1_data_2A7E0.unk_68` and `unk_6C` were 0, so the table was not split then.
     The captures still end at frame 360.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
