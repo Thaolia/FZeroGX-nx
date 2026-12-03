@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `58be4b92e`
+- HEAD de la décomp : `fe769c765`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -2937,7 +2937,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-121 · `face.c` alloue les listes de textures des visages avec `count << 2` et les indexe en `void *` : en LP64 la moitié haute lit au-delà du bloc, une destination DMA aberrante pendant le chargement de la course à `58be4b92e`
 
-- HEAD de la décomp : `58be4b92e` · Statut : ouverte
+- HEAD de la décomp : `58be4b92e` · Statut : corrigée dans `2a956abab` (vérifié à `fe769c765` : le chargement de la course dépasse `fn_1_D123C` sur Ryujinx ; le run console à `58be4b92e` avait fait une faute à la même adresse aberrante `0xad2b00a8d7bd5a00`)
 - Catégorie : LP64, une allocation dimensionnée pour des pointeurs de 4 octets
 - Symptôme : sur Ryujinx (build heapcheck, port `8a95dc9` + décomp `58be4b92e`, piloté par `auto_input`), vers
   261 s, après l'affichage du nom du circuit pendant le chargement de la course :
@@ -2953,6 +2953,26 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   même `<< 2`) ; chercher les autres allocations `n << 2` / `n * 4` de tableaux de pointeurs.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur Ryujinx, le
   chargement de la course dépasse `fn_1_D123C`.
+
+### M-122 · `fn_1_D2404` de `face.c` parcourt les entrées de visages avec un `FaceEntry` privé de 0x64 octets, alors qu'elles sont des `Obj_1_bss_7ACD8_Target` de 0x68 octets en LP64 : un mauvais index de voiture, une faute à 0 à `fe769c765`
+
+- HEAD de la décomp : `fe769c765` · Statut : ouverte
+- Catégorie : LP64, une vue d'enregistrement privée qui garde la taille retail pendant que le type possédé s'élargit
+- Symptôme : sur Ryujinx (build heapcheck, port `98835ab` + décomp `fe769c765`, piloté par `auto_input`), vers 180 s
+  pendant le chargement de la course (frame ~1850, après le nom du circuit) : `Invalid memory access` à
+  0 dans `fn_1_86810` (`car.c`) ← `fn_1_D2E44` ← `fn_1_D2404` (`face.c`) ← `fn_1_407C` ←
+  `fn_1_37AA8` ← `fn_1_ECC` ; `fn_1_86810` reçoit l'index 0xA0 (160) et lit
+  `lbl_1_bss_6D838[160].unk_49C->unk_115`. `face.c` alloue et remplit les entrées en
+  `Obj_1_bss_7ACD8_Target` (`include/rel/main_rel/face.h`, `6 * sizeof(...)` à `face.c:141`) : son
+  dernier membre est `uptr unk_60`, donc l'enregistrement fait 0x68 octets en LP64. `fn_1_D2404`
+  déclare son propre `FaceEntry` (champs `u32` et `u8 pad40[0x24]`, 0x64 octets) et avance par `e++`
+  dans le même bloc : dès la deuxième entrée il lit 4 octets de plus de travers par entrée, et
+  `(u8)e->id` est faux.
+- Correction proposée : parcourir les entrées en `Obj_1_bss_7ACD8_Target` dans `fn_1_D2404` (ou donner
+  à `FaceEntry` le même dernier membre `uptr`), et vérifier les autres vues privées des entrées de
+  `lbl_1_bss_7ACD8` (`FaceMgrLists` dans `enemy_ctrl_c.c`, `FaceMgrGlobal` dans `face.c`).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur Ryujinx, le
+  chargement de la course dépasse `fn_1_D2404`.
 <!-- manual:end -->
 
 ## Entrées automatiques

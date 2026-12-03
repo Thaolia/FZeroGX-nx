@@ -1214,7 +1214,12 @@ against hand-worked values and projects frustum corners to the texture's corners
     private view of the driver model keeps retail offsets (M-120).
   - At `58be4b92e` (M-120 fixed): numbers unchanged. The race load gets past `fn_1_A75DC` and shows
     the course name; at 261 s the face loader `fn_1_D123C` DMAs a face texture to a garbage address:
-    `face.c` sized its pointer lists for 4-byte pointers (M-121).
+    `face.c` sized its pointer lists for 4-byte pointers (M-121). The console run of that build
+    faulted at the same address; it ran the course-name screen at 60 fps and the cup intro at
+    12-15 fps (GPU-bound, 50-75 ms a frame).
+  - At `fe769c765` (M-121 fixed): numbers unchanged. The race load gets past the face loader and
+    faults at 180 s in `fn_1_86810`, called with car index 160: `face.c` `fn_1_D2404` walks the
+    face entries with a 0x64-byte private record while they are 0x68 bytes on LP64 (M-122).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
