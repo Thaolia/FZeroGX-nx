@@ -500,7 +500,10 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     no run faults: the title's lightning scene is drawn, at about 1.4 frames a second on Ryujinx
     (frames 374 to 600 take some 156 s), the game thread busy in the port's CPU vertex decoding.
     At `559a35fb6` (GCMF radii read big-endian in the effect culling) the title scene is unchanged: frame
-    600 still has 916 to 923 draws and 129,441 to 129,663 vertices, and no run faults.
+    600 still has 916 to 923 draws and 129,441 to 129,663 vertices, and no run faults. The first
+    console run (port `dff69d0`, decomp `f1c1cb694`) stops 0.9 s after `entering main`: `_prolog.c`'s
+    `fn_1_814` writes into the string literal `"ja.gmo"`, which GCC puts in read-only `.rodata`
+    (M-115); Ryujinx does not enforce that protection.
     The burner's model filter
     `fn_1_9CF78` walks the loaded `.gma` entries, 8-byte pairs of handles, as 16-byte `{s32, char *}`
     records (M-082, fixed in `94466d3da`), and its list of groups, `lbl_1_data_2CC30`, ends with a

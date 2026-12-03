@@ -553,7 +553,10 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     (les frames 374 à 600 prennent quelque 156 s), le fil de jeu occupé par le décodage des vertices
     sur le CPU dans le port. À `559a35fb6` (rayons GCMF lus en big-endian dans le culling des effets), la
     scène du titre est inchangée : la frame 600 compte toujours 916 à 923 draws et 129 441 à 129 663
-    vertices, et aucun run ne fait de faute.
+    vertices, et aucun run ne fait de faute. Le premier run sur console (port `dff69d0`, décomp
+    `f1c1cb694`) s'arrête 0,9 s après `entering main` : `fn_1_814` de `_prolog.c` écrit dans le littéral
+    de chaîne `"ja.gmo"`, que GCC place dans la `.rodata` en lecture seule (M-115) ; Ryujinx ne fait pas
+    respecter cette protection.
     Le filtre de modèles du burner
     `fn_1_9CF78` parcourt les entrées du `.gma` chargé, des paires de handles de 8 octets, comme
     des enregistrements `{s32, char *}` de 16 octets (M-082, corrigée dans `94466d3da`), et sa liste de groupes, `lbl_1_data_2CC30`, se

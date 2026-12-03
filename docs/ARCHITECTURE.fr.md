@@ -1254,6 +1254,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     `attr_data`), dans `on_draw` et dans l'attente d'une frame libre de `fzgx_fq_acquire`. Décoder
     130 000 à 210 000 vertices par frame sur le CPU est le prochain coût du port à réduire (le mesurer
     sur la console avant d'optimiser : le JIT de Ryujinx est plus lent).
+  - Premier run sur console (port `dff69d0`, décomp `f1c1cb694`) : une data abort 0,9 s après
+    `entering main`, une écriture dans un littéral de chaîne en `.rodata` (M-115), invisible sur Ryujinx,
+    qui mappe `.rodata` en écriture. La ligne de crash du port (`esr` 0x92000xxx avec DFSC 0x0F :
+    permission fault) et l'ELF du build exact résolvent ces fautes : reconstruire ce build dans un
+    `BUILD_DIR` séparé avec un worktree de la décomp à la bonne tête plutôt que deviner avec l'ELF actuel.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

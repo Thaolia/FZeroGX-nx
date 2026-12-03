@@ -1121,6 +1121,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     decoding (`decode_vertex`, `component`, `attr_data`), in `on_draw` and in `fzgx_fq_acquire`'s
     wait for a free frame. Decoding 130,000 to 210,000 vertices a frame on the CPU is the port's next
     cost to cut (measure it on the console before optimising: Ryujinx's JIT is slower).
+  - First console run (port `dff69d0`, decomp `f1c1cb694`): a data abort 0.9 s after `entering main`,
+    a write into a string literal in `.rodata` (M-115), invisible on Ryujinx, which maps `.rodata`
+    writable. The port's crash line (`esr` 0x92000xxx with DFSC 0x0F: permission fault) plus the
+    ELF of the exact build resolve such faults: rebuild that build in a separate `BUILD_DIR` with a
+    decomp worktree at the right head rather than guessing from the current ELF.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

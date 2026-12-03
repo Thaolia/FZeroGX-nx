@@ -317,6 +317,12 @@ Rules for any Switch 1 homebrew project built with devkitPro + libnx, verified o
   ASR's 8x8 groups store past the right edge, which Vulkan drops, and Ryujinx's GPU command stream broke a few seconds
   later (`IndexOutOfRangeException` in `GPFifoClass.LoadMmeInstructionRam`); 856x480 ran (BO-Zombies_switch,
   2026-11-24).
+- Ryujinx 1.1.1375 maps an NRO's `.rodata` writable; the console maps it read-only. Decompiled code that writes into a
+  string literal (MWCC put literals in a writable section; GCC puts them in `.rodata`) runs on the emulator and dies on
+  hardware with a data abort, `esr` 0x9200004F (write, DFSC 0x0F permission fault), at the first such store: F-Zero GX's
+  `_prolog.c` builds its `.gmo` file name by storing the language code into `"ja.gmo"`, 0.9 s after boot (FZeroGX-nx,
+  2026-12-03). Resolve a console crash against the ELF of the exact build the user ran (rebuild it in a separate
+  `BUILD_DIR` from the logged commit, decomp worktree included), and check whether the faulting address is in `.rodata`.
 - libnx's `consoleInit` hooks stdout/stderr to the console only the **first** time. After `consoleExit` (and putting
   back the saved devoptabs), a second `consoleInit` draws its clear but leaves `devoptab_list[STD_OUT]` on `stdnull`:
   every later `printf` vanishes and the screen stays blank (Ryujinx, FZeroGX-nx launcher returning from the game,

@@ -2812,6 +2812,23 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `b954c88a1` l'a fait pour les mises à jour des voix.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; côté port,
   aucune faute dans `fn_8005CBF4` sur 3 runs.
+### M-115 · `_prolog.c` `fn_1_814` écrit le code de langue dans le littéral de chaîne `"ja.gmo"` : une permission fault sur la console à `559a35fb6`
+
+- HEAD de la décomp : `559a35fb6` (vue d'abord sur la console avec le port à `dff69d0`, décomp `f1c1cb694`) · Statut : ouverte
+- Catégorie : écriture dans un littéral de chaîne (GCC place les littéraux dans `.rodata`, en lecture seule sur la console ; ceux de MWCC sont modifiables). Matériel seulement : Ryujinx ne fait pas respecter la protection de `.rodata`
+- Symptôme : sur la console, le jeu s'arrête 0,9 s après `entering main`, aux trois lancements : le
+  gestionnaire de crash du port loggue l'exception 0x101 avec `esr 0x9200004f` (data abort, écriture,
+  permission fault) à `pc elf+0x4e048`, `fn_1_814` (`_prolog.c:605`), appelée depuis `_prolog`
+  (`_prolog.c:391`, `fn_1_814((struct fn_1_814_Arg0 *)"en")`), puis abandonne (rapport Atmosphère
+  2168-0006 sur hbloader). Le `strh` fautif écrit l'adresse ELF `0x274b08`, dans `.rodata` : `fn_1_814`
+  fait pointer `v0` sur le littéral `"ja.gmo"` (`_prolog.c:672` à `559a35fb6`) et y écrit les deux octets de la
+  langue pour former le nom du fichier `.gmo`.
+- Correction proposée : hors MWCC, construire le nom dans un tampon modifiable
+  (`static char name[] = "ja.gmo";` ou un `char[7]` local) et le passer à `fn_1_45730`. Puis chercher
+  dans l'arbre les autres écritures à travers un pointeur obtenu par cast d'un littéral (`(u8 *)"…"`,
+  `(char *)"…"` suivi d'un store), puisqu'aucune ne se voit sur Ryujinx.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur la console,
+  le jeu passe `fn_1_814` (le log atteint les lignes de frame de l'écran titre).
 <!-- manual:end -->
 
 ## Entrées automatiques
