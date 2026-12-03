@@ -2890,6 +2890,31 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   dans `fn_1_140EE8`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur Ryujinx et
   sur la console, l'écran SELECT MACHINE reste affiché sans fault.
+
+### M-119 · les tables de pièces de `rob.c` sont des tableaux de mots `void *` lus comme des enregistrements `Part92554` : en LP64 le nom du deuxième enregistrement vaut NULL, `strcmp(NULL)` après l'écran de la coupe à `6525142af`
+
+- HEAD de la décomp : `6525142af` · Statut : ouverte
+- Catégorie : disposition LP64 d'une table de données écrite en mots 32 bits (`void *[]`) et lue comme une structure qui contient des pointeurs
+- Symptôme : sur la console (port `c26fec5-dirty`, le build commité en `c5908a4`, 2026-12-03), environ
+  90 s après le boot, après l'écran RUBY CUP / NOVICE CLASS : data abort à l'adresse 0 dans `strcmp`
+  ← `fn_1_92554` (`rob.c`) ← `fn_1_13198C` ← `fn_1_131B90` (`custom_memcard.c`) ← `fn_1_8D3F8`
+  (`car.c`) ← `fn_1_139F18` ← `fn_1_132774` ← `fn_1_407C` ← `fn_1_37AA8` ; `x0` vaut 0.
+  `fn_1_92554` parcourt `car->unk_BC[k]` comme des enregistrements `Part92554`
+  (`include/rel/main_rel/rob_car.h:74` : `u16`, `u16`, `char *unk_4`, `u8 *unk_8`, trois `f32`, un
+  `Vec3` ; 0x24 octets sur GameCube, 0x30 en LP64) et appelle `strcmp(part->unk_4, ...)`. Les
+  enregistrements viennent de `lbl_1_data_26728` et de ses sœurs (`rob.c:4255`), qui pointent vers
+  des tables comme `lbl_1_data_240B4` (`rob.c:4085`), définies en `void *[45]`, un mot 32 bits de
+  l'enregistrement par élément : 9 éléments par enregistrement. En LP64 chaque élément fait 8 octets :
+  le premier enregistrement se lit par chance, le deuxième commence 6 éléments plus loin (un mot nul)
+  et lit un nom NULL. 180 tables de `rob.c` ont cette forme ; l'en-tête
+  `include/rel/main_rel/data/lbl_1_data_240B4.h` déclare un autre type pour le même symbole (ligne
+  `data` d'abi-check).
+- Correction proposée : définir les tables de pièces en `Part92554 [n]` (n = le compte correspondant
+  dans `lbl_1_data_267DC` et ses sœurs), chaque enregistrement initialisé champ par champ, les
+  flottants comme flottants ; faire des tables de pointeurs des `Part92554 *[45]`. `blobword_audit.py`
+  peut retrouver les autres tables `void *[]` qui tiennent lieu d'enregistrements.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur Ryujinx et
+  sur la console, l'intro de course après l'écran de la coupe dessine les machines sans faute.
 <!-- manual:end -->
 
 ## Entrées automatiques
