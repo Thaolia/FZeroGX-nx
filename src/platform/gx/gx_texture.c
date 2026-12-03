@@ -56,7 +56,10 @@ static void palette(uint8_t *px, const uint8_t *tlut, unsigned fmt, unsigned ind
     }
 }
 
-/* One 4x4 CMPR sub-block (DXT1 with big-endian colours) into the image at (x0, y0). */
+/* One 4x4 CMPR sub-block (DXT1 with big-endian colours) into the image at (x0, y0). Unlike
+ * DXT1, GX interpolates at 5/8 and 3/8 instead of 2/3 and 1/3, and its transparent entry keeps
+ * the midpoint colour (it shows through bilinear filtering at alpha edges), as Aurora's and
+ * Dolphin's decoders do. */
 static void cmpr_block(uint8_t *out, unsigned width, unsigned height, unsigned x0, unsigned y0, const uint8_t *b)
 {
     uint16_t c0 = be16(b), c1 = be16(b + 2);
@@ -65,14 +68,14 @@ static void cmpr_block(uint8_t *out, unsigned width, unsigned height, unsigned x
     rgb565(pal[1], c1);
     if (c0 > c1) {
         for (int i = 0; i < 3; i++) {
-            pal[2][i] = (uint8_t)((2 * pal[0][i] + pal[1][i]) / 3);
-            pal[3][i] = (uint8_t)((pal[0][i] + 2 * pal[1][i]) / 3);
+            pal[2][i] = (uint8_t)((5 * pal[0][i] + 3 * pal[1][i]) >> 3);
+            pal[3][i] = (uint8_t)((3 * pal[0][i] + 5 * pal[1][i]) >> 3);
         }
         pal[2][3] = pal[3][3] = 0xFF;
     } else {
-        for (int i = 0; i < 3; i++) pal[2][i] = (uint8_t)((pal[0][i] + pal[1][i]) / 2);
+        for (int i = 0; i < 3; i++) pal[2][i] = pal[3][i] = (uint8_t)((pal[0][i] + pal[1][i]) / 2);
         pal[2][3] = 0xFF;
-        put(pal[3], 0, 0, 0, 0);
+        pal[3][3] = 0;
     }
     for (unsigned y = 0; y < 4; y++) {
         uint8_t row = b[4 + y];

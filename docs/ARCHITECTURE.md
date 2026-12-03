@@ -272,7 +272,8 @@ through; the renderer (TEV shaders, deko3d, its own thread) will consume the dec
   addresses. An incomplete command at the end of the data is left for the next call, since the
   FIFO arrives in pieces. An unknown command or a missing array stops decoding with an error.
 - `gx_texture.c`: GameCube textures to RGBA8: I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, C4, C8,
-  C14X2 (palettes IA8, RGB565, RGB5A3) and CMPR (DXT1 sub-blocks, big-endian colours). Texture
+  C14X2 (palettes IA8, RGB565, RGB5A3) and CMPR (DXT1 sub-blocks, big-endian colours, interpolated
+  at 5/8 and 3/8, the transparent entry keeping the midpoint colour). Texture
   data is read as stored on the console (tiles, big-endian), so textures need no little-endian
   conversion. Components widen by repeating their high bits, as the hardware does. The tests check
   every format against an independent encoder, sizes that are not whole tiles included.
@@ -341,6 +342,28 @@ shaders for the frequent combinations can come later as an optimisation, never a
   if scratch comes back. The shader uses 134 registers and 65 KB of code (128 and 56 KB before
   indirect texturing), the price of an ubershader; occupancy is to be measured on the console.
 - `romfs:/shaders/tev_fsh.dksh` ships in the NRO.
+
+#### Cross-check with Aurora
+
+[Aurora](https://github.com/encounter/aurora) (MIT, `f77492f`, 2026-11-05) is a GameCube SDK
+layer for decomp ports on WebGPU (Dawn) and SDL3. Neither exists on libnx, so it cannot replace
+this layer, but its GX is a second reading of the same hardware. Compared on 2026-12-03:
+
+- CMPR: it interpolates at 5/8 and 3/8 and keeps the midpoint colour in the transparent entry,
+  as Dolphin does; `gx_texture.c` used DXT1's 2/3 and 1/3 and transparent black. Fixed to match.
+- Indirect formats 5, 4 and 3 bits: Aurora keeps the *high* bits of each 8-bit component
+  (`floor(v / 8)` and so on); `tev_texcoord` keeps the low bits (`v & 31`), as Dolphin's
+  software renderer does. Kept, to be settled by a console capture.
+- Fog: Aurora clamps the depth fraction to 0-1 *before* the exp/exp2/backexp functions,
+  `tev_fog` clamps the result after them. They differ only where the fraction is outside 0-1
+  (exp of a fraction above 1 gives up to 1 - 2^-8 against 1). Open, console capture.
+- TEV combiner: Aurora computes in floats (`mix`, then bias and scale) and clamps the unclamped
+  path to -4..4; the integer model here gives the same range (signed 11 bits) with the
+  hardware's 8-bit rounding. No change.
+- Bump alpha (masks 0xF8/0xE0/0xF0/0xF8, `BUMPN` widened to 0-255), compare modes and konstant
+  selections agree.
+- Fog range adjustment (BP 0xE8-0xED) is not modelled here: in the decomp only the SDK's
+  `GXInit` calls `GXSetFogRangeAdj`, to switch it off.
 
 ### XF: the vertex ubershader
 

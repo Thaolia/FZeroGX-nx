@@ -293,7 +293,8 @@ draws décodés.
   données est laissée pour l'appel suivant, puisque la FIFO arrive par morceaux. Une commande
   inconnue ou un tableau manquant arrête le décodage avec une erreur.
 - `gx_texture.c` : textures GameCube vers RGBA8 : I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, C4, C8,
-  C14X2 (palettes IA8, RGB565, RGB5A3) et CMPR (sous-blocs DXT1, couleurs big-endian). Les données
+  C14X2 (palettes IA8, RGB565, RGB5A3) et CMPR (sous-blocs DXT1, couleurs big-endian, interpolées
+  à 5/8 et 3/8, l'entrée transparente gardant la couleur moyenne). Les données
   de texture sont lues telles qu'elles sont stockées sur la console (tuiles, big-endian), donc les
   textures n'ont pas besoin de conversion little-endian. Les composantes s'élargissent en répétant
   leurs bits hauts, comme le matériel. Les tests vérifient chaque format contre un encodeur
@@ -371,6 +372,29 @@ jamais comme condition.
   si du scratch revient. Le shader utilise 134 registres et 65 Ko de code (128 et 56 Ko avant le
   texturage indirect), le prix d'un ubershader ; l'occupation reste à mesurer sur console.
 - `romfs:/shaders/tev_fsh.dksh` est livré dans le NRO.
+
+#### Comparaison avec Aurora
+
+[Aurora](https://github.com/encounter/aurora) (MIT, `f77492f`, 2026-11-05) est une couche SDK
+GameCube pour ports de décomps, sur WebGPU (Dawn) et SDL3. Ni l'un ni l'autre n'existent sous
+libnx, donc il ne peut pas remplacer cette couche, mais son GX est une seconde lecture du même
+matériel. Comparé le 2026-12-03 :
+
+- CMPR : il interpole à 5/8 et 3/8 et garde la couleur moyenne dans l'entrée transparente, comme
+  Dolphin ; `gx_texture.c` utilisait le 2/3 et 1/3 de DXT1 et un noir transparent. Corrigé.
+- Formats indirects 5, 4 et 3 bits : Aurora garde les bits *hauts* de chaque composante 8 bits
+  (`floor(v / 8)`, etc.) ; `tev_texcoord` garde les bits bas (`v & 31`), comme le rendu logiciel
+  de Dolphin. Conservé, à trancher par une capture sur console.
+- Fog : Aurora borne la fraction de profondeur à 0-1 *avant* les fonctions exp/exp2/backexp,
+  `tev_fog` borne le résultat après. Ils ne diffèrent que si la fraction sort de 0-1 (l'exp d'une
+  fraction supérieure à 1 donne au plus 1 - 2^-8 contre 1). Ouvert, capture sur console.
+- Combineur TEV : Aurora calcule en flottants (`mix`, puis bias et scale) et borne le chemin non
+  clampé à -4..4 ; le modèle entier d'ici donne la même plage (11 bits signés) avec l'arrondi
+  8 bits du matériel. Pas de changement.
+- Bump alpha (masques 0xF8/0xE0/0xF0/0xF8, `BUMPN` étendu à 0-255), modes de comparaison et
+  sélections konstantes concordent.
+- L'ajustement de fog par plage (BP 0xE8-0xED) n'est pas modélisé ici : dans la décomp, seul
+  `GXInit` du SDK appelle `GXSetFogRangeAdj`, pour le désactiver.
 
 ### XF : l'ubershader de sommets
 

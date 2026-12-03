@@ -152,12 +152,12 @@ static void test_cmpr(void)
     const uint8_t *row0 = out;                                          /* sub-block 0, row 0 */
     CHECK(row0[0] == 255 && row0[2] == 0 && row0[3] == 255);            /* c0 red */
     CHECK(row0[4] == 0 && row0[6] == 255);                              /* c1 blue */
-    CHECK(row0[8] == 170 && row0[10] == 85);                            /* 2/3 red + 1/3 blue */
-    CHECK(row0[12] == 85 && row0[14] == 170);
+    CHECK(row0[8] == 159 && row0[10] == 95 && row0[11] == 255);         /* 5/8 red + 3/8 blue */
+    CHECK(row0[12] == 95 && row0[14] == 159 && row0[15] == 255);
     const uint8_t *b1 = out + 4 * 4;                                    /* sub-block 1 starts at x = 4 */
     CHECK(b1[0] == 0 && b1[2] == 255 && b1[3] == 255);                  /* c0 blue */
     CHECK(b1[8] == 127 && b1[10] == 127 && b1[11] == 255);              /* half */
-    CHECK(b1[12] == 0 && b1[13] == 0 && b1[14] == 0 && b1[15] == 0);    /* transparent */
+    CHECK(b1[12] == 127 && b1[13] == 0 && b1[14] == 127 && b1[15] == 0); /* transparent half */
     CHECK(out[4 * (4 * 8 + 0) + 3] == 255 && out[4 * (4 * 8)] == 0);    /* sub-block 2: c0 = c1 = 0, opaque black */
 
     /* A texture smaller than a tile: only the visible texels are written. */
