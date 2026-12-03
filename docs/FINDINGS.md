@@ -463,7 +463,9 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     MMU handle in `lbl_1_data_2A7E0.unk_7C` and reads through it (M-104). That is fixed at `ae1ef0fb0`; there M-101 comes back in two runs of
     three (one of them first read as a `burner.c` `fn_1_98F28` fault: the record had also
     overwritten `entries[1].next`, which the walk followed after that callback), and the third
-    faults in `ARStartDMA` with `som.c`'s NULL buffer as destination (M-105). A boot fault at `0xFF`
+    faults in `ARStartDMA` with `som.c`'s NULL buffer as destination: heap 2 could not give
+    `fn_1_1304C` its two 32 KB stream buffers, and a `4feb4aad7` run shows heap 2 overwritten too
+    (M-105). A boot fault at `0xFF`
     that some relinks showed is `lg.c`'s force-feedback block, 0x1508 bytes on the host in a
     0x11F8-byte slot: its init writes 0x310 bytes past `lbl_80199670` at every boot (M-106, fixed
     in `eaa11d5f2`: the entries take the host size, 0x1558). At `2b2c2ac3f` and `4feb4aad7` all six

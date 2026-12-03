@@ -2550,23 +2550,33 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   déréférencé).
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `fn_1_9DB04` lit la position de l'objet et la course présente ses premières frames.
-### M-105 · `som.c` donne à `ARStartDMA` un tampon NULL avant la première frame de la course à `ae1ef0fb0`
+### M-105 · `som.c` `fn_1_1304C` lit un flux dans deux tampons de 32 Ko que le tas 2 n'a pas pu donner (NULL, non vérifié)
 
-- HEAD de la décomp : `ae1ef0fb0` · Statut : ouverte, non revue à `2b2c2ac3f` et `4feb4aad7` (6 runs, tous M-101) ; les corrections de débordement de tas de la ronde r120 sont candidates, sans preuve
-- Catégorie : inconnue pour l'instant (trouvée sur Ryujinx, après M-104 ; un run sur 3 ; les deux
-  autres sont M-101, dont l'une d'abord lue comme une faute de `burner.c` `fn_1_98F28` : c'est le
-  chargement suivant du parcours, au retour de ce callback, voir M-101)
-- Symptôme :
-  - Le run 3 fait une faute à l'adresse 0 dans `memmove`, depuis `ARStartDMA` (une copie ARAM →
-    mémoire principale) ← `fn_1_45964` (`load.c:518`) ← `fn_1_1361C` (`som.c:265`) ← `fn_1_1304C`
-    ← `fn_1_12F78` ← `fn_1_D3768`. `som.c:281` passe `(void *)b[SOM_BUFFER]` comme destination, et
-    cette case vaut NULL à ce moment : le tampon n'est pas encore alloué, ou `b` est lu avec un
-    autre pas que celui avec lequel il a été rempli. Le log heapcheck ne montre aucune allocation
-    ratée avant.
-- Correction proposée : vérifier qui remplit le tableau `uptr` derrière `b_ptr` et avec quel pas,
-  et que `SOM_BUFFER` est posé avant l'appel de `fn_1_1361C`.
+- HEAD de la décomp : `ae1ef0fb0` · Statut : ouverte (cause trouvée à `4feb4aad7`) ; non revue à `2b2c2ac3f` et `4feb4aad7` (6 runs, tous M-101, qui plante plus tôt)
+- Catégorie : échec d'allocation non vérifié (trouvée sur Ryujinx, après M-104 ; un run sur 3 à `ae1ef0fb0`)
+- Symptôme : la faute à l'adresse 0 dans `memmove`, depuis `ARStartDMA` (une copie ARAM → mémoire
+  principale) ← `fn_1_45964` (`load.c:518`) ← `fn_1_1361C` (`som.c:265`) ← `fn_1_1304C` ←
+  `fn_1_12F78` (`live_camera.c:4292`) ← `fn_1_D3768`, pendant la mise en place de la course. Les
+  arguments de `memmove` dans le dump sont `x0` = 0 (destination), `x1` = `0x94198e0` (dans l'ARAM
+  du port), `x2` = 0x8000. Le log heapcheck du même run contient, juste avant :
+  `alloc(0x8000) on heap 2 failed (som.c:579)` et `(som.c:580)` : `buffers[0]` et `buffers[1]` de
+  `fn_1_1304C` (`fn_1_45D0(lbl_801A6410[0], lbl_1_data_5184, …, 0x243/0x244)`) valent NULL, et
+  `fn_1_1361C` donne `b[SOM_BUFFER]` au DMA sans vérification (`som.c:281`). La correspondance ARQ
+  (`ARQ_TYPE_ARAM_TO_MRAM` → destination = `dest` de la requête) et la disposition hôte de
+  `SomSource` (`path[0x80]`, `dst` à 0x80, `callback` à 0x88, `unk_88` à 0x90) sont saines.
+- Le tas 2 est aussi abîmé à `4feb4aad7` (run 2 sur 3) : `heap 2 corrupt after alloc(0xf80, 0x8fc)`
+  depuis `fn_1_9D420` ← `fn_1_13B98` ← `fn_1_7ACDC` ← `fn_1_30054` ← `fn_1_36330`, la cellule libre
+  `0x2008862c0` a une taille de `0x60592700` (des données sur son en-tête), et aucun bloc contrôlé ne
+  se trouve dans les 104 944 octets en dessous. Le tas 2 est donc à la fois trop plein et écrasé
+  pendant la mise en place de la course ; reste à savoir si le manque vient d'objets à la taille
+  hôte, d'une fuite (les mauvais pas de libération de r120 en étaient une) ou de l'écrasement.
+- Correction proposée : trouver ce qui remplit le tas 2 avant `fn_1_12F78` (logger le total libre
+  d'`OSCheckHeap` du tas 2 à la mise en place de la course, face au retail), trouver ce qui écrit sur
+  les cellules libres du tas 2 (un usage après libération, ou une écriture après un bloc qui n'est
+  pas passé par `fn_1_45D0`), et faire échouer `fn_1_1304C` proprement (`OSPanic` ou retour 0) quand
+  un tampon vaut NULL au lieu de lire le flux vers l'adresse 0.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
-  port, plus cette faute sur 3 runs et la course présente ses premières frames.
+  port, aucune ligne `alloc(0x8000) on heap 2 failed` ni `heap 2 corrupt` sur 3 runs.
 ### M-106 · `lg.c` : `LGFFData` fait 0x1508 octets sur l'hôte mais tient dans une case de 0x11F8 octets de chaque entrée de `lbl_80199670` : l'init du retour de force écrit 0x310 octets après la table
 
 - HEAD de la décomp : `ae1ef0fb0` · Statut : corrigée dans `eaa11d5f2` (vérifié à `4feb4aad7` : `lbl_80199670` fait 0x5560 octets, les entrées avancent de 0x1558, et l'écriture de `0xFF` tombe à `entrée + 0x1550`, dans son entrée)

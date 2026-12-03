@@ -510,7 +510,9 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     `lbl_1_data_2A7E0.unk_7C` et lit à travers lui (M-104). C'est corrigé à `ae1ef0fb0` ; là, M-101 revient sur deux runs sur
     trois (dont l'un d'abord lu comme une faute de `burner.c` `fn_1_98F28` : l'enregistrement avait
     aussi écrasé `entries[1].next`, que le parcours a suivi après ce callback), et le troisième fait
-    une faute dans `ARStartDMA` avec le tampon NULL de `som.c` comme destination (M-105). Une faute de boot à `0xFF`
+    une faute dans `ARStartDMA` avec le tampon NULL de `som.c` comme destination : le tas 2 n'a pas
+    pu donner à `fn_1_1304C` ses deux tampons de flux de 32 Ko, et un run à `4feb4aad7` montre aussi
+    le tas 2 écrasé (M-105). Une faute de boot à `0xFF`
     vue avec certaines éditions de liens est le bloc de retour de force de `lg.c`, 0x1508 octets sur
     l'hôte dans une case de 0x11F8 : son init écrit 0x310 octets après `lbl_80199670` à chaque boot
     (M-106, corrigée dans `eaa11d5f2` : les entrées prennent la taille hôte, 0x1558). À `2b2c2ac3f`
