@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `c7820da5b4`
+- HEAD de la décomp : `e8d07ad91b`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2749,7 +2749,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   aucune faute dans `fn_8006953C` sur 3 runs.
 ### M-112 · `sasnd_core.c` `fn_80067974` lit la voix AX d'un emplacement de voix utilisé dont `obj` est NULL à `c7820da5b`
 
-- HEAD de la décomp : `c7820da5b` · Statut : ouverte (écrite d'abord dans cette passe comme « `lbl_801A6C80` se lit NULL » : c'était faux, voir plus bas)
+- HEAD de la décomp : `c7820da5b` · Statut : corrigée dans `25c73e3bc` (vérifié à `e8d07ad91` : aucune faute dans la boucle des voix de `fn_80067974` sur 3 runs ; le retail libère une voix dans le même ordre, le fil audio du port tombe simplement dans la fenêtre ; la faute suivante est M-113) (écrite d'abord dans cette passe comme « `lbl_801A6C80` se lit NULL » : c'était faux, voir plus bas)
 - Catégorie : encore inconnue, probablement une course entre le tick du son sur le fil audio et la libération d'une voix sur un autre fil (trouvée sur Ryujinx, après M-111 ; 3 runs sur 3, et 5 sur 5 instrumentés)
 - Symptôme : chaque run fait une faute en page 0 sur le fil audio avant la frame 600 : callback de
   frame AX `fn_1_9FF58` (`sound.c`) → `fn_80067974` (`sasnd_core.c:929`). Un build dont les objets du
@@ -2773,6 +2773,26 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `fn_80067974`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; côté port,
   aucune faute dans `fn_80067974` sur 3 runs.
+### M-113 · `sasnd_voice.c` `fn_8005D258` lit l'en-tête de note `hdr` d'une voix active alors qu'il est NULL à `e8d07ad91`
+
+- HEAD de la décomp : `e8d07ad91` · Statut : ouverte
+- Catégorie : encore inconnue, même classe de fenêtre que M-112 (trouvée sur Ryujinx, après M-112 ; 3 runs sur 3, et 1 sur 1 avec le build qui loggue les accès)
+- Symptôme : chaque run fait une faute en page 0 sur le fil audio avant la frame 600. Le build qui
+  loggue les accès (hooks sur chaque lecture et écriture du jeu, tout accès sous 0x10000 loggué)
+  nomme l'instruction : une lecture d'1 octet à `0x6` dans `fn_8005D258`, depuis son premier argument,
+  appelée par `fn_8005C9D8` (`sasnd_voice.c:344`, qui passe `lbl_801A6C80->voice[arg0].hdr` à
+  `sasnd_voice.c:303`) ← `fn_80064A30` (`sasnd_ctrl.c:391`, le parcours d'événements des voix dont
+  `state` ne vaut ni 0xFF, ni 3, ni 4) ← `fn_80067974` ← callback de frame AX `fn_1_9FF58`. Une voix
+  utilisée a donc `hdr` NULL. `hdr` n'est posé qu'à `sasnd_voice.c:1007` et remis à zéro à l'init du
+  moteur (`sasnd_core.c:1145`) ; le démarrage de note qui le pose alloue la voix (`fn_8006496C`,
+  `sasnd_voice.c:993`) et pose `state = 2` ou `1` (`sasnd_voice.c:1000`/`1002`) avant de poser `hdr`. Un
+  parcours qui tombe entre ces stores voit cet emplacement (NULL pour un emplacement jamais utilisé
+  depuis l'init). Le fil qui a démarré la note n'est pas prouvé.
+- Correction proposée : comme pour M-112, hors MWCC, sauter dans `fn_80064A30` une voix dont `hdr` est
+  NULL (ou poser `hdr` avant `state` au démarrage de note), et vérifier si le démarrage de note peut
+  tourner hors du tick du moteur côté port.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; côté port,
+  aucune faute dans `fn_8005D258` sur 3 runs.
 <!-- manual:end -->
 
 ## Entrées automatiques
