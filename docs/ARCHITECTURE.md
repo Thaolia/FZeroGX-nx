@@ -1212,6 +1212,9 @@ against hand-worked values and projects frustum corners to the texture's corners
   - At `55c8f78e8` (M-119 fixed): numbers unchanged. The heapcheck build gets past the cup screen into
     the race load (frame ~1800, 1023 textures) and faults at 215 s in `driver.c` `fn_1_A75DC`, whose
     private view of the driver model keeps retail offsets (M-120).
+  - At `58be4b92e` (M-120 fixed): numbers unchanged. The race load gets past `fn_1_A75DC` and shows
+    the course name; at 261 s the face loader `fn_1_D123C` DMAs a face texture to a garbage address:
+    `face.c` sized its pointer lists for 4-byte pointers (M-121).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

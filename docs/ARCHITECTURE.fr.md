@@ -1354,6 +1354,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     coupe jusqu'au chargement de la course (frame ~1800, 1023 textures) et fait une faute à 215 s dans
     `fn_1_A75DC` de `driver.c`, dont la vue privée du modèle de pilote garde les offsets retail
     (M-120).
+  - À `58be4b92e` (M-120 corrigée) : chiffres inchangés. Le chargement de la course dépasse
+    `fn_1_A75DC` et affiche le nom du circuit ; à 261 s, le chargeur de visages `fn_1_D123C` envoie
+    par DMA une texture de visage vers une adresse aberrante : `face.c` dimensionnait ses listes de
+    pointeurs pour des pointeurs de 4 octets (M-121).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
