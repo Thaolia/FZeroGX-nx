@@ -504,8 +504,9 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     console run (port `dff69d0`, decomp `f1c1cb694`) stops 0.9 s after `entering main`: `_prolog.c`'s
     `fn_1_814` writes into the string literal `"ja.gmo"`, which GCC puts in read-only `.rodata`
     (M-115); Ryujinx does not enforce that protection. At `9e84d2ec2` (M-115 fixed: the name is built in a
-    writable copy) the store goes to `.data`, the three Ryujinx runs end without a fault, and the
-    console run is the user's next one.
+    writable copy) the store goes to `.data` and the second console run reaches frame 304 (title),
+    then faults on a `LoadFile *` that `avload.c` `fn_80071484` keeps in an `s32` (M-116): Ryujinx
+    loads the executable below 4 GiB, where a pointer into `.bss` cut to 32 bits still works.
     The burner's model filter
     `fn_1_9CF78` walks the loaded `.gma` entries, 8-byte pairs of handles, as 16-byte `{s32, char *}`
     records (M-082, fixed in `94466d3da`), and its list of groups, `lbl_1_data_2CC30`, ends with a

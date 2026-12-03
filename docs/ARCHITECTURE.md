@@ -1126,6 +1126,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     writable. The port's crash line (`esr` 0x92000xxx with DFSC 0x0F: permission fault) plus the
     ELF of the exact build resolve such faults: rebuild that build in a separate `BUILD_DIR` with a
     decomp worktree at the right head rather than guessing from the current ELF.
+  - Second console run (port `253f9fc`, decomp `9e84d2ec2`): frame 304, then a write through a
+    `LoadFile *` cut to 32 bits (M-116). Ryujinx loads the NRO at `0x8500000`, below 4 GiB, so a
+    pointer into the executable's `.data`/`.bss` kept in a `u32`/`s32` survives there; on the console
+    the image sits above 4 GiB (here `0x6fd1…`). A `far` that equals the low half of a register or
+    of a nearby image address is this class.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

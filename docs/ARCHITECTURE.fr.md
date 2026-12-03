@@ -1259,6 +1259,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     qui mappe `.rodata` en écriture. La ligne de crash du port (`esr` 0x92000xxx avec DFSC 0x0F :
     permission fault) et l'ELF du build exact résolvent ces fautes : reconstruire ce build dans un
     `BUILD_DIR` séparé avec un worktree de la décomp à la bonne tête plutôt que deviner avec l'ELF actuel.
+  - Second run sur console (port `253f9fc`, décomp `9e84d2ec2`) : frame 304, puis une écriture à travers
+    un `LoadFile *` coupé à 32 bits (M-116). Ryujinx charge le NRO à `0x8500000`, sous 4 Gio, donc un
+    pointeur vers la `.data`/`.bss` de l'exécutable gardé dans un `u32`/`s32` y survit ; sur la console,
+    l'image est au-dessus de 4 Gio (ici `0x6fd1…`). Un `far` égal à la moitié basse d'un registre ou
+    d'une adresse voisine de l'image relève de cette classe.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

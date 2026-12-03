@@ -323,6 +323,11 @@ Rules for any Switch 1 homebrew project built with devkitPro + libnx, verified o
   `_prolog.c` builds its `.gmo` file name by storing the language code into `"ja.gmo"`, 0.9 s after boot (FZeroGX-nx,
   2026-12-03). Resolve a console crash against the ELF of the exact build the user ran (rebuild it in a separate
   `BUILD_DIR` from the logged commit, decomp worktree included), and check whether the faulting address is in `.rodata`.
+- Ryujinx 1.1.1375 loads the NRO at `0x8500000`, below 4 GiB; the console loads it above (ASLR, `0x6f…`/`0x5c…`).
+  A pointer into the executable's `.data`/`.bss` kept in a 32-bit integer (an `s32` handle passed through a function
+  pointer cast) still works on the emulator and faults on hardware with a `far` equal to the low half of the real
+  address (FZeroGX-nx 2026-12-03: `avload.c` held a `LoadFile *` in an `s32`). Heap and arena addresses are above
+  4 GiB on both, so only image addresses hide this way: look for it first when `far` is a 32-bit value.
 - libnx's `consoleInit` hooks stdout/stderr to the console only the **first** time. After `consoleExit` (and putting
   back the saved devoptabs), a second `consoleInit` draws its clear but leaves `devoptab_list[STD_OUT]` on `stdnull`:
   every later `printf` vanishes and the screen stays blank (Ryujinx, FZeroGX-nx launcher returning from the game,

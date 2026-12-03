@@ -2814,7 +2814,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   aucune faute dans `fn_8005CBF4` sur 3 runs.
 ### M-115 · `_prolog.c` `fn_1_814` écrit le code de langue dans le littéral de chaîne `"ja.gmo"` : une permission fault sur la console à `559a35fb6`
 
-- HEAD de la décomp : `559a35fb6` (vue d'abord sur la console avec le port à `dff69d0`, décomp `f1c1cb694`) · Statut : corrigée dans `1ec33e92a` (vérifié à `9e84d2ec2` dans l'ELF : l'écriture de `fn_1_814` vise maintenant `.data` ; aucune faute sur 3 runs Ryujinx ; confirmation console à venir)
+- HEAD de la décomp : `559a35fb6` (vue d'abord sur la console avec le port à `dff69d0`, décomp `f1c1cb694`) · Statut : corrigée dans `1ec33e92a` (vérifié à `9e84d2ec2` dans l'ELF : l'écriture de `fn_1_814` vise maintenant `.data`  ; confirmé sur la console : le second run la passe et atteint la frame 304, puis M-116)
 - Catégorie : écriture dans un littéral de chaîne (GCC place les littéraux dans `.rodata`, en lecture seule sur la console ; ceux de MWCC sont modifiables). Matériel seulement : Ryujinx ne fait pas respecter la protection de `.rodata`
 - Symptôme : sur la console, le jeu s'arrête 0,9 s après `entering main`, aux trois lancements : le
   gestionnaire de crash du port loggue l'exception 0x101 avec `esr 0x9200004f` (data abort, écriture,
@@ -2829,6 +2829,27 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `(char *)"…"` suivi d'un store), puisqu'aucune ne se voit sur Ryujinx.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur la console,
   le jeu passe `fn_1_814` (le log atteint les lignes de frame de l'écran titre).
+### M-116 · `avload.c` `fn_80071484` garde le handle de fichier du chargeur dans un `s32` : un `LoadFile *` hôte coupé à 32 bits, une faute propre à la console à `9e84d2ec2`
+
+- HEAD de la décomp : `9e84d2ec2` (vue sur la console avec le port à `253f9fc`) · Statut : ouverte
+- Catégorie : pointeur coupé à 32 bits par un callback typé `s32` (matériel seulement : Ryujinx charge l'exécutable sous 4 Gio, donc un pointeur coupé vers `.data`/`.bss` y fonctionne encore)
+- Symptôme : le second run sur console passe M-115 et atteint la frame 304 (titre), puis fait une faute :
+  exception 0x101, `esr 0x92000045` (écriture, translation fault), `far 0xd325b8d8` = la moitié basse de
+  `0x6fd325b8d8`, une adresse dans la `.bss` de l'exécutable (l'image est à `0x6fd1…` avec l'ASLR), à
+  `pc elf+0xffaf8` dans `fn_1_45730` de `load.c` (le store à travers son argument `LoadFile *`), appelée
+  par `fn_80071484` (`avload.c:336`) ← `fn_1_411D4` ← `fn_8_F9E4` ← `fn_8_2660` ← `fn_1_ECC` ← `_prolog`.
+  `fn_80071484` range le handle renvoyé par le callback d'ouverture dans `s32 temp_r28`
+  (`temp_r28 = ((s32 (*)())(lbl_801A6D24))();`) et le passe en `s32` aux callbacks d'ouverture, de taille,
+  de lecture et de fermeture (`lbl_801A6D20`, `lbl_801A6D1C`, `lbl_801A6D18`, …, posés par
+  `fn_80070AC0.c:122` depuis une table de callbacks). Avec le chargeur de `main_rel`, ce handle est un
+  `LoadFile *` hôte.
+- Correction proposée : typer le handle en `uptr` (ou `void *`) dans `fn_80071484` et dans chaque cast
+  des callbacks `lbl_801A6D10`..`lbl_801A6D24` et leurs implémentations (`fn_80071CB4`..`fn_80071D2C`, la
+  table de `main_rel`) ; puis chercher dans l'arbre les autres casts de pointeurs de fonction dont un
+  paramètre ou le résultat est `s32`/`u32` alors que l'appelé passe un pointeur, puisque Ryujinx les
+  cache tous.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur la console,
+  aucune faute dans `fn_1_45730` après la frame 304.
 <!-- manual:end -->
 
 ## Entrées automatiques

@@ -557,8 +557,10 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     `f1c1cb694`) s'arrête 0,9 s après `entering main` : `fn_1_814` de `_prolog.c` écrit dans le littéral
     de chaîne `"ja.gmo"`, que GCC place dans la `.rodata` en lecture seule (M-115) ; Ryujinx ne fait pas
     respecter cette protection. À `9e84d2ec2` (M-115 corrigée : le nom est construit dans une copie
-    modifiable), l'écriture va dans `.data`, les trois runs Ryujinx se terminent sans faute, et le run sur
-    console est le prochain de l'utilisateur.
+    modifiable), l'écriture va dans `.data` et le second run sur console atteint la frame 304 (titre),
+    puis fait une faute sur un `LoadFile *` que `fn_80071484` d'`avload.c` garde dans un `s32` (M-116) :
+    Ryujinx charge l'exécutable sous 4 Gio, où un pointeur vers la `.bss` coupé à 32 bits fonctionne
+    encore.
     Le filtre de modèles du burner
     `fn_1_9CF78` parcourt les entrées du `.gma` chargé, des paires de handles de 8 octets, comme
     des enregistrements `{s32, char *}` de 16 octets (M-082, corrigée dans `94466d3da`), et sa liste de groupes, `lbl_1_data_2CC30`, se
