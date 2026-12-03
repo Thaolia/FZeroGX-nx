@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `9e84d2ec2`
+- HEAD de la décomp : `e1b321d0f`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 44
 
@@ -2831,7 +2831,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   le jeu passe `fn_1_814` (le log atteint les lignes de frame de l'écran titre).
 ### M-116 · `avload.c` `fn_80071484` garde le handle de fichier du chargeur dans un `s32` : un `LoadFile *` hôte coupé à 32 bits, une faute propre à la console à `9e84d2ec2`
 
-- HEAD de la décomp : `9e84d2ec2` (vue sur la console avec le port à `253f9fc`) · Statut : ouverte
+- HEAD de la décomp : `9e84d2ec2` (vue sur la console avec le port à `253f9fc`) · Statut : corrigée dans `1fe5cabb1` (vérifié à `e1b321d0f` dans l'ELF : `fn_80071484` garde le handle dans des registres 64 bits ; `fn_80070F44` avait la même coupure et est corrigée aussi ; confirmation console à venir)
 - Catégorie : pointeur coupé à 32 bits par un callback typé `s32` (matériel seulement : Ryujinx charge l'exécutable sous 4 Gio, donc un pointeur coupé vers `.data`/`.bss` y fonctionne encore)
 - Symptôme : le second run sur console passe M-115 et atteint la frame 304 (titre), puis fait une faute :
   exception 0x101, `esr 0x92000045` (écriture, translation fault), `far 0xd325b8d8` = la moitié basse de
