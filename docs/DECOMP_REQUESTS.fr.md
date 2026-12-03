@@ -2433,7 +2433,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_DC454` dépasse `fn_1_1030D4`.
 ### M-101 · La tête `entries[0]` de la table d'ordre reçoit un enregistrement de 16 octets à +8 à chaque frame, et le parcours d'affichage l'appelle
 
-- HEAD de la décomp : `38c84bf68` · Statut : ouverte, revue à `ae1ef0fb0` (1 run sur 3, saut vers `0x0000056440000000`). Une sonde de surveillance a vu l'enregistrement arriver alors que la table n'était pas coupée : `OrdTblWork.entries` = `&lbl_1_bss_64710[0]`, `maxEntries` 4096, `lbl_1_data_2A7E0.unk_68` = 0 et `unk_6C` = 0 : la coupe de `background.c` n'est donc pas active au moment de l'écriture. Avant : non revue à `6ebe4d985` sur 3 runs (`356326d5a` : la coupe de la table d'ordre pour la seconde passe de `background.c` passe maintenant par les membres d'`OrdTblWork`, et `lbl_1_data_2A7E0.unk_68` garde le pointeur `entries` entier). Pas prouvée comme l'écrivain ; les fautes suivantes sont M-102
+- HEAD de la décomp : `38c84bf68` · Statut : ouverte, revue à `ae1ef0fb0` (1 run sur 3, saut vers `0x0000056440000000`). Une sonde de surveillance a vu l'enregistrement arriver alors que la table n'était pas coupée : `OrdTblWork.entries` = `&lbl_1_bss_64710[0]`, `maxEntries` 4096, `lbl_1_data_2A7E0.unk_68` = 0 et `unk_6C` = 0 : la coupe de `background.c` n'est donc pas active au moment de l'écriture. La première faute de M-105 (`0x00E57000` après `fn_1_98F28`) est aussi cet enregistrement : une sonde du parcours a trouvé `entries[1].next` = `0x000458C0_00E37520` et `entries[0].drawFunc` = `0x00000564_40000000` à la frame 363, déjà avant la passe d'affichage (aucun callback de cette frame ne l'a donc écrit). Le parcours a atteint `entries[1]` juste après le callback du burner et a suivi ce `next` ; Ryujinx coupe l'adresse à 36 bits. Avant : non revue à `6ebe4d985` sur 3 runs (`356326d5a` : la coupe de la table d'ordre pour la seconde passe de `background.c` passe maintenant par les membres d'`OrdTblWork`, et `lbl_1_data_2A7E0.unk_68` garde le pointeur `entries` entier). Pas prouvée comme l'écrivain ; les fautes suivantes sont M-102
 - Catégorie : encore inconnue (trouvée sur Ryujinx avec un thread de surveillance, après M-099 et
   M-100)
 - Symptôme : sur deux runs sur trois, avant la première frame de la course, le thread principal
@@ -2531,29 +2531,23 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   déréférencé).
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `fn_1_9DB04` lit la position de l'objet et la course présente ses premières frames.
-### M-105 · Deux autres fautes avant la première frame de la course à `ae1ef0fb0` : `burner.c` `fn_1_98F28` et un tampon NULL de `som.c`
+### M-105 · `som.c` donne à `ARStartDMA` un tampon NULL avant la première frame de la course à `ae1ef0fb0`
 
 - HEAD de la décomp : `ae1ef0fb0` · Statut : ouverte
-- Catégorie : inconnue pour l'instant (trouvée sur Ryujinx, après M-104 ; un run chacune, le
-  troisième run est M-101)
+- Catégorie : inconnue pour l'instant (trouvée sur Ryujinx, après M-104 ; un run sur 3 ; les deux
+  autres sont M-101, dont l'une d'abord lue comme une faute de `burner.c` `fn_1_98F28` : c'est le
+  chargement suivant du parcours, au retour de ce callback, voir M-101)
 - Symptôme :
-  - Le run 1 fait une faute à `0x00E57000` dans `fn_1_98F28` (`burner.c:853`), un callback
-    d'affichage appelé par le parcours de la table d'ordre (`fn_1_545B8` ← `fn_1_407C`). L'adresse
-    est basse, sous tout pointeur hôte : une valeur 32 bits (l'offset d'un handle MMU, ou un champ
-    `u32`) lue comme un pointeur, le plus probablement `event->entry`, `b->owner` ou un champ du
-    `BurnerObj`.
   - Le run 3 fait une faute à l'adresse 0 dans `memmove`, depuis `ARStartDMA` (une copie ARAM →
     mémoire principale) ← `fn_1_45964` (`load.c:518`) ← `fn_1_1361C` (`som.c:265`) ← `fn_1_1304C`
     ← `fn_1_12F78` ← `fn_1_D3768`. `som.c:281` passe `(void *)b[SOM_BUFFER]` comme destination, et
     cette case vaut NULL à ce moment : le tampon n'est pas encore alloué, ou `b` est lu avec un
     autre pas que celui avec lequel il a été rempli. Le log heapcheck ne montre aucune allocation
     ratée avant.
-- Correction proposée : pour `fn_1_98F28`, vérifier comment `BurnerEvent.entry` et
-  `BurnerObj.owner` sont remplis (un stockage `u32`/handle hérité de la disposition PowerPC) ; pour
-  `som.c`, vérifier qui remplit le tableau `uptr` derrière `b_ptr` et avec quel pas, et que
-  `SOM_BUFFER` est posé avant l'appel de `fn_1_1361C`.
+- Correction proposée : vérifier qui remplit le tableau `uptr` derrière `b_ptr` et avec quel pas,
+  et que `SOM_BUFFER` est posé avant l'appel de `fn_1_1361C`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
-  port, aucune des deux fautes sur 3 runs et la course présente ses premières frames.
+  port, plus cette faute sur 3 runs et la course présente ses premières frames.
 <!-- manual:end -->
 
 ## Entrées automatiques

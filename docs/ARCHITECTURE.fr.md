@@ -1135,9 +1135,15 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   - À `b2cb0efe9` (M-102 et M-103 corrigées), la faute est la même sur les trois runs, pour la
     première fois depuis `0d0e730a2` : un handle MMU gardé comme adresse dans
     `lbl_1_data_2A7E0.unk_7C` (M-104). Les captures s'arrêtent toujours à la frame 360.
-  - À `ae1ef0fb0` (M-104 corrigée), les trois runs font de nouveau une faute à trois endroits :
-    M-101 une fois, et les deux fautes de M-105 (`burner.c` `fn_1_98F28` à `0x00E57000` ;
-    `memmove` à 0 depuis `ARStartDMA`, pour `som.c`). Une sonde de surveillance sur la première
+  - À `ae1ef0fb0` (M-104 corrigée), M-101 fait une faute sur deux runs sur trois et M-105 (`memmove` à
+    0 depuis `ARStartDMA`, pour `som.c`) sur le troisième. La faute à `0x00E57000` d'abord imputée à
+    `burner.c` `fn_1_98F28` était dans le chargement suivant du parcours, au retour de ce callback
+    (`fn_1_545B8` : `ldr x19, [x19]` puis `ldr x1, [x19, #8]`) : le `LR` et `FP`=`SP` du dump sont ceux
+    de l'appelant, après l'épilogue. Une sonde du parcours (un `--wrap` de `fn_1_545B8` qui vérifie
+    chaque lien avant de le suivre) a trouvé l'enregistrement de M-101 sur `entries[0].drawFunc` et
+    `entries[1].next` avant la passe d'affichage. Envelopper aussi les appels de la boucle de frame a
+    fait planter le boot à `0xFF` dans `fn_8006CDA8`, la faute dépendante de la disposition déjà vue
+    avec d'autres éditions de liens. Une sonde de surveillance sur la première
     tête de la table d'ordre a vu l'enregistrement de M-101 arriver alors que
     `lbl_1_data_2A7E0.unk_68` et `unk_6C` valaient 0 : la table n'était donc pas coupée à ce moment.
     Les captures s'arrêtent toujours à la frame 360.

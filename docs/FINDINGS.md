@@ -460,10 +460,10 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     still fault in three places before the race's first frame (M-102). One of them is a stack
     overwrite: `live_camera.c` `fn_1_EE44` gives `fn_8006F4E0` a single `s16` where it writes three (M-103). Both are fixed at
     `b2cb0efe9`, where all three runs fault in the same place: `background.c` keeps a stage object's
-    MMU handle in `lbl_1_data_2A7E0.unk_7C` and reads through it (M-104). That is fixed at `ae1ef0fb0`; there M-101 comes back in one run of
-    three, and the two others fault in `burner.c` `fn_1_98F28`, a draw callback that reads a
-    32-bit value as a pointer, and in `ARStartDMA` with `som.c`'s NULL buffer as destination
-    (M-105). The burner's model filter
+    MMU handle in `lbl_1_data_2A7E0.unk_7C` and reads through it (M-104). That is fixed at `ae1ef0fb0`; there M-101 comes back in two runs of
+    three (one of them first read as a `burner.c` `fn_1_98F28` fault: the record had also
+    overwritten `entries[1].next`, which the walk followed after that callback), and the third
+    faults in `ARStartDMA` with `som.c`'s NULL buffer as destination (M-105). The burner's model filter
     `fn_1_9CF78` walks the loaded `.gma` entries, 8-byte pairs of handles, as 16-byte `{s32, char *}`
     records (M-082, fixed in `94466d3da`), and its list of groups, `lbl_1_data_2CC30`, ends with a
     4-byte `u32` where it reads an 8-byte pointer (M-084, fixed in `260554a83`).

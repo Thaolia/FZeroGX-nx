@@ -507,10 +507,10 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     L'une d'elles est un écrasement de pile : `live_camera.c` `fn_1_EE44` donne à `fn_8006F4E0` un seul
     `s16` là où elle en écrit trois (M-103). Les deux sont corrigées à `b2cb0efe9`, où les trois
     runs font une faute au même endroit : `background.c` garde le handle MMU d'un objet du décor dans
-    `lbl_1_data_2A7E0.unk_7C` et lit à travers lui (M-104). C'est corrigé à `ae1ef0fb0` ; là, M-101 revient sur un run sur
-    trois, et les deux autres font une faute dans `burner.c` `fn_1_98F28`, un callback d'affichage
-    qui lit une valeur 32 bits comme un pointeur, et dans `ARStartDMA` avec le tampon NULL de
-    `som.c` comme destination (M-105). Le filtre de modèles du burner
+    `lbl_1_data_2A7E0.unk_7C` et lit à travers lui (M-104). C'est corrigé à `ae1ef0fb0` ; là, M-101 revient sur deux runs sur
+    trois (dont l'un d'abord lu comme une faute de `burner.c` `fn_1_98F28` : l'enregistrement avait
+    aussi écrasé `entries[1].next`, que le parcours a suivi après ce callback), et le troisième fait
+    une faute dans `ARStartDMA` avec le tampon NULL de `som.c` comme destination (M-105). Le filtre de modèles du burner
     `fn_1_9CF78` parcourt les entrées du `.gma` chargé, des paires de handles de 8 octets, comme
     des enregistrements `{s32, char *}` de 16 octets (M-082, corrigée dans `94466d3da`), et sa liste de groupes, `lbl_1_data_2CC30`, se
     termine par un `u32` de 4 octets là où elle lit un pointeur de 8 octets (M-084, corrigée dans `260554a83`).
