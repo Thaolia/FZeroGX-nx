@@ -1232,8 +1232,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     port : il faut environ 23 Mio et 12 Mio par emplacement, ou découper la frame en plusieurs envois.
   - Le hook de store ne voit que les stores à travers un pointeur : GCC n'instrumente pas un store
     direct à une globale à un offset constant dans les bornes (`lbl_X = v`, `lbl_X.champ = v`), même
-    avec `asan-instrumentation-with-call-threshold=0`. Un mot écrasé ainsi (M-112) demande plutôt le
-    fil de surveillance et les contrôles côté port.
+    avec `asan-instrumentation-with-call-threshold=0`. Un tel écrivain demande plutôt le fil de
+    surveillance et les contrôles côté port. Pour une faute à une adresse basse, instrumenter aussi les
+    lectures et logguer chaque accès sous 0x10000 avec son adresse de retour : le PC de Ryujinx est le
+    début d'une unité traduite, qui peut être un appelé (`floor`, un hook) loin de la lecture fautive
+    (M-112).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

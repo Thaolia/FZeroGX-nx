@@ -539,7 +539,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     2 995 états que les tampons GPU par frame du port ne peuvent pas contenir, et deux runs sur trois
     font une faute dans le moteur son sur un offset de banque sonore big-endian lu en natif (M-111).
     À `c7820da5b` (M-111 corrigée), chaque run fait une faute plus tôt, avant la frame 600, dans le même
-    tick du moteur son : le pointeur d'état du moteur `lbl_801A6C80` se lit NULL (M-112).
+    tick du moteur son : un emplacement de voix utilisé a une voix AX NULL (M-112).
     Le filtre de modèles du burner
     `fn_1_9CF78` parcourt les entrées du `.gma` chargé, des paires de handles de 8 octets, comme
     des enregistrements `{s32, char *}` de 16 octets (M-082, corrigée dans `94466d3da`), et sa liste de groupes, `lbl_1_data_2CC30`, se

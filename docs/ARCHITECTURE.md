@@ -1103,8 +1103,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     and 12 MiB a slot, or the frame must be split into several submissions.
   - The store hook only sees stores through a pointer: GCC does not instrument a direct store to a
     global at a constant in-bounds offset (`lbl_X = v`, `lbl_X.field = v`), even with
-    `asan-instrumentation-with-call-threshold=0`. A word overwritten that way (M-112) needs the
-    watch thread and the port-side checks instead.
+    `asan-instrumentation-with-call-threshold=0`. Such a writer needs the watch thread and the
+    port-side checks instead. For a fault at a low address, instrument loads too and log every access
+    below 0x10000 with its return address: Ryujinx's PC is the start of a translated unit, which can
+    be a callee (`floor`, a hook) far from the faulting load (M-112).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

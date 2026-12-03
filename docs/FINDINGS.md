@@ -488,8 +488,8 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     neither shows again; the race scene comes up, with frames of up to 210,333 vertices and 2,995
     states that the port's per-frame GPU buffers cannot hold, and two runs of three fault in the
     sound engine on a big-endian sound-bank offset read natively (M-111). At `c7820da5b` (M-111 fixed)
-    every run faults earlier, before frame 600, in the same sound-engine tick: the engine's state
-    pointer `lbl_801A6C80` reads NULL (M-112). The burner's model filter
+    every run faults earlier, before frame 600, in the sound-engine tick: a voice slot in use has a
+    NULL AX voice (M-112). The burner's model filter
     `fn_1_9CF78` walks the loaded `.gma` entries, 8-byte pairs of handles, as 16-byte `{s32, char *}`
     records (M-082, fixed in `94466d3da`), and its list of groups, `lbl_1_data_2CC30`, ends with a
     4-byte `u32` where it reads an 8-byte pointer (M-084, fixed in `260554a83`).

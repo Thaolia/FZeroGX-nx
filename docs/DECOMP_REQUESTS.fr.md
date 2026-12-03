@@ -2747,28 +2747,30 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   lectures natives de données de banque.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; côté port,
   aucune faute dans `fn_8006953C` sur 3 runs.
-### M-112 · `sasnd_core.c` `fn_80067974` trouve le pointeur d'état du moteur son `lbl_801A6C80` à NULL en plein tick à `c7820da5b`
+### M-112 · `sasnd_core.c` `fn_80067974` lit la voix AX d'un emplacement de voix utilisé dont `obj` est NULL à `c7820da5b`
 
-- HEAD de la décomp : `c7820da5b` · Statut : ouverte
-- Catégorie : encore inconnue (trouvée sur Ryujinx, après M-111 ; 3 runs sur 3, et 2 sur 2 avec le hook de store)
-- Symptôme : chaque run fait une faute en page 0 sur le fil audio, avant la frame 600 : callback de
-  frame AX `fn_1_9FF58` (`sound.c`) → `fn_80067974` (`sasnd_core.c:929`). La fonction lit
-  `lbl_801A6C80` trois fois (le test de `ready` à +0x529, `lastTick` à +0x6364 après `OSGetTick`,
-  puis `lbl_801A6C80->elapsed = elapsed;` à +0x51C après `floor`) ; la faute est sur la dernière,
-  donc le pointeur se lit NULL après s'être lu valide deux fois quelques instructions plus tôt. `x20`
-  contient `&lbl_801A6C80` (vérifié avec la carte de liens) et le `floor` lié est
-  `frintm d0, d0; ret`. Le seul écrivain par son nom est `fn_80068BFC` (`sasnd_core.c:1210`,
-  `= &lbl_80193B48`, appelée depuis `sound.c:472`). Le build à hook de store n'a vu aucun store à
-  travers un pointeur sur `lbl_801A6C80` ni aucun `memset`/`memcpy`/`memmove` le couvrant ; il ne
-  voit pas les stores directs à une globale. Ses voisins hôtes sont `lbl_80193404` (`SndFx2`, 0xD0,
-  qui se termine à son adresse) et `lbl_801939B4` (0x200) ; `lbl_80193B28` (`ARQRequest`) a sa taille
-  hôte, 0x38. Vue seulement à `c7820da5b` : à `d47b60687`, le même tick passait ce store et faisait une faute
-  plus loin, dans M-111.
-- Correction proposée : vérifier l'ordre du démarrage de `sound.c` (`fn_80068BFC` à `sound.c:472`
-  face à l'enregistrement du callback de frame AX `fn_1_9FF58`) et tout code qui écrit dans les
-  globales du moteur par adresse (une vue de structure ou de tableau qui couvre
-  `lbl_80193404`..`lbl_801939B4`) ; le port peut lancer sa surveillance de mot sur `lbl_801A6C80` si
-  rien n'apparaît.
+- HEAD de la décomp : `c7820da5b` · Statut : ouverte (écrite d'abord dans cette passe comme « `lbl_801A6C80` se lit NULL » : c'était faux, voir plus bas)
+- Catégorie : encore inconnue, probablement une course entre le tick du son sur le fil audio et la libération d'une voix sur un autre fil (trouvée sur Ryujinx, après M-111 ; 3 runs sur 3, et 5 sur 5 instrumentés)
+- Symptôme : chaque run fait une faute en page 0 sur le fil audio avant la frame 600 : callback de
+  frame AX `fn_1_9FF58` (`sound.c`) → `fn_80067974` (`sasnd_core.c:929`). Un build dont les objets du
+  jeu appellent un hook à chaque lecture et écriture, et qui loggue tout accès sous 0x10000, nomme
+  l'instruction : une lecture de 2 octets à `0x146` dans la boucle des voix,
+  `((SndAxVoice *)lbl_801A6C80->voice[i].obj)->state` (`sasnd_core.c:964`), où `voice[i].state` ne vaut
+  pas 0xFF et `voice[i].obj` vaut NULL. Le pointeur d'état du moteur `lbl_801A6C80` reste valide : il
+  change une seule fois, dans `fn_80068BFC` (vérifié à chaque store instrumenté), et aucun contrôle
+  `-fsanitize=bounds` ne se déclenche avant la faute (7 275 contrôles dans le jeu). Le dump de registres
+  de Ryujinx désignait le store de `elapsed` après `floor` : son PC est le début d'une unité traduite,
+  pas l'instruction fautive.
+- Piste : `KillVoice` (`sasnd_voice.c:803`), `fn_8005FCD8` (`sasnd_voice.c:1511`) et la boucle de
+  `sasnd_voice.c:436` remettent d'abord `obj` à zéro, appellent `fn_80060BDC`/`AXARTRemoveSound`, et ne
+  posent `state = 0xFF` qu'ensuite. Si l'un d'eux tourne sur le fil de jeu pendant que le callback AX
+  parcourt les voix sur le fil audio, le parcours voit exactement cet emplacement. Le fil qui a libéré
+  la voix n'est pas prouvé.
+- Correction proposée : trouver quels appelants de ces libérations tournent hors du callback AX et si
+  le retail les entoure de `OSDisableInterrupts` (le callback AX du port tourne entre les hooks de
+  verrou d'interruptions du jeu, donc une libération sous ce verrou ne peut pas s'intercaler) ; sinon
+  poser `state = 0xFF` avant de vider `obj`, ou sauter un emplacement dont `obj` est NULL dans
+  `fn_80067974`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; côté port,
   aucune faute dans `fn_80067974` sur 3 runs.
 <!-- manual:end -->
