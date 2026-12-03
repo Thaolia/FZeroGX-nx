@@ -3,7 +3,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define GX_OFFSET 342 /* the raster adds 342 to window coordinates */
 
 static uint32_t bits(uint32_t v, unsigned lo, unsigned n) { return (v >> lo) & ((1u << n) - 1); }
 
@@ -65,11 +64,16 @@ void fzgx_fr_raster_from(const fzgx_gp *gp, fzgx_fr_raster *o)
     o->point_size = (uint8_t)bits(bp[0x22], 8, 8);
 
     /* GX maps x_ndc to ox - 342 + x_ndc * sx (sx = w / 2) and y_ndc to oy - 342 + y_ndc * sy
-     * (sy = -h / 2). deko3d puts NDC +1 at the viewport's top row, as GX does, so the viewport
+     * (sy = -h / 2), then subtracts the scissor box offset (BP 0x59) from the window position: the
+     * offset moves the drawing, not only the scissor box (menus draw each item at the origin of
+     * its own offset). deko3d puts NDC +1 at the viewport's top row, as GX does, so the viewport
      * starts at (c - sx) with width 2 sx, and at (c + sy) with height -2 sy. Depth: z_window =
      * oz + z_ndc * sz over z_ndc in -1..0, which the vertex shader maps to 0..1. */
+    /* the offset register holds (offset + 342) / 2 */
+    int32_t offx = (int32_t)bits(bp[0x59], 0, 10) * 2, offy = (int32_t)bits(bp[0x59], 10, 10) * 2;
     float sx = xf_float(gp, 0x101A), sy = xf_float(gp, 0x101B), sz = xf_float(gp, 0x101C);
-    float ox = xf_float(gp, 0x101D) - GX_OFFSET, oy = xf_float(gp, 0x101E) - GX_OFFSET, oz = xf_float(gp, 0x101F);
+    float ox = xf_float(gp, 0x101D) - (float)offx, oy = xf_float(gp, 0x101E) - (float)offy;
+    float oz = xf_float(gp, 0x101F);
     o->vp_x = ox - sx;
     o->vp_w = 2.0f * sx;
     o->vp_y = oy + sy;
@@ -77,10 +81,9 @@ void fzgx_fr_raster_from(const fzgx_gp *gp, fzgx_fr_raster *o)
     o->vp_near = clampf((oz - sz) / 16777215.0f);
     o->vp_far = clampf(oz / 16777215.0f);
 
-    /* Scissor corners carry +342; the offset register holds (offset + 342) / 2. */
+    /* Scissor corners carry +342, as offx/offy do. */
     int32_t x0 = (int32_t)bits(bp[0x20], 12, 11), y0 = (int32_t)bits(bp[0x20], 0, 11);
     int32_t x1 = (int32_t)bits(bp[0x21], 12, 11), y1 = (int32_t)bits(bp[0x21], 0, 11);
-    int32_t offx = (int32_t)bits(bp[0x59], 0, 10) * 2, offy = (int32_t)bits(bp[0x59], 10, 10) * 2;
     int32_t l = clampi(x0 - offx, 0, FZGX_EFB_W), t = clampi(y0 - offy, 0, FZGX_EFB_H);
     int32_t r = clampi(x1 - offx + 1, 0, FZGX_EFB_W), b = clampi(y1 - offy + 1, 0, FZGX_EFB_H);
     o->sc_x = l;

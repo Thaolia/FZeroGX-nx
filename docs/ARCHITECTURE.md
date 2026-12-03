@@ -407,7 +407,8 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
 - `gx_frame.c` sits on the decoder: each primitive becomes a triangle list in the XF vertex layout
   (quads, strips with their winding, fans), line strips a line list and points a point list, with its
   state: TEV and XF uniform blocks, raster state (cull, z, blend/logic, write masks, viewport,
-  scissor with its box offset), the texture maps the active stages read and the palettes loaded
+  scissor with its box offset; the offset, BP 0x59, moves the viewport as well: menus draw each item at the
+  origin of its own offset), the texture maps the active stages read and the palettes loaded
   into TMEM. A state equal to the previous draw's is not stored again, and consecutive draws of
   one state and type merge. The raster state also carries the line width and point size (BP 0x22,
   sixths of a pixel). EFB copies (with their clear and the PE pixel format) are commands; a
@@ -421,8 +422,11 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   `config.ini` keeps the console's 640x528), a few large memory blocks
   (images, CPU-written data, shader code, commands; never a block per resource) and two frames in
   flight. Per frame: the vertices and each state's uniform blocks go into the slot's ring,
-  textures not yet resident are decoded (`gx_texture.c`) and uploaded into a 48 MB pool with their
-  sampler, then the draws run. A display copy blits the copied EFB rectangle to the screen and
+  textures not yet resident are decoded (`gx_texture.c`) and uploaded into a 96 MB pool with their
+  sampler, then the draws run. Texture copies have their own 64 MB pool; 2048 descriptors are shared
+  (decoded textures below 1536, copies above, the EFB and its depth last). A full pool is emptied
+  and the frame's prepass recorded again (`gx_dk: decoded textures reset` / `EFB copy images reset` in the log);
+  a reset of the decoded textures keeps the copies. A display copy blits the copied EFB rectangle to the screen and
   presents; its clear clears the EFB rectangle. Texture and palette addresses are the console's;
   `resolve` turns them into host bytes.
 - Every frame's command list writes a GPU timestamp at its start and its end (`dkCmdBufReportCounter`,
@@ -1228,6 +1232,8 @@ Everything lives under `sdmc:/switch/fzerogx/`:
 | `skip_menu` | if present, the launcher starts the configured disc at once (scripted Ryujinx runs) |
 | `gx_selftest` | if present, the launcher runs the GX self-test first; captures go to `gx_selftest*.ppm` |
 | `trace_boot` | if present, the game's boot trace is on: the first call of each SDK entry point of the OS, DVD and VI layers, each arena change and each file opened, as `trace:` lines |
+| `trace_draws` | a rendered frame number: every command of that frame is logged (`trace N:` lines: state, projection, viewport, scissor, TEV key, textures) |
+| `auto_input` | a button script for port 1 (`pad_script.h`): `@<text>` waits until the game opens a disc file whose path contains the text, `<frames> <BUTTON[+BUTTON]> [held]` waits that many presented frames then holds the buttons (6 frames by default). The log shows `game: auto_input step N at frame F` |
 
 - Screen: libnx's console (stdio and ANSI escapes) drawn by `ui.c`, which writes the glyphs into
   a linear RGBA8 buffer and copies it into the swapchain image (1280×720, swap interval 1). No

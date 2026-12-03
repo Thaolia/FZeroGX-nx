@@ -1,8 +1,9 @@
 /* Host tests for the PAD/SI layer (src/platform/pad/pad.c): snapshot to PADStatus (button bits,
  * sticks, triggers, errors), resets, rumble through both paths, the SI calls the SDK's steering
- * driver makes, and the polling handlers. */
+ * driver makes, the polling handlers, and scripted input (pad_script.c). */
 #include "os_port.h"
 #include "pad_port.h"
+#include "pad_script.h"
 
 #include <dolphin/os.h>
 #include <dolphin/pad.h>
@@ -57,6 +58,92 @@ static PADStatus read_port0(const fzgx_pad_input *in)
     g_fake[0].connected = true;
     read_pads();
     return g_st[0];
+}
+
+static void test_script_parse(void)
+{
+    fzgx_pad_step st[8];
+    int bad = 0;
+    const char *text = "# reach the menu\r\n\n  @Fze.Title.rel  # title code\n120 START\n30 a+down 2 # both\n\t0 B\n";
+    EQ(fzgx_pad_script_parse(text, st, 8, &bad), 4);
+    CHECK(strcmp(st[0].file, "Fze.Title.rel") == 0);
+    CHECK(st[1].file[0] == 0);
+    EQ(st[1].wait, 120); EQ(st[1].buttons, FZGX_PAD_IN_START); EQ(st[1].hold, 6);
+    EQ(st[2].wait, 30); EQ(st[2].buttons, FZGX_PAD_IN_A | FZGX_PAD_IN_DOWN); EQ(st[2].hold, 2);
+    EQ(st[3].wait, 0); EQ(st[3].buttons, FZGX_PAD_IN_B);
+    EQ(fzgx_pad_script_parse("", st, 8, &bad), 0);
+
+    static const char *const wrong[] = {
+        "10 START\nSTART\n", "10 START\n10 FOO\n", "10 START\n10 A 0\n", "10 START\n10 A 3 4\n",
+        "10 START\n10 A+\n", "10 START\n@\n", "10 START\n@a b\n", "10 START\n-1 A\n",
+        "10 START\n@0123456789012345678901234567890123456789012345678\n",
+    };
+    for (size_t i = 0; i < sizeof wrong / sizeof wrong[0]; i++) {
+        bad = 0;
+        EQ(fzgx_pad_script_parse(wrong[i], st, 8, &bad), -1);
+        EQ(bad, 2);
+    }
+    bad = 0;
+    EQ(fzgx_pad_script_parse("1 A\n2 B\n3 X\n", st, 2, &bad), -1); /* too many steps */
+    EQ(bad, 3);
+}
+
+/* Plays a script frame by frame: frames waited, buttons held, file steps and their window. */
+static void test_script_play(void)
+{
+    fzgx_pad_step st[8];
+    int bad, step;
+    EQ(fzgx_pad_script_parse("2 A 3\n@sel.rel\n1 START 1\n@/b/\n@/c/\n0 X 1\n", st, 8, &bad), 6);
+    fzgx_pad_script_start(st, 6);
+    CHECK(fzgx_pad_script_active());
+    EQ(fzgx_pad_script_frame(&step), 0); EQ(step, -1);
+    EQ(fzgx_pad_script_frame(&step), 0); EQ(step, -1);
+    EQ(fzgx_pad_script_frame(&step), FZGX_PAD_IN_A); EQ(step, 0);
+    fzgx_pad_script_file_opened("/rel/fze.SEL.rel"); /* while A is held: counts for the next step */
+    EQ(fzgx_pad_script_frame(&step), FZGX_PAD_IN_A); EQ(step, -1);
+    EQ(fzgx_pad_script_frame(&step), FZGX_PAD_IN_A);
+    EQ(fzgx_pad_script_frame(&step), 0); EQ(step, 1);  /* step 1 passes at once, step 2 waits 1 */
+    fzgx_pad_script_file_opened("/c/x.bin");          /* two steps ahead: ignored */
+    EQ(fzgx_pad_script_frame(&step), FZGX_PAD_IN_START); EQ(step, 2);
+    EQ(fzgx_pad_script_frame(&step), 0); EQ(step, -1); /* waits for /b/ */
+    EQ(fzgx_pad_script_frame(&step), 0);
+    fzgx_pad_script_file_opened("/a/x.bin");
+    EQ(fzgx_pad_script_frame(&step), 0);
+    fzgx_pad_script_file_opened("/B/y.bin");
+    EQ(fzgx_pad_script_frame(&step), 0); EQ(step, 3);  /* /b/ seen, now waits for /c/ */
+    CHECK(fzgx_pad_script_active());
+    fzgx_pad_script_file_opened("/c/x.bin");
+    EQ(fzgx_pad_script_frame(&step), FZGX_PAD_IN_X); EQ(step, 5);
+    CHECK(!fzgx_pad_script_active());
+    EQ(fzgx_pad_script_frame(&step), 0); EQ(step, -1);
+}
+
+/* Through PADRead: the script connects port 1 while it runs and ORs its buttons into the
+ * backend's; several reads within one frame all see the same buttons. */
+static void test_script_pad(void)
+{
+    fzgx_pad_step st[2];
+    int bad, step;
+    memset(g_fake, 0, sizeof g_fake);
+    read_pads();
+    EQ(g_st[0].err, -1);
+    EQ(fzgx_pad_script_parse("1 START 2\n", st, 2, &bad), 1);
+    fzgx_pad_script_start(st, 1);
+    read_pads();
+    EQ(g_st[0].err, -2); /* connected now: not ready first */
+    read_pads(); EQ(g_st[0].err, 0); EQ(g_st[0].button, 0);
+    fzgx_pad_script_frame(&step); /* the wait */
+    g_fake[0].buttons = FZGX_PAD_IN_B; /* the backend's own buttons stay */
+    fzgx_pad_script_frame(&step);
+    EQ(step, 0);
+    read_pads(); EQ(g_st[0].err, 0); EQ(g_st[0].button, 0x1200);
+    read_pads(); EQ(g_st[0].button, 0x1200);
+    fzgx_pad_script_frame(&step); /* the last held frame: the script is over but holds START */
+    CHECK(!fzgx_pad_script_active());
+    read_pads(); EQ(g_st[0].err, 0); EQ(g_st[0].button, 0x1200);
+    fzgx_pad_script_frame(&step);
+    read_pads(); EQ(g_st[0].err, -1); /* released, no controller in the backend */
+    fzgx_pad_script_start(NULL, 0);
 }
 
 static void test_before_init(void)
@@ -369,6 +456,9 @@ int main(void)
     test_motor();
     test_si();
     test_polling_handlers();
+    test_script_parse();
+    test_script_play();
+    test_script_pad();
 
     /* no backend: nothing connected anywhere */
     fzgx_pad_set_backend(NULL, NULL);

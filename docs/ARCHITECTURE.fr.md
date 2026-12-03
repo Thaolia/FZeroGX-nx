@@ -441,7 +441,8 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
 - `gx_frame.c` se branche sur le décodeur : chaque primitive devient une liste de triangles au
   format de sommet XF (quads, strips avec leur sens, fans), les line strips une liste de lignes et
   les points une liste de points, avec son état : uniform blocks TEV et XF, état raster (culling, z, blend/logique,
-  masques d'écriture, viewport, scissor avec son décalage), les texture maps lues par les étages
+  masques d'écriture, viewport, scissor avec son décalage ; ce décalage, BP 0x59, déplace aussi le
+  viewport : les menus dessinent chaque élément à l'origine de son propre décalage), les texture maps lues par les étages
   actifs et les palettes chargées en TMEM. Un état égal à celui du draw précédent n'est pas
   stocké de nouveau, et les draws consécutifs d'un même état et d'un même type fusionnent. L'état
   raster porte aussi la largeur des lignes et la taille des points (BP 0x22, en sixièmes de
@@ -457,8 +458,11 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   quelques gros blocs mémoire (images, données écrites par le CPU, code des shaders, commandes ;
   jamais un bloc par ressource) et deux frames en vol. Par frame : les sommets et les uniform
   blocks de chaque état vont dans l'anneau du slot, les textures pas encore résidentes sont
-  décodées (`gx_texture.c`) et uploadées dans un pool de 48 Mo avec leur sampler, puis les draws
-  s'exécutent. Une copie d'affichage blitte le rectangle EFB copié vers l'écran et présente ; son
+  décodées (`gx_texture.c`) et uploadées dans un pool de 96 Mo avec leur sampler, puis les draws
+  s'exécutent. Les copies vers texture ont leur propre pool de 64 Mo ; 2048 descripteurs sont
+  partagés (textures décodées sous 1536, copies au-dessus, l'EFB et sa profondeur en dernier). Un
+  pool plein est vidé et la passe préalable de la frame réenregistrée (`gx_dk: decoded textures reset` /
+  `EFB copy images reset` dans le log) ; vider les textures décodées garde les copies. Une copie d'affichage blitte le rectangle EFB copié vers l'écran et présente ; son
   clear efface le rectangle de l'EFB. Les adresses de textures et de palettes sont celles de la
   console ; `resolve` les transforme en octets host.
 - La liste de commandes de chaque frame écrit un timestamp GPU au début et à la fin
@@ -1367,6 +1371,8 @@ les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
 | `skip_menu` | s'il existe, le launcher démarre tout de suite le disque configuré (runs Ryujinx scriptés) |
 | `gx_selftest` | s'il existe, le launcher lance d'abord l'auto-test GX ; les captures vont dans `gx_selftest*.ppm` |
 | `trace_boot` | s'il existe, la trace de démarrage du jeu est active : le premier appel de chaque point d'entrée SDK des couches OS, DVD et VI, chaque changement d'arène et chaque fichier ouvert, en lignes `trace:` |
+| `trace_draws` | un numéro de frame rendue : chaque commande de cette frame est loguée (lignes `trace N:` : état, projection, viewport, scissor, clé TEV, textures) |
+| `auto_input` | un script de boutons pour le port 1 (`pad_script.h`) : `@<texte>` attend que le jeu ouvre un fichier du disque dont le chemin contient ce texte, `<frames> <BOUTON[+BOUTON]> [maintien]` attend ce nombre de frames présentées puis maintient les boutons (6 frames par défaut). Le log affiche `game: auto_input step N at frame F` |
 
 - Écran : la console libnx (stdio et séquences ANSI) dessinée par `ui.c`, qui écrit les glyphes
   dans un buffer RGBA8 linéaire et le copie dans l'image du swapchain (1280×720, intervalle de swap

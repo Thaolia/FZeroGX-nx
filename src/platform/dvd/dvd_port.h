@@ -20,6 +20,10 @@ enum {
  * thread. Once a frame from the platform layer, and from the status calls. */
 void fzgx_dvd_pump(void);
 
+/* Called with the full disc path ("/a/b.bin") of every file the game opens, on the opening
+ * thread; NULL removes it. Scripted input waits on these (pad_script.h). */
+void fzgx_dvd_set_open_hook(void (*hook)(const char *path));
+
 /* Number of files whose little-endian copy (le/) replaces the disc's, for the log. */
 int fzgx_dvd_le_count(void);
 

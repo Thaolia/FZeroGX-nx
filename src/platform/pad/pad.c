@@ -19,6 +19,7 @@
 
 #include "fzgx_platform.h"
 #include "pad_port.h"
+#include "pad_script.h"
 
 #include <dolphin/os.h>
 #include <dolphin/pad.h>
@@ -108,6 +109,11 @@ static void sample(void)
     fzgx_pad_input in[FZGX_PAD_PORTS];
     memset(in, 0, sizeof in);
     if (g_sample) g_sample(in);
+    u32 scripted = fzgx_pad_script_buttons(); /* auto_input, on port 1 */
+    if (scripted || fzgx_pad_script_active()) {
+        in[0].connected = true;
+        in[0].buttons |= scripted;
+    }
     for (int chan = 0; chan < FZGX_PAD_PORTS; chan++) {
         if (in[chan].connected != g_in[chan].connected) {
             long long ms = fzgx_platform_get_time_base() / (FZGX_TIME_BASE_HZ / 1000);

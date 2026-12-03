@@ -43,6 +43,10 @@ void fzgx_dk_capture_every(unsigned every, const char *dir);
  * 2: both passes with the ubershader, to measure what drawing a frame twice changes by itself. */
 void fzgx_dk_capture_ab(int on);
 
+/* Logs every command of rendered frame `frame` (draw state, TEV key, first texture, where the first
+ * vertex lands): one "trace N:" line each. 0 turns it off. */
+void fzgx_dk_trace_frame(unsigned frame);
+
 /* Switches 16:9 (1) or 4:3 (0) from the next frame on. */
 void fzgx_dk_set_wide(int wide);
 

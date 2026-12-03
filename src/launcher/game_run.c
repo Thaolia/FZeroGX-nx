@@ -34,6 +34,7 @@
 #include "nx_watchdog.h"
 #include "os_port.h"
 #include "pad_port.h"
+#include "pad_script.h"
 #include "vi_port.h"
 
 #define ARENA_SIZE (32u << 20) /* the console's 24 MiB MEM1, with room for 64-bit structures */
@@ -83,9 +84,51 @@ extern unsigned int __OSTVMode; /* vi.c: the TV format fzgx_vi_init chose */
 #define TRACE_PATH "sdmc:/switch/fzerogx/trace_boot"
 #define CAPTURE_PATH "sdmc:/switch/fzerogx/capture_frames"
 #define CAPTURE_DIR "sdmc:/switch/fzerogx/captures"
+#define DRAW_TRACE_PATH "sdmc:/switch/fzerogx/trace_draws"
+#define AUTO_INPUT_PATH "sdmc:/switch/fzerogx/auto_input"
 
 /* A capture_frames file on the SD turns on periodic frame captures: its number is the interval in
  * rendered frames (30 when empty). They show which screen a colour or a hang belongs to. */
+/* trace_draws holds a rendered frame number: every command of that frame is logged. */
+static void start_draw_trace(void)
+{
+    FILE *f = fopen(DRAW_TRACE_PATH, "r");
+    if (!f) return;
+    unsigned frame = 0;
+    if (fscanf(f, "%u", &frame) == 1 && frame) {
+        fzgx_dk_trace_frame(frame);
+        fzgx_log("game: trace_draws present: every command of frame %u logged", frame);
+    }
+    fclose(f);
+}
+
+/* auto_input holds a button script for port 1 (format in pad_script.h): test runs reach a menu
+ * by themselves. */
+static void start_auto_input(void)
+{
+    static char text[16384];
+    static fzgx_pad_step steps[FZGX_PAD_SCRIPT_MAX];
+    FILE *f = fopen(AUTO_INPUT_PATH, "r");
+    if (!f) return;
+    size_t len = fread(text, 1, sizeof text - 1, f);
+    bool whole = feof(f);
+    fclose(f);
+    text[len] = 0;
+    if (!whole) {
+        fzgx_log("game: auto_input larger than %u bytes, ignored", (unsigned)(sizeof text - 1));
+        return;
+    }
+    int bad = 0;
+    int n = fzgx_pad_script_parse(text, steps, FZGX_PAD_SCRIPT_MAX, &bad);
+    if (n < 0) {
+        fzgx_log("game: auto_input line %d is not a step, script ignored", bad);
+        return;
+    }
+    fzgx_pad_script_start(steps, n);
+    fzgx_dvd_set_open_hook(fzgx_pad_script_file_opened);
+    fzgx_log("game: auto_input present: %d steps on port 1", n);
+}
+
 static void start_captures(void)
 {
     FILE *f = fopen(CAPTURE_PATH, "r");
@@ -202,6 +245,13 @@ static void on_reset(int reset, unsigned int code)
 /* At each retrace, on the game thread, after the game's own callbacks. */
 static void retrace(void)
 {
+    /* auto_input counts presented frames: retraces run far faster than frames while the game boots */
+    static unsigned seen;
+    for (unsigned now = fzgx_dk_frames(); seen != now; seen++) {
+        int step;
+        fzgx_pad_script_frame(&step);
+        if (step >= 0) fzgx_log("game: auto_input step %d at frame %u", step + 1, seen + 1);
+    }
     fzgx_dvd_pump();
     fzgx_card_pump();
     fzgx_pad_poll();
@@ -273,6 +323,8 @@ int fzgx_game_run(const fzgx_launch *launch)
     }
     fzgx_vi_set_retrace_hook(retrace);
     start_captures();
+    start_draw_trace();
+    start_auto_input();
 
     got_snapshot();
     fzgx_log("game: entering main");
@@ -287,6 +339,8 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_log("game: left main (%d)", g_exit_code);
 
     fzgx_vi_set_retrace_hook(NULL);
+    fzgx_dvd_set_open_hook(NULL);
+    fzgx_pad_script_start(NULL, 0);
     fzgx_gx_game_stop();
     if (ax == 0) fzgx_ax_stop();
     fzgx_dvd_unmount();

@@ -102,6 +102,10 @@ static void test_raster(fzgx_gp *gp)
     run(gp);
     fzgx_fr_raster_from(gp, &r);
     CHECK(r.sc_x == 1 && r.sc_y == 4 && r.sc_w == 100 && r.sc_h == 50);
+    NEAR(r.vp_x, 6); /* the offset moves the drawing too */
+    NEAR(r.vp_y, 18);
+    NEAR(r.vp_w, 600);
+    NEAR(r.vp_h, 400);
 
     bp(0x20, 0);
     bp(0x21, 0x7FF | 0x7FFu << 12);

@@ -31,8 +31,13 @@
 #define VTX_SIZE (32u << 20)
 #define UBO_SIZE (16u << 20)
 #define STAGE_SIZE (8u << 20)
-#define TEX_POOL_SIZE (48u << 20)
-#define MAX_TEX 256              /* descriptors: 0 a white texel, 1-253 cached textures, 254-255 the EFB */
+/* Decoded textures and EFB copies have separate pools and descriptor ranges: decoded textures are
+ * dropped together when theirs fills up, while a copy keeps its image and contents, which the game
+ * may draw for many frames after a single copy (menu buttons rendered once, then reused). */
+#define TEX_POOL_SIZE (96u << 20)
+#define COPY_POOL_SIZE (64u << 20)
+#define MAX_TEX 2048             /* descriptors: 0 a white texel, decoded textures, copies, the EFB */
+#define COPY_BASE 1536           /* 1 to COPY_BASE - 1 decoded textures, COPY_BASE to DEPTH_DESC - 1 copies */
 #define EFB_DESC (MAX_TEX - 1)   /* the EFB colour, read by the texture copy pass */
 #define DEPTH_DESC (MAX_TEX - 2) /* the EFB depth, read by depth copies */
 #define SAMPLER_KEYS 64          /* sampler descriptors MAX_TEX + key: one per sampler_key, for copies */
@@ -115,7 +120,9 @@ static struct {
     volatile int wide;
     int scale;                   /* EFB_SCALE */
     slot slots[SLOTS];
-    uint32_t desc_off, readback_off, ts_off, tex_pool_off, tex_pool_used;
+    uint32_t desc_off, readback_off, ts_off, tex_pool_off, tex_pool_used, copy_pool_off, copy_pool_used;
+    unsigned ncopy;              /* copies at COPY_BASE .. COPY_BASE + ncopy - 1 */
+    unsigned tex_resets, copy_resets;
     perf_window perf;
     unsigned slow_frames;
     spec_set tev_spec, xf_spec;
@@ -132,6 +139,7 @@ static struct {
                                   * passes with the ubershader (the method's own differences) */
     bool force_uber;             /* this pass draws every state with the ubershader */
     bool ab_first;               /* this pass is the first of an A/B capture (frame_N_uber.ppm) */
+    volatile unsigned trace_frame; /* fzgx_dk_trace_frame: every command of this frame logged, 0 off */
     unsigned captures;
     volatile unsigned frames;
     unsigned logged_debug;
@@ -488,7 +496,7 @@ static int gpu_init(void)
     image_layout(&efb_l, EFB_W, EFB_H, DkImageFormat_RGBA8_Unorm, DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine);
     image_layout(&depth_l, EFB_W, EFB_H, DkImageFormat_Z24S8, DkImageFlags_UsageRender);
     uint32_t screen_b = layout_bytes(&screen_l), efb_b = layout_bytes(&efb_l), depth_b = layout_bytes(&depth_l);
-    uint32_t img_size = align_up(2 * screen_b + efb_b + depth_b + TEX_POOL_SIZE, DK_MEMBLOCK_ALIGNMENT);
+    uint32_t img_size = align_up(2 * screen_b + efb_b + depth_b + TEX_POOL_SIZE + COPY_POOL_SIZE, DK_MEMBLOCK_ALIGNMENT);
     DkMemBlockMaker mm;
     dkMemBlockMakerDefaults(&mm, g.device, img_size);
     mm.flags = DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image;
@@ -506,6 +514,9 @@ static int gpu_init(void)
     off += depth_b;
     g.tex_pool_off = off;
     g.tex_pool_used = 0;
+    g.copy_pool_off = off + TEX_POOL_SIZE;
+    g.copy_pool_used = 0;
+    g.ncopy = 0;
 
     DkSwapchainMaker sm;
     dkSwapchainMakerDefaults(&sm, g.device, nwindowGetDefault(), chain, 2);
@@ -604,7 +615,7 @@ static int upload(DkCmdBuf cmd, slot *s, unsigned id, const uint8_t *rgba, unsig
     uint32_t align = dkImageLayoutGetAlignment(&l);
     uint32_t off = align_up(g.tex_pool_used, align);
     uint32_t size = layout_bytes(&l);
-    if (off + size > TEX_POOL_SIZE) return -1;
+    if (off + size > TEX_POOL_SIZE) return -2;
     dkImageInitialize(&g.tex_img[id], &l, g.image_mem, g.tex_pool_off + off);
     g.tex_pool_used = off + size;
 
@@ -622,9 +633,14 @@ static int upload(DkCmdBuf cmd, slot *s, unsigned id, const uint8_t *rgba, unsig
     return 0;
 }
 
+/* Drops every decoded texture (EFB copies stay): their descriptors and pool memory are reused.
+ * A frame that resolves its maps when this happens resolves them again (render). */
 static void reset_textures(void)
 {
     for (int i = 0; i < SLOTS; i++) wait_slot(&g.slots[i]);
+    if (g.tex_resets++ < 20 || g.tex_resets % 100 == 0)
+        logf_("gx_dk: decoded textures reset (%u slots, %u KB of pool in use; reset %u)", g.ntex - 1,
+              g.tex_pool_used >> 10, g.tex_resets);
     g.ntex = 1;
     g.tex_pool_used = 0;
 }
@@ -658,8 +674,8 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
 {
     uint8_t key = sampler_key(t);
     /* memory the game copied the EFB into: the copy's image, whatever format the map reads */
-    for (unsigned i = 1; i < g.ntex; i++)
-        if (g.tex[i].efb_copy && g.tex[i].address == t->address) return dkMakeTextureHandle(i, MAX_TEX + key);
+    for (unsigned i = COPY_BASE; i < COPY_BASE + g.ncopy; i++)
+        if (g.tex[i].address == t->address) return dkMakeTextureHandle(i, MAX_TEX + key);
     const DkResHandle white = dkMakeTextureHandle(0, 0);
     size_t size = fzgx_tex_size(t->format, t->width, t->height);
     size_t tlut_size = (size_t)t->tlut_entries * 2u;
@@ -695,9 +711,15 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
     if (!rgba) return white;
     unsigned id = 0;
     if (fzgx_tex_decode(rgba, src, t->format, t->width, t->height, tlut, t->tlut_format) == 0) {
-        if (g.ntex == DEPTH_DESC) reset_textures();
+        if (g.ntex == COPY_BASE) reset_textures();
         id = g.ntex;
-        if (upload(cmd, s, id, rgba, t->width, t->height, key) == 0) {
+        int rc = upload(cmd, s, id, rgba, t->width, t->height, key);
+        if (rc == -2 && g.ntex > 1) { /* pool full before the descriptors */
+            reset_textures();
+            id = g.ntex;
+            rc = upload(cmd, s, id, rgba, t->width, t->height, key);
+        }
+        if (rc == 0) {
             tex_entry *e = &g.tex[id];
             e->hash = content_hash(src, size, tlut, tlut_size);
             e->epoch = g.tex_epoch;
@@ -720,20 +742,36 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
 
 /* Image an EFB texture copy of w x h texels (after the copy's halving) at dest goes into: kept
  * from frame to frame for the same destination and size, at the EFB's scale. */
+static unsigned find_copy(uint32_t dest, unsigned w, unsigned h)
+{
+    for (unsigned i = COPY_BASE; i < COPY_BASE + g.ncopy; i++)
+        if (g.tex[i].address == dest && g.tex[i].width == w && g.tex[i].height == h) return i;
+    return 0;
+}
+
 static unsigned copy_target(uint32_t dest, unsigned w, unsigned h)
 {
-    for (unsigned i = 1; i < g.ntex; i++)
-        if (g.tex[i].efb_copy && g.tex[i].address == dest && g.tex[i].width == w && g.tex[i].height == h) return i;
-    if (g.ntex == DEPTH_DESC) reset_textures();
-    unsigned id = g.ntex;
+    unsigned id = find_copy(dest, w, h);
+    if (id) return id;
     DkImageLayout l;
     image_layout(&l, w * EFB_SCALE, h * EFB_SCALE, DkImageFormat_RGBA8_Unorm,
                  DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine);
-    uint32_t off = align_up(g.tex_pool_used, dkImageLayoutGetAlignment(&l));
+    uint32_t off = align_up(g.copy_pool_used, dkImageLayoutGetAlignment(&l));
     uint32_t size = layout_bytes(&l);
-    if (off + size > TEX_POOL_SIZE) return 0;
-    dkImageInitialize(&g.tex_img[id], &l, g.image_mem, g.tex_pool_off + off);
-    g.tex_pool_used = off + size;
+    if (COPY_BASE + g.ncopy == DEPTH_DESC || off + size > COPY_POOL_SIZE) {
+        /* full: the game has copied into this many places; start over (logged: copies drawn later
+         * from an image dropped here show as missing) */
+        for (int i = 0; i < SLOTS; i++) wait_slot(&g.slots[i]);
+        logf_("gx_dk: EFB copy images reset (%u images, %u KB; reset %u)", g.ncopy, g.copy_pool_used >> 10,
+              ++g.copy_resets);
+        g.ncopy = 0;
+        g.copy_pool_used = 0;
+        off = 0;
+        if (size > COPY_POOL_SIZE) return 0;
+    }
+    id = COPY_BASE + g.ncopy;
+    dkImageInitialize(&g.tex_img[id], &l, g.image_mem, g.copy_pool_off + off);
+    g.copy_pool_used = off + size;
     DkSampler smp;
     make_sampler(&smp, 0); /* not used: maps read a copy through the sampler of their own key */
     write_descriptor(id, &g.tex_img[id], &smp);
@@ -743,7 +781,9 @@ static unsigned copy_target(uint32_t dest, unsigned w, unsigned h)
     e->width = (uint16_t)w;
     e->height = (uint16_t)h;
     e->efb_copy = 1;
-    g.ntex++;
+    g.ncopy++;
+    if (g.ncopy == 1 || g.ncopy % 32 == 0)
+        logf_("gx_dk: %u EFB copy images, %u KB", g.ncopy, g.copy_pool_used >> 10);
     return id;
 }
 
@@ -918,8 +958,7 @@ static void texture_copy(DkCmdBuf cmd, const fzgx_fr_copy *k, uint8_t *ucpu, DkG
 {
     unsigned w = copy_size(k->w, k->control), h = copy_size(k->h, k->control);
     unsigned id = 0;
-    for (unsigned i = 1; i < g.ntex && !id; i++)
-        if (g.tex[i].efb_copy && g.tex[i].address == k->dest && g.tex[i].width == w && g.tex[i].height == h) id = i;
+    id = find_copy(k->dest, w, h);
     bool seen = false;
     for (unsigned i = 0; i < g.nlogged_copy_controls; i++) seen |= g.logged_copy_controls[i] == k->control;
     if (!seen && g.nlogged_copy_controls < 8) {
@@ -984,6 +1023,70 @@ static void clear_efb(DkCmdBuf cmd, const fzgx_fr_copy *k)
     dkCmdBufClearDepthStencil(cmd, true, (float)k->clear_z / 16777215.0f, 0xFF, 0);
 }
 
+static float word_f(uint32_t w)
+{
+    float v;
+    memcpy(&v, &w, sizeof v);
+    return v;
+}
+
+/* One line per command of a traced frame: a draw's raster state, TEV key, first texture, and
+ * where its first vertex lands (NDC x, y and window depth, from the XF words on the CPU). */
+static void trace_cmd(const fzgx_frame *f, size_t c, unsigned frame_no)
+{
+    const fzgx_fr_cmd *k = &f->c[c];
+    if (k->type == FZGX_FR_COPY) {
+        const fzgx_fr_copy *y = &k->copy;
+        logf_("trace %u: %zu copy %ux%u at %u,%u to 0x%08x control 0x%06x%s%s", frame_no, c, y->w, y->h, y->x, y->y,
+              (unsigned)y->dest, (unsigned)y->control, y->display ? " display" : "", y->clear ? " clear" : "");
+        return;
+    }
+    const fzgx_fr_state *st = &f->s[k->state];
+    const fzgx_fr_raster *r = &st->raster;
+    const uint32_t *w = st->xf.w;
+    float ndc_x = 0, ndc_y = 0, z = 0;
+    if (k->count && k->first < f->nv) {
+        const fzgx_xf_vertex *v = &f->v[k->first];
+        unsigned m = (v->idx[0] & 255u) * 4u;
+        float e[3];
+        for (unsigned row = 0; row < 3; row++) {
+            unsigned a = (m + row * 4) & 255u;
+            e[row] = word_f(w[a]) * v->pos[0] + word_f(w[(a + 1) & 255u]) * v->pos[1] +
+                     word_f(w[(a + 2) & 255u]) * v->pos[2] + word_f(w[(a + 3) & 255u]);
+        }
+        float p[6];
+        for (int i = 0; i < 6; i++) p[i] = word_f(w[736 + 0x20 + i]);
+        float px, py, pz, pw;
+        if (w[736 + 0x26] == 0) {
+            px = p[0] * e[0] + p[1] * e[2];
+            py = p[2] * e[1] + p[3] * e[2];
+            pz = p[4] * e[2] + p[5];
+            pw = -e[2];
+        } else {
+            px = p[0] * e[0] + p[1];
+            py = p[2] * e[1] + p[3];
+            pz = p[4] * e[2] + p[5];
+            pw = 1.0f;
+        }
+        if (pw != 0.0f) {
+            ndc_x = px / pw;
+            ndc_y = py / pw;
+            z = (pz + pw) / pw; /* GX NDC z -1..0, as the vertex shader maps it to 0..1 */
+        }
+    }
+    uint32_t key[FZGX_TEV_CFG_WORDS];
+    fzgx_tev_spec_key(&st->tev, key);
+    const fzgx_fr_texture *t = &st->tex[0];
+    logf_("trace %u: %zu %s n%u st%u z%u/%u/%u cw%u aw%u bl%u %u>%u%s ac%06x proj%u vp%.0f,%.0f,%.0fx%.0f "
+          "sc%d,%d,%dx%d ndc%.2f,%.2f z%.3f tev%016llx tex%x:%08x %ux%u f%u",
+          frame_no, c, k->type == FZGX_FR_DRAW ? "tri" : k->type == FZGX_FR_LINES ? "line" : "pt", k->count,
+          k->state, r->z_test, r->z_func, r->z_write, r->color_write, r->alpha_write, r->blend, r->src_factor,
+          r->dst_factor, r->subtract ? " sub" : "", (unsigned)(st->tev.cfg[49] & 0xFFFFFFu), (unsigned)w[736 + 0x26],
+          r->vp_x, r->vp_y, r->vp_w, r->vp_h, r->sc_x, r->sc_y, r->sc_w, r->sc_h, ndc_x, ndc_y, z,
+          (unsigned long long)fzgx_tev_spec_hash(key), st->tex_used, (unsigned)t->address, t->width, t->height,
+          t->format);
+}
+
 static void render(const fzgx_frame *f, unsigned frame_no)
 {
     slot *s = &g.slots[frame_no % SLOTS];
@@ -1022,16 +1125,25 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     }
 
     /* images for this frame's texture copies, then the textures it needs that are not resident */
-    for (size_t c = 0; c < f->nc; c++) {
-        const fzgx_fr_copy *k = &f->c[c].copy;
-        if (f->c[c].type == FZGX_FR_COPY && !k->display)
-            copy_target(k->dest, copy_size(k->w, k->control), copy_size(k->h, k->control));
-    }
     DkResHandle *tex_handles = calloc(states ? states : 1, 8 * sizeof(DkResHandle));
     if (!tex_handles) return;
-    for (size_t i = 0; i < states; i++) {
-        for (unsigned m = 0; m < 8; m++)
-            if (f->s[i].tex_used & (1u << m)) tex_handles[i * 8 + m] = texture_handle(cmd, s, &f->s[i].tex[m]);
+    for (int pass = 0;; pass++) {
+        unsigned resets = g.tex_resets + g.copy_resets;
+        for (size_t c = 0; c < f->nc; c++) {
+            const fzgx_fr_copy *k = &f->c[c].copy;
+            if (f->c[c].type == FZGX_FR_COPY && !k->display)
+                copy_target(k->dest, copy_size(k->w, k->control), copy_size(k->h, k->control));
+        }
+        for (size_t i = 0; i < states; i++) {
+            for (unsigned m = 0; m < 8; m++)
+                if (f->s[i].tex_used & (1u << m)) tex_handles[i * 8 + m] = texture_handle(cmd, s, &f->s[i].tex[m]);
+        }
+        if (resets == g.tex_resets + g.copy_resets || pass == 1) break;
+        /* textures were dropped while this frame resolved its maps: handles resolved before name
+         * reused slots, and the uploads recorded so far went to reused memory; resolve again */
+        dkCmdBufClear(cmd);
+        g.stage_used = 0;
+        dkCmdBufReportCounter(cmd, DkCounter_Timestamp, ts);
     }
     dkCmdBufBarrier(cmd, DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors);
 
@@ -1059,8 +1171,11 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     int screen = -1;
     bool capture = capture_path[0] != 0;
     unsigned draws = 0;
+    bool trace = g.trace_frame && frame_no == g.trace_frame && !g.ab_first;
+    if (trace) logf_("trace %u: %zu commands, %zu states, %zu vertices", frame_no, f->nc, f->ns, f->nv);
     for (size_t c = 0; c < f->nc; c++) {
         const fzgx_fr_cmd *k = &f->c[c];
+        if (trace) trace_cmd(f, c, frame_no);
         if (k->type == FZGX_FR_DRAW || k->type == FZGX_FR_LINES || k->type == FZGX_FR_POINTS) {
             if (k->state != bound) {
                 bound = k->state;
@@ -1134,7 +1249,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     perf_frame(t0, armTicksToNs(t1 - t0), s);
     if (frame_no < 3 || frame_no % 300 == 0)
         logf_("gx_dk: frame %u: %zu commands, %u draws, %zu states, %zu vertices, %u textures, %s", frame_no, f->nc,
-              draws, f->ns, f->nv, g.ntex - 1, screen >= 0 ? "presented" : "no display copy");
+              draws, f->ns, f->nv, g.ntex - 1 + g.ncopy, screen >= 0 ? "presented" : "no display copy");
     if (capture && screen >= 0) {
         wait_slot(s);
         write_ppm(capture_path, capture_step);
@@ -1226,6 +1341,8 @@ void fzgx_dk_capture_next(const char *path)
 }
 
 void fzgx_dk_capture_ab(int on) { g.capture_ab = on; }
+
+void fzgx_dk_trace_frame(unsigned frame) { g.trace_frame = frame; }
 
 void fzgx_dk_capture_every(unsigned every, const char *dir)
 {
