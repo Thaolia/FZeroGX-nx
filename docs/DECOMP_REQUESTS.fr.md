@@ -2973,6 +2973,46 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `lbl_1_bss_7ACD8` (`FaceMgrLists` dans `enemy_ctrl_c.c`, `FaceMgrGlobal` dans `face.c`).
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur Ryujinx, le
   chargement de la course dépasse `fn_1_D2404`.
+
+### M-123 · la course ne dessine ni circuit ni décor, et rien ne retient les machines : le modèle du circuit et sa collision sont chargés mais jamais utilisés à `61a6c7b99`
+
+- HEAD de la décomp : `61a6c7b99` · Statut : ouverte · Preuves côté port seulement, pas encore de cause
+- Catégorie : données du circuit qui n'arrivent ni au rendu ni à la physique en LP64 (forme inconnue)
+- Symptôme : sur Ryujinx (build heapcheck, port `780eeaf`, piloté par `auto_input`) la course démarre à
+  la frame ~2400 (HUD, compte à rebours, la machine du joueur, les 29 autres), mais l'écran est noir
+  autour des machines, qui tombent ; la course finit en RETIRED à la frame ~2700. Une trace complète
+  de la frame 2520 (`trace_draws`) : 195 commandes, 8508 sommets ; le plus gros draw fait 330
+  sommets (un casque de pilote rendu dans une copie 128x128, six fois) ; les 169 autres draws en plein
+  viewport sont les machines et le HUD, aucun n'est la piste (environ 1100 textures résidentes : le
+  `.tpl` du circuit est donc décodé). Le log montre les fichiers lus dans l'ordre, sans avertissement :
+  `stage/st01.tpl.lz`, `st01.gma.lz`, `COLI_COURSE01.lz`, `cam/livecam_stage_1.bin`, `livecam_1.bin`,
+  `livecam_ball_1.bin`, `enemy_line/line01.bin`, `bg/bg_mut.tpl.lz`, `bg_mut.gma.lz`,
+  `init/race.tpl`, `race.gma`. La piste (`st01.gma`) et le ciel (`bg_mut.gma`) manquent tous les deux,
+  et la collision (`COLI_COURSE01`) laisse passer les machines : trois choses qui viennent de trois
+  fichiers et d'une seule mise en place du circuit (`fn_1_7ACDC` de `screen_effect_b.c` charge
+  `%sst%02d.gma.lz` ; `stcoli.c` charge la course).
+- Pistes : ce que la mise en place du circuit range pour les passes de dessin et de physique (liste de
+  modèles, en-tête de collision, vues `Obj_1_bss_6D778` et `lbl_1_bss_6D774` dans `fn_1_7ACDC`) lu avec
+  des offsets PowerPC ou des pointeurs de 4 octets ; ou un test de visibilité (`fn_1_54E34`,
+  `fn_1_5448C`) qui élimine tout le circuit.
+- Vérification : sur Ryujinx, la trace d'une frame de course montre les draws du circuit, et les
+  machines restent sur la grille jusqu'à la fin du compte à rebours.
+
+### M-124 · `fn_1_D123C` de `enemy_ctrl_c.c` charge une texture de visage dans un bloc NULL quand le tas est plein : DMA vers 0x20 à la deuxième course à `61a6c7b99`
+
+- HEAD de la décomp : `61a6c7b99` · Statut : ouverte
+- Catégorie : le résultat d'une allocation utilisé sans contrôle
+- Symptôme : sur Ryujinx (même run), après l'écran RETIRED le jeu lance une autre course depuis son
+  menu de reprise et fait une faute à 12 min : `Invalid memory access` à `0x20` dans `memmove`
+  (`ARStartDMA`) ← `fn_1_458A0` ← `fn_1_D123C` ← `fn_1_D2404` ← `fn_1_407C`. `fn_1_D123C` appelle
+  `fn_1_45D0(lbl_801A6410, ((size + 0x1F) & ~0x1F) + 0x20, ...)`, reçoit 0 et charge dans
+  `(0 + 0x3F) & ~0x1F` = `0x20`. Le jeu d'origine ne voit jamais une allocation échouer ici. Le tas
+  `lbl_801A6410` est plein à la deuxième course : la première a laissé sa mémoire allouée, ou sa taille
+  est trop petite pour LP64 (M-105 et M-066 étaient de cette famille).
+- Correction proposée : trouver ce que la première course laisse alloué (comparer `OSCheckHeap` ou la
+  taille libre du tas avant et après une course), ou la taille réelle dont la course LP64 a besoin ;
+  le résultat non contrôlé reste comme dans l'original.
+- Vérification : deux courses de suite sur Ryujinx sans faute.
 <!-- manual:end -->
 
 ## Entrées automatiques
