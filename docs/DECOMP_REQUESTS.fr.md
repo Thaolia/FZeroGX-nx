@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `7f25e67473`
+- HEAD de la décomp : `d47b60687f`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2642,7 +2642,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   octets qui suivent `lbl_80199670` gardent leurs valeurs à travers `fn_8006B188`.
 ### M-107 · Trois nouvelles fautes dans la course à `8c17437c0`, après M-098
 
-- HEAD de la décomp : `8c17437c0` · Statut : #2 et #3 corrigées dans `9f3b062f0` ; #1 ouverte, cause trouvée : `effect_car.c` `fn_1_6AF70` écrit un `f32` à l'index -1511 de `lbl_1_bss_6F3A4`, sur la moitié basse de `block` (voir M-110). À `7f25e6747`, la garde s'est déclenchée une fois dans chacun des 3 runs, avec la même ligne, et chaque run a continué. À `3124ae2e0` (`d3a2fdd91` garde les cas 7-10), la garde s'est déclenchée sur 2 runs sur 4 : `command 60 type 7 has no block (run 60 head 69 flags 1 index 0 remaining 2669568 dvd 0 arq 0 mode 0)`, et la dernière transition avant est `event 2 slot 60 type 7 dvd 1 block a0acfd8` : le chargement **a bien** démarré avec un bloc valide et une lecture disque en cours, puis seul `LoadWork.block` est devenu NULL (`flags`, `index`, `remaining` intacts). Quelque chose écrit donc sur `block` pendant la lecture asynchrone ; les callbacks DVD de `load.c` (`fn_1_45BA4`, `fn_1_45BE0`) n'y touchent pas. Les deux runs ont ensuite continué (l'un jusqu'à la frame 10 200). À `1083daa2f` (`9f3b062f0`) : #2 et #3 non revues sur 3 runs ; #1 revue (run 3). Cause de #1, d'après le désassemblage de cette build : le bloc fautif est à `fn_1_451E4+0x220` (pas l'entrée, contrairement à ce qui est écrit plus bas), il charge le pointeur à `lbl_1_bss_3DD28 + 0x88` (`LoadWork.block`, `load_state.h`) et lit `+8` à travers lui (`block->addr`) : le label `transfer:` (`case 7`/`8`/`9`), `LoadWork.block->addr + LoadWork.index * HALF`, avec `block` NULL. `block` n'est posé qu'au début d'un chargement (`case 1`-`6`) ; une commande reprend donc en 7-9 sans lui, ou `LoadWork` est remis à zéro entre-temps
+- HEAD de la décomp : `8c17437c0` · Statut : #2 et #3 corrigées dans `9f3b062f0` ; #1 corrigée dans `4f18cdfda` (vérifié à `d47b60687` : la ligne de garde n'apparaît plus sur 3 runs) ; cause : `effect_car.c` `fn_1_6AF70` écrit un `f32` à l'index -1511 de `lbl_1_bss_6F3A4`, sur la moitié basse de `block` (voir M-110). À `7f25e6747`, la garde s'est déclenchée une fois dans chacun des 3 runs, avec la même ligne, et chaque run a continué. À `3124ae2e0` (`d3a2fdd91` garde les cas 7-10), la garde s'est déclenchée sur 2 runs sur 4 : `command 60 type 7 has no block (run 60 head 69 flags 1 index 0 remaining 2669568 dvd 0 arq 0 mode 0)`, et la dernière transition avant est `event 2 slot 60 type 7 dvd 1 block a0acfd8` : le chargement **a bien** démarré avec un bloc valide et une lecture disque en cours, puis seul `LoadWork.block` est devenu NULL (`flags`, `index`, `remaining` intacts). Quelque chose écrit donc sur `block` pendant la lecture asynchrone ; les callbacks DVD de `load.c` (`fn_1_45BA4`, `fn_1_45BE0`) n'y touchent pas. Les deux runs ont ensuite continué (l'un jusqu'à la frame 10 200). À `1083daa2f` (`9f3b062f0`) : #2 et #3 non revues sur 3 runs ; #1 revue (run 3). Cause de #1, d'après le désassemblage de cette build : le bloc fautif est à `fn_1_451E4+0x220` (pas l'entrée, contrairement à ce qui est écrit plus bas), il charge le pointeur à `lbl_1_bss_3DD28 + 0x88` (`LoadWork.block`, `load_state.h`) et lit `+8` à travers lui (`block->addr`) : le label `transfer:` (`case 7`/`8`/`9`), `LoadWork.block->addr + LoadWork.index * HALF`, avec `block` NULL. `block` n'est posé qu'au début d'un chargement (`case 1`-`6`) ; une commande reprend donc en 7-9 sans lui, ou `LoadWork` est remis à zéro entre-temps
 - Catégorie : inconnue pour l'instant (trouvée sur Ryujinx, après M-098 ; un run chacune)
 - Symptôme (toutes les trois dans la boucle de course, avant que la course présente une frame) :
   - Le run 1 fait une faute à 0 dans `fn_1_451E4` (`load.c:228`), appelée par la boucle principale
@@ -2697,7 +2697,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, aucune faute dans `fn_1_9CE1C` sur 3 runs.
 ### M-110 · `burner.c` `fn_1_9835C` (tâche « BurnerDisp ») tourne avec le pointeur du pool des burners `lbl_1_bss_6EA04` à NULL à `7f25e6747`
 
-- HEAD de la décomp : `7f25e6747` · Statut : ouverte, cause trouvée (aussi celle de M-107 #1)
+- HEAD de la décomp : `7f25e6747` · Statut : corrigée dans `4f18cdfda` (vérifié à `d47b60687` : aucune faute dans `fn_1_9835C` et aucune ligne de garde de M-107 #1 sur 3 runs ; la décomp a trouvé la racine : le `CarInitEvent` de `car.c` `fn_1_82724` gardait un `CarBody *` à +0x38 qu'une copie de 0xE8 octets coupait à sa moitié basse)
 - Catégorie : index hors bornes lu à un offset retail (trouvée sur Ryujinx ; 1 run sur 3, puis 2 runs sur 12 avec sondes)
 - Symptôme : le run 3 fait une faute en page 0 dans le premier bloc JIT de `fn_1_9835C`
   (`burner.c:153`), appelée par la boucle de tâches `fn_1_407C` (LR juste après son `blr x25`,
@@ -2732,6 +2732,21 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   des mêmes enregistrements. Cela corrige aussi M-107 #1.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; côté port,
   aucune faute dans `fn_1_9835C` sur 3 runs.
+### M-111 · `sasnd_core.c` `fn_8006953C` lit en natif l'offset de table big-endian d'une banque sonore à `d47b60687`
+
+- HEAD de la décomp : `d47b60687` · Statut : ouverte
+- Catégorie : ordre des octets (donnée disque lue en natif ; trouvée sur Ryujinx, après M-110 ; 2 runs sur 3)
+- Symptôme : le callback de frame AX `fn_1_9FF58` (`sound.c`) → `fn_80067974` (`sasnd_core.c:929`) →
+  `fn_8006953C` (`sasnd_core.c:1495`) fait une faute à `0x2F031E000`/`0x2F031F000` sur le fil audio.
+  Dans la boucle sur les banques des 16 canaux, `p = (u32 *)(d + 0x24); tbl = (u8 *)(*p + (uptr)d);`
+  lit l'offset de table de la banque comme un `u32` natif : un `0x000000F0` big-endian devient
+  `0xF0000000`, ajouté à une banque vers `0x2_0031E000`. Les lectures suivantes de la même boucle
+  (`*p >> 16`, `*p & 0xFFFF`, `*(u32 *)(rec + 4)`) sont du même type.
+- Correction proposée : lire les mots de la banque par `FZGX_BE32_LOAD` (comme le fait déjà le même
+  fichier à `sasnd_core.c:271`), et vérifier le reste de `fn_8006953C`/`fn_80067974` pour d'autres
+  lectures natives de données de banque.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; côté port,
+  aucune faute dans `fn_8006953C` sur 3 runs.
 <!-- manual:end -->
 
 ## Entrées automatiques

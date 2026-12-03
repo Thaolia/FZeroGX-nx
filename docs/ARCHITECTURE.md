@@ -1096,6 +1096,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     bound when a word changes; the store hook names the instruction. The hook must not reach a
     global through the GOT: libnx's crt0 calls `memset` before relocating it (declare the variable
     hidden). The writer was `effect_car.c`'s out-of-range sound-level store (M-110).
+  - At `d47b60687` (M-110 fixed) the race scene draws frames larger than one slot of `gx_dk.c` holds:
+    `VTX_SIZE` (8 MiB, about 77,600 vertices of 108 bytes) and `UBO_SIZE` (4 MiB, about 1,090 states
+    at 3,840 bytes) against up to 210,333 vertices, 2,995 states and 60 copies; 232 to 996 frames a
+    run are skipped ("frame N too large"). That limit is the port's: the buffers need about 23 MiB
+    and 12 MiB a slot, or the frame must be split into several submissions.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

@@ -1225,6 +1225,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     store nomme l'instruction. Le hook ne doit pas atteindre une globale par la GOT : le crt0 de libnx
     appelle `memset` avant de la relocaliser (déclarer la variable hidden). L'écrivain était le store
     hors bornes des niveaux sonores d'`effect_car.c` (M-110).
+  - À `d47b60687` (M-110 corrigée), la scène de course dessine des frames plus grandes que ce que tient un
+    emplacement de `gx_dk.c` : `VTX_SIZE` (8 Mio, environ 77 600 vertices de 108 octets) et `UBO_SIZE`
+    (4 Mio, environ 1 090 états à 3 840 octets) contre jusqu'à 210 333 vertices, 2 995 états et 60
+    copies ; 232 à 996 frames par run sont sautées (« frame N too large »). Cette limite est celle du
+    port : il faut environ 23 Mio et 12 Mio par emplacement, ou découper la frame en plusieurs envois.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
