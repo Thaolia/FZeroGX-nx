@@ -1023,7 +1023,13 @@ against hand-worked values and projects frustum corners to the texture's corners
     epilogue. A walk probe (a `--wrap` of `fn_1_545B8` that checks each link before following it)
     found M-101's record over `entries[0].drawFunc` and `entries[1].next` before the draw pass.
     Wrapping the frame loop's calls as well made the boot fault at `0xFF` in `fn_8006CDA8`, the
-    layout-dependent fault already seen with other relinks. A watch probe on the order table's first head saw M-101's record
+    layout-dependent fault already seen with other relinks. That fault is M-106: a watch thread
+    started from a constructor reads the hooked variable by its ELF offset (`_start` + offset), so
+    the probe pulls no archive member and the data layout stays the one that faults (an `extern`
+    of the variable in the probe moved it 5.6 MB and the fault went away). When the watched bytes
+    change, it pauses the main thread (`svcSetThreadActivity`), reads its registers and frame
+    chain (`svcGetThreadContext3`) and resumes it; on Ryujinx a pause costs about 20 ms, so the
+    sample brackets the writer between two calls rather than naming the instruction. A watch probe on the order table's first head saw M-101's record
     land while `lbl_1_data_2A7E0.unk_68` and `unk_6C` were 0, so the table was not split then.
     The captures still end at frame 360.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and

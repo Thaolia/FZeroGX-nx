@@ -2548,6 +2548,38 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   et que `SOM_BUFFER` est posé avant l'appel de `fn_1_1361C`.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, plus cette faute sur 3 runs et la course présente ses premières frames.
+### M-106 · `lg.c` : `LGFFData` fait 0x1508 octets sur l'hôte mais tient dans une case de 0x11F8 octets de chaque entrée de `lbl_80199670` : l'init du retour de force écrit 0x310 octets après la table
+
+- HEAD de la décomp : `ae1ef0fb0` · Statut : ouverte
+- Catégorie : taille de structure (membres pointeurs), trouvée sur Ryujinx comme faute de boot à `0xFF`
+- Symptôme : dans certaines éditions de liens (ici la build heapcheck avec des `--wrap` en plus),
+  le boot saute à `0xFF` depuis `fn_8006CDA8` (`lg_view.c:93`, `lbl_801A6CAC()`). Un thread de
+  surveillance sur `lbl_801A6CAC` (lue par son offset ELF, pour que l'édition de liens ne bouge
+  pas) a montré `fn_8006CCC8` la remettre à zéro, puis une écriture plus tardive de l'octet `0xFF`.
+  La pause du thread principal à ce moment (`svcSetThreadActivity` + `svcGetThreadContext3`) l'a
+  placé dans `fn_8006B188` (`lg.c:484`), dont la `fn_8006B92C` inlinée fait `arg0->unk_11F4 = 0xFF`
+  (`lg.c:772`) :
+  - `Fn8006B048Entry` garde `data_50` en `u8[0x1248 - 0x50]` (`lg.c:94`), et `lbl_80199670` est
+    `u8[18720]` = 4 × 0x1248 (`dol/data/lbl_80199670.c:8`) ; tous les usages avancent de `0x1248` ;
+  - `LGFFData` (`lg.c:187`) a des membres pointeurs (`unk_0`, `values`, `items[64]`) et 64
+    `LGEffect` qui portent chacun un `void *owner` (`lg.c:157`, 0x40 → 0x48 octets) : elle mesure
+    0x1508 octets sur l'hôte, donc `unk_11F4` tombe à `data_50 + 0x1500`
+    (`str w25, [x19, #0x1200]` avec `x19 = entrée + 0x350`) ;
+  - `fn_8006B188` (`lg.c:496`) et `fn_8006C7E8` l'initialisent pour les 4 entrées : chacune écrit
+    0x310 octets dans l'entrée suivante, et l'entrée 3 écrit 0x310 octets après la table. Dans
+    l'édition de liens normale, ces octets sont `lbl_8019DF90`/`E014`/`E114`/`E094` de `lg.c`,
+    `lbl_8019E140` d'`avsystem.c`, `lbl_8019E210`/`F024` d'`avdisp_head.c`, `lbl_8019F130`
+    d'`avdisp_tail.c` et le début de `lbl_8019F200` (le `0xFF` à son +0xA8) : une corruption
+    silencieuse à chaque boot ; dans l'édition de liens qui plante, c'est l'état de `lg_view.c` et
+    son hook `lbl_801A6CAC`.
+- Correction proposée : donner à chaque entrée la taille hôte de son bloc de retour de force
+  (`data_50` typé `LGFFData`, ou dimensionné à `sizeof(LGFFData)`), avancer de
+  `sizeof(Fn8006B048Entry)` au lieu de `0x1248` dans `lg.c` (`fn_8006B188`, `fn_8006B224`,
+  `fn_8006B294`, `fn_8006AF94`, …), et définir `lbl_80199670` en `Fn8006B048Entry[4]` ; ou ramener
+  `LGFFData` à sa taille retail (handles 32 bits pour `items` et `owner`).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, `_Static_assert(sizeof(LGFFData) <= sizeof(((Fn8006B048Entry *)0)->data_50))` tient et les
+  octets qui suivent `lbl_80199670` gardent leurs valeurs à travers `fn_8006B188`.
 <!-- manual:end -->
 
 ## Entrées automatiques

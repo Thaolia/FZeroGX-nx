@@ -1143,7 +1143,14 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     chaque lien avant de le suivre) a trouvé l'enregistrement de M-101 sur `entries[0].drawFunc` et
     `entries[1].next` avant la passe d'affichage. Envelopper aussi les appels de la boucle de frame a
     fait planter le boot à `0xFF` dans `fn_8006CDA8`, la faute dépendante de la disposition déjà vue
-    avec d'autres éditions de liens. Une sonde de surveillance sur la première
+    avec d'autres éditions de liens. Cette faute est M-106 : un thread de surveillance lancé par un
+    constructeur lit la variable du hook par son offset ELF (`_start` + offset), si bien que la sonde
+    ne tire aucun membre d'archive et que la disposition des données reste celle qui plante (un
+    `extern` de la variable dans la sonde l'a déplacée de 5,6 Mo et la faute a disparu). Quand les
+    octets surveillés changent, il met le thread principal en pause (`svcSetThreadActivity`), lit ses
+    registres et sa chaîne de frames (`svcGetThreadContext3`) puis le relance ; sur Ryujinx une pause
+    coûte environ 20 ms, donc l'échantillon encadre l'écrivain entre deux appels plutôt que de
+    nommer l'instruction. Une sonde de surveillance sur la première
     tête de la table d'ordre a vu l'enregistrement de M-101 arriver alors que
     `lbl_1_data_2A7E0.unk_68` et `unk_6C` valaient 0 : la table n'était donc pas coupée à ce moment.
     Les captures s'arrêtent toujours à la frame 360.

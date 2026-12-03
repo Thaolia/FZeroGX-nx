@@ -463,7 +463,9 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     MMU handle in `lbl_1_data_2A7E0.unk_7C` and reads through it (M-104). That is fixed at `ae1ef0fb0`; there M-101 comes back in two runs of
     three (one of them first read as a `burner.c` `fn_1_98F28` fault: the record had also
     overwritten `entries[1].next`, which the walk followed after that callback), and the third
-    faults in `ARStartDMA` with `som.c`'s NULL buffer as destination (M-105). The burner's model filter
+    faults in `ARStartDMA` with `som.c`'s NULL buffer as destination (M-105). A boot fault at `0xFF`
+    that some relinks showed is `lg.c`'s force-feedback block, 0x1508 bytes on the host in a
+    0x11F8-byte slot: its init writes 0x310 bytes past `lbl_80199670` at every boot (M-106). The burner's model filter
     `fn_1_9CF78` walks the loaded `.gma` entries, 8-byte pairs of handles, as 16-byte `{s32, char *}`
     records (M-082, fixed in `94466d3da`), and its list of groups, `lbl_1_data_2CC30`, ends with a
     4-byte `u32` where it reads an 8-byte pointer (M-084, fixed in `260554a83`).
