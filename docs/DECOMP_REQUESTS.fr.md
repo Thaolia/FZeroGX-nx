@@ -2583,6 +2583,24 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
     run avant. Le contrôle juste avant cet `alloc(0xf80)` passait et celui d'après échouait,
     l'écriture était donc concurrente ; le seul thread hôte qui écrit seul dans la mémoire du jeu est
     le `io_thread` DVD (lectures asynchrones), l'ARQ s'exécute sur le thread appelant.
+- Tas 2 mesuré à `809795972` (taille, espace libre et utilisateurs de chaque tas à chaque création
+  de tas, grosse allocation et échec ; 2 runs) : le tas 2 est le sous-tas de course que
+  `fn_1_36330` prend au tas 1, `game.c:9866` (`fn_1_4630(lbl_801A6410, lbl_1_bss_26C3C, "game.c",
+  0x19C4)`, 0x630000 dans ce mode de course), gardé à sa taille retail ; le tas 3 est le second
+  (`game.c:9884`, 0x601100). Au run 1, `mdlload.c` (0x7A) demande 0xF73E0 octets au tas 2 alors qu'il
+  reste une cellule de 0xF03A0 octets : il manque 28 Ko. Ses utilisateurs à ce moment :
+  `mdlload.c` 470 0x231E20 (2 blocs), `mdlload.c` 122 0x18B960 (1), `stcoli.c` 0x1FF **0xFD380 en
+  1331 blocs**, `stcoli.c` 0x181 0x7FF80 (1), le reste 0x4E00. Les blocs `stcoli.c` 0x1FF n'existent
+  que sur l'hôte : `coli_host_alloc` (`stcoli.c:487`) construit une copie hôte des enregistrements de
+  collision du circuit avec de vrais pointeurs, là où le retail reloge le fichier sur place, un bloc
+  de tas par tableau (chacun avec un en-tête de cellule hôte de 0x40 octets). Cette copie propre au
+  port fait environ 1 Mo sur ce circuit, 36 fois le manque ; le tas 1 a encore 0xBD0CC0 octets
+  libres à ce moment. Le run 2 (un autre circuit : 517 blocs, 0x30F60 octets) garde 0x107A80 octets
+  libres et n'échoue pas.
+- Correction proposée (remplace la suivante pour le manque) : hors disposition retail, ajouter au
+  tas 2 le budget de la copie hôte (`lbl_1_bss_26C3C` et les tailles des autres modes de course,
+  `game.c:9859`-`:9865`), ou prendre les blocs de `coli_host_alloc` dans le tas 1, et les
+  sous-allouer dans un bloc par circuit au lieu de 1331 blocs de tas.
 - Correction proposée : trouver ce qui remplit le tas 2 avant `fn_1_12F78` (logger le total libre
   d'`OSCheckHeap` du tas 2 à la mise en place de la course, face au retail), trouver ce qui écrit sur
   les cellules libres du tas 2 (un usage après libération, ou une écriture après un bloc qui n'est
