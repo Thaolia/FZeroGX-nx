@@ -1029,7 +1029,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     of the variable in the probe moved it 5.6 MB and the fault went away). When the watched bytes
     change, it pauses the main thread (`svcSetThreadActivity`), reads its registers and frame
     chain (`svcGetThreadContext3`) and resumes it; on Ryujinx a pause costs about 20 ms, so the
-    sample brackets the writer between two calls rather than naming the instruction. A watch probe on the order table's first head saw M-101's record
+    sample brackets the writer between two calls rather than naming the instruction.
+  - At `2b2c2ac3f` (round r120) and `4feb4aad7` (M-106 fixed) all six runs fault in the order-table
+    walk `fn_1_545B8` on M-101's record (`0x56440000000`, or `0xE57000`/`0xE75000`/`0xEA6000` from
+    `entries[1].next`); the captures still end at frame 360. A watch probe on the order table's first head saw M-101's record
     land while `lbl_1_data_2A7E0.unk_68` and `unk_6C` were 0, so the table was not split then.
     The captures still end at frame 360.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and

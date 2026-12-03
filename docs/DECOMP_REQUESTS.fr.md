@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `ae1ef0fb04`
+- HEAD de la décomp : `4feb4aad75`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2433,7 +2433,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_DC454` dépasse `fn_1_1030D4`.
 ### M-101 · La tête `entries[0]` de la table d'ordre reçoit un enregistrement de 16 octets à +8 à chaque frame, et le parcours d'affichage l'appelle
 
-- HEAD de la décomp : `38c84bf68` · Statut : ouverte, revue à `ae1ef0fb0` (1 run sur 3, saut vers `0x0000056440000000`). Une sonde de surveillance a vu l'enregistrement arriver alors que la table n'était pas coupée : `OrdTblWork.entries` = `&lbl_1_bss_64710[0]`, `maxEntries` 4096, `lbl_1_data_2A7E0.unk_68` = 0 et `unk_6C` = 0 : la coupe de `background.c` n'est donc pas active au moment de l'écriture. La première faute de M-105 (`0x00E57000` après `fn_1_98F28`) est aussi cet enregistrement : une sonde du parcours a trouvé `entries[1].next` = `0x000458C0_00E37520` et `entries[0].drawFunc` = `0x00000564_40000000` à la frame 363, déjà avant la passe d'affichage (aucun callback de cette frame ne l'a donc écrit). Le parcours a atteint `entries[1]` juste après le callback du burner et a suivi ce `next` ; Ryujinx coupe l'adresse à 36 bits. Avant : non revue à `6ebe4d985` sur 3 runs (`356326d5a` : la coupe de la table d'ordre pour la seconde passe de `background.c` passe maintenant par les membres d'`OrdTblWork`, et `lbl_1_data_2A7E0.unk_68` garde le pointeur `entries` entier). Pas prouvée comme l'écrivain ; les fautes suivantes sont M-102
+- HEAD de la décomp : `38c84bf68` · Statut : ouverte ; 3 runs sur 3 à `2b2c2ac3f` et à `4feb4aad7` (après la correction de M-106). Revue à `ae1ef0fb0` (1 run sur 3, saut vers `0x0000056440000000`). Une sonde de surveillance a vu l'enregistrement arriver alors que la table n'était pas coupée : `OrdTblWork.entries` = `&lbl_1_bss_64710[0]`, `maxEntries` 4096, `lbl_1_data_2A7E0.unk_68` = 0 et `unk_6C` = 0 : la coupe de `background.c` n'est donc pas active au moment de l'écriture. La première faute de M-105 (`0x00E57000` après `fn_1_98F28`) est aussi cet enregistrement : une sonde du parcours a trouvé `entries[1].next` = `0x000458C0_00E37520` et `entries[0].drawFunc` = `0x00000564_40000000` à la frame 363, déjà avant la passe d'affichage (aucun callback de cette frame ne l'a donc écrit). Le parcours a atteint `entries[1]` juste après le callback du burner et a suivi ce `next` ; Ryujinx coupe l'adresse à 36 bits. Avant : non revue à `6ebe4d985` sur 3 runs (`356326d5a` : la coupe de la table d'ordre pour la seconde passe de `background.c` passe maintenant par les membres d'`OrdTblWork`, et `lbl_1_data_2A7E0.unk_68` garde le pointeur `entries` entier). Pas prouvée comme l'écrivain ; les fautes suivantes sont M-102
 - Catégorie : encore inconnue (trouvée sur Ryujinx avec un thread de surveillance, après M-099 et
   M-100)
 - Symptôme : sur deux runs sur trois, avant la première frame de la course, le thread principal
@@ -2533,7 +2533,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_9DB04` lit la position de l'objet et la course présente ses premières frames.
 ### M-105 · `som.c` donne à `ARStartDMA` un tampon NULL avant la première frame de la course à `ae1ef0fb0`
 
-- HEAD de la décomp : `ae1ef0fb0` · Statut : ouverte
+- HEAD de la décomp : `ae1ef0fb0` · Statut : ouverte, non revue à `2b2c2ac3f` et `4feb4aad7` (6 runs, tous M-101) ; les corrections de débordement de tas de la ronde r120 sont candidates, sans preuve
 - Catégorie : inconnue pour l'instant (trouvée sur Ryujinx, après M-104 ; un run sur 3 ; les deux
   autres sont M-101, dont l'une d'abord lue comme une faute de `burner.c` `fn_1_98F28` : c'est le
   chargement suivant du parcours, au retour de ce callback, voir M-101)
@@ -2550,7 +2550,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, plus cette faute sur 3 runs et la course présente ses premières frames.
 ### M-106 · `lg.c` : `LGFFData` fait 0x1508 octets sur l'hôte mais tient dans une case de 0x11F8 octets de chaque entrée de `lbl_80199670` : l'init du retour de force écrit 0x310 octets après la table
 
-- HEAD de la décomp : `ae1ef0fb0` · Statut : ouverte
+- HEAD de la décomp : `ae1ef0fb0` · Statut : corrigée dans `eaa11d5f2` (vérifié à `4feb4aad7` : `lbl_80199670` fait 0x5560 octets, les entrées avancent de 0x1558, et l'écriture de `0xFF` tombe à `entrée + 0x1550`, dans son entrée)
 - Catégorie : taille de structure (membres pointeurs), trouvée sur Ryujinx comme faute de boot à `0xFF`
 - Symptôme : dans certaines éditions de liens (ici la build heapcheck avec des `--wrap` en plus),
   le boot saute à `0xFF` depuis `fn_8006CDA8` (`lg_view.c:93`, `lbl_801A6CAC()`). Un thread de

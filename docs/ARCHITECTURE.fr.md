@@ -1150,7 +1150,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     octets surveillés changent, il met le thread principal en pause (`svcSetThreadActivity`), lit ses
     registres et sa chaîne de frames (`svcGetThreadContext3`) puis le relance ; sur Ryujinx une pause
     coûte environ 20 ms, donc l'échantillon encadre l'écrivain entre deux appels plutôt que de
-    nommer l'instruction. Une sonde de surveillance sur la première
+    nommer l'instruction.
+  - À `2b2c2ac3f` (ronde r120) et `4feb4aad7` (M-106 corrigée), les six runs font une faute dans le
+    parcours de la table d'ordre `fn_1_545B8` sur l'enregistrement de M-101 (`0x56440000000`, ou
+    `0xE57000`/`0xE75000`/`0xEA6000` depuis `entries[1].next`) ; les captures s'arrêtent toujours à
+    la frame 360. Une sonde de surveillance sur la première
     tête de la table d'ordre a vu l'enregistrement de M-101 arriver alors que
     `lbl_1_data_2A7E0.unk_68` et `unk_6C` valaient 0 : la table n'était donc pas coupée à ce moment.
     Les captures s'arrêtent toujours à la frame 360.
