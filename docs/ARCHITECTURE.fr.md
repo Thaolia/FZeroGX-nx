@@ -769,6 +769,28 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   les 16 premières traductions dont le résultat n'est pas mappé (`svcQueryMemory`), avec la
   valeur et l'appelant, sous la forme
   `heapcheck: FZGX_MMU_ADDR(<va>) = <p> is unmapped, called from elf+0x...`.
+- Shaders TEV spécialisés (`src/tools/tev_spec.py`, `gx_tev_spec_mask.inc`). L'ubershader lit sa
+  configuration dans les uniforms et demande 134 registres et 64 Ko de code : peu de warps par SM,
+  la limite de la console ci-dessus. `fzgx_tev_spec_key` garde les mots qui décident du code d'un
+  état (nombres d'étages, combineurs, ordres, swaps et sélections konst, fonctions alpha, modes de
+  fog et de z texturing, commandes et ordres indirects), efface les étages inactifs et laisse les
+  mots de données (paramètres de fog, matrices, échelles, tailles de textures, biais z, registres
+  de couleur) dans l'uniform block. Un shader spécialisé est la source de l'ubershader avec ces
+  mots en constantes (une fonction en chaîne de `if` : uam ne replie pas un tableau `const`) et
+  ses étages déroulés (`TEV_RUN_STAGES`) : un étage modulate demande 13 registres, les 98 premières
+  clés 10 à 23. Une boucle sur un nombre constant n'est pas déroulée et fait pire que l'ubershader
+  (255 registres, 64 Ko de scratch par warp). Il n'y a pas de compilateur à l'exécution : le moteur
+  de rendu logue chaque clé absente de son pack (`gx_dk: tev key <hash> n/4: ...`, une fois par
+  clé) et dessine cet état avec l'ubershader ; `make tev-keys LOGS="..."` fusionne les clés loguées
+  dans `TEV_KEYS` (`$BUILD_DIR/tev_keys.txt`, hors du dépôt : les clés viennent des états du jeu),
+  et le build du NRO compile un module par clé (en cache selon la source) dans
+  `romfs:/shaders/tev_spec.pack`, chargé au démarrage ; un module entre dans le bloc de code à sa
+  première utilisation, derrière une invalidation du cache de shaders. Un `capture_frames` qui
+  contient `20 ab` dessine chaque frame capturée d'abord avec l'ubershader (`frame_N_uber.ppm`) puis
+  normalement ; `20 aa` dessine les deux fois avec l'ubershader, ce qui mesure ce qu'un second
+  dessin de la même frame change à lui seul (des copies EFB que la frame lit et écrit). Sur Ryujinx,
+  A/B et A/A ont donné les mêmes différences frame par frame (identiques jusqu'à la frame 360, puis
+  les mêmes nombres) : les shaders spécialisés dessinent ce que dessine l'ubershader.
 - Captures d'images : un fichier `capture_frames` dans `sdmc:/switch/fzerogx/` fait écrire par tout
   build du jeu une image rendue sur N (le nombre dans le fichier, 30 s'il est vide) dans
   `captures/frame_NNNNN.ppm` en 320x180, jusqu'à 200 images (`fzgx_dk_capture_every`,
@@ -1280,6 +1302,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     sommets) 125 à 380 ms, 3 à 8 fps. Le « gel » d'avant après la frame 304 était cette scène à
     l'échelle 2. L'échelle 1 divise le temps GPU par le nombre de pixels, le coût est donc par
     pixel : l'ubershader TEV, la prochaine chose à remplacer.
+  - Cinquième run sur console (shaders TEV spécialisés, 98 clés, échelle EFB 2) : un draw 3 ms de
+    GPU (17 avec l'ubershader), la scène des éclairs (~830 draws, ~126 000 sommets) 67 à 94 ms, 10 à
+    14 fps (elle prenait des secondes par frame à l'échelle 2 avant). Des scènes de 1 100 à 1 300
+    draws prenaient encore 200 à 900 ms ; le run a logué 26 clés absentes du pack, dessinées avec
+    l'ubershader. Ensuite : l'ubershader de sommets XF (62 registres, 67 Ko de code).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

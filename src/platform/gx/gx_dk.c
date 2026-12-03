@@ -44,6 +44,9 @@
 #define PERF_PERIOD_NS 2000000000ull  /* a perf line at most every 2 s, the watchdog's silence is 5 s */
 #define SLOW_FRAME_NS 100000000ull    /* a frame whose GPU or recording time passes 100 ms is logged */
 #define SLOW_FRAME_LINES 20           /* then one slow frame in 50 */
+#define BASE_CODE_SIZE (512u << 10)   /* the ubershaders, copy and debug shaders */
+#define SPEC_CACHE 8192               /* specialisation lookups remembered by key hash (power of 2) */
+#define SPEC_LOG_MAX 4096             /* unknown keys logged per run */
 
 typedef struct tex_entry {
     uint64_t hash;               /* of the source bytes and palette when decoded */
@@ -54,6 +57,19 @@ typedef struct tex_entry {
     uint8_t sampler_key;
     uint8_t efb_copy;            /* an image the EFB is copied into (texture copy), not a decode */
 } tex_entry;
+
+/* romfs:/shaders/tev_spec.pack (src/tools/tev_spec.py): entries sorted by hash. */
+typedef struct spec_entry {
+    uint64_t hash;
+    uint32_t offset, size;
+    uint32_t key[FZGX_TEV_CFG_WORDS];
+} spec_entry;
+
+typedef struct spec_cache_slot {
+    uint64_t hash;
+    int32_t entry;               /* index into the pack, -1 for a key it lacks */
+    bool used;
+} spec_cache_slot;
 
 typedef struct slot {
     DkCmdBuf cmd;
@@ -96,6 +112,14 @@ static struct {
     uint32_t desc_off, readback_off, ts_off, tex_pool_off, tex_pool_used;
     perf_window perf;
     unsigned slow_frames;
+    uint8_t *spec_pack;          /* the whole pack file */
+    const spec_entry *spec;
+    uint32_t nspec, spec_loaded, spec_failed;
+    DkShader *spec_shader;       /* nspec, initialised on first use */
+    uint8_t *spec_ready;         /* 1 initialised, 2 unusable */
+    uint32_t code_off;
+    spec_cache_slot *spec_cache;
+    unsigned spec_logged;
     uint32_t vtx_used, ubo_used, stage_used;
     DkImage tex_img[MAX_TEX];
     tex_entry tex[MAX_TEX];
@@ -104,6 +128,10 @@ static struct {
     char capture_path[256];
     char capture_dir[200];       /* periodic captures (fzgx_dk_capture_every), 0 when off */
     volatile unsigned capture_every;
+    volatile int capture_ab;     /* each periodic capture also drawn with the ubershader first; 2: both
+                                  * passes with the ubershader (the method's own differences) */
+    bool force_uber;             /* this pass draws every state with the ubershader */
+    bool ab_first;               /* this pass is the first of an A/B capture (frame_N_uber.ppm) */
     unsigned captures;
     volatile unsigned frames;
     unsigned logged_debug;
@@ -224,6 +252,31 @@ static uint32_t layout_bytes(const DkImageLayout *l)
     return (uint32_t)align_up((uint32_t)dkImageLayoutGetSize(l), dkImageLayoutGetAlignment(l));
 }
 
+/* Copies a DKSH module's code into code_mem at *code_off and initialises the shader from its
+ * control section. */
+static int init_shader(DkShader *sh, const uint8_t *data, size_t size, uint32_t *code_off, const char *name)
+{
+    uint32_t hdr[6];
+    if (size < sizeof hdr) {
+        logf_("gx_dk: %s is not a usable DKSH", name);
+        return -1;
+    }
+    memcpy(hdr, data, sizeof hdr);
+    uint32_t control_sz = hdr[2], code_sz = hdr[3];
+    if (hdr[0] != 0x48534B44u || (size_t)control_sz + code_sz > size ||
+        (size_t)*code_off + code_sz + DK_SHADER_CODE_UNUSABLE_SIZE > dkMemBlockGetSize(g.code_mem)) {
+        logf_("gx_dk: %s is not a usable DKSH", name);
+        return -1;
+    }
+    memcpy((uint8_t *)dkMemBlockGetCpuAddr(g.code_mem) + *code_off, data + control_sz, code_sz);
+    DkShaderMaker m;
+    dkShaderMakerDefaults(&m, g.code_mem, *code_off);
+    m.control = data;
+    dkShaderInitialize(sh, &m);
+    *code_off = align_up(*code_off + code_sz, DK_SHADER_CODE_ALIGNMENT);
+    return 0;
+}
+
 static int load_shader(DkShader *sh, const char *path, uint32_t *code_off)
 {
     FILE *f = fopen(path, "rb");
@@ -242,23 +295,122 @@ static int load_shader(DkShader *sh, const char *path, uint32_t *code_off)
         return -1;
     }
     fclose(f);
-    uint32_t hdr[6];
-    memcpy(hdr, data, sizeof hdr);
-    uint32_t control_sz = hdr[2], code_sz = hdr[3];
-    if (hdr[0] != 0x48534B44u || (size_t)control_sz + code_sz > (size_t)size ||
-        *code_off + code_sz + DK_SHADER_CODE_UNUSABLE_SIZE > dkMemBlockGetSize(g.code_mem)) {
-        free(data);
-        logf_("gx_dk: %s is not a usable DKSH", path);
-        return -1;
-    }
-    memcpy((uint8_t *)dkMemBlockGetCpuAddr(g.code_mem) + *code_off, data + control_sz, code_sz);
-    DkShaderMaker m;
-    dkShaderMakerDefaults(&m, g.code_mem, *code_off);
-    m.control = data;
-    dkShaderInitialize(sh, &m);
+    int rc = init_shader(sh, data, (size_t)size, code_off, path);
     free(data);
-    *code_off = align_up(*code_off + code_sz, DK_SHADER_CODE_ALIGNMENT);
-    return 0;
+    return rc;
+}
+
+/* Reads the pack of specialised TEV shaders and returns the code memory its modules need; a
+ * missing or damaged pack leaves none (everything draws with the ubershader). */
+static uint32_t load_spec_pack(void)
+{
+    FILE *f = fopen("romfs:/shaders/tev_spec.pack", "rb");
+    if (!f) {
+        logf_("gx_dk: no specialised TEV shaders (tev_spec.pack missing)");
+        return 0;
+    }
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t *data = size >= 16 ? malloc((size_t)size) : NULL;
+    if (!data || fread(data, 1, (size_t)size, f) != (size_t)size) {
+        fclose(f);
+        free(data);
+        logf_("gx_dk: cannot read tev_spec.pack");
+        return 0;
+    }
+    fclose(f);
+    uint32_t hdr[4];
+    memcpy(hdr, data, sizeof hdr);
+    const spec_entry *e = (const spec_entry *)(data + 16);
+    uint64_t code = 0;
+    bool ok = hdr[0] == 0x53545A46u && hdr[1] == 1 && 16 + (uint64_t)hdr[2] * sizeof *e <= (uint64_t)size;
+    for (uint32_t i = 0; ok && i < hdr[2]; i++) {
+        uint32_t mod[4];
+        ok = (uint64_t)e[i].offset + e[i].size <= (uint64_t)size && e[i].size >= sizeof mod &&
+             (i == 0 || e[i - 1].hash < e[i].hash);
+        if (!ok) break;
+        memcpy(mod, data + e[i].offset, sizeof mod);
+        ok = mod[0] == 0x48534B44u;
+        code += align_up(mod[3], DK_SHADER_CODE_ALIGNMENT);
+    }
+    if (!ok || code > (256u << 20)) {
+        free(data);
+        logf_("gx_dk: tev_spec.pack is damaged, not used");
+        return 0;
+    }
+    g.spec_shader = calloc(hdr[2] ? hdr[2] : 1, sizeof *g.spec_shader);
+    g.spec_ready = calloc(hdr[2] ? hdr[2] : 1, 1);
+    if (!g.spec_shader || !g.spec_ready) {
+        free(data);
+        free(g.spec_shader);
+        free(g.spec_ready);
+        g.spec_shader = NULL;
+        g.spec_ready = NULL;
+        logf_("gx_dk: no memory for %u specialised TEV shaders", hdr[2]);
+        return 0;
+    }
+    g.spec_pack = data;
+    g.spec = e;
+    g.nspec = hdr[2];
+    logf_("gx_dk: %u specialised TEV shaders, %u KB of code", g.nspec, (unsigned)(code >> 10));
+    return (uint32_t)code;
+}
+
+/* The fragment shader for a state: its specialised shader when the pack has its key, else the
+ * ubershader (tev_z_fsh when it writes the depth). A key the pack lacks is logged once, in four
+ * lines of 24 words that `make tev-keys` collects. */
+static const DkShader *tev_shader(const fzgx_tev_uniforms *u, bool *loaded)
+{
+    const DkShader *uber = fzgx_tev_ztex(u) ? &g.zfsh : &g.fsh;
+    if (!g.spec_cache || g.force_uber) return uber;
+    uint32_t key[FZGX_TEV_CFG_WORDS];
+    fzgx_tev_spec_key(u, key);
+    uint64_t h = fzgx_tev_spec_hash(key);
+    spec_cache_slot *c = NULL;
+    for (unsigned i = 0, at = (unsigned)h & (SPEC_CACHE - 1); i < SPEC_CACHE; i++, at = (at + 1) & (SPEC_CACHE - 1)) {
+        if (!g.spec_cache[at].used || g.spec_cache[at].hash == h) {
+            c = &g.spec_cache[at];
+            break;
+        }
+    }
+    if (!c) return uber; /* cache full: rare enough not to evict */
+    if (!c->used) {
+        c->used = true;
+        c->hash = h;
+        c->entry = -1;
+        uint32_t lo = 0, hi = g.nspec;
+        while (lo < hi) {
+            uint32_t mid = lo + (hi - lo) / 2;
+            if (g.spec[mid].hash < h) lo = mid + 1;
+            else hi = mid;
+        }
+        if (lo < g.nspec && g.spec[lo].hash == h && !memcmp(g.spec[lo].key, key, sizeof key)) c->entry = (int32_t)lo;
+        if (c->entry < 0 && g.spec_logged < SPEC_LOG_MAX) {
+            g.spec_logged++;
+            for (int part = 0; part < 4; part++) {
+                char line[24 * 9 + 1];
+                size_t n = 0;
+                for (int w = 0; w < 24; w++) n += (size_t)snprintf(line + n, sizeof line - n, " %x", (unsigned)key[part * 24 + w]);
+                logf_("gx_dk: tev key %016llx %d/4:%s", (unsigned long long)h, part + 1, line);
+            }
+        }
+    }
+    if (c->entry < 0) return uber;
+    uint32_t i = (uint32_t)c->entry;
+    if (g.spec_ready[i] == 0) {
+        char name[48];
+        snprintf(name, sizeof name, "TEV key %016llx", (unsigned long long)h);
+        if (init_shader(&g.spec_shader[i], g.spec_pack + g.spec[i].offset, g.spec[i].size, &g.code_off, name) == 0) {
+            g.spec_ready[i] = 1;
+            g.spec_loaded++;
+            *loaded = true;
+        } else {
+            g.spec_ready[i] = 2;
+            g.spec_failed++;
+        }
+    }
+    return g.spec_ready[i] == 1 ? &g.spec_shader[i] : uber;
 }
 
 static void write_descriptor(unsigned id, const DkImage *img, const DkSampler *smp)
@@ -323,7 +475,11 @@ static int gpu_init(void)
     mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
     g.data_mem = dkMemBlockCreate(&mm);
 
-    dkMemBlockMakerDefaults(&mm, g.device, 512u << 10);
+    uint32_t spec_code = load_spec_pack();
+    g.spec_cache = calloc(SPEC_CACHE, sizeof *g.spec_cache);
+    if (!g.spec_cache) logf_("gx_dk: no memory for the TEV key cache: no specialisation, no key logging");
+    dkMemBlockMakerDefaults(&mm, g.device,
+                            align_up(BASE_CODE_SIZE + spec_code + DK_SHADER_CODE_UNUSABLE_SIZE, DK_MEMBLOCK_ALIGNMENT));
     mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code;
     g.code_mem = dkMemBlockCreate(&mm);
     uint32_t code_off = 0;
@@ -337,6 +493,7 @@ static int gpu_init(void)
         load_shader(&g.dbg_ubo_fsh, "romfs:/shaders/dbg_ubo_fsh.dksh", &code_off) ||
         load_shader(&g.dbg_tex_fsh, "romfs:/shaders/dbg_tex_fsh.dksh", &code_off))
         return -1;
+    g.code_off = code_off; /* specialised shaders follow, initialised on first use */
 
     dkMemBlockMakerDefaults(&mm, g.device, SLOTS * CMD_SIZE);
     mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
@@ -363,6 +520,18 @@ static void gpu_fini(void)
     dkSwapchainDestroy(g.swapchain);
     dkMemBlockDestroy(g.cmd_mem);
     dkMemBlockDestroy(g.code_mem);
+    if (g.nspec) logf_("gx_dk: %u of %u specialised TEV shaders used, %u unusable; %u unknown keys logged",
+                       g.spec_loaded, g.nspec, g.spec_failed, g.spec_logged);
+    free(g.spec_pack);
+    free(g.spec_shader);
+    free(g.spec_ready);
+    free(g.spec_cache);
+    g.spec_pack = NULL;
+    g.spec = NULL;
+    g.spec_shader = NULL;
+    g.spec_ready = NULL;
+    g.spec_cache = NULL;
+    g.nspec = 0;
     dkMemBlockDestroy(g.data_mem);
     dkMemBlockDestroy(g.image_mem);
     dkDeviceDestroy(g.device);
@@ -612,20 +781,20 @@ static void bind_raster(DkCmdBuf cmd, const fzgx_fr_raster *r)
 
 /* The TEV fragment shader, or the variant that writes the depth for a state with z texturing;
  * the debug modes replace them. */
-static void bind_shaders(DkCmdBuf cmd, unsigned debug, int ztex)
+/* fsh: the TEV fragment shader of the state, unless a debug mode replaces it. */
+static void bind_shaders(DkCmdBuf cmd, unsigned debug, const DkShader *fsh)
 {
     const DkShader *shaders[2] = {(debug & (FZGX_DK_DEBUG_VERTEX | FZGX_DK_DEBUG_UBO)) ? &g.dbg_vsh : &g.vsh,
                                   (debug & FZGX_DK_DEBUG_TEX)      ? &g.dbg_tex_fsh
                                   : (debug & FZGX_DK_DEBUG_UBO)    ? &g.dbg_ubo_fsh
                                   : (debug & FZGX_DK_DEBUG_FRAGMENT) ? &g.dbg_fsh
-                                  : ztex                             ? &g.zfsh
-                                                                     : &g.fsh};
+                                                                     : fsh};
     dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, shaders, 2);
 }
 
 static void bind_fixed(DkCmdBuf cmd, unsigned debug)
 {
-    bind_shaders(cmd, debug, 0);
+    bind_shaders(cmd, debug, &g.fsh);
     static DkVtxAttribState attribs[15];
     attribs[0] = (DkVtxAttribState){0, 0, offsetof(fzgx_xf_vertex, pos), DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0};
     attribs[1] = (DkVtxAttribState){0, 0, offsetof(fzgx_xf_vertex, nrm), DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0};
@@ -838,7 +1007,8 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     int capture_step = 1;
     unsigned every = g.capture_every;
     if (!capture_path[0] && every && frame_no % every == 0 && g.captures < MAX_PERIODIC_CAPTURES) {
-        snprintf(capture_path, sizeof capture_path, "%s/frame_%05u.ppm", g.capture_dir, frame_no);
+        snprintf(capture_path, sizeof capture_path, "%s/frame_%05u%s.ppm", g.capture_dir, frame_no,
+                 g.ab_first ? "_uber" : "");
         capture_step = 4;
         g.captures++;
     }
@@ -848,7 +1018,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     bind_efb(cmd);
     dkCmdBufBindVtxBuffer(cmd, 0, gpu + s->data_off, (uint32_t)vbytes ? (uint32_t)vbytes : 4);
     uint32_t bound = UINT32_MAX;
-    int zbound = 0;
+    const DkShader *fbound = &g.fsh;
     uint32_t copy_no = 0;
     int screen = -1;
     bool capture = capture_path[0] != 0;
@@ -860,10 +1030,13 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 bound = k->state;
                 const fzgx_fr_state *st = &f->s[bound];
                 bind_raster(cmd, &st->raster);
-                int ztex = fzgx_tev_ztex(&st->tev);
-                if (ztex != zbound) {
-                    bind_shaders(cmd, debug, ztex);
-                    zbound = ztex;
+                bool loaded = false;
+                const DkShader *fsh = tev_shader(&st->tev, &loaded);
+                /* new code in code_mem: drop whatever the GPU's shader caches hold of that range */
+                if (loaded) dkCmdBufBarrier(cmd, DkBarrier_None, DkInvalidateFlags_Shader);
+                if (fsh != fbound) {
+                    bind_shaders(cmd, debug, fsh);
+                    fbound = fsh;
                 }
                 DkGpuAddr u = gpu + ubo + bound * (XF_UBO_SIZE + TEV_UBO_SIZE);
                 dkCmdBufBindUniformBuffer(cmd, DkStage_Vertex, 0, u, XF_UBO_SIZE);
@@ -896,7 +1069,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 texture_copy(cmd, &k->copy, cpu + uoff, gpu + uoff);
                 copy_no++;
                 bind_fixed(cmd, debug);
-                zbound = 0;
+                fbound = &g.fsh;
                 bound = UINT32_MAX;
             }
             if (k->copy.clear) {
@@ -936,7 +1109,19 @@ static void thread_main(void *arg)
     unsigned n = 0;
     fzgx_frame *f;
     while ((f = fzgx_fq_next(g.cfg.queue)) != NULL) {
+        /* A/B check of the specialised shaders: the same frame drawn with the ubershader first,
+         * captured as frame_N_uber.ppm next to frame_N.ppm */
+        unsigned every = g.capture_every;
+        if (g.capture_ab && every && n % every == 0 && g.captures < MAX_PERIODIC_CAPTURES) {
+            g.force_uber = true;
+            g.ab_first = true;
+            render(f, n);
+            g.ab_first = false;
+            g.force_uber = false;
+        }
+        g.force_uber = g.capture_ab == 2 && every && n % every == 0;
         render(f, n++);
+        g.force_uber = false;
         fzgx_fq_release(g.cfg.queue, f);
     }
     gpu_fini();
@@ -1000,6 +1185,8 @@ void fzgx_dk_capture_next(const char *path)
 {
     snprintf(g.capture_path, sizeof g.capture_path, "%s", path);
 }
+
+void fzgx_dk_capture_ab(int on) { g.capture_ab = on; }
 
 void fzgx_dk_capture_every(unsigned every, const char *dir)
 {

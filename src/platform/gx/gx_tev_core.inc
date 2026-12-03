@@ -460,6 +460,12 @@ TEV_FN void tev_ztex(void)
     tev_z = ((op == 1 ? tev_z : 0) + zt + TEV_CFG(92)) & 16777215;
 }
 
+/* A specialised shader replaces the loop with one call per stage (tev_spec.py): with the
+ * configuration words constant, only an unrolled loop lets the compiler fold each stage. */
+#ifndef TEV_RUN_STAGES
+#define TEV_RUN_STAGES(n) for (int s = 0; s < (n); s++) tev_stage(s)
+#endif
+
 /* Runs the active stages; tev_o0-3 get the last stage's result, whatever register it was written
  * to, reduced to its low 8 bits, then fogged; tev_z the depth after z texturing. Returns 1 when
  * the pixel passes the alpha test. */
@@ -468,7 +474,7 @@ TEV_FN int tev_run(void)
     int n = tev_bits(TEV_CFG(0), 10, 15) + 1;
     tev_prev_s = 0;
     tev_prev_t = 0;
-    for (int s = 0; s < n; s++) tev_stage(s);
+    TEV_RUN_STAGES(n);
     tev_o0 = tev_o0 & 255;
     tev_o1 = tev_o1 & 255;
     tev_o2 = tev_o2 & 255;

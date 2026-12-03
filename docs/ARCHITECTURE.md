@@ -701,6 +701,27 @@ against hand-worked values and projects frustum corners to the texture's corners
 - Unmapped handles: the heapcheck build also wraps `fzgx_platform_mmu_address` and logs the first
   16 translations whose result is unmapped (`svcQueryMemory`), with the value and the caller, as
   `heapcheck: FZGX_MMU_ADDR(<va>) = <p> is unmapped, called from elf+0x...`.
+- Specialised TEV shaders (`src/tools/tev_spec.py`, `gx_tev_spec_mask.inc`). The ubershader reads
+  its configuration from uniforms and needs 134 registers and 64 KB of code: few warps per SM, the
+  console's limit above. `fzgx_tev_spec_key` keeps the words that decide a state's code (stage
+  counts, combiners, orders, swap and konstant selections, alpha functions, fog and z texturing
+  modes, indirect commands and orders), clears inactive stages and leaves the data words (fog
+  parameters, matrices, scales, texture sizes, z bias, colour registers) in the uniform block. A
+  specialised shader is the ubershader's source with those words as constants (an if-chain
+  function: uam does not fold a `const` array) and its stages unrolled (`TEV_RUN_STAGES`): one
+  modulate stage needs 13 registers, the 98 first keys 10-23. A loop over a constant count is not
+  unrolled and is worse than the ubershader (255 registers, 64 KB of scratch per warp). There is no
+  run-time compiler: the renderer logs each key its pack lacks (`gx_dk: tev key <hash> n/4: ...`,
+  once per key) and draws that state with the ubershader; `make tev-keys LOGS="..."` merges logged
+  keys into `TEV_KEYS` (`$BUILD_DIR/tev_keys.txt`, outside the repository: the keys come from the
+  game's states), and the NRO build compiles one module per key (cached by source) into
+  `romfs:/shaders/tev_spec.pack`, loaded at start-up; a module goes into the code block on first
+  use, behind a shader-cache invalidation. `capture_frames` containing `20 ab` draws each captured
+  frame with the ubershader first (`frame_N_uber.ppm`) then normally; `20 aa` draws both with the
+  ubershader, which measures what a second draw of the same frame changes by itself (EFB copies
+  the frame both reads and writes). On Ryujinx, A/B and A/A gave the same differences frame by
+  frame (identical up to frame 360, then the same counts), so the specialised shaders draw what
+  the ubershader draws.
 - Frame captures: a `capture_frames` file in `sdmc:/switch/fzerogx/` makes every game build write one
   rendered frame in N (the number in the file, 30 when empty) to `captures/frame_NNNNN.ppm` at
   320x180, up to 200 images (`fzgx_dk_capture_every`, `src/platform/gx/gx_dk.c`). They show which
@@ -1145,6 +1166,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     212 ms and the lightning scene (~900 draws, ~127,000 vertices) 125-380 ms, 3-8 fps. The
     earlier "freeze" after frame 304 was that scene at scale 2. Scale 1 divides the GPU time by
     the pixel count, so the cost is per pixel: the TEV ubershader, the next thing to replace.
+  - Fifth console run (specialised TEV shaders, 98 keys, EFB scale 2): one draw 3 ms of GPU (17
+    with the ubershader), the lightning scene (~830 draws, ~126,000 vertices) 67-94 ms, 10-14 fps
+    (it took seconds a frame at scale 2 before). Scenes of 1,100-1,300 draws still took 200-900 ms;
+    the run logged 26 keys the pack lacked, drawn with the ubershader. Next: the XF vertex
+    ubershader (62 registers, 67 KB of code).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

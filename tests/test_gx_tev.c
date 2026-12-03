@@ -670,6 +670,45 @@ static void test_indirect_formats(void)
     CHECK(g_calls.n == 2 && g_calls.s[1] == 3.0f * 128.0f / 4096.0f && g_calls.t[1] == 0.0f);
 }
 
+/* Specialisation key: data words and inactive stages cleared, structural words kept. */
+static void test_spec_key(void)
+{
+    fzgx_tev_uniforms u, v;
+    uint32_t ku[FZGX_TEV_CFG_WORDS], kv[FZGX_TEV_CFG_WORDS];
+    memset(&u, 0, sizeof u);
+    for (int i = 0; i < FZGX_TEV_CFG_WORDS; i++) u.cfg[i] = 0xFFFFFFu;
+    u.cfg[0] = (1u << 10) | (1u << 16) | 0x3FFu; /* 2 TEV stages, 1 indirect stage, other GENMODE bits */
+    fzgx_tev_spec_key(&u, ku);
+    CHECK(ku[0] == ((1u << 10) | (1u << 16)));
+    CHECK(ku[1] == 0xFFFFFFu && ku[2] == 0xFFFFFFu && ku[3] == 0);       /* colour combiners */
+    CHECK(ku[17] == 0xFFFFFFu && ku[18] == 0xFFFFFFu && ku[19] == 0);    /* alpha combiners */
+    CHECK(ku[33] == 0xFFFFFFu && ku[34] == 0);                           /* orders of stages 0-1 */
+    CHECK(ku[41] == 0xFFFFFFu && ku[42] == 0xFu);                        /* KSEL 2-3: swap bits only */
+    CHECK(ku[49] == 0xFF0000u);                                          /* functions, not references */
+    CHECK(ku[50] == 0 && ku[53] == 0 && ku[55] == 0 && ku[56] == 0);     /* fog data, matrices */
+    CHECK(ku[54] == 0xFu && ku[93] == 0xFu && ku[92] == 0);
+    CHECK(ku[65] == 0xFFFFFFu && ku[66] == 0xFFFFFFu && ku[67] == 0);    /* indirect commands */
+    CHECK(ku[83] == 0x3Fu);                                              /* one indirect order */
+    CHECK(ku[81] == 0 && ku[84] == 0 && ku[91] == 0);                    /* scales, texture sizes */
+
+    /* data changes keep the key, a combiner change does not */
+    v = u;
+    v.cfg[50] = 1;
+    v.cfg[49] ^= 0xFFu;
+    v.cfg[87] = 5;
+    v.cfg[3] = 7; /* stage 2, inactive */
+    v.reg[1][2] = 99;
+    fzgx_tev_spec_key(&v, kv);
+    CHECK(!memcmp(ku, kv, sizeof ku) && fzgx_tev_spec_hash(ku) == fzgx_tev_spec_hash(kv));
+    v.cfg[2] = 0x123u;
+    fzgx_tev_spec_key(&v, kv);
+    CHECK(fzgx_tev_spec_hash(ku) != fzgx_tev_spec_hash(kv));
+
+    /* the vector src/tools/tev_spec.py's tests check too: word i = i * 0x01010101 */
+    for (int i = 0; i < FZGX_TEV_CFG_WORDS; i++) ku[i] = (uint32_t)i * 0x01010101u;
+    CHECK(fzgx_tev_spec_hash(ku) == 0xFA9E677A24D4BDE5ull);
+}
+
 int main(void)
 {
     test_layout();
@@ -687,6 +726,7 @@ int main(void)
     test_indirect_static();
     test_indirect_dynamic_wrap_prev_bump();
     test_indirect_formats();
+    test_spec_key();
     if (g_fail) return 1;
     puts("test_gx_tev: OK");
     return 0;

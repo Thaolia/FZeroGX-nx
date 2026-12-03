@@ -91,11 +91,15 @@ static void start_captures(void)
     FILE *f = fopen(CAPTURE_PATH, "r");
     if (!f) return;
     unsigned every = 0;
-    if (fscanf(f, "%u", &every) != 1 || every == 0) every = 30;
+    char mode[8] = "";
+    if (fscanf(f, "%u %7s", &every, mode) < 1 || every == 0) every = 30;
     fclose(f);
     mkdir(CAPTURE_DIR, 0777);
+    int ab = strcmp(mode, "ab") == 0 ? 1 : strcmp(mode, "aa") == 0 ? 2 : 0;
+    fzgx_dk_capture_ab(ab);
     fzgx_dk_capture_every(every, CAPTURE_DIR);
-    fzgx_log("game: capture_frames present: one frame in %u to %s (320x180)", every, CAPTURE_DIR);
+    fzgx_log("game: capture_frames present: one frame in %u to %s (320x180)%s", every, CAPTURE_DIR,
+             ab == 1 ? ", each drawn with the ubershader too" : ab == 2 ? ", each drawn twice with the ubershader" : "");
 }
 
 static uint32_t be32(const uint8_t *p)

@@ -38,6 +38,11 @@ void fzgx_dk_capture_next(const char *path);
  * dir/frame_NNNNN.ppm at a quarter of the size (320x180), up to 200 images; 0 turns it off. */
 void fzgx_dk_capture_every(unsigned every, const char *dir);
 
+/* With periodic captures on, draws each captured frame twice, with the ubershader then with the
+ * specialised TEV shaders, as dir/frame_NNNNN_uber.ppm and dir/frame_NNNNN.ppm: the two must match.
+ * 2: both passes with the ubershader, to measure what drawing a frame twice changes by itself. */
+void fzgx_dk_capture_ab(int on);
+
 /* Switches 16:9 (1) or 4:3 (0) from the next frame on. */
 void fzgx_dk_set_wide(int wide);
 

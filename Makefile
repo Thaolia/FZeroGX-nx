@@ -10,6 +10,8 @@
 #   make trace-nro TRACE_FUNCS="f g" the game NRO with calls to f and g traced (fzerogx_trace.nro)
 #   make heapcheck-nro the game NRO with OSCheckHeap after every heap operation (fzerogx_heapcheck.nro)
 #   make shaders  compile the deko3d shaders (uam, devkitPro) into $(BUILD_DIR)/shaders
+#   make tev-keys LOGS="a.log b.log"  merge the TEV keys a run logged into TEV_KEYS; the next NRO
+#                 build compiles one specialised fragment shader per key (src/tools/tev_spec.py)
 # Build trees go to BUILD_DIR, on ext4 by default: building on /mnt/c (9p) is several times slower.
 
 BUILD_DIR   ?= $(HOME)/build/fzero-gx-port
@@ -26,7 +28,7 @@ HOST_CC     ?= gcc
 HOST_CFLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
 HOST_GNU_CFLAGS := $(subst -std=c99,-std=gnu11,$(HOST_CFLAGS))
 
-.PHONY: all test check probe compile-game link-game abi-check nro game-nro trace-nro heapcheck-nro shaders clean
+.PHONY: all test check probe compile-game link-game abi-check nro game-nro trace-nro heapcheck-nro shaders tev-keys clean
 
 all: check test nro
 
@@ -162,6 +164,7 @@ $(BUILD_DIR)/tests/test_gx_gp: src/platform/gx/gx_gp.c src/platform/gx/gx_gp.h s
 
 # The scheduler test runs under ThreadSanitizer (it cannot be combined with ASan).
 $(BUILD_DIR)/tests/test_gx_tev: src/platform/gx/gx_tev.c src/platform/gx/gx_tev.h src/platform/gx/gx_tev_core.inc \
+                                src/platform/gx/gx_tev_spec_mask.inc \
                                 tests/test_gx_tev.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_tev.c tests/test_gx_tev.c -lm -o $@
@@ -256,6 +259,7 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
 	$(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests
 	python3 -I tests/test_fzgx_disc.py
 	python3 -I tests/test_dksh_tools.py
+	python3 -I tests/test_tev_spec.py
 	python3 -I tests/test_probe_classify.py
 	python3 -I tests/test_abi_check.py
 
@@ -399,6 +403,22 @@ $(NX_DIR)/romfs/shaders/%.dksh: $(SHADER_DIR)/%.dksh
 
 shaders: $(addprefix $(SHADER_DIR)/,$(SHADERS))
 
+# Specialised TEV fragment shaders, one per key a run logged ("gx_dk: tev key"). The keys come from
+# the game's own states, so they stay outside the repository, in TEV_KEYS; without it the pack is
+# empty and the renderer draws everything with the ubershader.
+TEV_KEYS ?= $(BUILD_DIR)/tev_keys.txt
+LOGS     ?=
+$(NX_DIR)/romfs/shaders/tev_spec.pack: $(wildcard $(TEV_KEYS)) $(TEV_GLSL) src/platform/gx/gx_tev_spec_mask.inc \
+                                       src/tools/tev_spec.py src/tools/dksh_mesa_schedule.py src/tools/dksh_info.py
+	@mkdir -p $(@D)
+	python3 -I src/tools/tev_spec.py build $(if $(wildcard $(TEV_KEYS)),--keys $(TEV_KEYS)) \
+		--work $(SHADER_DIR)/tev_spec --uam $(UAM) -o $@
+
+tev-keys:
+	python3 -I src/tools/tev_spec.py collect --keys $(TEV_KEYS) $(LOGS)
+
+ROMFS_SHADERS := $(addprefix $(NX_DIR)/romfs/shaders/,$(SHADERS)) $(NX_DIR)/romfs/shaders/tev_spec.pack
+
 # Keep uam's own output next to the rewritten module (make would delete it as intermediate).
 .SECONDARY: $(addprefix $(SHADER_DIR)/,$(SHADERS:.dksh=.uam))
 
@@ -407,14 +427,14 @@ $(NX_DIR)/fzerogx.nacp:
 	$(DEVKITPRO)/tools/bin/nacptool --create "$(APP_TITLE)" "$(APP_AUTHOR)" "$(APP_VERSION)" $@
 
 $(NX_DIR)/fzerogx.nro: $(NX_DIR)/fzerogx.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt \
-                       $(addprefix $(NX_DIR)/romfs/shaders/,$(SHADERS))
+                       $(ROMFS_SHADERS)
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(NX_DIR)/fzerogx.nacp --romfsdir=$(NX_DIR)/romfs \
 		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
 
 nro: check $(NX_DIR)/fzerogx.nro
 
 $(NX_DIR)/fzerogx_game.nro: $(NX_DIR)/fzerogx_game.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt \
-                            $(addprefix $(NX_DIR)/romfs/shaders/,$(SHADERS))
+                            $(ROMFS_SHADERS)
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(NX_DIR)/fzerogx.nacp --romfsdir=$(NX_DIR)/romfs \
 		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
 
@@ -436,7 +456,7 @@ $(NX_DIR)/fzerogx_trace.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB) $(NX_DIR)/trac
 		$(foreach f,$(TRACE_FUNCS),-Wl,--wrap=$(f) -Wl,-u,$(f)) $(GAME_LIB) $(NX_LIBS) -o $@
 
 $(NX_DIR)/fzerogx_trace.nro: $(NX_DIR)/fzerogx_trace.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt \
-                             $(addprefix $(NX_DIR)/romfs/shaders/,$(SHADERS))
+                             $(ROMFS_SHADERS)
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(NX_DIR)/fzerogx.nacp --romfsdir=$(NX_DIR)/romfs \
 		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
 
@@ -453,7 +473,7 @@ $(NX_DIR)/fzerogx_heapcheck.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB) $(NX_DIR)/
 		$(foreach f,$(HEAP_CHECK_FUNCS) $(TRACE_FUNCS),-Wl,--wrap=$(f)) $(GAME_LIB) $(NX_LIBS) -o $@
 
 $(NX_DIR)/fzerogx_heapcheck.nro: $(NX_DIR)/fzerogx_heapcheck.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt \
-                                 $(addprefix $(NX_DIR)/romfs/shaders/,$(SHADERS))
+                                 $(ROMFS_SHADERS)
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(NX_DIR)/fzerogx.nacp --romfsdir=$(NX_DIR)/romfs \
 		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
 

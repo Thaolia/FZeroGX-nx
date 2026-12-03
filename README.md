@@ -36,6 +36,7 @@ git submodule update --init
 ```sh
 make test        # host tests: compat intrinsics, OS core, threads and modules, DVD, VI, GX, memory card image and CARD API, launcher, disc tool
 make shaders     # deko3d shaders (uam), also built by make nro
+make tev-keys LOGS="fzerogx.log"  # TEV keys a run logged: the next NRO build specialises them
 make nro         # Switch build: $BUILD_DIR/nx/fzerogx.nro, copy it to sdmc:/switch/
 make check       # the decomp submodule is unmodified and at the pinned commit
 make probe       # LP64 probe of the decomp (~3 min), then refresh docs/DECOMP_REQUESTS*.md

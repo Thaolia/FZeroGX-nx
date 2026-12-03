@@ -41,6 +41,15 @@ void fzgx_tev_pack(fzgx_tev_uniforms *u, const uint32_t bp[256], const fzgx_tev_
  * the fragment shader that writes the depth (tev_z_fsh), which turns early depth tests off. */
 int fzgx_tev_ztex(const fzgx_tev_uniforms *u);
 
+/* Specialisation key of a state: its uniform words reduced to what decides a fragment shader's
+ * code (gx_tev_spec_mask.inc), with the fields of inactive TEV and indirect stages cleared, so
+ * that states drawing the same way share one key. Words the mask clears stay uniform data. */
+void fzgx_tev_spec_key(const fzgx_tev_uniforms *u, uint32_t key[FZGX_TEV_CFG_WORDS]);
+
+/* FNV-1a 64 over the key's words, each as 4 little-endian bytes (src/tools/tev_spec.py computes
+ * the same to index the pack of specialised shaders). */
+uint64_t fzgx_tev_spec_hash(const uint32_t key[FZGX_TEV_CFG_WORDS]);
+
 /* Reference evaluation of one pixel: ras[0] and ras[1] the rasterised colour channels (RGBA),
  * depth the pixel's, coord[n] texture coordinate n as S/Q, T/Q. A texture read of map `map` at
  * (s, t) (normalised) calls sample when it is set, else returns tex[map] whatever the

@@ -56,6 +56,36 @@ void fzgx_tev_pack(fzgx_tev_uniforms *u, const uint32_t bp[256], const fzgx_tev_
     memcpy(u->konst, r->konst, sizeof u->konst);
 }
 
+static const uint32_t SPEC_MASK[FZGX_TEV_CFG_WORDS] = {
+#include "gx_tev_spec_mask.inc"
+};
+
+void fzgx_tev_spec_key(const fzgx_tev_uniforms *u, uint32_t key[FZGX_TEV_CFG_WORDS])
+{
+    for (int i = 0; i < FZGX_TEV_CFG_WORDS; i++) key[i] = u->cfg[i] & SPEC_MASK[i];
+    unsigned stages = ((u->cfg[0] >> 10) & 15u) + 1;
+    unsigned indirect = (u->cfg[0] >> 16) & 7u;
+    for (unsigned s = stages; s < 16; s++) {
+        key[1 + s] = 0;
+        key[17 + s] = 0;
+        key[65 + s] = 0;
+        key[33 + (s >> 1)] &= ~(0xFFFu << ((s & 1) * 12));
+        key[41 + (s >> 1)] &= ~(0x3FFu << (4 + (s & 1) * 10));
+    }
+    for (unsigned b = indirect; b < 4; b++) key[83] &= ~(0x3Fu << (b * 6));
+}
+
+uint64_t fzgx_tev_spec_hash(const uint32_t key[FZGX_TEV_CFG_WORDS])
+{
+    uint64_t h = 0xCBF29CE484222325ull;
+    for (int i = 0; i < FZGX_TEV_CFG_WORDS; i++)
+        for (int b = 0; b < 4; b++) {
+            h ^= (key[i] >> (8 * b)) & 0xFFu;
+            h *= 0x100000001B3ull;
+        }
+    return h;
+}
+
 int fzgx_tev_ztex(const fzgx_tev_uniforms *u)
 {
     unsigned op = (u->cfg[93] >> 2) & 3;
