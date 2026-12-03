@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `559a35fb67`
+- HEAD de la décomp : `9e84d2ec2`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 44
 
@@ -2814,7 +2814,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   aucune faute dans `fn_8005CBF4` sur 3 runs.
 ### M-115 · `_prolog.c` `fn_1_814` écrit le code de langue dans le littéral de chaîne `"ja.gmo"` : une permission fault sur la console à `559a35fb6`
 
-- HEAD de la décomp : `559a35fb6` (vue d'abord sur la console avec le port à `dff69d0`, décomp `f1c1cb694`) · Statut : ouverte
+- HEAD de la décomp : `559a35fb6` (vue d'abord sur la console avec le port à `dff69d0`, décomp `f1c1cb694`) · Statut : corrigée dans `1ec33e92a` (vérifié à `9e84d2ec2` dans l'ELF : l'écriture de `fn_1_814` vise maintenant `.data` ; aucune faute sur 3 runs Ryujinx ; confirmation console à venir)
 - Catégorie : écriture dans un littéral de chaîne (GCC place les littéraux dans `.rodata`, en lecture seule sur la console ; ceux de MWCC sont modifiables). Matériel seulement : Ryujinx ne fait pas respecter la protection de `.rodata`
 - Symptôme : sur la console, le jeu s'arrête 0,9 s après `entering main`, aux trois lancements : le
   gestionnaire de crash du port loggue l'exception 0x101 avec `esr 0x9200004f` (data abort, écriture,
