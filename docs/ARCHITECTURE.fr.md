@@ -1307,6 +1307,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     14 fps (elle prenait des secondes par frame à l'échelle 2 avant). Des scènes de 1 100 à 1 300
     draws prenaient encore 200 à 900 ms ; le run a logué 26 clés absentes du pack, dessinées avec
     l'ubershader. Ensuite : l'ubershader de sommets XF (62 registres, 67 Ko de code).
+  - Ryujinx à `d8277858c` (build heapcheck) : des frames plus rapides mènent maintenant la séquence
+    d'attraction au-delà du titre jusqu'à l'écran SELECT MODE ; vers 95 s (frame ~1280), pendant le
+    chargement des packs de sons, le jeu panique « ctgr is wrong » dans `bitmap.c` (`fn_1_48004`) via
+    `fn_1_479F0` de `load.c`, qui lit la partie en ordre d'octets du disque de `lbl_1_data_67F0` comme
+    des mots natifs (M-117). Même panic dans les cinq runs depuis `e1b321d0f`.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

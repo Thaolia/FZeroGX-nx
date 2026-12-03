@@ -10,9 +10,9 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `e1b321d0f`
+- HEAD de la décomp : `d8277858c`
 - fichiers concernés : 0, sites : 0
-- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 44
+- Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
 ## Entrées manuelles
 
@@ -2850,6 +2850,27 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   cache tous.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur la console,
   aucune faute dans `fn_1_45730` après la frame 304.
+
+### M-117 · `load.c` `fn_1_479F0` et `fn_1_47A60` lisent les octets big-endian de `lbl_1_data_67F0` comme des `s32` natifs : un index de bitmap inversé, `OSPanic` « ctgr is wrong » à `d8277858c`
+
+- HEAD de la décomp : `d8277858c` (vue aussi à `e1b321d0f`, cinq runs Ryujinx avec le port à `1a15b96`) · Statut : ouverte
+- Catégorie : boutisme d'un bloc de données initialisé en octets (`u8 pad_8[0x4A8]`) et lu en mots
+- Symptôme : environ 95 s après le démarrage sur Ryujinx (frame ~1280, après l'écran SELECT MODE,
+  pendant le chargement des packs de sons), le jeu panique : `OSPanic in bitmap.c:453: Error! : ctgr is
+  wrong.`, depuis `fn_1_48004` (`bitmap.c:210`, le test `index > 0xbb`) ← `fn_1_479F0` (`load.c:2185`) ←
+  `fn_1_36330` ← `fn_1_ECC` ← `_prolog`. `fn_1_479F0` parcourt `(s32 *)&lbl_1_data_67F0.unk_0 + index *
+  20` et passe chaque paire à `fn_1_48004(entry[0], entry[1])`. `Obj_1_data_67F0`
+  (`include/rel/main_rel/load.h:29`) n'a que `unk_0` et `unk_4` en `u32` ; les 0x4A8 autres octets sont
+  `u8 pad_8[]`, initialisés dans l'ordre d'octets du disque (`src/rel/main_rel/data/lbl_1_data_67F0.c`),
+  donc sur l'hôte little-endian chaque entrée après la première paire se lit inversée (`0x94` devient
+  `0x94000000`). `fn_1_47A60` (`load.c:2199`) parcourt la même table de la même façon.
+- Correction proposée : donner à `lbl_1_data_67F0` son vrai type, `s32 [15][20]` (ou 150 paires
+  `{s32 id, image}`), initialisé avec les valeurs, pour que les deux fonctions lisent des entiers natifs ;
+  ou lire chaque mot avec `FZGX_BE32_LOAD` dans `fn_1_479F0` et `fn_1_47A60`. Puis chercher les autres
+  blocs `.data` typés en quelques champs `u32` plus un pad `u8` que du code indexe en mots au-delà de ces
+  champs.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur Ryujinx,
+  plus de panic `ctgr is wrong` après l'écran SELECT MODE.
 <!-- manual:end -->
 
 ## Entrées automatiques

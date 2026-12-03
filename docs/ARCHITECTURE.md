@@ -1171,6 +1171,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     (it took seconds a frame at scale 2 before). Scenes of 1,100-1,300 draws still took 200-900 ms;
     the run logged 26 keys the pack lacked, drawn with the ubershader. Next: the XF vertex
     ubershader (62 registers, 67 KB of code).
+  - Ryujinx at `d8277858c` (heapcheck build): faster frames now carry the attract sequence past the
+    title to the SELECT MODE screen; about 95 s in (frame ~1280), while the sound packs load, the
+    game panics "ctgr is wrong" in `bitmap.c` (`fn_1_48004`) through `load.c` `fn_1_479F0`, which reads
+    the byte-ordered part of `lbl_1_data_67F0` as native words (M-117). Same panic in the five runs
+    since `e1b321d0f`.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
