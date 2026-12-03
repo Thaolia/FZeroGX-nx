@@ -1330,7 +1330,13 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     la traduction des nouveaux vertex shaders par Ryujinx sur une machine chargée est le coût
     probable, à vérifier sur la console. Vers 283 s, sur l'écran de sélection, le thread du jeu fait
     une faute (`Invalid memory access` à `0x43251000`) sous `fn_1_13C1A0` de `sel_static_disp.c` ←
-    `fn_1_140EE8` ← `fn_1_4E724` de `font_b_regional.c` ; pas encore résolue.
+    `fn_1_140EE8` ← `fn_1_4E724` de `font_b_regional.c`. Résolue sur la console le même jour
+    (M-118) : `fn_1_140EE8` lit les octets de `lbl_1_rodata_85AC`, dans l'ordre du disque, comme des
+    identifiants d'image `u32`, si bien que `fn_1_4EB74` indexe la table des bitmaps très hors bornes.
+  - À `fc6b07e59` (trois autres tables en forme de M-117 typées, conversions `.mta` bornées) :
+    chiffres inchangés (3 896/3 898, abi-check 979). Le build heapcheck, piloté par `auto_input`,
+    atteint SELECT MACHINE (étape 6 à la frame 990, 75 s) et y fait une faute à 175 s sur la pile de
+    M-118, à la même adresse (`0xDE51BF000`) que la console.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

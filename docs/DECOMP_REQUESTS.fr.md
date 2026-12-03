@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `429c8c5ca`
+- HEAD de la décomp : `fc6b07e59`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -2871,6 +2871,25 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   champs.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur Ryujinx,
   plus de panic `ctgr is wrong` après l'écran SELECT MODE.
+### M-118 · `sel_static_disp.c` `fn_1_140EE8` lit les octets big-endian de `lbl_1_rodata_85AC` comme des identifiants d'image `u32` : un index de bitmap hors bornes, crash sur l'écran de sélection des machines à `429c8c5ca`
+
+- HEAD de la décomp : `429c8c5ca` (code inchangé à `fc6b07e59`) · Statut : ouverte
+- Catégorie : boutisme d'un bloc de données initialisé en octets (`const u8 [60]`) et lu en mots
+- Symptôme : sur la console (port `a1ba1ba-dirty`, le build à entrée automatique commité en `580d73a`, 2026-12-03),
+  environ 54 s après le boot sur l'écran SELECT MACHINE : data abort, `far` 0x802b9d4de51bf671, `esr`
+  0x92000004, dans `fn_1_4EB74` (`font_b_regional.c`) ← `fn_1_4E724` ← `fn_1_140EE8`
+  (`sel_static_disp.c`) ← `fn_1_13C5EC` ← `fn_1_13C1A0` ← `fn_1_407C` ← `fn_1_37AA8`. Ryujinx tombe
+  sur la même pile (`Invalid memory access`, ~283 s). `fn_1_140EE8` (`sel_static_disp.c:6377`) fait
+  `obj.image = ((u32 *)lbl_1_rodata_85AC)[...]`, mais `lbl_1_rodata_85AC` est défini en
+  `const u8 [60]` dans l'ordre d'octets du disque (`src/rel/main_rel/data/lbl_1_rodata_83C0.c:400`) :
+  sur l'hôte little-endian l'identifiant sort inversé. `fn_1_4EB74` prend alors
+  `(value >> 8) & 0xffff` comme index dans `lbl_1_data_FCD4[188]`, lit bien au-delà de la table, y
+  trouve un `loaded` non nul et déréférence un pointeur `images` aberrant.
+- Correction proposée : typer `lbl_1_rodata_85AC` en `const u32 [15]` initialisé avec les valeurs
+  (même forme que la correction r160 des tables sœurs de M-117), ou le lire avec `FZGX_BE32_LOAD`
+  dans `fn_1_140EE8`.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur Ryujinx et
+  sur la console, l'écran SELECT MACHINE reste affiché sans fault.
 <!-- manual:end -->
 
 ## Entrées automatiques

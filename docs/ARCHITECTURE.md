@@ -1191,8 +1191,13 @@ against hand-worked values and projects frustum corners to the texture's corners
     The run without the XF pack had no such stall: Ryujinx translating the new vertex shaders on a
     loaded host is the likely cost, to be checked on the console. About 283 s in, on the
     selection screen, the game thread faults (`Invalid memory access` at `0x43251000`) under
-    `sel_static_disp.c` `fn_1_13C1A0` ← `fn_1_140EE8` ← `font_b_regional.c` `fn_1_4E724`; not yet
-    resolved.
+    `sel_static_disp.c` `fn_1_13C1A0` ← `fn_1_140EE8` ← `font_b_regional.c` `fn_1_4E724`. Resolved
+    on the console the same day (M-118): `fn_1_140EE8` reads the disc-order bytes of
+    `lbl_1_rodata_85AC` as `u32` image ids, so `fn_1_4EB74` indexes the bitmap table far out of range.
+  - At `fc6b07e59` (three more M-117-shaped tables typed, `.mta` conversions bounded): numbers
+    unchanged (3,896/3,898, abi-check 979). The heapcheck build, driven by `auto_input`, reaches
+    SELECT MACHINE (step 6 at frame 990, 75 s) and faults there at 175 s on M-118's chain, at the
+    same address (`0xDE51BF000`) as the console.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
