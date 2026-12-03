@@ -2793,6 +2793,25 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   tourner hors du tick du moteur côté port.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; côté port,
   aucune faute dans `fn_8005D258` sur 3 runs.
+### M-114 · `sasnd_voice.c` `fn_8005CBF4` passe une voix AX NULL à `AXSetVoiceState` à `6c391e907`
+
+- HEAD de la décomp : `6c391e907` · Statut : ouverte
+- Catégorie : la fenêtre de M-112 sur un autre chemin (trouvée sur Ryujinx une fois que le port dessine la scène 3D de l'écran titre ; 4 runs sur 4)
+- Symptôme : chaque run fait une faute en page 0 sur le fil audio, après la frame 600 : callback de
+  frame AX `fn_1_9FF58` → `fn_80067974` (sa boucle de file de sortie, `sasnd_core.c:1050`) →
+  `fn_8005FDE0` (`sasnd_voice.c:1540`) → `fn_8005CBF4` (`sasnd_voice.c:384`) → `fn_80023168`
+  (`AXSetVoiceState`, dans `ax.c` du port, qui écrit `voice->pb.state`). La boucle de `fn_8005CBF4`
+  sur les 64 voix (`sasnd_voice.c:427-432`) appelle `fn_80023168(voice[i].obj, 0)`, puis `fn_80026D70`
+  et `fn_80020ABC`, pour chaque emplacement dont `state` ne vaut pas 0xFF et dont `prio` n'a pas 0x80,
+  sans tester `obj` : un emplacement libéré à moitié (`obj` vidé, `state` pas encore à 0xFF, comme dans
+  M-112) y arrive. Vue seulement depuis que le port dessine la scène d'éclairs du titre (des frames
+  sautées avant changent le rythme).
+- Correction proposée : comme M-112, hors MWCC, sauter dans la boucle de `fn_8005CBF4` un emplacement
+  dont `obj` est NULL (et dans les autres boucles qui passent `voice[i].obj` aux appels AX : `KillVoice`,
+  `fn_8005FCD8`, `sasnd_mix.c:17`), ou prendre le verrou d'interruptions autour des libérations comme
+  `b954c88a1` l'a fait pour les mises à jour des voix.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; côté port,
+  aucune faute dans `fn_8005CBF4` sur 3 runs.
 <!-- manual:end -->
 
 ## Entrées automatiques

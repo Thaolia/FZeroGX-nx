@@ -1096,22 +1096,25 @@ against hand-worked values and projects frustum corners to the texture's corners
     bound when a word changes; the store hook names the instruction. The hook must not reach a
     global through the GOT: libnx's crt0 calls `memset` before relocating it (declare the variable
     hidden). The writer was `effect_car.c`'s out-of-range sound-level store (M-110).
-  - At `d47b60687` (M-110 fixed) the race scene draws frames larger than one slot of `gx_dk.c` holds:
+  - At `d47b60687` (M-110 fixed) the title screen's 3D scene draws frames larger than one slot of `gx_dk.c` held:
     `VTX_SIZE` (8 MiB, about 77,600 vertices of 108 bytes) and `UBO_SIZE` (4 MiB, about 1,090 states
     at 3,840 bytes) against up to 210,333 vertices, 2,995 states and 60 copies; 232 to 996 frames a
     run are skipped ("frame N too large"). That limit is the port's: the buffers need about 23 MiB
-    and 12 MiB a slot, or the frame must be split into several submissions.
+    and 12 MiB a slot. They are now 32 MiB (`VTX_SIZE`), 16 MiB (`UBO_SIZE`) and 4 MiB of commands
+    (`CMD_SIZE`, so a frame of thousands of draws cannot run out: release deko3d aborts then), about
+    120 MiB of `data_mem` and `cmd_mem` for the two slots; no frame is skipped since.
   - The store hook only sees stores through a pointer: GCC does not instrument a direct store to a
     global at a constant in-bounds offset (`lbl_X = v`, `lbl_X.field = v`), even with
     `asan-instrumentation-with-call-threshold=0`. Such a writer needs the watch thread and the
     port-side checks instead. For a fault at a low address, instrument loads too and log every access
     below 0x10000 with its return address: Ryujinx's PC is the start of a translated unit, which can
     be a callee (`floor`, a hook) far from the faulting load (M-112).
-  - At `6c391e907` (M-113 fixed) three runs end without a fault. Two reach the race at frame 374 and
-    `gx_dk.c` skips every race frame (976 and 986 a run, up to 212,161 vertices, 3,018 states and 60
-    copies): the per-frame GPU buffers are now what stops the game from showing the race. The
-    third run stays in the attract loop to frame 2,700; its log silences are the port's frame queue
-    wait (`condvarWaitTimeout`) and GX decoding, not a hang.
+  - At `6c391e907` (M-113 fixed) three runs end without a fault. In two, from frame 374, `gx_dk.c`
+    skipped every frame of the title screen's lightning scene (976 and 986 a run, up to 212,161
+    vertices, 3,018 states and 60 copies; first written here as the race, which captures disproved).
+    The third run stays in the attract loop to frame 2,700; its log silences are the port's frame
+    queue wait (`condvarWaitTimeout`) and GX decoding, not a hang. With the larger buffers the scene
+    is drawn (859 draws, 128,395 vertices at frame 600) and the next fault is M-114.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

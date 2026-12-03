@@ -1225,11 +1225,14 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     store nomme l'instruction. Le hook ne doit pas atteindre une globale par la GOT : le crt0 de libnx
     appelle `memset` avant de la relocaliser (déclarer la variable hidden). L'écrivain était le store
     hors bornes des niveaux sonores d'`effect_car.c` (M-110).
-  - À `d47b60687` (M-110 corrigée), la scène de course dessine des frames plus grandes que ce que tient un
+  - À `d47b60687` (M-110 corrigée), la scène 3D de l'écran titre dessine des frames plus grandes que ce que tenait un
     emplacement de `gx_dk.c` : `VTX_SIZE` (8 Mio, environ 77 600 vertices de 108 octets) et `UBO_SIZE`
     (4 Mio, environ 1 090 états à 3 840 octets) contre jusqu'à 210 333 vertices, 2 995 états et 60
     copies ; 232 à 996 frames par run sont sautées (« frame N too large »). Cette limite est celle du
-    port : il faut environ 23 Mio et 12 Mio par emplacement, ou découper la frame en plusieurs envois.
+    port : il faut environ 23 Mio et 12 Mio par emplacement. Ils font maintenant 32 Mio (`VTX_SIZE`),
+    16 Mio (`UBO_SIZE`) et 4 Mio de commandes (`CMD_SIZE`, pour qu'une frame de milliers de draws ne
+    manque pas de place : deko3d release abandonne alors), environ 120 Mio de `data_mem` et `cmd_mem`
+    pour les deux emplacements ; aucune frame n'est plus sautée depuis.
   - Le hook de store ne voit que les stores à travers un pointeur : GCC n'instrumente pas un store
     direct à une globale à un offset constant dans les bornes (`lbl_X = v`, `lbl_X.champ = v`), même
     avec `asan-instrumentation-with-call-threshold=0`. Un tel écrivain demande plutôt le fil de
@@ -1237,12 +1240,13 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     lectures et logguer chaque accès sous 0x10000 avec son adresse de retour : le PC de Ryujinx est le
     début d'une unité traduite, qui peut être un appelé (`floor`, un hook) loin de la lecture fautive
     (M-112).
-  - À `6c391e907` (M-113 corrigée), trois runs se terminent sans faute. Deux atteignent la course à la
-    frame 374 et `gx_dk.c` saute toutes les frames de course (976 et 986 par run, jusqu'à 212 161
-    vertices, 3 018 états et 60 copies) : ce sont maintenant les tampons GPU par frame qui empêchent
-    le jeu de montrer la course. Le troisième run reste dans la boucle de démo jusqu'à la frame
-    2 700 ; ses silences de log sont l'attente de la file de frames du port (`condvarWaitTimeout`) et
-    le décodage GX, pas un blocage.
+  - À `6c391e907` (M-113 corrigée), trois runs se terminent sans faute. Dans deux, à partir de la frame
+    374, `gx_dk.c` sautait toutes les frames de la scène d'éclairs de l'écran titre (976 et 986 par
+    run, jusqu'à 212 161 vertices, 3 018 états et 60 copies ; écrit d'abord ici comme la course, ce que
+    les captures ont démenti). Le troisième run reste dans la boucle de démo jusqu'à la frame 2 700 ;
+    ses silences de log sont l'attente de la file de frames du port (`condvarWaitTimeout`) et le
+    décodage GX, pas un blocage. Avec les tampons agrandis, la scène est dessinée (859 draws, 128 395
+    vertices à la frame 600) et la faute suivante est M-114.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

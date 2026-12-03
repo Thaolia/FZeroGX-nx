@@ -535,7 +535,7 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     frame) ; deux runs sur trois tiennent les 150 s sans faute, le troisième fait une faute dans la
     tâche d'affichage du burner sur un pointeur de pool NULL (M-110). À `d47b60687` (M-110 et M-107 #1
     corrigées : un enregistrement d'événement de voiture gardait la moitié d'un pointeur `CarBody`),
-    aucune ne revient ; la scène de course apparaît, avec des frames jusqu'à 210 333 vertices et
+    aucune ne revient ; la scène 3D de l'écran titre apparaît, avec des frames jusqu'à 210 333 vertices et
     2 995 états que les tampons GPU par frame du port ne peuvent pas contenir, et deux runs sur trois
     font une faute dans le moteur son sur un offset de banque sonore big-endian lu en natif (M-111).
     À `c7820da5b` (M-111 corrigée), chaque run fait une faute plus tôt, avant la frame 600, dans le même
@@ -543,9 +543,12 @@ Régénérer avec `make probe` (ou `python3 src/probe_build.py` puis `--requests
     (M-112 corrigée), chaque run fait une faute un appel plus loin dans le même tick : une voix active
     dont l'en-tête de note `hdr` est NULL (M-113). À `6c391e907` (M-113 corrigée : les mises à jour
     des voix du moteur prennent le verrou d'interruptions), aucun run ne fait de faute pour la
-    première fois : deux runs sur trois atteignent la course, dont les frames (jusqu'à 212 161
-    vertices, 3 018 états et 60 copies) sont toutes sautées par les tampons GPU par frame du port
-    (976 et 986 frames).
+    première fois ; à partir de la frame 374, la scène d'éclairs de l'écran titre (jusqu'à 212 161
+    vertices, 3 018 états et 60 copies) est sautée par les tampons GPU par frame du port (976 et 986
+    frames sur deux runs). Avec ces tampons agrandis (32 Mio de vertices, 16 Mio d'uniformes, 4 Mio de
+    commandes par emplacement), la scène est dessinée, et chaque run fait ensuite une faute à sa
+    première commande son : `fn_8005CBF4` passe une voix AX NULL à `AXSetVoiceState` (M-114, la
+    fenêtre de M-112 sur un autre chemin).
     Le filtre de modèles du burner
     `fn_1_9CF78` parcourt les entrées du `.gma` chargé, des paires de handles de 8 octets, comme
     des enregistrements `{s32, char *}` de 16 octets (M-082, corrigée dans `94466d3da`), et sa liste de groupes, `lbl_1_data_2CC30`, se

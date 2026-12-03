@@ -24,9 +24,11 @@
 #define EFB_W (FZGX_EFB_W * EFB_SCALE)
 #define EFB_H (FZGX_EFB_H * EFB_SCALE)
 #define SLOTS 2
-#define CMD_SIZE (1u << 20)
-#define VTX_SIZE (8u << 20)
-#define UBO_SIZE (4u << 20)
+/* A race frame reaches 212,161 vertices, 3,018 states and 60 copies (decomp 6c391e907): about
+ * 23 MiB of vertices and 12 MiB of uniforms, with room to spare here. */
+#define CMD_SIZE (4u << 20)
+#define VTX_SIZE (32u << 20)
+#define UBO_SIZE (16u << 20)
 #define STAGE_SIZE (8u << 20)
 #define TEX_POOL_SIZE (48u << 20)
 #define MAX_TEX 256              /* descriptors: 0 a white texel, 1-253 cached textures, 254-255 the EFB */

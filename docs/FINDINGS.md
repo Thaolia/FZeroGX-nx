@@ -485,15 +485,18 @@ Regenerate with `make probe` (or `python3 src/probe_build.py` then `--requests`)
     logo over the track, then a machine (up to 128 draws and 235 textures a frame); two runs of three
     run the 150 s without a fault, the third faults in the burner draw task on a NULL pool pointer
     (M-110). At `d47b60687` (M-110 and M-107 #1 fixed: a car event record kept half of a `CarBody` pointer)
-    neither shows again; the race scene comes up, with frames of up to 210,333 vertices and 2,995
+    neither shows again; the title screen's 3D scene comes up, with frames of up to 210,333 vertices and 2,995
     states that the port's per-frame GPU buffers cannot hold, and two runs of three fault in the
     sound engine on a big-endian sound-bank offset read natively (M-111). At `c7820da5b` (M-111 fixed)
     every run faults earlier, before frame 600, in the sound-engine tick: a voice slot in use has a
     NULL AX voice (M-112). At `e8d07ad91` (M-112 fixed) every run faults one call deeper in the same
     tick: an active voice with a NULL note header `hdr` (M-113). At `6c391e907` (M-113 fixed: the
-    engine's voice updates take the interrupt lock) no run faults for the first time: two runs of
-    three reach the race, whose frames (up to 212,161 vertices, 3,018 states and 60 copies) are all
-    skipped by the port's per-frame GPU buffers (976 and 986 frames). The burner's model filter
+    engine's voice updates take the interrupt lock) no run faults for the first time; from frame 374
+    the title screen's lightning scene (up to 212,161 vertices, 3,018 states and 60 copies) is
+    skipped by the port's per-frame GPU buffers (976 and 986 frames in two runs). With those buffers
+    enlarged (32 MiB of vertices, 16 MiB of uniforms, 4 MiB of commands a slot) the scene is drawn,
+    and every run then faults at its first sound command after it: `fn_8005CBF4` hands a NULL AX
+    voice to `AXSetVoiceState` (M-114, M-112's window on another path). The burner's model filter
     `fn_1_9CF78` walks the loaded `.gma` entries, 8-byte pairs of handles, as 16-byte `{s32, char *}`
     records (M-082, fixed in `94466d3da`), and its list of groups, `lbl_1_data_2CC30`, ends with a
     4-byte `u32` where it reads an 8-byte pointer (M-084, fixed in `260554a83`).
