@@ -20,11 +20,12 @@
 
 #define SCREEN_W 1280
 #define SCREEN_H 720
-#define EFB_SCALE 2
+/* render-target pixels per EFB pixel: fzgx_dk_config.efb_scale, 2 unless 1 was asked for */
+#define EFB_SCALE (g.scale == 1 ? 1 : 2)
 #define EFB_W (FZGX_EFB_W * EFB_SCALE)
 #define EFB_H (FZGX_EFB_H * EFB_SCALE)
 #define SLOTS 2
-/* A race frame reaches 212,161 vertices, 3,018 states and 60 copies (decomp 6c391e907): about
+/* A title-scene frame reaches 212,161 vertices, 3,018 states and 60 copies (decomp 6c391e907): about
  * 23 MiB of vertices and 12 MiB of uniforms, with room to spare here. */
 #define CMD_SIZE (4u << 20)
 #define VTX_SIZE (32u << 20)
@@ -40,6 +41,9 @@
 #define TEV_UBO_SIZE 512u
 #define FENCE_STEP_NS 2000000000ull
 #define FENCE_STEPS 10
+#define PERF_PERIOD_NS 2000000000ull  /* a perf line at most every 2 s, the watchdog's silence is 5 s */
+#define SLOW_FRAME_NS 100000000ull    /* a frame whose GPU or recording time passes 100 ms is logged */
+#define SLOW_FRAME_LINES 20           /* then one slow frame in 50 */
 
 typedef struct tex_entry {
     uint64_t hash;               /* of the source bytes and palette when decoded */
@@ -55,8 +59,22 @@ typedef struct slot {
     DkCmdBuf cmd;
     DkFence fence;
     bool pending;
+    bool timed;                  /* the submitted frame carries GPU timestamps (gpu_time) */
     uint32_t data_off;           /* this slot's ring in data_mem */
+    unsigned frame_no;
+    unsigned draws;              /* of that frame, for the slow-frame line */
+    size_t vertices, copies;
+    uint64_t record_ns;
 } slot;
+
+/* One perf window: CPU times of the render thread and the GPU time of each frame (timestamps
+ * written by the GPU at the start and the end of its command list). */
+typedef struct perf_window {
+    uint64_t start, last_present;
+    unsigned frames, gpu_frames;
+    uint64_t wait, wait_max, record, record_max, gpu, gpu_max, interval_max;
+    uint64_t draws, vertices, copies;
+} perf_window;
 
 /* Periodic captures stop after this many images (about 170 KB each at 320x180). */
 #define MAX_PERIODIC_CAPTURES 200
@@ -73,8 +91,11 @@ static struct {
     DkShader vsh, fsh, zfsh, copy_vsh, copy_fsh, dbg_vsh, dbg_fsh, dbg_ubo_fsh, dbg_tex_fsh;
     volatile unsigned debug;     /* FZGX_DK_DEBUG_* */
     volatile int wide;
+    int scale;                   /* EFB_SCALE */
     slot slots[SLOTS];
-    uint32_t desc_off, readback_off, tex_pool_off, tex_pool_used;
+    uint32_t desc_off, readback_off, ts_off, tex_pool_off, tex_pool_used;
+    perf_window perf;
+    unsigned slow_frames;
     uint32_t vtx_used, ubo_used, stage_used;
     DkImage tex_img[MAX_TEX];
     tex_entry tex[MAX_TEX];
@@ -93,7 +114,7 @@ static struct {
 static void logf_(const char *fmt, ...)
 {
     if (!g.cfg.log) return;
-    char buf[256];
+    char buf[384];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(buf, sizeof buf, fmt, ap);
@@ -118,6 +139,71 @@ static void wait_slot(slot *s)
         }
     }
     s->pending = false;
+}
+
+/* --- timing --- */
+
+static double ms(uint64_t ns) { return (double)ns / 1e6; }
+
+/* GPU time of the frame the slot last carried, from the two timestamps its command list wrote,
+ * or UINT64_MAX. The timer counts at 614.4 MHz (ns = ticks * 625 / 384, Ryujinx's model of it;
+ * a GPU time above the frame interval on the console would mean the rate is wrong). */
+static uint64_t gpu_time(slot *s)
+{
+    if (!s->timed || s->pending) return UINT64_MAX;
+    s->timed = false;
+    const uint64_t *r = (const uint64_t *)((const uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + g.ts_off +
+                                           (size_t)(s - g.slots) * 32);
+    if (r[3] < r[1]) return UINT64_MAX;
+    return (r[3] - r[1]) * 625 / 384;
+}
+
+static void perf_gpu(slot *s)
+{
+    uint64_t gpu = gpu_time(s);
+    if (gpu == UINT64_MAX) return;
+    perf_window *p = &g.perf;
+    p->gpu += gpu;
+    if (gpu > p->gpu_max) p->gpu_max = gpu;
+    p->gpu_frames++;
+    if (gpu < SLOW_FRAME_NS && s->record_ns < SLOW_FRAME_NS) return;
+    if (g.slow_frames++ >= SLOW_FRAME_LINES && g.slow_frames % 50) return;
+    logf_("gx_dk: slow frame %u: GPU %.1f ms, recording %.1f ms, %u draws, %zu vertices, %zu copies (slow frame %u)",
+          s->frame_no, ms(gpu), ms(s->record_ns), s->draws, s->vertices, s->copies, g.slow_frames);
+}
+
+/* t0: the render thread took the frame; wait_ns: spent waiting for its slot's previous frame. */
+static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
+{
+    perf_window *p = &g.perf;
+    if (!p->start) p->start = t0;
+    if (p->last_present) {
+        uint64_t interval = armTicksToNs(t0 - p->last_present);
+        if (interval > p->interval_max) p->interval_max = interval;
+    }
+    p->last_present = t0;
+    p->frames++;
+    p->wait += wait_ns;
+    if (wait_ns > p->wait_max) p->wait_max = wait_ns;
+    p->record += s->record_ns;
+    if (s->record_ns > p->record_max) p->record_max = s->record_ns;
+    p->draws += s->draws;
+    p->vertices += s->vertices;
+    p->copies += s->copies;
+    uint64_t span = armTicksToNs(armGetSystemTick() - p->start);
+    if (span < PERF_PERIOD_NS) return;
+    unsigned n = p->frames;
+    logf_("gx_dk: perf: %u frames in %.2f s (%.1f fps), slot wait %.1f/%.1f ms, recording %.1f/%.1f ms, "
+          "GPU %.1f/%.1f ms over %u, worst interval %.1f ms; per frame %llu draws, %llu vertices, %llu copies "
+          "(avg/max)",
+          n, (double)span / 1e9, n * 1e9 / (double)span, ms(p->wait / n), ms(p->wait_max), ms(p->record / n),
+          ms(p->record_max), p->gpu_frames ? ms(p->gpu / p->gpu_frames) : 0.0, ms(p->gpu_max), p->gpu_frames,
+          ms(p->interval_max), (unsigned long long)(p->draws / n), (unsigned long long)(p->vertices / n),
+          (unsigned long long)(p->copies / n));
+    uint64_t last = p->last_present;
+    memset(p, 0, sizeof *p);
+    p->start = armGetSystemTick();
+    p->last_present = last;
 }
 
 /* --- set-up --- */
@@ -231,7 +317,8 @@ static int gpu_init(void)
     uint32_t desc_size = align_up(MAX_TEX * sizeof(DkImageDescriptor) +
                                       (MAX_TEX + SAMPLER_KEYS) * sizeof(DkSamplerDescriptor), 0x1000);
     g.readback_off = g.desc_off + desc_size;
-    uint32_t data_size = align_up(g.readback_off + SCREEN_W * SCREEN_H * 4, DK_MEMBLOCK_ALIGNMENT);
+    g.ts_off = g.readback_off + SCREEN_W * SCREEN_H * 4;
+    uint32_t data_size = align_up(g.ts_off + SLOTS * 32, DK_MEMBLOCK_ALIGNMENT);
     dkMemBlockMakerDefaults(&mm, g.device, data_size);
     mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
     g.data_mem = dkMemBlockCreate(&mm);
@@ -695,13 +782,18 @@ static void clear_efb(DkCmdBuf cmd, const fzgx_fr_copy *k)
 static void render(const fzgx_frame *f, unsigned frame_no)
 {
     slot *s = &g.slots[frame_no % SLOTS];
+    uint64_t t0 = armGetSystemTick();
     wait_slot(s);
+    uint64_t t1 = armGetSystemTick();
+    perf_gpu(s);
     DkCmdBuf cmd = s->cmd;
     dkCmdBufClear(cmd);
     g.stage_used = 0;
     if (f->tex_invalidated) g.tex_epoch++;
     uint8_t *cpu = dkMemBlockGetCpuAddr(g.data_mem);
     DkGpuAddr gpu = dkMemBlockGetGpuAddr(g.data_mem);
+    DkGpuAddr ts = gpu + g.ts_off + (DkGpuAddr)(s - g.slots) * 32;
+    dkCmdBufReportCounter(cmd, DkCounter_Timestamp, ts);
 
     /* vertices of the whole frame, then the uniform blocks of each state */
     size_t vbytes = f->nv * sizeof(fzgx_xf_vertex);
@@ -814,11 +906,20 @@ static void render(const fzgx_frame *f, unsigned frame_no)
         }
     }
     free(tex_handles);
+    dkCmdBufReportCounter(cmd, DkCounter_Timestamp, ts + 16);
     dkQueueSubmitCommands(g.queue, dkCmdBufFinishList(cmd));
-    dkQueueSignalFence(g.queue, &s->fence, false);
+    /* flush: the timestamps must leave the GPU's L2 before the CPU reads them */
+    dkQueueSignalFence(g.queue, &s->fence, true);
     s->pending = true;
     if (screen >= 0) dkQueuePresentImage(g.queue, g.swapchain, screen);
     dkQueueFlush(g.queue);
+    s->timed = true;
+    s->frame_no = frame_no;
+    s->draws = draws;
+    s->vertices = f->nv;
+    s->copies = copy_no;
+    s->record_ns = armTicksToNs(armGetSystemTick() - t1);
+    perf_frame(t0, armTicksToNs(t1 - t0), s);
     if (frame_no < 3 || frame_no % 300 == 0)
         logf_("gx_dk: frame %u: %zu commands, %u draws, %zu states, %zu vertices, %u textures, %s", frame_no, f->nc,
               draws, f->ns, f->nv, g.ntex - 1, screen >= 0 ? "presented" : "no display copy");
@@ -849,6 +950,7 @@ int fzgx_dk_start(const fzgx_dk_config *cfg)
     g.cfg = *cfg;
     if (!g.cfg.resolve) g.cfg.resolve = fzgx_gx_addr_resolve;
     g.wide = cfg->wide;
+    g.scale = cfg->efb_scale == 1 ? 1 : 2;
     if (gpu_init() != 0) return -1;
     /* descriptor 0: a white texel for maps that cannot be resolved */
     static const uint8_t white[4] = {255, 255, 255, 255};
@@ -907,6 +1009,8 @@ void fzgx_dk_capture_every(unsigned every, const char *dir)
 }
 
 unsigned fzgx_dk_frames(void) { return g.frames; }
+
+Handle fzgx_dk_thread_handle(void) { return g.running ? g.thread.handle : INVALID_HANDLE; }
 
 void fzgx_dk_debug(unsigned mode) { g.debug = mode; }
 

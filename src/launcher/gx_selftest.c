@@ -540,7 +540,7 @@ int fzgx_gx_selftest(const char *capture_path)
 {
     make_checker();
     fzgx_fq_init(&g_q, g_frames, 2);
-    fzgx_dk_config cfg = {&g_q, resolve, NULL, fzgx_log, 0};
+    fzgx_dk_config cfg = {&g_q, resolve, NULL, fzgx_log, 0, 2};
     if (fzgx_dk_start(&cfg) != 0) {
         fzgx_log("gx_selftest: renderer did not start");
         fzgx_fq_destroy(&g_q);

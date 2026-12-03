@@ -417,13 +417,19 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
 - `fzgx_fq` carries frames between the game thread (acquire, submit) and the render thread (next,
   release); a wait of the game thread goes through the OS layer's blocking hooks.
 - `gx_dk.c` is the render thread (core 1). It owns the device, a 1280x720 swapchain, an EFB render
-  target at twice the console's resolution (1280x1056, RGBA8 and Z24S8), a few large memory blocks
+  target at twice the console's resolution (1280x1056, RGBA8 and Z24S8; `efb_scale = 1` in
+  `config.ini` keeps the console's 640x528), a few large memory blocks
   (images, CPU-written data, shader code, commands; never a block per resource) and two frames in
   flight. Per frame: the vertices and each state's uniform blocks go into the slot's ring,
   textures not yet resident are decoded (`gx_texture.c`) and uploaded into a 48 MB pool with their
   sampler, then the draws run. A display copy blits the copied EFB rectangle to the screen and
   presents; its clear clears the EFB rectangle. Texture and palette addresses are the console's;
   `resolve` turns them into host bytes.
+- Every frame's command list writes a GPU timestamp at its start and its end (`dkCmdBufReportCounter`,
+  read once the slot's fence has signalled; 614.4 MHz ticks). At most every 2 s the render thread
+  logs `gx_dk: perf:` (frames and fps, slot wait, CPU recording time and GPU time, avg/max, worst
+  interval, draws, vertices and copies per frame), and `gx_dk: slow frame` for a frame whose GPU or
+  recording time passes 100 ms (20 lines, then one in 50).
 - Texture copies: the first copy to an address creates an RGBA8 image at the copy's size (halved
   when control bit 9 asks for it) in the texture pool, and a texture map whose address is a
   copy's destination samples that image before any decoded texture, whatever format it declares.
@@ -733,8 +739,9 @@ against hand-worked values and projects frustum corners to the texture's corners
   links. GCC also stays silent when only a `void` return differs, so the tool scans the game's
   sources for values used from functions defined `void` (`void_return`).
 - `nx_watchdog.c` (started by `game_run.c` around the game's `main`): when the log stays silent
-  for 5 s it pauses the game thread (`svcSetThreadActivity`), logs its PC, LR, registers and frame
-  chain as ELF offsets (`svcGetThreadContext3`) and resumes it, three times per stall. A game that
+  for 5 s it pauses the game thread, then the render thread (`svcSetThreadActivity`), logs each
+  one's PC, LR, registers and frame chain as ELF offsets (`svcGetThreadContext3`) and resumes it,
+  three times per stall. A game that
   spins logs nothing and Ryujinx shows no PC: resolve the offsets with `addr2line` on
   `fzerogx_game.elf`. Works on Ryujinx 1.1.1375 for a thread that waits or makes system calls;
   for a guest thread that spins (the race set-up hang at `5c6638905`), Ryujinx never returns from
@@ -1131,6 +1138,13 @@ against hand-worked values and projects frustum corners to the texture's corners
     pointer into the executable's `.data`/`.bss` kept in a `u32`/`s32` survives there; on the console
     the image sits above 4 GiB (here `0x6fd1…`). A `far` that equals the low half of a register or
     of a nearby image address is this class.
+  - Third and fourth console runs (port `0da7397` + the perf lines, decomp `e1b321d0f`, handheld, GPU
+    at 307 MHz): no fault, the GPU is the limit. Recording a frame costs 1-15 ms of CPU; the GPU
+    time, at EFB scale 2 then 1: one draw 17 / 5 ms, the logo's two draws 118 / ~31 ms, the title
+    menu's 138-173 draws 86 / 20 ms; at scale 1 a transition of 290 draws and 2,076 vertices takes
+    212 ms and the lightning scene (~900 draws, ~127,000 vertices) 125-380 ms, 3-8 fps. The
+    earlier "freeze" after frame 304 was that scene at scale 2. Scale 1 divides the GPU time by
+    the pixel count, so the cost is per pixel: the TEV ubershader, the next thing to replace.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
@@ -1164,7 +1178,7 @@ Everything lives under `sdmc:/switch/fzerogx/`:
 | File | Role |
 |---|---|
 | `disc/<GAMEID>/` | disc extracted by `fzgx_disc.py` (`sys/boot.bin` identifies it); `*.iso`/`*.gcm` next to `config.ini` are found too |
-| `config.ini` | `disc`, `aspect` (`16:9` default, `4:3`), `refresh` (`60` default, `50` for a PAL disc only), `memcard_blocks` (size of a card the launcher creates: 59 … 2043, default 251) |
+| `config.ini` | `disc`, `aspect` (`16:9` default, `4:3`), `refresh` (`60` default, `50` for a PAL disc only), `memcard_blocks` (size of a card the launcher creates: 59 … 2043, default 251), `efb_scale` (`2` default, `1`: the EFB at the console's resolution, a quarter of the pixels) |
 | `MemoryCardA.<USA\|EUR\|JAP>.raw` | the save card, created formatted at start if missing; an unreadable card is reported and never overwritten |
 | `fzerogx.log` | the log (also sent to `svcOutputDebugString`); its first line gives the commit and link time from `romfs:/build.txt` |
 | `skip_menu` | if present, the launcher starts the configured disc at once (scripted Ryujinx runs) |

@@ -262,7 +262,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_ax_set_irq_lock(fzgx_os_irq_enter, fzgx_os_irq_leave);
     int ax = fzgx_ax_start();
     if (ax != 0) fzgx_log("game: audio output did not start (%d); running silent", ax);
-    if (fzgx_gx_game_start(launch->aspect == FZGX_ASPECT_16_9, fzgx_log) != 0) {
+    if (fzgx_gx_game_start(launch->aspect == FZGX_ASPECT_16_9, launch->efb_scale, fzgx_log) != 0) {
         if (ax == 0) fzgx_ax_stop();
         fzgx_dvd_unmount();
         return -1;
@@ -272,7 +272,7 @@ int fzgx_game_run(const fzgx_launch *launch)
 
     got_snapshot();
     fzgx_log("game: entering main");
-    fzgx_watchdog_start(threadGetCurHandle());
+    fzgx_watchdog_start(threadGetCurHandle(), fzgx_dk_thread_handle());
     if (setjmp(g_exit) == 0) {
         static char arg0[] = "fzerogx";
         static char *argv[] = {arg0, NULL};

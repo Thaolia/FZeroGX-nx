@@ -1,13 +1,16 @@
 /*
  * deko3d renderer: a thread that takes recorded frames (gx_frame.h) from a frame queue and draws
  * them with the XF and TEV ubershaders into an EFB render target at twice the console's
- * resolution; a display copy blits the EFB rectangle to the swapchain (4:3, centred) and presents.
+ * resolution (at its resolution with efb_scale 1); a display copy blits the EFB rectangle to the
+ * swapchain (4:3, centred) and presents.
  * Switch only.
  */
 #ifndef FZGX_GX_DK_H
 #define FZGX_GX_DK_H
 
 #include <stdint.h>
+
+#include <switch.h>
 
 #include "gx_frame.h"
 
@@ -19,6 +22,7 @@ typedef struct fzgx_dk_config {
     void *user;
     void (*log)(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
     int wide;   /* 16:9: perspective projections narrowed, the EFB stretched to the whole screen */
+    int efb_scale; /* render-target pixels per EFB pixel: 1 or 2 (0 means 2) */
 } fzgx_dk_config;
 
 /* Starts the render thread (it creates the deko3d device itself). 0 on success. */
@@ -43,6 +47,9 @@ float fzgx_dk_point_pixels(const fzgx_fr_raster *r);
 
 /* Frames presented so far (read from any thread). */
 unsigned fzgx_dk_frames(void);
+
+/* The render thread's kernel handle (for the stall watchdog), INVALID_HANDLE when stopped. */
+Handle fzgx_dk_thread_handle(void);
 
 /* Diagnostics: replace the XF and/or TEV ubershader with a fixed shader (dbg.vert: position
  * from the attribute for a 640x480 EFB, colour 0 passed through; dbg.frag: constant red) from the

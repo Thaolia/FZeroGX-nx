@@ -4,7 +4,7 @@
 #define FZGX_GX_GAME_H
 
 /* Starts the renderer and the decoder. log takes printf-style text (one line). 0 on success. */
-int fzgx_gx_game_start(int wide, void (*log)(const char *fmt, ...) __attribute__((format(printf, 1, 2))));
+int fzgx_gx_game_start(int wide, int efb_scale, void (*log)(const char *fmt, ...) __attribute__((format(printf, 1, 2))));
 
 /* Decodes everything written to the FIFO so far: once it returns, every command before the call
  * is in a recorded frame (GXFlush, GXDrawDone, and each retrace call it). Game thread only. */

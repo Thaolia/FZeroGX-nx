@@ -12,6 +12,7 @@ typedef struct fzgx_launch {
     fzgx_aspect aspect;
     int refresh_hz;                       /* 60, or 50 for a PAL disc when chosen */
     char memcard_a[FZGX_PATH_MAX];        /* Dolphin .raw image, created by the launcher if missing */
+    int efb_scale;                        /* 2 or 1 (config efb_scale) */
 } fzgx_launch;
 
 /* Runs the game until it exits. The launcher has released the window and the GPU before the

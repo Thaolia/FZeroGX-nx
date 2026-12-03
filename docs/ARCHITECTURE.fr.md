@@ -452,7 +452,8 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
 - `fzgx_fq` transporte les frames entre le thread du jeu (acquire, submit) et le thread de rendu
   (next, release) ; une attente du thread du jeu passe par les hooks bloquants de la couche OS.
 - `gx_dk.c` est le thread de rendu (cœur 1). Il possède le device, un swapchain 1280x720, une
-  render target EFB au double de la résolution de la console (1280x1056, RGBA8 et Z24S8),
+  render target EFB au double de la résolution de la console (1280x1056, RGBA8 et Z24S8 ;
+  `efb_scale = 1` dans `config.ini` garde les 640x528 de la console),
   quelques gros blocs mémoire (images, données écrites par le CPU, code des shaders, commandes ;
   jamais un bloc par ressource) et deux frames en vol. Par frame : les sommets et les uniform
   blocks de chaque état vont dans l'anneau du slot, les textures pas encore résidentes sont
@@ -460,6 +461,12 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   s'exécutent. Une copie d'affichage blitte le rectangle EFB copié vers l'écran et présente ; son
   clear efface le rectangle de l'EFB. Les adresses de textures et de palettes sont celles de la
   console ; `resolve` les transforme en octets host.
+- La liste de commandes de chaque frame écrit un timestamp GPU au début et à la fin
+  (`dkCmdBufReportCounter`, lu une fois la fence du slot signalée ; ticks à 614,4 MHz). Au plus
+  toutes les 2 s, le thread de rendu logue `gx_dk: perf:` (frames et fps, attente du slot, temps
+  d'enregistrement CPU et temps GPU, moyenne/max, pire intervalle, draws, sommets et copies par
+  frame), et `gx_dk: slow frame` pour une frame dont le temps GPU ou d'enregistrement dépasse
+  100 ms (20 lignes, puis une sur 50).
 - Copies vers texture : la première copie vers une adresse crée dans le pool de textures une
   image RGBA8 à la taille de la copie (divisée par deux si le bit 9 du contrôle le demande), et
   une texture map dont l'adresse est la destination d'une copie échantillonne cette image avant
@@ -806,8 +813,9 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   diffère : l'outil balaie donc les sources du jeu à la recherche de valeurs utilisées depuis des
   fonctions définies `void` (`void_return`).
 - `nx_watchdog.c` (lancé par `game_run.c` autour du `main` du jeu) : quand le log reste muet 5 s,
-  il met en pause le thread du jeu (`svcSetThreadActivity`), logue son PC, son LR, ses registres et
-  sa chaîne de frames en offsets ELF (`svcGetThreadContext3`) et le relance, trois fois par blocage.
+  il met en pause le thread du jeu, puis le thread de rendu (`svcSetThreadActivity`), logue pour
+  chacun son PC, son LR, ses registres et sa chaîne de frames en offsets ELF
+  (`svcGetThreadContext3`) et le relance, trois fois par blocage.
   Un jeu qui tourne en rond ne logue rien et Ryujinx ne montre aucun PC : résoudre les offsets avec
   `addr2line` sur `fzerogx_game.elf`. Fonctionne sur Ryujinx 1.1.1375 pour un thread qui attend ou
   fait des appels système ; pour un thread invité qui tourne en boucle (le blocage de la
@@ -1264,6 +1272,14 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     pointeur vers la `.data`/`.bss` de l'exécutable gardé dans un `u32`/`s32` y survit ; sur la console,
     l'image est au-dessus de 4 Gio (ici `0x6fd1…`). Un `far` égal à la moitié basse d'un registre ou
     d'une adresse voisine de l'image relève de cette classe.
+  - Troisième et quatrième runs sur console (port `0da7397` + les lignes perf, décomp `e1b321d0f`,
+    en portable, GPU à 307 MHz) : aucune faute, c'est le GPU qui limite. Enregistrer une frame coûte
+    1 à 15 ms de CPU ; le temps GPU, à l'échelle EFB 2 puis 1 : un draw 17 / 5 ms, les deux draws du
+    logo 118 / ~31 ms, les 138 à 173 draws du menu titre 86 / 20 ms ; à l'échelle 1, une transition
+    de 290 draws et 2 076 sommets prend 212 ms et la scène des éclairs (~900 draws, ~127 000
+    sommets) 125 à 380 ms, 3 à 8 fps. Le « gel » d'avant après la frame 304 était cette scène à
+    l'échelle 2. L'échelle 1 divise le temps GPU par le nombre de pixels, le coût est donc par
+    pixel : l'ubershader TEV, la prochaine chose à remplacer.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
@@ -1298,7 +1314,7 @@ les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
 | Fichier | Rôle |
 |---|---|
 | `disc/<GAMEID>/` | disque extrait par `fzgx_disc.py` (`sys/boot.bin` l'identifie) ; les `*.iso`/`*.gcm` posés à côté de `config.ini` sont trouvés aussi |
-| `config.ini` | `disc`, `aspect` (`16:9` par défaut, `4:3`), `refresh` (`60` par défaut, `50` pour un disque PAL seulement), `memcard_blocks` (taille d'une carte créée par le launcher : 59 … 2043, 251 par défaut) |
+| `config.ini` | `disc`, `aspect` (`16:9` par défaut, `4:3`), `refresh` (`60` par défaut, `50` pour un disque PAL seulement), `memcard_blocks` (taille d'une carte créée par le launcher : 59 … 2043, 251 par défaut), `efb_scale` (`2` par défaut, `1` : l'EFB à la résolution de la console, quatre fois moins de pixels) |
 | `MemoryCardA.<USA\|EUR\|JAP>.raw` | la carte de sauvegarde, créée formatée au démarrage si elle manque ; une carte illisible est signalée et jamais écrasée |
 | `fzerogx.log` | le log (envoyé aussi à `svcOutputDebugString`) ; sa première ligne donne le commit et l'heure de link tirés de `romfs:/build.txt` |
 | `skip_menu` | s'il existe, le launcher démarre tout de suite le disque configuré (runs Ryujinx scriptés) |

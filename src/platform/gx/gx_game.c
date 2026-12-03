@@ -35,14 +35,14 @@ static fzgx_frame *frame_done(void *user, fzgx_frame *finished)
     return fzgx_fq_acquire(&g_q);
 }
 
-int fzgx_gx_game_start(int wide, void (*log)(const char *fmt, ...))
+int fzgx_gx_game_start(int wide, int efb_scale, void (*log)(const char *fmt, ...))
 {
     if (g_running) return 0;
     g_log = log;
     fzgx_fq_init(&g_q, g_frames, 2);
     g_q.wait_begin = fzgx_os_block_begin;
     g_q.wait_end = fzgx_os_block_end;
-    fzgx_dk_config cfg = {&g_q, NULL, NULL, log, wide};
+    fzgx_dk_config cfg = {&g_q, NULL, NULL, log, wide, efb_scale};
     if (fzgx_dk_start(&cfg) != 0) {
         log("gx: renderer did not start");
         fzgx_fq_destroy(&g_q);

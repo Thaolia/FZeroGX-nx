@@ -11,6 +11,7 @@ void fzgx_config_defaults(fzgx_config *c)
     c->aspect = FZGX_ASPECT_16_9;
     c->refresh_hz = 60;
     c->memcard_blocks = 251;
+    c->efb_scale = 2;
 }
 
 int fzgx_memcard_mbits(int blocks)
@@ -63,6 +64,11 @@ static int apply(fzgx_config *c, const char *key, const char *val)
         c->memcard_blocks = n;
         return 1;
     }
+    if (!strcmp(key, "efb_scale")) {
+        if (!parse_int(val, &n) || (n != 1 && n != 2)) return 0;
+        c->efb_scale = n;
+        return 1;
+    }
     return 0;
 }
 
@@ -101,9 +107,10 @@ int fzgx_config_format(const fzgx_config *c, char *buf, size_t size)
                      "disc = %s\n"
                      "aspect = %s\n"
                      "refresh = %d\n"
-                     "memcard_blocks = %d\n",
+                     "memcard_blocks = %d\n"
+                     "efb_scale = %d\n",
                      c->disc, c->aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9", c->refresh_hz,
-                     c->memcard_blocks);
+                     c->memcard_blocks, c->efb_scale);
     return (n < 0 || (size_t)n >= size) ? -1 : n;
 }
 
