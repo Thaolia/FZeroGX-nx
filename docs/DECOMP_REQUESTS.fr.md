@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `8c17437c00`
+- HEAD de la décomp : `1083daa2fb`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2552,7 +2552,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_9DB04` lit la position de l'objet et la course présente ses premières frames.
 ### M-105 · `som.c` `fn_1_1304C` lit un flux dans deux tampons de 32 Ko que le tas 2 n'a pas pu donner (NULL, non vérifié)
 
-- HEAD de la décomp : `ae1ef0fb0` · Statut : ouverte ; à `8c17437c0` (`666ade491` : le tas de course reçoit 2 Mio de plus hors disposition retail, `som.c` vide sa lecture anticipée avant de libérer ses tampons) aucune ligne d'échec ni de corruption du `heap 2` sur 3 runs ; l'espace libre du plus grand circuit n'est pas encore mesuré. À `809795972` (`6f79bd094`), `fn_1_1304C` échoue proprement quand un tampon vaut NULL (un run a loggé les deux échecs `som.c:579`/`:580` et a continué), mais le manque reste : dans ce run, `fn_1_9AABC` (`background.c:4221`) reçoit NULL de `fn_1_D3768` pour le modèle du décor et `fn_80077BD4` fait une faute à 0 dessus. Cause trouvée à `4feb4aad7` ; non revue à `2b2c2ac3f` et `4feb4aad7` (6 runs, tous M-101, qui plante plus tôt)
+- HEAD de la décomp : `ae1ef0fb0` · Statut : ouverte ; à `1083daa2f`, le tas 2 est de nouveau signalé corrompu (1 run sur 3), cette fois **avant** le même `alloc(0xf80, 0x8fc)` de `fn_1_9D420` (← `fn_1_13B98` ← `fn_1_7ACDC`), au même numéro de contrôle qu'à `4feb4aad7` (3288-3289), juste après les lectures sur le disque des fichiers 1961 (0x1CC octets) et 1962 (0x3E80 octets) : le vidage de la lecture anticipée ne l'a pas fait disparaître, et sa place est répétable. À `8c17437c0` (`666ade491` : le tas de course reçoit 2 Mio de plus hors disposition retail, `som.c` vide sa lecture anticipée avant de libérer ses tampons) aucune ligne d'échec ni de corruption du `heap 2` sur 3 runs ; l'espace libre du plus grand circuit n'est pas encore mesuré. À `809795972` (`6f79bd094`), `fn_1_1304C` échoue proprement quand un tampon vaut NULL (un run a loggé les deux échecs `som.c:579`/`:580` et a continué), mais le manque reste : dans ce run, `fn_1_9AABC` (`background.c:4221`) reçoit NULL de `fn_1_D3768` pour le modèle du décor et `fn_80077BD4` fait une faute à 0 dessus. Cause trouvée à `4feb4aad7` ; non revue à `2b2c2ac3f` et `4feb4aad7` (6 runs, tous M-101, qui plante plus tôt)
 - Catégorie : échec d'allocation non vérifié (trouvée sur Ryujinx, après M-104 ; un run sur 3 à `ae1ef0fb0`)
 - Symptôme : la faute à l'adresse 0 dans `memmove`, depuis `ARStartDMA` (une copie ARAM → mémoire
   principale) ← `fn_1_45964` (`load.c:518`) ← `fn_1_1361C` (`som.c:265`) ← `fn_1_1304C` ←
@@ -2642,7 +2642,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   octets qui suivent `lbl_80199670` gardent leurs valeurs à travers `fn_8006B188`.
 ### M-107 · Trois nouvelles fautes dans la course à `8c17437c0`, après M-098
 
-- HEAD de la décomp : `8c17437c0` · Statut : ouverte
+- HEAD de la décomp : `8c17437c0` · Statut : ouverte. À `1083daa2f` (`9f3b062f0`) : #2 et #3 non revues sur 3 runs ; #1 revue (run 3). Cause de #1, d'après le désassemblage de cette build : le bloc fautif est à `fn_1_451E4+0x220` (pas l'entrée, contrairement à ce qui est écrit plus bas), il charge le pointeur à `lbl_1_bss_3DD28 + 0x88` (`LoadWork.block`, `load_state.h`) et lit `+8` à travers lui (`block->addr`) : le label `transfer:` (`case 7`/`8`/`9`), `LoadWork.block->addr + LoadWork.index * HALF`, avec `block` NULL. `block` n'est posé qu'au début d'un chargement (`case 1`-`6`) ; une commande reprend donc en 7-9 sans lui, ou `LoadWork` est remis à zéro entre-temps
 - Catégorie : inconnue pour l'instant (trouvée sur Ryujinx, après M-098 ; un run chacune)
 - Symptôme (toutes les trois dans la boucle de course, avant que la course présente une frame) :
   - Le run 1 fait une faute à 0 dans `fn_1_451E4` (`load.c:228`), appelée par la boucle principale
@@ -2662,6 +2662,26 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   rangés.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, aucune des trois fautes sur 3 runs.
+### M-108 · Deux autres fautes de course à `1083daa2f` : une vue d'`effect.c` oubliée par la correction de M-107, et `car.c` `fn_1_892FC`
+
+- HEAD de la décomp : `1083daa2f` · Statut : ouverte
+- Catégorie : inconnue pour l'instant (trouvée sur Ryujinx, après M-107 #2 et #3 ; un run chacune)
+- Symptôme :
+  - Le run 1 fait une faute à `0x100000000` dans `fn_1_A71AC` (`bg_san.c`), appelée par `effect.c`
+    `fn_1_64388` (`effect.c:8989`) pendant le parcours de la table d'ordre (`fn_1_545B8`). `x20` =
+    `0x4182dc4100000000`, un flottant (16,36) dans la moitié haute d'un registre de pointeur : la
+    même signature que M-107 #3, donc probablement une vue de plus de l'enregistrement d'effet de
+    0xE8 octets qui lit un handle 32 bits à +0x34/+0x38 comme un pointeur.
+  - Le run 2 fait une faute à `0x400000000` dans `fn_1_892FC` (`car.c:10092`), appelée par
+    `fn_1_2BF8C` (`coli_b.c:7953`) ← `fn_1_236CC` (`car.c`) ← la tâche `fn_1_83858` (`car.c:6928`) ;
+    `x0` = `x19` = `0x200cfd4c0`, `x1` = `x2` = 0. Même run : le tas 2 est de nouveau signalé
+    corrompu (M-105).
+- Correction proposée : run 1, chercher dans `effect.c` les vues d'effet pas encore converties
+  (`fn_1_64388` et l'enregistrement qu'elle passe à `fn_1_A71AC`) ; run 2, vérifier ce que
+  `fn_1_892FC` lit dans l'enregistrement que `fn_1_2BF8C` lui passe (`0x400000000` est un 4 dans la
+  moitié haute).
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, aucune des deux fautes sur 3 runs.
 <!-- manual:end -->
 
 ## Entrées automatiques

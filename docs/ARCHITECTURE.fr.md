@@ -1198,7 +1198,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     avec l'appelant : chaque lecture et écriture appelle un hook, et aucune redzone ne déplace de
     données. `-fsanitize=null` n'y voyait rien, car le pointeur n'était pas NULL mais avait ses
     moitiés échangées, une adresse que Ryujinx coupe à 36 bits et signale en page 0. À `8c17437c0`
-    (M-098 et M-105 corrigées), les trois runs font une faute à trois nouveaux endroits (M-107). Une sonde de surveillance sur la première
+    (M-098 et M-105 corrigées), les trois runs font une faute à trois nouveaux endroits (M-107).
+  - À `1083daa2f` (M-107 #2 et #3 corrigées), les runs font une faute dans la file de chargement
+    (M-107 #1), une vue d'effet et `car.c` (M-108) ; la corruption du tas 2 revient au même numéro
+    de contrôle qu'à `4feb4aad7`. Une sonde de surveillance sur la première
     tête de la table d'ordre a vu l'enregistrement de M-101 arriver alors que
     `lbl_1_data_2A7E0.unk_68` et `unk_6C` valaient 0 : la table n'était donc pas coupée à ce moment.
     Les captures s'arrêtent toujours à la frame 360.
