@@ -3013,6 +3013,27 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   taille libre du tas avant et après une course), ou la taille réelle dont la course LP64 a besoin ;
   le résultat non contrôlé reste comme dans l'original.
 - Vérification : deux courses de suite sur Ryujinx sans faute.
+
+### M-125 · les 30 pilotes chargent « gazelle » (et `(null).skl`) : les six portraits du classement sont identiques à `61a6c7b99`
+
+- HEAD de la décomp : `61a6c7b99` · Statut : ouverte · Preuves côté port seulement, pas encore de cause
+- Catégorie : données de pilote par voiture lues à 0 (forme inconnue) ; peut-être la même mise en place que M-123
+- Symptôme : sur Ryujinx (port `780eeaf`), pendant la mise en place de la course le log contient, pour les 30
+  pilotes, 30 ouvertures de `chara/gazelle_100.tpl` et 29 de `gazelle_100.gma` (plus `Warning: ARCOpen():
+  file 'gazelle_100.tpl' was not found under /chara/`, 58 fois) et 38 `Warning: ARCOpen(): file
+  '(null).skl' was not found under /motion/`. En course, les six portraits du classement à gauche
+  montrent le même casque (les six draws de visage ont les mêmes 198 + 330 sommets). `fn_1_D123C(arg0)`
+  de `enemy_ctrl_c.c` construit le nom avec `v4 = lbl_1_data_20D1C[(s16)fn_1_12C930(v1)]` et
+  `v1 = fn_1_12C7B8(fn_1_86690(sid))` ; `lbl_1_data_20D1C` (`rob.c:3658`, `char *[45]`) commence par
+  « gazelle », donc tous les pilotes tombent sur l'index 0, et les `(null).skl` suggèrent un pointeur de
+  nom NULL ailleurs.
+- Pistes : `fn_1_86690(sid)` renvoie `lbl_1_bss_6D838[sid].unk_6`, posé en `car.c:6765`
+  (`car->unk_6 = items[i].type`) ; vérifier que les voitures existent, et que `unk_6` contient le type du
+  pilote, quand `fn_1_D2404` charge les visages (il tourne à chaque frame et charge une fois par entrée),
+  et que la table de types remplie par `game.c` (`lbl_1_bss_523C`, `lbl_1_bss_525C.entries[idx].unk_6`)
+  est lue avec la disposition hôte.
+- Vérification : sur Ryujinx le log ouvre un `chara/<pilote>_100.tpl` différent par pilote et les six
+  portraits diffèrent.
 <!-- manual:end -->
 
 ## Entrées automatiques
