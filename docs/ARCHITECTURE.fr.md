@@ -1218,6 +1218,13 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     `VIWaitForRetrace` et dans le décodage GX du port (`fzgx_gp_run`), et les frames continuent. Le
     troisième run fait une faute dans la tâche d'affichage du burner sur un pointeur de pool NULL
     (M-110). La garde de M-107 #1 se déclenche une fois dans chaque run.
+  - Les deux pointeurs ont été trouvés en les surveillant, puis avec un build dont les objets du jeu
+    appellent un hook à chaque store (`-fsanitize=kernel-address` outline, lectures coupées,
+    `memset`/`memcpy`/`memmove` enveloppés) : un fil de scrutation et des contrôles dans les chemins
+    DVD, ARQ, ARAM, tas, REL et AX du port ne font qu'encadrer le moment où un mot change ; le hook de
+    store nomme l'instruction. Le hook ne doit pas atteindre une globale par la GOT : le crt0 de libnx
+    appelle `memset` avant de la relocaliser (déclarer la variable hidden). L'écrivain était le store
+    hors bornes des niveaux sonores d'`effect_car.c` (M-110).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

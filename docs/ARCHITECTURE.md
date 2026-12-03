@@ -1090,6 +1090,12 @@ against hand-worked values and projects frustum corners to the texture's corners
     log silences show the game thread in `VIWaitForRetrace` and in the port's GX decoding
     (`fzgx_gp_run`), still presenting frames. The third run faults in the burner draw task on a NULL
     pool pointer (M-110). M-107 #1's guard fires once in every run.
+  - Both pointers were found by watching them, then by a build whose game objects call a hook on
+    every store (outline `-fsanitize=kernel-address`, reads off, `memset`/`memcpy`/`memmove`
+    wrapped): a polling thread and checks in the port's DVD, ARQ, ARAM, heap, REL and AX paths only
+    bound when a word changes; the store hook names the instruction. The hook must not reach a
+    global through the GOT: libnx's crt0 calls `memset` before relocating it (declare the variable
+    hidden). The writer was `effect_car.c`'s out-of-range sound-level store (M-110).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

@@ -2642,7 +2642,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   octets qui suivent `lbl_80199670` gardent leurs valeurs à travers `fn_8006B188`.
 ### M-107 · Trois nouvelles fautes dans la course à `8c17437c0`, après M-098
 
-- HEAD de la décomp : `8c17437c0` · Statut : #2 et #3 corrigées dans `9f3b062f0` ; #1 ouverte. À `7f25e6747`, la garde s'est déclenchée une fois dans chacun des 3 runs, avec la même ligne, et chaque run a continué. À `3124ae2e0` (`d3a2fdd91` garde les cas 7-10), la garde s'est déclenchée sur 2 runs sur 4 : `command 60 type 7 has no block (run 60 head 69 flags 1 index 0 remaining 2669568 dvd 0 arq 0 mode 0)`, et la dernière transition avant est `event 2 slot 60 type 7 dvd 1 block a0acfd8` : le chargement **a bien** démarré avec un bloc valide et une lecture disque en cours, puis seul `LoadWork.block` est devenu NULL (`flags`, `index`, `remaining` intacts). Quelque chose écrit donc sur `block` pendant la lecture asynchrone ; les callbacks DVD de `load.c` (`fn_1_45BA4`, `fn_1_45BE0`) n'y touchent pas. Les deux runs ont ensuite continué (l'un jusqu'à la frame 10 200). À `1083daa2f` (`9f3b062f0`) : #2 et #3 non revues sur 3 runs ; #1 revue (run 3). Cause de #1, d'après le désassemblage de cette build : le bloc fautif est à `fn_1_451E4+0x220` (pas l'entrée, contrairement à ce qui est écrit plus bas), il charge le pointeur à `lbl_1_bss_3DD28 + 0x88` (`LoadWork.block`, `load_state.h`) et lit `+8` à travers lui (`block->addr`) : le label `transfer:` (`case 7`/`8`/`9`), `LoadWork.block->addr + LoadWork.index * HALF`, avec `block` NULL. `block` n'est posé qu'au début d'un chargement (`case 1`-`6`) ; une commande reprend donc en 7-9 sans lui, ou `LoadWork` est remis à zéro entre-temps
+- HEAD de la décomp : `8c17437c0` · Statut : #2 et #3 corrigées dans `9f3b062f0` ; #1 ouverte, cause trouvée : `effect_car.c` `fn_1_6AF70` écrit un `f32` à l'index -1511 de `lbl_1_bss_6F3A4`, sur la moitié basse de `block` (voir M-110). À `7f25e6747`, la garde s'est déclenchée une fois dans chacun des 3 runs, avec la même ligne, et chaque run a continué. À `3124ae2e0` (`d3a2fdd91` garde les cas 7-10), la garde s'est déclenchée sur 2 runs sur 4 : `command 60 type 7 has no block (run 60 head 69 flags 1 index 0 remaining 2669568 dvd 0 arq 0 mode 0)`, et la dernière transition avant est `event 2 slot 60 type 7 dvd 1 block a0acfd8` : le chargement **a bien** démarré avec un bloc valide et une lecture disque en cours, puis seul `LoadWork.block` est devenu NULL (`flags`, `index`, `remaining` intacts). Quelque chose écrit donc sur `block` pendant la lecture asynchrone ; les callbacks DVD de `load.c` (`fn_1_45BA4`, `fn_1_45BE0`) n'y touchent pas. Les deux runs ont ensuite continué (l'un jusqu'à la frame 10 200). À `1083daa2f` (`9f3b062f0`) : #2 et #3 non revues sur 3 runs ; #1 revue (run 3). Cause de #1, d'après le désassemblage de cette build : le bloc fautif est à `fn_1_451E4+0x220` (pas l'entrée, contrairement à ce qui est écrit plus bas), il charge le pointeur à `lbl_1_bss_3DD28 + 0x88` (`LoadWork.block`, `load_state.h`) et lit `+8` à travers lui (`block->addr`) : le label `transfer:` (`case 7`/`8`/`9`), `LoadWork.block->addr + LoadWork.index * HALF`, avec `block` NULL. `block` n'est posé qu'au début d'un chargement (`case 1`-`6`) ; une commande reprend donc en 7-9 sans lui, ou `LoadWork` est remis à zéro entre-temps
 - Catégorie : inconnue pour l'instant (trouvée sur Ryujinx, après M-098 ; un run chacune)
 - Symptôme (toutes les trois dans la boucle de course, avant que la course présente une frame) :
   - Le run 1 fait une faute à 0 dans `fn_1_451E4` (`load.c:228`), appelée par la boucle principale
@@ -2697,8 +2697,8 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, aucune faute dans `fn_1_9CE1C` sur 3 runs.
 ### M-110 · `burner.c` `fn_1_9835C` (tâche « BurnerDisp ») tourne avec le pointeur du pool des burners `lbl_1_bss_6EA04` à NULL à `7f25e6747`
 
-- HEAD de la décomp : `7f25e6747` · Statut : ouverte
-- Catégorie : encore inconnue (trouvée sur Ryujinx ; 1 run sur 3)
+- HEAD de la décomp : `7f25e6747` · Statut : ouverte, cause trouvée (aussi celle de M-107 #1)
+- Catégorie : index hors bornes lu à un offset retail (trouvée sur Ryujinx ; 1 run sur 3, puis 2 runs sur 12 avec sondes)
 - Symptôme : le run 3 fait une faute en page 0 dans le premier bloc JIT de `fn_1_9835C`
   (`burner.c:153`), appelée par la boucle de tâches `fn_1_407C` (LR juste après son `blr x25`,
   `x25` = `fn_1_9835C`), vers 41 s, après la frame 600. Ce bloc ne fait que charger
@@ -2711,10 +2711,25 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `lbl_1_bss_6C844` (2), `lbl_1_bss_6EA08` (4) avant, `lbl_1_bss_6EA0C` (4) après. Aucun rapport
   heapcheck dans ce run ; la faute arrive 0,1 s après que le watchdog du port a relancé le thread de
   jeu.
-- Correction proposée : chercher un effacement ou une copie à la taille retail dont la plage de
-  destination couvre `lbl_1_bss_6EA04` (un `memset`/une copie de structure sur la bss de `burner.c`,
-  ou sur les objets liés avant elle) ; le port peut poser une surveillance sur ce pointeur comme pour
-  M-107 #1.
+- Cause (trouvée à `7f25e6747` avec un build du port seul dont tous les objets du jeu appellent un
+  hook à chaque store, `-fsanitize=kernel-address --param asan-instrumentation-with-call-threshold=0
+  --param asan-instrument-reads=0`, plus `memset`/`memcpy`/`memmove` enveloppés) : `effect_car.c`
+  `fn_1_6AF70` (`effect_car.c:1907`, `lbl_1_bss_6F3A4.unk_0[*(s16 *)(v0 + 4)] = v4 * total;`) écrit
+  un `f32` de 4 octets dans la table des 30 niveaux sonores `lbl_1_bss_6F3A4` (`sound.c:242`) avec un
+  index lu à l'offset retail brut +4 de `v0 = FZGX_MMU_ADDR(*(u32 *)(arg0 + 56))`, et cet index est
+  hors bornes sur l'hôte. Dans l'édition de liens hôte, `LoadWork.block` est l'index -1511/-1510 de
+  cette table (M-107 #1 : la moitié basse d'un pointeur inférieur à 4 Gio, donc le pointeur entier
+  vaut 0) et `lbl_1_bss_6EA04` l'index -11601/-11600 (une moitié du pointeur du pool : `0x200d19ae0`
+  est devenu `0x200000000` dans un run, `0xd19ae0` dans un autre, la faute à `0xD19000`). Le hook a
+  pris le store dans `fn_1_6AF70` (← `fn_1_68284` ← `fn_1_58694`, la tâche d'effets) dans les 2 runs
+  sur 3 où la garde de M-107 #1 s'est déclenchée, et pas dans le run où elle ne l'a pas fait. Aucun
+  code du port n'écrit ces mots : 12 runs avec des contrôles après chaque lecture DVD, requête ARQ,
+  copie ARAM, bloc de tas, effacement de bss de REL et callback AX n'en ont vu aucun les couvrir, et
+  les deux sont hors de l'arène du tas.
+- Correction proposée : lire l'index de `fn_1_6AF70` par le type hôte de l'enregistrement en `v0`
+  (et le handle en `arg0 + 56` par le type hôte d'`arg0`), pas aux offsets retail, et le borner à
+  `0..29` avant le store ; `view_audit.py` sur `effect_car.c` pour les autres lectures à offset brut
+  des mêmes enregistrements. Cela corrige aussi M-107 #1.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; côté port,
   aucune faute dans `fn_1_9835C` sur 3 runs.
 <!-- manual:end -->
