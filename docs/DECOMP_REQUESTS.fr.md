@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `6c391e907a`
+- HEAD de la décomp : `f1c1cb694c`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2795,7 +2795,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   aucune faute dans `fn_8005D258` sur 3 runs.
 ### M-114 · `sasnd_voice.c` `fn_8005CBF4` passe une voix AX NULL à `AXSetVoiceState` à `6c391e907`
 
-- HEAD de la décomp : `6c391e907` · Statut : ouverte
+- HEAD de la décomp : `6c391e907` · Statut : corrigée dans `218f65861` (vérifié à `f1c1cb694` : aucune faute sur 3 runs ; les libérations sautent un emplacement dont `obj` est déjà NULL)
 - Catégorie : la fenêtre de M-112 sur un autre chemin (trouvée sur Ryujinx une fois que le port dessine la scène 3D de l'écran titre ; 4 runs sur 4)
 - Symptôme : chaque run fait une faute en page 0 sur le fil audio, après la frame 600 : callback de
   frame AX `fn_1_9FF58` → `fn_80067974` (sa boucle de file de sortie, `sasnd_core.c:1050`) →

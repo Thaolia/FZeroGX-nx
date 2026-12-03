@@ -1115,6 +1115,12 @@ against hand-worked values and projects frustum corners to the texture's corners
     The third run stays in the attract loop to frame 2,700; its log silences are the port's frame
     queue wait (`condvarWaitTimeout`) and GX decoding, not a hang. With the larger buffers the scene
     is drawn (859 draws, 128,395 vertices at frame 600) and the next fault is M-114.
+  - At `f1c1cb694` (M-114 fixed) no run faults in 150 s, but the title's lightning scene runs at about
+    1.4 frames a second on Ryujinx: frames 374 to 600 take some 156 s and the next periodic frame
+    line (900) never comes. The watchdog's samples put the game thread in `fzgx_gp_run`'s vertex
+    decoding (`decode_vertex`, `component`, `attr_data`), in `on_draw` and in `fzgx_fq_acquire`'s
+    wait for a free frame. Decoding 130,000 to 210,000 vertices a frame on the CPU is the port's next
+    cost to cut (measure it on the console before optimising: Ryujinx's JIT is slower).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

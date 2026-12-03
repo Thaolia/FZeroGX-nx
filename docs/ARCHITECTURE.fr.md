@@ -1247,6 +1247,13 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     ses silences de log sont l'attente de la file de frames du port (`condvarWaitTimeout`) et le
     décodage GX, pas un blocage. Avec les tampons agrandis, la scène est dessinée (859 draws, 128 395
     vertices à la frame 600) et la faute suivante est M-114.
+  - À `f1c1cb694` (M-114 corrigée), aucun run ne fait de faute en 150 s, mais la scène d'éclairs du titre
+    tourne à environ 1,4 frame par seconde sur Ryujinx : les frames 374 à 600 prennent quelque 156 s
+    et la ligne de frame périodique suivante (900) n'arrive jamais. Les échantillons du watchdog
+    placent le fil de jeu dans le décodage des vertices de `fzgx_gp_run` (`decode_vertex`, `component`,
+    `attr_data`), dans `on_draw` et dans l'attente d'une frame libre de `fzgx_fq_acquire`. Décoder
+    130 000 à 210 000 vertices par frame sur le CPU est le prochain coût du port à réduire (le mesurer
+    sur la console avant d'optimiser : le JIT de Ryujinx est plus lent).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
