@@ -1101,6 +1101,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     at 3,840 bytes) against up to 210,333 vertices, 2,995 states and 60 copies; 232 to 996 frames a
     run are skipped ("frame N too large"). That limit is the port's: the buffers need about 23 MiB
     and 12 MiB a slot, or the frame must be split into several submissions.
+  - The store hook only sees stores through a pointer: GCC does not instrument a direct store to a
+    global at a constant in-bounds offset (`lbl_X = v`, `lbl_X.field = v`), even with
+    `asan-instrumentation-with-call-threshold=0`. A word overwritten that way (M-112) needs the
+    watch thread and the port-side checks instead.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

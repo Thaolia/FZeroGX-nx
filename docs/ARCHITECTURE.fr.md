@@ -1230,6 +1230,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     (4 Mio, environ 1 090 états à 3 840 octets) contre jusqu'à 210 333 vertices, 2 995 états et 60
     copies ; 232 à 996 frames par run sont sautées (« frame N too large »). Cette limite est celle du
     port : il faut environ 23 Mio et 12 Mio par emplacement, ou découper la frame en plusieurs envois.
+  - Le hook de store ne voit que les stores à travers un pointeur : GCC n'instrumente pas un store
+    direct à une globale à un offset constant dans les bornes (`lbl_X = v`, `lbl_X.champ = v`), même
+    avec `asan-instrumentation-with-call-threshold=0`. Un mot écrasé ainsi (M-112) demande plutôt le
+    fil de surveillance et les contrôles côté port.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

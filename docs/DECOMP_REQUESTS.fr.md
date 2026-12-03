@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `d47b60687f`
+- HEAD de la décomp : `c7820da5b4`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2734,7 +2734,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   aucune faute dans `fn_1_9835C` sur 3 runs.
 ### M-111 · `sasnd_core.c` `fn_8006953C` lit en natif l'offset de table big-endian d'une banque sonore à `d47b60687`
 
-- HEAD de la décomp : `d47b60687` · Statut : ouverte
+- HEAD de la décomp : `d47b60687` · Statut : corrigée dans `7d04a459c` (vérifié à `c7820da5b` : aucune faute dans `fn_8006953C` sur 3 runs ; la faute suivante est M-112)
 - Catégorie : ordre des octets (donnée disque lue en natif ; trouvée sur Ryujinx, après M-110 ; 2 runs sur 3)
 - Symptôme : le callback de frame AX `fn_1_9FF58` (`sound.c`) → `fn_80067974` (`sasnd_core.c:929`) →
   `fn_8006953C` (`sasnd_core.c:1495`) fait une faute à `0x2F031E000`/`0x2F031F000` sur le fil audio.
@@ -2747,6 +2747,30 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   lectures natives de données de banque.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; côté port,
   aucune faute dans `fn_8006953C` sur 3 runs.
+### M-112 · `sasnd_core.c` `fn_80067974` trouve le pointeur d'état du moteur son `lbl_801A6C80` à NULL en plein tick à `c7820da5b`
+
+- HEAD de la décomp : `c7820da5b` · Statut : ouverte
+- Catégorie : encore inconnue (trouvée sur Ryujinx, après M-111 ; 3 runs sur 3, et 2 sur 2 avec le hook de store)
+- Symptôme : chaque run fait une faute en page 0 sur le fil audio, avant la frame 600 : callback de
+  frame AX `fn_1_9FF58` (`sound.c`) → `fn_80067974` (`sasnd_core.c:929`). La fonction lit
+  `lbl_801A6C80` trois fois (le test de `ready` à +0x529, `lastTick` à +0x6364 après `OSGetTick`,
+  puis `lbl_801A6C80->elapsed = elapsed;` à +0x51C après `floor`) ; la faute est sur la dernière,
+  donc le pointeur se lit NULL après s'être lu valide deux fois quelques instructions plus tôt. `x20`
+  contient `&lbl_801A6C80` (vérifié avec la carte de liens) et le `floor` lié est
+  `frintm d0, d0; ret`. Le seul écrivain par son nom est `fn_80068BFC` (`sasnd_core.c:1210`,
+  `= &lbl_80193B48`, appelée depuis `sound.c:472`). Le build à hook de store n'a vu aucun store à
+  travers un pointeur sur `lbl_801A6C80` ni aucun `memset`/`memcpy`/`memmove` le couvrant ; il ne
+  voit pas les stores directs à une globale. Ses voisins hôtes sont `lbl_80193404` (`SndFx2`, 0xD0,
+  qui se termine à son adresse) et `lbl_801939B4` (0x200) ; `lbl_80193B28` (`ARQRequest`) a sa taille
+  hôte, 0x38. Vue seulement à `c7820da5b` : à `d47b60687`, le même tick passait ce store et faisait une faute
+  plus loin, dans M-111.
+- Correction proposée : vérifier l'ordre du démarrage de `sound.c` (`fn_80068BFC` à `sound.c:472`
+  face à l'enregistrement du callback de frame AX `fn_1_9FF58`) et tout code qui écrit dans les
+  globales du moteur par adresse (une vue de structure ou de tableau qui couvre
+  `lbl_80193404`..`lbl_801939B4`) ; le port peut lancer sa surveillance de mot sur `lbl_801A6C80` si
+  rien n'apparaît.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; côté port,
+  aucune faute dans `fn_80067974` sur 3 runs.
 <!-- manual:end -->
 
 ## Entrées automatiques
