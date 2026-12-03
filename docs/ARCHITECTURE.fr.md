@@ -1191,7 +1191,14 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   - À `809795972` (M-101 corrigée), la tâche de course tourne pour la première fois : deux runs sur
     trois font une faute dans `coli.c` `fn_1_17098` (M-098), le troisième à 0 dans `fn_80077BD4` sur
     le modèle du décor que le tas 2 n'a pas pu charger (M-105). Les captures s'arrêtent toujours à
-    la frame 360. Une sonde de surveillance sur la première
+    la frame 360.
+  - L'instruction de M-098 a été trouvée en recompilant `coli.c` seul avec des hooks ASan « outline »
+    (`-fsanitize=kernel-address -fasan-shadow-offset=… --param asan-instrumentation-with-call-threshold=0
+    --param asan-globals=0 --param asan-stack=0`) et des hooks qui loggent l'adresse de chaque accès
+    avec l'appelant : chaque lecture et écriture appelle un hook, et aucune redzone ne déplace de
+    données. `-fsanitize=null` n'y voyait rien, car le pointeur n'était pas NULL mais avait ses
+    moitiés échangées, une adresse que Ryujinx coupe à 36 bits et signale en page 0. À `8c17437c0`
+    (M-098 et M-105 corrigées), les trois runs font une faute à trois nouveaux endroits (M-107). Une sonde de surveillance sur la première
     tête de la table d'ordre a vu l'enregistrement de M-101 arriver alors que
     `lbl_1_data_2A7E0.unk_68` et `unk_6C` valaient 0 : la table n'était donc pas coupée à ce moment.
     Les captures s'arrêtent toujours à la frame 360.

@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `809795972d`
+- HEAD de la décomp : `8c17437c00`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 48
 
@@ -2348,7 +2348,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_545B8` parcourt la table et la course présente ses premières frames.
 ### M-098 · La requête de collision des roues de la tâche de course fait une faute à 0 dans `coli.c` `fn_1_17098`
 
-- HEAD de la décomp : `ee114bb51` · Statut : ouverte, **revenue à `809795972` sur 2 runs sur 3** une fois M-101 corrigée (même chemin, drapeaux `0x3020005`, `arg4` = 1). Avant : non revue à `f53c4ff39` sur 3 runs (`ed783c3b7` a sorti les pointeurs d'`OrdTblWork` et la liste d'ordre des sprites de `ColiWork` dans le bloc partagé). Pas confirmée corrigée : à `ee114bb51`, la build normale a fauté à un endroit différent sur chacun de 3 runs (`bg_san.c` `fn_1_D8F4C`, `som.c` `fn_1_1361C`, `memmove`), et M-099 corrompt l'état partagé avant le départ de la course
+- HEAD de la décomp : `ee114bb51` · Statut : **corrigée dans `666ade491`** (vérifié à `8c17437c0` : aucune faute dans `fn_1_17098` sur 3 runs). Cause : `coli_b.c` `fn_1_2A8D0` échangeait les deux curseurs d'un `TrackQuery` à travers un `u32 *`, ce qui sur LP64 échange les deux moitiés d'`unk_0` (`ColiContext.result`). L'instruction fautive, trouvée avec `coli.c` recompilé avec des hooks ASan « outline » (`-fsanitize=kernel-address`, seuil d'appel 0, sans redzones de globales ni de pile) : `coli.c:4260` `ctx->result->count = 0`, `ldr x19, [x20]` puis `str wzr, [x19]`, avec `x19` = `0x00b0775000000002`, les moitiés de `0x0000000200b07750` (= `ctx + 0x10`) échangées ; Ryujinx coupe cette adresse à 36 bits, d'où « à 0 ». Avant : revenue à `809795972` sur 2 runs sur 3 une fois M-101 corrigée (même chemin, drapeaux `0x3020005`, `arg4` = 1). Avant : non revue à `f53c4ff39` sur 3 runs (`ed783c3b7` a sorti les pointeurs d'`OrdTblWork` et la liste d'ordre des sprites de `ColiWork` dans le bloc partagé). Pas confirmée corrigée : à `ee114bb51`, la build normale a fauté à un endroit différent sur chacun de 3 runs (`bg_san.c` `fn_1_D8F4C`, `som.c` `fn_1_1361C`, `memmove`), et M-099 corrompt l'état partagé avant le départ de la course
 - Catégorie : encore inconnue (trouvée sur Ryujinx, après M-097 ; vue d'abord à `662269b34`, masquée
   à `142df4454` et `e3fab6214` par les fautes du décor qui venaient plus tôt dans la frame)
 - Symptôme : avant que la course présente sa première frame (les captures s'arrêtent toujours à la
@@ -2552,7 +2552,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   port, `fn_1_9DB04` lit la position de l'objet et la course présente ses premières frames.
 ### M-105 · `som.c` `fn_1_1304C` lit un flux dans deux tampons de 32 Ko que le tas 2 n'a pas pu donner (NULL, non vérifié)
 
-- HEAD de la décomp : `ae1ef0fb0` · Statut : ouverte. À `809795972` (`6f79bd094`), `fn_1_1304C` échoue proprement quand un tampon vaut NULL (un run a loggé les deux échecs `som.c:579`/`:580` et a continué), mais le manque reste : dans ce run, `fn_1_9AABC` (`background.c:4221`) reçoit NULL de `fn_1_D3768` pour le modèle du décor et `fn_80077BD4` fait une faute à 0 dessus. Cause trouvée à `4feb4aad7` ; non revue à `2b2c2ac3f` et `4feb4aad7` (6 runs, tous M-101, qui plante plus tôt)
+- HEAD de la décomp : `ae1ef0fb0` · Statut : ouverte ; à `8c17437c0` (`666ade491` : le tas de course reçoit 2 Mio de plus hors disposition retail, `som.c` vide sa lecture anticipée avant de libérer ses tampons) aucune ligne d'échec ni de corruption du `heap 2` sur 3 runs ; l'espace libre du plus grand circuit n'est pas encore mesuré. À `809795972` (`6f79bd094`), `fn_1_1304C` échoue proprement quand un tampon vaut NULL (un run a loggé les deux échecs `som.c:579`/`:580` et a continué), mais le manque reste : dans ce run, `fn_1_9AABC` (`background.c:4221`) reçoit NULL de `fn_1_D3768` pour le modèle du décor et `fn_80077BD4` fait une faute à 0 dessus. Cause trouvée à `4feb4aad7` ; non revue à `2b2c2ac3f` et `4feb4aad7` (6 runs, tous M-101, qui plante plus tôt)
 - Catégorie : échec d'allocation non vérifié (trouvée sur Ryujinx, après M-104 ; un run sur 3 à `ae1ef0fb0`)
 - Symptôme : la faute à l'adresse 0 dans `memmove`, depuis `ARStartDMA` (une copie ARAM → mémoire
   principale) ← `fn_1_45964` (`load.c:518`) ← `fn_1_1361C` (`som.c:265`) ← `fn_1_1304C` ←
@@ -2640,6 +2640,28 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, `_Static_assert(sizeof(LGFFData) <= sizeof(((Fn8006B048Entry *)0)->data_50))` tient et les
   octets qui suivent `lbl_80199670` gardent leurs valeurs à travers `fn_8006B188`.
+### M-107 · Trois nouvelles fautes dans la course à `8c17437c0`, après M-098
+
+- HEAD de la décomp : `8c17437c0` · Statut : ouverte
+- Catégorie : inconnue pour l'instant (trouvée sur Ryujinx, après M-098 ; un run chacune)
+- Symptôme (toutes les trois dans la boucle de course, avant que la course présente une frame) :
+  - Le run 1 fait une faute à 0 dans `fn_1_451E4` (`load.c:228`), appelée par la boucle principale
+    de `_prolog`. `x0` et `x2` contiennent des adresses de code (`elf+0x10110c`, `elf+0x1012c0`, la
+    seconde étant l'entrée de la région elle-même) : c'est peut-être un appel à travers un callback
+    NULL de la file de chargement.
+  - Le run 2 fait une faute à `0x7EF571000` dans `fn_1_8627C` (`bg_san_c.c`), appelée par le
+    callback d'affichage `fn_1_DB53C` (`bg_san_c.c:385`) pendant le parcours de la table d'ordre
+    (`fn_1_545B8`). `x2` = 0x640 (le pas retail de `CarBody` est 0x620, celui de l'hôte plus grand).
+  - Le run 3 fait une faute à `0x500000000` dans `mathutil_mtxA_transform`, appelée par
+    `fn_1_5D1B8` (`effect.c:5987`) ← la tâche `fn_1_58994` (`effect.c:3971`). `x20` =
+    `0x424744b500000000` (un flottant, 49,8, dans la moitié haute d'un registre de pointeur) : une
+    lecture de 8 octets sur des champs de 4 octets, vue aux offsets retail ou pas de 4 octets.
+- Correction proposée : pour les runs 2 et 3, passer `view_audit.py`/`stride_audit.py` sur
+  `bg_san_c.c` `fn_1_DB53C`/`fn_1_8627C` et `effect.c` `fn_1_5D1B8` ; pour le run 1, vérifier les
+  callbacks rangés dans la file de `load.c` (`fn_1_451E4`) et les types à travers lesquels ils sont
+  rangés.
+- Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
+  port, aucune des trois fautes sur 3 runs.
 <!-- manual:end -->
 
 ## Entrées automatiques

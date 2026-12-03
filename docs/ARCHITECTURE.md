@@ -1066,7 +1066,14 @@ against hand-worked values and projects frustum corners to the texture's corners
     writer (a 100-byte file handle holding a 0x80-byte `LoadFile`).
   - At `809795972` (M-101 fixed) the race task runs for the first time: two runs of three fault in
     `coli.c` `fn_1_17098` (M-098), the third at 0 in `fn_80077BD4` on the stage model heap 2 could
-    not load (M-105). The captures still end at frame 360. A watch probe on the order table's first head saw M-101's record
+    not load (M-105). The captures still end at frame 360.
+  - M-098's instruction was found by rebuilding `coli.c` alone with outline ASan hooks
+    (`-fsanitize=kernel-address -fasan-shadow-offset=… --param asan-instrumentation-with-call-threshold=0
+    --param asan-globals=0 --param asan-stack=0`) and hooks that log the address of each access with
+    the caller: every load and store calls a hook, and no redzone moves data. `-fsanitize=null` saw
+    nothing there, because the pointer was not NULL but had its halves swapped, an address Ryujinx
+    cuts to 36 bits and reports as page 0. At `8c17437c0` (M-098 and M-105 fixed) the three runs
+    fault in three new places (M-107). A watch probe on the order table's first head saw M-101's record
     land while `lbl_1_data_2A7E0.unk_68` and `unk_6C` were 0, so the table was not split then.
     The captures still end at frame 360.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
