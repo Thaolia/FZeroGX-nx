@@ -71,10 +71,13 @@ static void test_script_parse(void)
     EQ(st[1].wait, 120); EQ(st[1].buttons, FZGX_PAD_IN_START); EQ(st[1].hold, 6);
     EQ(st[2].wait, 30); EQ(st[2].buttons, FZGX_PAD_IN_A | FZGX_PAD_IN_DOWN); EQ(st[2].hold, 2);
     EQ(st[3].wait, 0); EQ(st[3].buttons, FZGX_PAD_IN_B);
+    EQ(st[2].every, 0);
+    EQ(fzgx_pad_script_parse("240 A 1800 50 # pulses\n", st, 8, &bad), 1);
+    EQ(st[0].wait, 240); EQ(st[0].hold, 1800); EQ(st[0].every, 50);
     EQ(fzgx_pad_script_parse("", st, 8, &bad), 0);
 
     static const char *const wrong[] = {
-        "10 START\nSTART\n", "10 START\n10 FOO\n", "10 START\n10 A 0\n", "10 START\n10 A 3 4\n",
+        "10 START\nSTART\n", "10 START\n10 FOO\n", "10 START\n10 A 0\n", "10 START\n10 A 3 4 5\n", "10 START\n10 A 3 0\n",
         "10 START\n10 A+\n", "10 START\n@\n", "10 START\n@a b\n", "10 START\n-1 A\n",
         "10 START\n@0123456789012345678901234567890123456789012345678\n",
     };
@@ -86,6 +89,33 @@ static void test_script_parse(void)
     bad = 0;
     EQ(fzgx_pad_script_parse("1 A\n2 B\n3 X\n", st, 2, &bad), -1); /* too many steps */
     EQ(bad, 3);
+}
+
+/* The example scripts shipped in assets/ must parse: one stops at SELECT MACHINE, the other goes
+ * on to the race load and holds A. */
+static int load_example(const char *path, fzgx_pad_step *st)
+{
+    static char text[4096];
+    int bad = 0;
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    if (!f) return -1;
+    size_t n = fread(text, 1, sizeof text - 1, f);
+    fclose(f);
+    text[n] = 0;
+    return fzgx_pad_script_parse(text, st, FZGX_PAD_SCRIPT_MAX, &bad);
+}
+
+static void test_script_example(void)
+{
+    fzgx_pad_step st[FZGX_PAD_SCRIPT_MAX];
+    EQ(load_example("assets/auto_input.example", st), 6);
+    CHECK(strcmp(st[0].file, "fze.title.rel") == 0);
+    EQ(st[1].wait, 650); EQ(st[1].buttons, FZGX_PAD_IN_START);
+    EQ(load_example("assets/auto_input_race.example", st), 9);
+    EQ(st[6].wait, 240); EQ(st[6].buttons, FZGX_PAD_IN_A); EQ(st[6].hold, 1800); EQ(st[6].every, 50);
+    CHECK(strcmp(st[7].file, "init/race.gma") == 0);
+    EQ(st[8].wait, 240); EQ(st[8].buttons, FZGX_PAD_IN_A); EQ(st[8].hold, 1800); EQ(st[8].every, 50);
 }
 
 /* Plays a script frame by frame: frames waited, buttons held, file steps and their window. */
@@ -116,6 +146,24 @@ static void test_script_play(void)
     EQ(fzgx_pad_script_frame(&step), FZGX_PAD_IN_X); EQ(step, 5);
     CHECK(!fzgx_pad_script_active());
     EQ(fzgx_pad_script_frame(&step), 0); EQ(step, -1);
+}
+
+/* "every": a press of min(6, every / 2) frames at the start of each period, over `hold` frames. */
+static void test_script_every(void)
+{
+    fzgx_pad_step st[2];
+    int bad, step;
+    EQ(fzgx_pad_script_parse("0 A 20 8\n", st, 2, &bad), 1);
+    fzgx_pad_script_start(st, 1);
+    for (int f = 0; f < 24; f++) {
+        uint32_t want = f < 20 && f % 8 < 4 ? FZGX_PAD_IN_A : 0; /* press = min(6, 8 / 2) = 4 */
+        EQ(fzgx_pad_script_frame(&step), want);
+    }
+    CHECK(!fzgx_pad_script_active());
+    EQ(fzgx_pad_script_parse("0 B 4 1\n", st, 2, &bad), 1); /* every 1: a press of 1 frame, each frame */
+    fzgx_pad_script_start(st, 1);
+    for (int f = 0; f < 4; f++) EQ(fzgx_pad_script_frame(&step), FZGX_PAD_IN_B);
+    fzgx_pad_script_start(NULL, 0);
 }
 
 /* Through PADRead: the script connects port 1 while it runs and ORs its buttons into the
@@ -457,7 +505,9 @@ int main(void)
     test_si();
     test_polling_handlers();
     test_script_parse();
+    test_script_example();
     test_script_play();
+    test_script_every();
     test_script_pad();
 
     /* no backend: nothing connected anywhere */

@@ -4,10 +4,13 @@
  * Text format, one step per line, '#' starts a comment:
  *     @<text>                              wait until the game opens a disc file whose path
  *                                          contains <text> (case-insensitive)
- *     <frames to wait> <buttons> [frames held]
+ *     <frames to wait> <buttons> [frames held [every]]
  * Buttons are A B X Y START Z L R UP DOWN LEFT RIGHT, joined with '+'. A button step starts once
- * the previous step is over and `frames to wait` more reads have passed; it is held for
- * `frames held` frames (6 when absent). A frame is one frame the renderer presented: the caller
+ * the previous step is over and `frames to wait` more frames have passed; it is held for
+ * `frames held` frames (6 when absent). With `every` the buttons are not held down all that time:
+ * they are pressed for the first min(6, every / 2) frames of each `every` frames, so
+ * `240 A 1800 50` presses A every 50 frames for 30 seconds, after waiting 240 frames.
+ * A frame is one frame the renderer presented: the caller
  * calls fzgx_pad_script_frame once per frame (the launcher: from the retrace hook, per frame
  * fzgx_dk_frames counted). Neither PADRead calls nor retraces would do: the game reads its
  * controllers and waits for retraces many times a frame while it boots. A file step counts the opens made since the step
@@ -26,7 +29,8 @@ typedef struct fzgx_pad_step {
     char file[FZGX_PAD_SCRIPT_FILE]; /* non-empty: a file step, the fields below are unused */
     uint32_t wait;                   /* frames before the step */
     uint32_t buttons;                /* FZGX_PAD_IN_* */
-    uint32_t hold;                   /* frames the buttons stay down */
+    uint32_t hold;                   /* frames the step lasts */
+    uint32_t every;                  /* 0: held all along, else a press every `every` frames */
 } fzgx_pad_step;
 
 /* Parses text into steps (at most max). Returns the number of steps, or -1 with *bad_line set to

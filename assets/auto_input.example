@@ -1,0 +1,16 @@
+# auto_input: button script for port 1 (src/platform/pad/pad_script.h), copied to
+# sdmc:/switch/fzerogx/auto_input. "@text" waits for the game to open a disc file whose path
+# contains the text; "<frames> <BUTTONS> [held]" counts presented frames. The script is added to
+# the real controller, which keeps working all the time.
+#
+# From the title screen to SELECT MACHINE, then you play. (auto_input_race.example goes on to the
+# race, for scripted test runs.)
+#
+# Title code loads before the logos; PRESS START shows about 570 frames later.
+@fze.title.rel
+650 START
+# SELECT MODE (GRAND PRIX), class, cup: one A each.
+@fze.sel.rel
+120 A
+90 A
+90 A

@@ -83,7 +83,7 @@ int fzgx_pad_script_parse(const char *text, fzgx_pad_step *steps, int max, int *
             memcpy(steps[n].file, p, len);
             n++;
         } else if (p < end && *p != '#') {
-            fzgx_pad_step st = {"", 0, 0, 6};
+            fzgx_pad_step st = {"", 0, 0, 6, 0};
             int ok = parse_uint(&p, &st.wait);
             if (ok) {
                 while (*p == ' ' || *p == '\t') p++;
@@ -92,6 +92,8 @@ int fzgx_pad_script_parse(const char *text, fzgx_pad_step *steps, int max, int *
             if (ok) {
                 while (*p == ' ' || *p == '\t') p++;
                 if (p < end && *p != '#') ok = parse_uint(&p, &st.hold) && st.hold > 0;
+                while (*p == ' ' || *p == '\t') p++;
+                if (ok && p < end && *p != '#') ok = parse_uint(&p, &st.every) && st.every > 0;
                 while (*p == ' ' || *p == '\t') p++;
                 if (p < end && *p != '#') ok = 0;
             }
@@ -143,6 +145,11 @@ static uint32_t advance(int *step)
         *step = g_index;
     }
     uint32_t buttons = st->buttons;
+    if (st->every) {
+        uint32_t press = st->every / 2 < 6 ? st->every / 2 : 6;
+        if (press == 0) press = 1;
+        if (g_elapsed % st->every >= press) buttons = 0;
+    }
     if (++g_elapsed >= st->hold) {
         g_holding = 0;
         g_elapsed = 0;

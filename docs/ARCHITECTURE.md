@@ -1226,6 +1226,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     drawn and nothing holds the machines: they fall and the race ends in RETIRED (frame ~2700). The
     retry menu's next race faults in `fn_1_D123C` with a DMA to address 0x20 (a face block the heap
     did not give). Both are open.
+  - At `4905c63f9` (r170 tables and views, M-124 fixed in the code): numbers unchanged except abi-check
+    978. The Ryujinx run (cut by hand before the second race) is the same as before: the race starts
+    without track, sky or collision (M-123), and the six ranking portraits are the same helmet because
+    every racer loads the pilot "gazelle" (M-125). The M-124 fix is not confirmed by two races in a row.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
@@ -1266,7 +1270,7 @@ Everything lives under `sdmc:/switch/fzerogx/`:
 | `gx_selftest` | if present, the launcher runs the GX self-test first; captures go to `gx_selftest*.ppm` |
 | `trace_boot` | if present, the game's boot trace is on: the first call of each SDK entry point of the OS, DVD and VI layers, each arena change and each file opened, as `trace:` lines |
 | `trace_draws` | a rendered frame number: every command of that frame is logged (`trace N:` lines: state, projection, viewport, scissor, TEV key, textures) |
-| `auto_input` | a button script for port 1 (`pad_script.h`): `@<text>` waits until the game opens a disc file whose path contains the text, `<frames> <BUTTON[+BUTTON]> [held]` waits that many presented frames then holds the buttons (6 frames by default). The log shows `game: auto_input step N at frame F` |
+| `auto_input` | a button script for port 1 (`pad_script.h`): `@<text>` waits until the game opens a disc file whose path contains the text, `<frames> <BUTTON[+BUTTON]> [held [every]]` waits that many presented frames then holds the buttons for `held` frames (6 by default); with `every`, it presses them for the first min(6, every / 2) frames of each `every` frames instead (`240 A 1800 50`: A every 50 frames for 30 s). The log shows `game: auto_input step N at frame F`. `assets/auto_input.example` goes from the title screen to SELECT MACHINE and leaves the rest to the player (the real controller keeps working all the time); `assets/auto_input_race.example` goes on to the race for scripted test runs (its `@init/race.gma` step is the "race loaded" marker) |
 
 - Screen: libnx's console (stdio and ANSI escapes) drawn by `ui.c`, which writes the glyphs into
   a linear RGBA8 buffer and copies it into the swapchain image (1280×720, swap interval 1). No

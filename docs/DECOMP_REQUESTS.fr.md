@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `61a6c7b99`
+- HEAD de la décomp : `4905c63f9`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3000,8 +3000,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-124 · `fn_1_D123C` de `enemy_ctrl_c.c` charge une texture de visage dans un bloc NULL quand le tas est plein : DMA vers 0x20 à la deuxième course à `61a6c7b99`
 
-- HEAD de la décomp : `61a6c7b99` · Statut : ouverte
-- Catégorie : le résultat d'une allocation utilisé sans contrôle
+- HEAD de la décomp : `61a6c7b99` · Statut : corrigée dans `a74aac418` (la cause était le tas des visages : `fn_1_D123C` effaçait le drapeau « possédé » de la table de modèle à l'offset PowerPC, donc chaque échange de visage perdait un fichier modèle ; pas encore confirmée par deux courses de suite sur Ryujinx)
 - Symptôme : sur Ryujinx (même run), après l'écran RETIRED le jeu lance une autre course depuis son
   menu de reprise et fait une faute à 12 min : `Invalid memory access` à `0x20` dans `memmove`
   (`ARStartDMA`) ← `fn_1_458A0` ← `fn_1_D123C` ← `fn_1_D2404` ← `fn_1_407C`. `fn_1_D123C` appelle

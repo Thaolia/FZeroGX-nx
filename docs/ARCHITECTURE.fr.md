@@ -1370,6 +1370,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     ne sont dessinés et rien ne retient les machines : elles tombent et la course finit en RETIRED
     (frame ~2700). La course relancée par le menu fait une faute dans `fn_1_D123C`, avec un DMA vers
     l'adresse 0x20 (un bloc de visage que le tas n'a pas donné). Les deux sont ouverts.
+  - À `4905c63f9` (tables et vues r170, M-124 corrigée dans le code) : chiffres inchangés sauf abi-check à
+    978. Le run Ryujinx (coupé à la main avant la deuxième course) est le même qu'avant : la course
+    démarre sans piste, sans ciel ni collision (M-123), et les six portraits du classement montrent le
+    même casque parce que tous les pilotes chargent « gazelle » (M-125). La correction de M-124 n'est
+    pas confirmée par deux courses de suite.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
@@ -1411,7 +1416,7 @@ les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
 | `gx_selftest` | s'il existe, le launcher lance d'abord l'auto-test GX ; les captures vont dans `gx_selftest*.ppm` |
 | `trace_boot` | s'il existe, la trace de démarrage du jeu est active : le premier appel de chaque point d'entrée SDK des couches OS, DVD et VI, chaque changement d'arène et chaque fichier ouvert, en lignes `trace:` |
 | `trace_draws` | un numéro de frame rendue : chaque commande de cette frame est loguée (lignes `trace N:` : état, projection, viewport, scissor, clé TEV, textures) |
-| `auto_input` | un script de boutons pour le port 1 (`pad_script.h`) : `@<texte>` attend que le jeu ouvre un fichier du disque dont le chemin contient ce texte, `<frames> <BOUTON[+BOUTON]> [maintien]` attend ce nombre de frames présentées puis maintient les boutons (6 frames par défaut). Le log affiche `game: auto_input step N at frame F` |
+| `auto_input` | un script de boutons pour le port 1 (`pad_script.h`) : `@<texte>` attend que le jeu ouvre un fichier du disque dont le chemin contient ce texte, `<frames> <BOUTON[+BOUTON]> [maintien [tous]]` attend ce nombre de frames présentées puis maintient les boutons pendant `maintien` frames (6 par défaut) ; avec `tous`, il les presse à la place pendant les min(6, tous / 2) premières frames de chaque période de `tous` frames (`240 A 1800 50` : A toutes les 50 frames pendant 30 s). Le log affiche `game: auto_input step N at frame F`. `assets/auto_input.example` va de l'écran titre à SELECT MACHINE et laisse le reste au joueur (la vraie manette marche tout le temps) ; `assets/auto_input_race.example` va jusqu'à la course pour les runs de test scriptés (son étape `@init/race.gma` est le repère « course chargée ») |
 
 - Écran : la console libnx (stdio et séquences ANSI) dessinée par `ui.c`, qui écrit les glyphes
   dans un buffer RGBA8 linéaire et le copie dans l'image du swapchain (1280×720, intervalle de swap
