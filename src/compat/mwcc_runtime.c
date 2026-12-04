@@ -7,7 +7,9 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <stdlib.h>
+#include <string.h>
 
 uint32_t __cvt_fp2unsigned(double x);
 int64_t __div2i(int64_t a, int64_t b);
@@ -47,10 +49,114 @@ double fn_80079D74(int64_t x)
     return (double)x;
 }
 
-/* vsprintf */
+/* vsprintf, MSL flavour: a NULL %s prints nothing (newlib prints "(null)"). The game relies on it:
+ * rob.c's part lookups return NULL for a missing part, then test that the formatted path is just
+ * ".skl" or ".mta" to skip the open. Each conversion goes through the C library on its own, so
+ * everything else formats as the C library does. */
+#define SPEC_MAX 64
+
+static int append_int(char *spec, size_t *n, int v)
+{
+    int w = snprintf(spec + *n, SPEC_MAX - *n, "%d", v);
+    if (w < 0 || (size_t)w >= SPEC_MAX - *n) return 0;
+    *n += (size_t)w;
+    return 1;
+}
+
 int fn_8008077C(char *s, const char *format, va_list arg)
 {
-    return vsprintf(s, format, arg);
+    char *out = s;
+    const char *p = format;
+    while (*p) {
+        if (*p != '%') {
+            *out++ = *p++;
+            continue;
+        }
+        char spec[SPEC_MAX];
+        size_t n = 0;
+        spec[n++] = *p++;
+        while (*p && strchr("-+ #0", *p) && n < SPEC_MAX - 8) spec[n++] = *p++;
+        if (*p == '*') {
+            p++;
+            if (!append_int(spec, &n, va_arg(arg, int))) return -1;
+        } else {
+            while (*p >= '0' && *p <= '9' && n < SPEC_MAX - 8) spec[n++] = *p++;
+        }
+        if (*p == '.') {
+            p++;
+            if (*p == '*') {
+                p++;
+                int prec = va_arg(arg, int);
+                if (prec >= 0) {
+                    spec[n++] = '.';
+                    if (!append_int(spec, &n, prec)) return -1;
+                }
+            } else {
+                spec[n++] = '.';
+                while (*p >= '0' && *p <= '9' && n < SPEC_MAX - 8) spec[n++] = *p++;
+            }
+        }
+        int longs = 0, size_t_like = 0, is_ld = 0, is_max = 0;
+        for (; *p && strchr("hlLjzt", *p) && n < SPEC_MAX - 8; p++) {
+            if (*p == 'l') longs++;
+            else if (*p == 'z' || *p == 't') size_t_like = 1;
+            else if (*p == 'j') is_max = 1;
+            else if (*p == 'L') is_ld = 1;
+            spec[n++] = *p;
+        }
+        char conv = *p;
+        if (!conv) return -1;
+        p++;
+        spec[n++] = conv;
+        spec[n] = 0;
+        int w;
+        switch (conv) {
+        case 'd': case 'i':
+            if (longs >= 2) w = sprintf(out, spec, va_arg(arg, long long));
+            else if (longs == 1) w = sprintf(out, spec, va_arg(arg, long));
+            else if (size_t_like) w = sprintf(out, spec, va_arg(arg, ptrdiff_t));
+            else if (is_max) w = sprintf(out, spec, va_arg(arg, intmax_t));
+            else w = sprintf(out, spec, va_arg(arg, int));
+            break;
+        case 'u': case 'o': case 'x': case 'X':
+            if (longs >= 2) w = sprintf(out, spec, va_arg(arg, unsigned long long));
+            else if (longs == 1) w = sprintf(out, spec, va_arg(arg, unsigned long));
+            else if (size_t_like) w = sprintf(out, spec, va_arg(arg, size_t));
+            else if (is_max) w = sprintf(out, spec, va_arg(arg, uintmax_t));
+            else w = sprintf(out, spec, va_arg(arg, unsigned int));
+            break;
+        case 'c':
+            w = sprintf(out, spec, va_arg(arg, int));
+            break;
+        case 's': {
+            const void *str = va_arg(arg, const void *);
+            if (longs) w = sprintf(out, spec, str);
+            else w = sprintf(out, spec, str ? (const char *)str : "");
+            break;
+        }
+        case 'p':
+            w = sprintf(out, spec, va_arg(arg, void *));
+            break;
+        case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': case 'a': case 'A':
+            if (is_ld) w = sprintf(out, spec, va_arg(arg, long double));
+            else w = sprintf(out, spec, va_arg(arg, double));
+            break;
+        case 'n':
+            *va_arg(arg, int *) = (int)(out - s);
+            w = 0;
+            break;
+        case '%':
+            *out = '%';
+            w = 1;
+            break;
+        default:
+            return -1;
+        }
+        if (w < 0) return -1;
+        out += w;
+    }
+    *out = 0;
+    return (int)(out - s);
 }
 
 /* atof */

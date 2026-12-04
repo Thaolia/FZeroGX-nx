@@ -112,6 +112,16 @@ static void test_runtime(void)
     char buf[32];
     EQ(fmt(buf, "%d-%s", 42, "x"), 4);
     CHECK(!strcmp(buf, "42-x"));
+    char big[96];
+    EQ(fmt(big, "%s.skl", (const char *)NULL), 4);       /* MSL prints a NULL %s as nothing */
+    CHECK(!strcmp(big, ".skl"));
+    EQ(fmt(big, "%s%s", "a", (const char *)NULL), 1);
+    CHECK(!strcmp(big, "a"));
+    EQ(fmt(big, "%-4s|%4s|%.2s", "ab", (const char *)NULL, "xyz"), 12);
+    CHECK(!strcmp(big, "ab  |    |xy"));
+    EQ(fmt(big, "%*d|%.*f|%05d|%x|%lld|%c|%%", 4, 7, 2, 3.14159, 42, 255u, 5000000000ll, 'z'), 33);
+    CHECK(!strcmp(big, "   7|3.14|00042|ff|5000000000|z|%"));
+    EQ(fmt(big, "%s", "plain"), 5);
     CHECK(fn_80083E84((const unsigned char *)"2.5") == 2.5);
 }
 

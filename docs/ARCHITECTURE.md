@@ -148,7 +148,9 @@ hardware has nothing left to do:
 - `src/compat/mwcc_runtime.c`: the CodeWarrior helpers (`__cvt_fp2unsigned` saturating, taking a
   double as the decomp declares it,
   `__div2i`, `__shl2i`, `__cvt_sll_dbl`) and the MSL functions the game calls by address
-  (`vsprintf`, `atof`, `fread`) on top of newlib.
+  (`vsprintf`, `atof`, `fread`) on top of newlib. `vsprintf` follows MSL: a NULL `%s` prints
+  nothing, not newlib's "(null)" (the game tests a formatted path for a bare `.skl`/`.mta` to skip
+  the open of a missing part, which is where the `(null).skl` lookups came from).
 - `tests/test_os_sdk.c` (ThreadSanitizer): interrupts against a callback thread, nesting, handlers,
   locked cache copies, runtime helpers.
 

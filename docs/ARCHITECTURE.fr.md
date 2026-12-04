@@ -154,7 +154,9 @@ console n'a plus rien à faire :
 - `src/compat/mwcc_runtime.c` : les helpers CodeWarrior (`__cvt_fp2unsigned` saturant, qui prend un
   double comme le déclare la décomp, `__div2i`,
   `__shl2i`, `__cvt_sll_dbl`) et les fonctions MSL que le jeu appelle par adresse (`vsprintf`,
-  `atof`, `fread`) au-dessus de newlib.
+  `atof`, `fread`) au-dessus de newlib. `vsprintf` suit MSL : un `%s` NULL n'écrit rien, et non le
+  « (null) » de newlib (le jeu teste qu'un chemin formaté vaut juste `.skl`/`.mta` pour sauter
+  l'ouverture d'une partie absente, d'où les recherches `(null).skl`).
 - `tests/test_os_sdk.c` (ThreadSanitizer) : interruptions face à un thread de callback,
   imbrication, handlers, copies du locked cache, helpers du runtime.
 
