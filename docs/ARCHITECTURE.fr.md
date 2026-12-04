@@ -1449,6 +1449,12 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     se réduisent à 240, et avec les 600 clés TEV et 108 XF que le pair a rejouées depuis les 897 fichiers
     GMA du vrai disque (`tev_spec.py` les prend dans `disc.norm.log`) le build console embarque 735
     shaders TEV (4,2 Mo) et 185 XF (8,1 Mo) ; les menus ne logguent plus aucune clé manquante.
+  - À `69e8ccefa` (correctif du démultiplexeur du mode histoire : les mots de callback et d'erreur de MPS restent
+    des cases de 32 bits, les transports lisent à leurs offsets retail) : abi-check 968 (inchangé), probe
+    3 896 sur 3 898, analyse de liens inchangée. Sur Ryujinx le fichier du film du mode histoire est maintenant lu
+    en six blocs de 1 Mio (le démultiplexeur vide l'anneau), puis le décodeur MPV appelle l'adresse
+    `0x100000000` depuis `fn_12_11254`, qui lit son callback avec une disposition de struct privée à 32 bits
+    (M-130) ; l'émulateur s'arrête là, donc aucune image du film n'est encore dessinée.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

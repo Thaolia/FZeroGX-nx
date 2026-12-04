@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `488a48720`
+- HEAD de la décomp : `69e8ccefaa`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3087,7 +3087,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   navigation du curseur et le verrouillage à la sélection (`fn_10_E45C`, `fn_10_E600`).
 ### M-129 · le film d'intro du mode histoire ne lit jamais son fichier : écran noir après l'ouverture de `movie/story00.sfd`, à `da5c2835a`
 
-- HEAD de la décomp : `da5c2835a` · Statut : ouverte (à `488a48720` : le correctif du flux lit cinq blocs de 1 Mio du fichier, puis plus rien : l'anneau est plein et le consommateur ne le vide pas, toujours noir) · Preuves côté port seulement
+- HEAD de la décomp : `da5c2835a` · Statut : ouverte (à `488a48720` : le correctif du flux lit cinq blocs de 1 Mio du fichier, puis plus rien : l'anneau est plein et le consommateur ne le vide pas, toujours noir ; à `69e8ccefa` : le démultiplexeur vide maintenant l'anneau, six blocs de 1 Mio sont lus et le décodeur MPV tourne jusqu'à appeler un mauvais pointeur, voir M-130) · Preuves côté port seulement
 - Catégorie : lecture du film (Sofdec) non démarrée
 - Symptôme : sur Ryujinx (script : titre, SELECT MODE, STORY, chapitre, puis appuis sur A) le jeu ouvre
   `fze.movie.rel`, `fze.movie_module.rel` et `movie/story00.sfd` (`DVDFastOpen(2147)` = 0x216a800 octets),
@@ -3102,6 +3102,26 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   l'état de la tâche du film dans `movie.c`.
 - Vérification : des lectures de `movie/story00.sfd` apparaissent dans le log et les frames dessinent le quad
   du film.
+
+### M-130 · le décodeur MPV du film du mode histoire appelle l'adresse `0x100000000` : `fn_12_11254` lit son callback avec une disposition de struct à pointeurs 32 bits, à `69e8ccefa`
+
+- HEAD de la décomp : `69e8ccefa` · Statut : ouverte · Preuves côté port (run Ryujinx, registres et pile du guest) et lecture du source
+- Catégorie : disposition de struct figée pour des pointeurs 32 bits (famille M-127)
+- Symptôme : sur Ryujinx (script du mode histoire, chapitre, écran de machine, puis A) `movie/story00.sfd` est lu en
+  six blocs consécutifs de 1 Mio (offsets disque `0x16521f90` à `0x16a21f90`), puis l'émulateur s'arrête avec
+  `InvalidMemoryRegionException: Not mapped: va=0x100000000` pendant que le JIT traduit la cible d'un appel.
+  Registres à la faute : `PC = 0x100000000`, `X22 = 0x100000000`, `LR` dans `fn_12_11254`, `X0` le contexte du
+  film. Frames : `fn_12_8F80` (`mpv_dec.c:277`) jusqu'à `fn_12_3AB00` (`mwsfdsvr.c`) et `fn_8004E7D4`.
+- Cause : `src/rel/movie_module/mpv_vlc.c:1155-1180` déclare un `MovieModule` local avec la disposition retail :
+  `void (*callback)(MovieModule *)` à `0x2a8`, `u8 unk_2ac[0x5c]`, `current_frame` à `0x308`, `field_314` à
+  `0x314`. Avec des pointeurs LP64 la lecture du callback prend le mot de `0x2a8` et celui de `0x2ac` (ici 1), et
+  les deux `s32` sont à de mauvais offsets. C'est la jumelle de `fn_12_78C0` (`mpv_cdec.c:66`), qui utilise
+  `MPVContext_u1` (`motion_skipped`, `macroblock_index`, `cbp_mask`) avec le même corps.
+- Correction proposée : donner à `fn_12_11254` la signature `MPVContext_u1 *` et les champs de `fn_12_78C0` ;
+  garder `ninja` à `16 files OK`. Chercher d'autres fonctions de `movie_module` qui déclarent une struct privée
+  contenant un pointeur.
+- Vérification : le run du mode histoire passe la première frame décodée (pas de faute à `0x100000000`), et des
+  quads `sTexY` / `sTexUV` apparaissent dans la trace de frame.
 <!-- manual:end -->
 
 ## Entrées automatiques

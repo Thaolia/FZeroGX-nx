@@ -1297,6 +1297,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     600 TEV and 108 XF keys the peer replayed from the real disc's 897 GMA files (`tev_spec.py` takes them
     from `disc.norm.log`) the console build embeds 735 TEV (4.2 MB) and 185 XF (8.1 MB) shaders; the menus
     log no missing key any more.
+  - At `69e8ccefa` (the story demux fix: the MPS callback and error words stay 32-bit slots, the transports read
+    at their retail offsets): abi-check 968 (unchanged), probe 3,896 of 3,898, link analysis unchanged. On Ryujinx the
+    story movie's file is now read in six 1 MiB chunks (the demux drains the ring), then the MPV decoder calls
+    address `0x100000000` from `fn_12_11254`, which reads its callback through a private 32-bit struct layout
+    (M-130); the emulator stops there, so no movie frame is drawn yet.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
