@@ -106,6 +106,14 @@ static void start_draw_trace(void)
     fclose(f);
 }
 
+#define CARD_LOG_MAX 300
+static unsigned g_card_logs;
+
+static void log_card_call(const char *call, int result)
+{
+    if (++g_card_logs <= CARD_LOG_MAX) fzgx_log("card: %s -> %d", call, result);
+}
+
 /* auto_input holds a button script for port 1 (format in pad_script.h): test runs reach a menu
  * by themselves. */
 static void start_auto_input(void)
@@ -313,6 +321,7 @@ int fzgx_game_run(const fzgx_launch *launch)
         return -1;
     }
     fzgx_os_init_low_memory(disk_id, __OSTVMode);
+    fzgx_card_trace = log_card_call;
     fzgx_card_configure(0, launch->memcard_a, d->game_id, d->game_id + 4, d->game_id[3] == 'J' ? 1 : 0);
 
     for (size_t i = 0; i < sizeof MODULES / sizeof MODULES[0]; i++)

@@ -3143,6 +3143,30 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   écrit l'adresse de la frame dans une case de 4 octets que la lecture sur 8 octets rate.
 - Vérification : `dec-frame-out` et `dec-sframe-valid` se déclenchent, `sFrame.valid` passe à 1 et la trace de
   frame montre des quads `sTexY` / `sTexUV`.
+
+### M-132 · une sauvegarde F-ZERO GX d'origine (big-endian) est jugée corrompue : « The F-ZERO GX Game Data on the Memory Card in Slot A is corrupted and must be deleted », à `a3d98353b`
+
+- HEAD de la décomp : `a3d98353b` · Statut : ouverte · Preuves côté port (Ryujinx, capture du propriétaire, trace des appels CARD)
+- Catégorie : données de sauvegarde lues dans l'ordre natif des octets (famille M-117/118), et disposition du tampon en LP64
+- Symptôme : la vraie sauvegarde du propriétaire (un `.gci` exporté d'une carte GameCube / Dolphin : `GFZE 8P
+  f_zero.dat`, 4 blocs, `32832` octets avec son entrée de `0x40`) a été mise dans l'image de carte du port
+  (`tools/gci_import` ; blocs de données et champs de l'entrée vérifiés octet par octet). Le jeu affiche alors le
+  dialogue « is corrupted and must be deleted » (`lbl_1_data_3906C`, `memcard.c`) avec `A ... Delete file`. La trace
+  des appels CARD du port (`card: <appel> -> <résultat>`) montre que chaque appel rend 0 jusqu'à `CARDReadAsync` du
+  fichier entier (`fn_1_AC704` : `unk_C` octets à l'offset 0 dans `unk_24->unk_94`), puis plus aucun appel CARD : le
+  contrôle du jeu sur le tampon échoue. Une sauvegarde que le jeu du port a créée lui-même sur la même carte (4
+  blocs, même nom) passe par les mêmes appels, puis `CARDDeleteAsync` -> -4 (pas de fichier) et le jeu continue
+  vers l'écran titre sans le dialogue.
+- Cause (pas encore lue dans le source) : le contrôle ou les chargements de champs lisent le tampon dans l'ordre
+  natif (little-endian), donc seule une sauvegarde écrite par le port lui-même passe. L'exigence du propriétaire est
+  que les sauvegardes restent échangeables avec les `.raw` / `.gci` de Dolphin : le fichier doit donc être lu et
+  écrit dans la disposition d'origine.
+- Correction proposée : trouver le contrôle qui rend ce verdict et les chargeurs qui copient des champs du tampon,
+  les lire avec `FZGX_BE32_LOAD` / `FZGX_BE16_LOAD` (et les écrire de même, somme de contrôle comprise) ; garder
+  `ninja` à `16 files OK`.
+- Vérification : la sauvegarde d'origine (`cards/MemoryCardA.USA.raw.new`, faite du `.gci` du propriétaire) se
+  charge sans le dialogue, une sauvegarde écrite par le port se relit, et une écriture suivie d'une lecture garde
+  l'ordre d'octets d'origine.
 <!-- manual:end -->
 
 ## Entrées automatiques

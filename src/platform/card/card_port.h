@@ -43,4 +43,8 @@ void fzgx_card_pump(void);
 /* Seconds since 2000-01-01, the clock written into directory entries. Settable for tests. */
 void fzgx_card_set_clock(uint32_t (*now)(void));
 
+/* Called with the name and result of each CARD call that finishes (NULL: no trace). The launcher logs
+ * the first few hundred, which tells what the game was told when it calls a save corrupted. */
+extern void (*fzgx_card_trace)(const char *call, int result);
+
 #endif

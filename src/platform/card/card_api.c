@@ -120,14 +120,26 @@ static s32 save(slot *s)
     return gcmc_save(&s->mc, s->path) == GCMC_OK ? FZGX_CARD_RESULT_READY : FZGX_CARD_RESULT_IOERROR;
 }
 
-static s32 finish_sync(slot *s, s32 result)
+void (*fzgx_card_trace)(const char *call, int result);
+
+static void trace_call(const char *call, s32 result)
 {
+    if (fzgx_card_trace) fzgx_card_trace(call, (int)result);
+}
+
+#define finish_sync(s, result) finish_sync_(__func__, (s), (result))
+#define finish_async(s, result, cb) finish_async_(__func__, (s), (result), (cb))
+
+static s32 finish_sync_(const char *call, slot *s, s32 result)
+{
+    trace_call(call, result);
     s->result = result;
     return result;
 }
 
-static s32 finish_async(slot *s, s32 result, CARDCallback cb)
+static s32 finish_async_(const char *call, slot *s, s32 result, CARDCallback cb)
 {
+    trace_call(call, result);
     s->pending = true;
     s->pending_result = result;
     s->pending_cb = cb;
@@ -546,7 +558,10 @@ s32 CARDReadAsync(CARDFileInfo *fileInfo, void *buf, s32 length, s32 offset, CAR
 {
     slot *s;
     s32 r = io_check(fileInfo, length, offset, GCMC_READ_ALIGN, &s);
-    if (r != FZGX_CARD_RESULT_READY) return r;
+    if (r != FZGX_CARD_RESULT_READY) {
+        trace_call(__func__, r);
+        return r;
+    }
     r = from_gcmc(gcmc_read(&s->mc, fileInfo->fileNo, (u32)offset, buf, (u32)length));
     if (r == FZGX_CARD_RESULT_READY) {
         fileInfo->offset = offset + length;
