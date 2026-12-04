@@ -469,8 +469,13 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   nouveau slot à chaque frame et remplissait les 1535 slots en ~600 frames (3 min sur Ryujinx). Un
   reset au milieu d'une frame garde les uploads déjà enregistrés (le GPU les exécute dans l'ordre) ;
   vider le command buffer à cet endroit laissait vides les textures résolues après le reset. Une
-  copie d'affichage blitte le rectangle EFB copié vers l'écran et présente ; son clear efface le rectangle de l'EFB. Les adresses de textures et de palettes sont celles de la
-  console ; `resolve` les transforme en octets host.
+  copie d'affichage blitte le rectangle EFB copié vers l'écran et présente ; son clear efface le
+  rectangle de l'EFB. Les adresses de textures et de palettes sont celles de la console ; `resolve` les
+  transforme en octets host, lus seulement si le noyau les déclare mappés et lisibles
+  (`svcQueryMemory`) : la table d'adresses peut renvoyer une plage au-delà de la mémoire que le jeu a
+  vraiment (un objet texture saisi à moitié écrit déclare une taille que le tas n'a pas), et la lire
+  faisait planter le thread de rendu sur la console pendant le calcul du hash. Une telle map est dessinée
+  avec le texel blanc et loguée (`texture source ... is not mapped memory`).
 - La liste de commandes de chaque frame écrit un timestamp GPU au début et à la fin
   (`dkCmdBufReportCounter`, lu une fois la fence du slot signalée ; ticks à 614,4 MHz). Au plus
   toutes les 2 s, le thread de rendu logue `gx_dk: perf:` (frames et fps, attente du slot, temps

@@ -432,8 +432,13 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   SELECT MACHINE screen otherwise took a new slot every frame and filled the 1535 slots in ~600 frames
   (3 min on Ryujinx). A reset in the middle of a frame keeps the uploads already recorded (the GPU
   runs them in order); clearing the command buffer there left the textures resolved after the reset
-  empty. A display copy blits the copied EFB rectangle to the screen and presents; its clear clears the EFB rectangle. Texture and palette addresses are the console's;
-  `resolve` turns them into host bytes.
+  empty. A display copy blits the copied EFB rectangle to the screen and presents; its clear clears the
+  EFB rectangle. Texture and palette addresses are the console's; `resolve` turns them into host bytes,
+  which are read only if the kernel reports them mapped and readable (`svcQueryMemory`): the address map
+  can hand out a range past the memory the game really has (a texture object caught half written
+  declares a size the heap does not hold), and reading it faulted the render thread on the console
+  while hashing the source. Such a map draws as the white texel and logs `texture source ... is not
+  mapped memory`.
 - Every frame's command list writes a GPU timestamp at its start and its end (`dkCmdBufReportCounter`,
   read once the slot's fence has signalled; 614.4 MHz ticks). At most every 2 s the render thread
   logs `gx_dk: perf:` (frames and fps, slot wait, CPU recording time and GPU time, avg/max, worst

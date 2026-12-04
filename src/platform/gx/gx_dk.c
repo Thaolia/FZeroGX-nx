@@ -676,6 +676,38 @@ static uint64_t content_hash(const uint8_t *src, size_t size, const uint8_t *tlu
     return h;
 }
 
+/* The address map hands out ranges that may reach past the memory the game really has (a texture
+ * object caught half written declares a size the heap does not hold): reading one faults, and
+ * Horizon has no handler to recover. Only bytes the kernel reports as mapped and readable are
+ * read; anything else draws as the white texel. */
+static int readable(const uint8_t *p, size_t size)
+{
+    uintptr_t a = (uintptr_t)p, end = a + size;
+    if (!p || end < a) return 0;
+    while (a < end) {
+        MemoryInfo mi;
+        u32 page;
+        if (R_FAILED(svcQueryMemory(&mi, &page, a)) || !(mi.perm & Perm_R)) return 0;
+        uintptr_t next = (uintptr_t)mi.addr + (uintptr_t)mi.size;
+        if (next <= a) return 0;
+        a = next;
+    }
+    return 1;
+}
+
+static const uint8_t *resolve_readable(uint32_t address, size_t size)
+{
+    const uint8_t *p = size ? g.cfg.resolve(g.cfg.user, address, (uint32_t)size) : NULL;
+    if (p && !readable(p, size)) {
+        static unsigned skipped;
+        if (skipped++ < 20 || skipped % 100 == 0)
+            logf_("gx_dk: texture source 0x%08x (%zu bytes) is not mapped memory, drawn white (%u)", address, size,
+                  skipped);
+        return NULL;
+    }
+    return p;
+}
+
 /* Texture handle of a recorded texture map, decoding and uploading it on first use; descriptor 0
  * (white) when its memory cannot be resolved or decoded. A decoded texture has its own sampler
  * at its descriptor id; an EFB copy's image is shared by every map that reads it, each through
@@ -702,8 +734,8 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
             continue;
         if (e->epoch != g.tex_epoch) {
             if (!resolved) {
-                src = size ? g.cfg.resolve(g.cfg.user, t->address, (uint32_t)size) : NULL;
-                tlut = indexed ? g.cfg.resolve(g.cfg.user, t->tlut_address, (uint32_t)tlut_size) : NULL;
+                src = resolve_readable(t->address, size);
+                tlut = indexed ? resolve_readable(t->tlut_address, tlut_size) : NULL;
                 resolved = 1;
             }
             if (!src || content_hash(src, size, tlut, tlut_size) != e->hash) {
@@ -718,8 +750,8 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
         return dkMakeTextureHandle(i, i);
     }
     if (!resolved) {
-        src = size ? g.cfg.resolve(g.cfg.user, t->address, (uint32_t)size) : NULL;
-        tlut = indexed ? g.cfg.resolve(g.cfg.user, t->tlut_address, (uint32_t)tlut_size) : NULL;
+        src = resolve_readable(t->address, size);
+        tlut = indexed ? resolve_readable(t->tlut_address, tlut_size) : NULL;
     }
     if (!src) return white;
     uint8_t *rgba = malloc((size_t)t->width * t->height * 4);
