@@ -1648,7 +1648,7 @@ numéro, renommage.
 
 ## Affichage et cadence
 
-- Sortie 1280×720, swapchain deko3d avec `presentInterval = 1` : 60 Hz par défaut. Un disque PAL
+- Sortie 1280×720, swapchain deko3d de trois images avec `presentInterval = 1` : 60 Hz par défaut. (Avec deux images, le `dkQueueAcquireImage` de la copie d'affichage, appelé pendant l'enregistrement, attendait le basculement de l'image affichée : une image dont l'enregistrement et le temps GPU dépassaient ensemble un retrace en prenait deux, un jeu bloqué à 30 fps avec le CPU et le GPU à moitié libres ; le propriétaire ne voyait 60 fps que dans la vue du cockpit, 2026-12-04.) Un disque PAL
   tourne dans son mode 60 Hz (EURGB60) sauf si l'utilisateur choisit 50 Hz dans le launcher.
 - 16:9 par défaut : les projections perspective sont mises à l'échelle 0,75 horizontalement
   ((4/3)/(16/9)) dans le vertex shader et l'image remplit l'écran ; le dessin orthographique (HUD,

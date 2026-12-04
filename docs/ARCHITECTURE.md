@@ -1475,7 +1475,7 @@ name or number, rename.
 
 ## Display and timing
 
-- Output 1280×720, deko3d swapchain with `presentInterval = 1`: 60 Hz by default. A PAL disc runs
+- Output 1280×720, deko3d swapchain of three images with `presentInterval = 1`: 60 Hz by default. (Two images made the display copy's `dkQueueAcquireImage`, called while recording, wait for the flip of the image on screen: a frame whose recording and GPU time passed one retrace together then took two, a game stuck at 30 fps with the CPU and GPU half idle; the owner saw 60 fps only in the cockpit view, 2026-12-04.) A PAL disc runs
   in its 60 Hz mode (EURGB60) unless the user picks 50 Hz in the launcher.
 - 16:9 by default: perspective projections are scaled by 0.75 horizontally ((4/3)/(16/9)) in the
   vertex shader and the picture fills the screen; orthographic drawing (HUD, menus) is stretched.

@@ -25,6 +25,9 @@
 #define EFB_W (FZGX_EFB_W * EFB_SCALE)
 #define EFB_H (FZGX_EFB_H * EFB_SCALE)
 #define SLOTS 2
+/* Three images: with two, the display copy's dkQueueAcquireImage (mid-recording) waited for the flip of the
+ * image on screen, so a frame whose recording and GPU time passed one retrace together took two. */
+#define SCREEN_IMAGES 3
 /* A title-scene frame reaches 212,161 vertices, 3,018 states and 60 copies (decomp 6c391e907): about
  * 23 MiB of vertices and 12 MiB of uniforms, with room to spare here. */
 #define CMD_SIZE (4u << 20)
@@ -114,7 +117,7 @@ static struct {
     DkDevice device;
     DkQueue queue;
     DkMemBlock image_mem, data_mem, code_mem, cmd_mem;
-    DkImage screen[2], efb, depth;
+    DkImage screen[SCREEN_IMAGES], efb, depth;
     DkSwapchain swapchain;
     DkShader vsh, fsh, zfsh, copy_vsh, copy_fsh, dbg_vsh, dbg_fsh, dbg_ubo_fsh, dbg_tex_fsh;
     volatile unsigned debug;     /* FZGX_DK_DEBUG_* */
@@ -503,14 +506,14 @@ static int gpu_init(void)
     image_layout(&efb_l, EFB_W, EFB_H, DkImageFormat_RGBA8_Unorm, DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine);
     image_layout(&depth_l, EFB_W, EFB_H, DkImageFormat_Z24S8, DkImageFlags_UsageRender);
     uint32_t screen_b = layout_bytes(&screen_l), efb_b = layout_bytes(&efb_l), depth_b = layout_bytes(&depth_l);
-    uint32_t img_size = align_up(2 * screen_b + efb_b + depth_b + TEX_POOL_SIZE + COPY_POOL_SIZE, DK_MEMBLOCK_ALIGNMENT);
+    uint32_t img_size = align_up(SCREEN_IMAGES * screen_b + efb_b + depth_b + TEX_POOL_SIZE + COPY_POOL_SIZE, DK_MEMBLOCK_ALIGNMENT);
     DkMemBlockMaker mm;
     dkMemBlockMakerDefaults(&mm, g.device, img_size);
     mm.flags = DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image;
     g.image_mem = dkMemBlockCreate(&mm);
     uint32_t off = 0;
-    const DkImage *chain[2];
-    for (int i = 0; i < 2; i++) {
+    const DkImage *chain[SCREEN_IMAGES];
+    for (int i = 0; i < SCREEN_IMAGES; i++) {
         dkImageInitialize(&g.screen[i], &screen_l, g.image_mem, off);
         chain[i] = &g.screen[i];
         off += screen_b;
@@ -526,7 +529,7 @@ static int gpu_init(void)
     g.ncopy = 0;
 
     DkSwapchainMaker sm;
-    dkSwapchainMakerDefaults(&sm, g.device, nwindowGetDefault(), chain, 2);
+    dkSwapchainMakerDefaults(&sm, g.device, nwindowGetDefault(), chain, SCREEN_IMAGES);
     g.swapchain = dkSwapchainCreate(&sm);
     dkSwapchainSetSwapInterval(g.swapchain, 1);
 
