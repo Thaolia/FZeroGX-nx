@@ -1455,6 +1455,13 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     en six blocs de 1 Mio (le démultiplexeur vide l'anneau), puis le décodeur MPV appelle l'adresse
     `0x100000000` depuis `fn_12_11254`, qui lit son callback avec une disposition de struct privée à 32 bits
     (M-130) ; l'émulateur s'arrête là, donc aucune image du film n'est encore dessinée.
+  - À `a3d98353b` (M-130 corrigée : les vues du contexte MPV suivent les offsets hôte, le flux vidéo est lu en
+    big-endian ; les rondes r240 float vers entier, PAL et régional) : abi-check 966, probe 3 896 sur 3 898,
+    analyse de liens inchangée. Sur Ryujinx le fichier du film du mode histoire est lu jusqu'à sa fin (30 lectures,
+    70 s) et le décodeur tourne sans faute, mais l'écran reste noir : avec les patchs de trace du pair chaque image
+    décodée sort de `fn_12_27478` avec un pointeur de frame, mais `fn_12_33C78` ne reçoit jamais de frame de la file
+    d'affichage (`fn_12_2B25C`), donc `sFrame.valid` reste à 0 et `movie.c` ne dessine que son quad de fondu
+    (M-131).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

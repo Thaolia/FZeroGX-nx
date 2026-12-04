@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `69e8ccefaa`
+- HEAD de la décomp : `a3d98353b4`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3087,7 +3087,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   navigation du curseur et le verrouillage à la sélection (`fn_10_E45C`, `fn_10_E600`).
 ### M-129 · le film d'intro du mode histoire ne lit jamais son fichier : écran noir après l'ouverture de `movie/story00.sfd`, à `da5c2835a`
 
-- HEAD de la décomp : `da5c2835a` · Statut : ouverte (à `488a48720` : le correctif du flux lit cinq blocs de 1 Mio du fichier, puis plus rien : l'anneau est plein et le consommateur ne le vide pas, toujours noir ; à `69e8ccefa` : le démultiplexeur vide maintenant l'anneau, six blocs de 1 Mio sont lus et le décodeur MPV tourne jusqu'à appeler un mauvais pointeur, voir M-130) · Preuves côté port seulement
+- HEAD de la décomp : `da5c2835a` · Statut : ouverte (à `488a48720` : le correctif du flux lit cinq blocs de 1 Mio du fichier, puis plus rien : l'anneau est plein et le consommateur ne le vide pas, toujours noir ; à `69e8ccefa` : le démultiplexeur vide maintenant l'anneau, six blocs de 1 Mio sont lus et le décodeur MPV tourne jusqu'à appeler un mauvais pointeur, voir M-130 ; à `a3d98353b` : tout le fichier est lu et décodé, toujours noir, voir M-131) · Preuves côté port seulement
 - Catégorie : lecture du film (Sofdec) non démarrée
 - Symptôme : sur Ryujinx (script : titre, SELECT MODE, STORY, chapitre, puis appuis sur A) le jeu ouvre
   `fze.movie.rel`, `fze.movie_module.rel` et `movie/story00.sfd` (`DVDFastOpen(2147)` = 0x216a800 octets),
@@ -3105,7 +3105,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-130 · le décodeur MPV du film du mode histoire appelle l'adresse `0x100000000` : `fn_12_11254` lit son callback avec une disposition de struct à pointeurs 32 bits, à `69e8ccefa`
 
-- HEAD de la décomp : `69e8ccefa` · Statut : ouverte · Preuves côté port (run Ryujinx, registres et pile du guest) et lecture du source
+- HEAD de la décomp : `69e8ccefa` · Statut : corrigée dans `c0d81a397` (vérifiée à `a3d98353b` : plus de faute à `0x100000000`, le fichier du film est lu jusqu'à sa fin) · Preuves côté port (run Ryujinx, registres et pile du guest) et lecture du source
 - Catégorie : disposition de struct figée pour des pointeurs 32 bits (famille M-127)
 - Symptôme : sur Ryujinx (script du mode histoire, chapitre, écran de machine, puis A) `movie/story00.sfd` est lu en
   six blocs consécutifs de 1 Mio (offsets disque `0x16521f90` à `0x16a21f90`), puis l'émulateur s'arrête avec
@@ -3122,6 +3122,27 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   contenant un pointeur.
 - Vérification : le run du mode histoire passe la première frame décodée (pas de faute à `0x100000000`), et des
   quads `sTexY` / `sTexUV` apparaissent dans la trace de frame.
+
+### M-131 · le film du mode histoire se décode mais aucune image n'arrive à `movie.c` : `sFrame.valid` reste à 0, écran noir, à `a3d98353b`
+
+- HEAD de la décomp : `a3d98353b` · Statut : ouverte · Preuves côté port (run Ryujinx avec les patchs `mpv_trace` du pair)
+- Catégorie : file d'affichage du film (Sofdec), probablement une autre largeur de case LP64
+- Symptôme : sur Ryujinx le script du mode histoire lit tout `movie/story00.sfd` (30 lectures, la dernière de 444416
+  octets, de 60 s à 129 s du log, à 22 à 37 fps avec 15 ms d'enregistrement par frame) et ne dessine que le quad
+  de fondu (2 draws, 12 sommets par frame) ; les captures sont noires. Le décodeur est sain sur les images tracées :
+  en-têtes 640x336, 40x21 macroblocs, `ne=0`, trois plans distincts de strides 640 et 320, tranches I, P et B,
+  vecteurs de mouvement plausibles, `fn_12_11254` appelée avec un `macroblock_index` sain et restauré, et chaque
+  sortie de `27478` porte un pointeur de frame. Ensuite `movie.c` affiche `sFrame.valid=0 rate=0 frame=0
+  buffer=0x0` à chacun de ses 12 premiers appels, et les points de trace `dec-frame-out` (`fn_12_33C78`, après
+  `fn_12_33A44`) et `dec-sframe-valid` (l'appel du convertisseur dans `movie.c`) ne sont jamais atteints en 10
+  minutes.
+- Piste : dans `fn_12_33C78` (`mwsfdfrm.c:398`) `movie` vaut encore 0 après `fn_12_2B25C(module, &movie)`
+  (`sfd_ply.c:309`), donc la fonction met `out->unk_00 = 0` et rend la main. Cet appel efface `*(uptr *)data` et
+  demande à `fn_12_2F210(module, 6, 11, data, 0)` (callback 11 de l'interface de transport 6) la prochaine image
+  affichable ; le côté dépôt est `fn_12_2B1E8` (`6, 12`). Soit le décodeur ne met rien en file, soit le callback
+  écrit l'adresse de la frame dans une case de 4 octets que la lecture sur 8 octets rate.
+- Vérification : `dec-frame-out` et `dec-sframe-valid` se déclenchent, `sFrame.valid` passe à 1 et la trace de
+  frame montre des quads `sTexY` / `sTexUV`.
 <!-- manual:end -->
 
 ## Entrées automatiques

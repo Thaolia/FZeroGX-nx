@@ -1302,6 +1302,12 @@ against hand-worked values and projects frustum corners to the texture's corners
     story movie's file is now read in six 1 MiB chunks (the demux drains the ring), then the MPV decoder calls
     address `0x100000000` from `fn_12_11254`, which reads its callback through a private 32-bit struct layout
     (M-130); the emulator stops there, so no movie frame is drawn yet.
+  - At `a3d98353b` (M-130 fixed: the MPV context views follow the host offsets, the video bitstream is read
+    big-endian; the r240 float-to-int, PAL and regional rounds): abi-check 966, probe 3,896 of 3,898, link analysis
+    unchanged. On Ryujinx the story movie's file is read to its end (30 reads, 70 s) and the decoder runs without a
+    fault, but the screen stays black: with the peer's trace patches every decoded picture leaves `fn_12_27478` with
+    a frame pointer, yet `fn_12_33C78` never gets a frame from the display queue (`fn_12_2B25C`), so
+    `sFrame.valid` stays 0 and `movie.c` draws only its fade quad (M-131).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
