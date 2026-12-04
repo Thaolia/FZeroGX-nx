@@ -1131,10 +1131,10 @@ static void trace_cmd(const fzgx_frame *f, size_t c, unsigned frame_no)
     uint32_t key[FZGX_TEV_CFG_WORDS];
     fzgx_tev_spec_key(&st->tev, key);
     const fzgx_fr_texture *t = &st->tex[0];
-    logf_("trace %u: %zu %s n%u st%u z%u/%u/%u cw%u aw%u bl%u %u>%u%s ac%06x proj%u vp%.0f,%.0f,%.0fx%.0f "
+    logf_("trace %u: %zu %s n%u st%u z%u/%u/%u cu%u cw%u aw%u bl%u %u>%u%s ac%06x proj%u vp%.0f,%.0f,%.0fx%.0f "
           "sc%d,%d,%dx%d ndc%.2f,%.2f z%.3f tev%016llx tex%x:%08x %ux%u f%u",
           frame_no, c, k->type == FZGX_FR_DRAW ? "tri" : k->type == FZGX_FR_LINES ? "line" : "pt", k->count,
-          k->state, r->z_test, r->z_func, r->z_write, r->color_write, r->alpha_write, r->blend, r->src_factor,
+          k->state, r->z_test, r->z_func, r->z_write, r->cull, r->color_write, r->alpha_write, r->blend, r->src_factor,
           r->dst_factor, r->subtract ? " sub" : "", (unsigned)(st->tev.cfg[49] & 0xFFFFFFu), (unsigned)w[736 + 0x26],
           r->vp_x, r->vp_y, r->vp_w, r->vp_h, r->sc_x, r->sc_y, r->sc_w, r->sc_h, ndc_x, ndc_y, z,
           (unsigned long long)fzgx_tev_spec_hash(key), st->tex_used, (unsigned)t->address, t->width, t->height,

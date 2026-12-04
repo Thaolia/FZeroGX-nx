@@ -1418,6 +1418,14 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     par la décomp (`sasnd: PCM16 bank wave ... converted to host order` dans le log). Le temps
     d'enregistrement sur Ryujinx est de 130 ms par frame (1037 draws), donc la course y tourne à 3,6 fps ;
     le build console embarque 459 shaders TEV et 121 XF.
+    Ciel, mesuré sur Ryujinx (builds jetables, rien de gardé) : les très gros modèles de `bg_mut`
+    (`MUT_GROUND_A`, rayon 28850, le sol de la ville de nuit ; `MUT_STARS_A`, rayon 8184, quatre panneaux
+    d'étoiles) passent le culling du jeu, arrivent au dessin et sont décodés et projetés correctement :
+    dessinés en rouge uni sans test de profondeur ils couvrent tout le viewport, en rouge avec le test z
+    du jeu ils n'apparaissent que sur les pixels du ciel, et avec leur matière et sans test z ils montrent
+    la texture des lumières de la ville. Désactiver le culling du backend ne change rien. Le ciel noir est
+    donc les panneaux d'étoiles sur fond noir ; le dôme de nuages et la ligne jaune de la référence du
+    propriétaire ne sont pas parmi les 74 modèles de `bg_mut`.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

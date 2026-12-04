@@ -1268,6 +1268,13 @@ against hand-worked values and projects frustum corners to the texture's corners
     converted once by the decomp (`sasnd: PCM16 bank wave ... converted to host order` in the log).
     The recording time on Ryujinx is 130 ms per frame (1037 draws), so the race runs at 3.6 fps
     there; the console build embeds 459 TEV and 121 XF shaders.
+    Sky, measured on Ryujinx (scratch builds, nothing kept): the huge models of `bg_mut` (`MUT_GROUND_A`,
+    radius 28850, the night-city ground; `MUT_STARS_A`, radius 8184, four star panels) pass the game's
+    culling, reach the draw and are decoded and projected correctly: drawn flat red with the z-test off
+    they cover the whole viewport, red with the game's z-test shows only in the sky pixels, and with their
+    own material and no z-test they show the city-lights texture. Disabling the backend's face culling
+    changes nothing. The black sky is therefore the star panels over black; the cloud dome and the yellow
+    line of the owner's reference are not among the 74 models of `bg_mut`.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
