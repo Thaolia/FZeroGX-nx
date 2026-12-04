@@ -798,7 +798,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
   clés 10 à 23. Une boucle sur un nombre constant n'est pas déroulée et fait pire que l'ubershader
   (255 registres, 64 Ko de scratch par warp). Il n'y a pas de compilateur à l'exécution : le moteur
   de rendu logue chaque clé absente de son pack (`gx_dk: tev key <hash> n/4: ...`, une fois par
-  clé) et dessine cet état avec l'ubershader ; `make spec-keys LOGS="..."` fusionne les clés loguées
+  clé) et dessine cet état avec l'ubershader ; la clé est normalisée : les sélecteurs de constantes d'un
+  étage sans entrée KONST et les tables de swap qu'aucun étage actif ne nomme sont effacés
+  (`fzgx_tev_spec_key`, même règle dans `tev_spec.py`, qui normalise chaque clé lue : un shader par état
+  qui dessine pareil, vérifié sur 4000 états aléatoires par `tests/test_gx_tev.c`) ; `make spec-keys LOGS="..."` fusionne les clés loguées
   dans `TEV_KEYS` et `XF_KEYS` (`$BUILD_DIR/tev_keys.txt`, `xf_keys.txt`, hors du dépôt : les clés
   viennent des états du jeu), et le build du NRO compile un module par clé (en cache selon la
   source) dans `romfs:/shaders/tev_spec.pack` et `xf_spec.pack`, chargés au démarrage ; un module
@@ -1438,6 +1441,14 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     attendait alors des frames jusqu'au chien de garde). Le log liste les lectures DVD de 4 Ko et plus
     (`trace: DVD read N bytes at disc offset`, 600 au plus) et l'adresse et la taille du CALL_DL lors d'une
     erreur du décodeur. Le build console embarque 667 shaders TEV et 130 XF.
+  - À `488a48720` (correctif du flux du mode histoire, copies régionales, tables de SELECT, voix AX) :
+    abi-check 968, probe 3 896 sur 3 898, analyse de liens inchangée. Sur Ryujinx le flux du film du mode
+    histoire lit maintenant cinq blocs consécutifs de 1 Mio de `movie/story00.sfd` puis s'arrête (l'anneau
+    de 5 Mio est plein et rien ne le vide) : l'écran reste noir avec un quad de fondu par frame (M-129, côté
+    consommateur). La clé TEV est maintenant normalisée (voir le paragraphe des shaders) : 667 clés loguées
+    se réduisent à 240, et avec les 600 clés TEV et 108 XF que le pair a rejouées depuis les 897 fichiers
+    GMA du vrai disque (`tev_spec.py` les prend dans `disc.norm.log`) le build console embarque 735
+    shaders TEV (4,2 Mo) et 185 XF (8,1 Mo) ; les menus ne logguent plus aucune clé manquante.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

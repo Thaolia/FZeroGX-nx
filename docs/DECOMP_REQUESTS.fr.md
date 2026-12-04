@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `da5c2835a`
+- HEAD de la décomp : `488a48720`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3087,7 +3087,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   navigation du curseur et le verrouillage à la sélection (`fn_10_E45C`, `fn_10_E600`).
 ### M-129 · le film d'intro du mode histoire ne lit jamais son fichier : écran noir après l'ouverture de `movie/story00.sfd`, à `da5c2835a`
 
-- HEAD de la décomp : `da5c2835a` · Statut : ouverte · Preuves côté port seulement
+- HEAD de la décomp : `da5c2835a` · Statut : ouverte (à `488a48720` : le correctif du flux lit cinq blocs de 1 Mio du fichier, puis plus rien : l'anneau est plein et le consommateur ne le vide pas, toujours noir) · Preuves côté port seulement
 - Catégorie : lecture du film (Sofdec) non démarrée
 - Symptôme : sur Ryujinx (script : titre, SELECT MODE, STORY, chapitre, puis appuis sur A) le jeu ouvre
   `fze.movie.rel`, `fze.movie_module.rel` et `movie/story00.sfd` (`DVDFastOpen(2147)` = 0x216a800 octets),

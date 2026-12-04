@@ -73,6 +73,25 @@ void fzgx_tev_spec_key(const fzgx_tev_uniforms *u, uint32_t key[FZGX_TEV_CFG_WOR
         key[41 + (s >> 1)] &= ~(0x3FFu << (4 + (s & 1) * 10));
     }
     for (unsigned b = indirect; b < 4; b++) key[83] &= ~(0x3Fu << (b * 6));
+    /* Normalisation: bits no active stage can read. A stage's constant selects matter only when one of
+     * its inputs is KONST (colour input 14, alpha input 6), and a swap table only when a stage's
+     * texture or raster swap names it (tev_stage: ts = alpha env bits 2-3, rs = bits 0-1). Two
+     * register states that differ only there give the same shader. */
+    unsigned tables = 0;
+    for (unsigned s = 0; s < stages; s++) {
+        uint32_t ce = key[1 + s], ae = key[17 + s];
+        unsigned shift = (s & 1) * 10;
+        tables |= 1u << ((ae >> 2) & 3u) | 1u << (ae & 3u);
+        if (((ce >> 12) & 15u) != 14 && ((ce >> 8) & 15u) != 14 && ((ce >> 4) & 15u) != 14 && (ce & 15u) != 14)
+            key[41 + (s >> 1)] &= ~(31u << (4 + shift));
+        if (((ae >> 13) & 7u) != 6 && ((ae >> 10) & 7u) != 6 && ((ae >> 7) & 7u) != 6 && ((ae >> 4) & 7u) != 6)
+            key[41 + (s >> 1)] &= ~(31u << (9 + shift));
+    }
+    for (unsigned t = 0; t < 4; t++)
+        if (!(tables >> t & 1u)) {
+            key[41 + 2 * t] &= ~0xFu;
+            key[42 + 2 * t] &= ~0xFu;
+        }
 }
 
 uint64_t fzgx_tev_spec_hash(const uint32_t key[FZGX_TEV_CFG_WORDS])

@@ -67,6 +67,29 @@ class Kind:
         self.words = len(self.fields)
         self.entry = struct.Struct("<QII%dI" % self.words)
 
+    def normalize(self, key):
+        """The key with the bits no active stage can read cleared (gx_tev.c fzgx_tev_spec_key does the
+        same on the register words): constant selects of stages with no KONST input, swap tables no
+        stage names. Idempotent; XF keys are returned as they are."""
+        if self.name != "tev":
+            return list(key)
+        key = list(key)
+        stages = ((key[0] >> 10) & 15) + 1
+        tables = 0
+        for s in range(stages):
+            ce, ae = key[1 + s], key[17 + s]
+            shift = (s & 1) * 10
+            tables |= (1 << ((ae >> 2) & 3)) | (1 << (ae & 3))
+            if all(((ce >> sh) & 15) != 14 for sh in (12, 8, 4, 0)):
+                key[41 + (s >> 1)] &= ~(31 << (4 + shift))
+            if all(((ae >> sh) & 7) != 6 for sh in (13, 10, 7, 4)):
+                key[41 + (s >> 1)] &= ~(31 << (9 + shift))
+        for t in range(4):
+            if not tables >> t & 1:
+                key[41 + 2 * t] &= ~0xF
+                key[42 + 2 * t] &= ~0xF
+        return key
+
     def value(self, key, word):
         """The key's value for a uniform word, or None when the word is not in the key."""
         for k, (w, m) in enumerate(self.fields):
@@ -121,7 +144,8 @@ def parse_logs(lines, kind):
             continue
         key = [w for n in sorted(p) for w in p[n]]
         if len(key) == kind.words and key_hash(key) == h:
-            keys[h] = key
+            key = kind.normalize(key)
+            keys[key_hash(key)] = key
     return keys
 
 
@@ -146,6 +170,7 @@ def read_keys(path, kind):
             key = [int(w, 16) for w in fields[1:]]
             if len(key) != kind.words or key_hash(key) != int(fields[0], 16):
                 raise ValueError("%s:%d: not a %s key line" % (path, n, kind.name))
+            key = kind.normalize(key)
             keys[key_hash(key)] = key
     return keys
 

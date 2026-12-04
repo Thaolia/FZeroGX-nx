@@ -42,8 +42,10 @@ void fzgx_tev_pack(fzgx_tev_uniforms *u, const uint32_t bp[256], const fzgx_tev_
 int fzgx_tev_ztex(const fzgx_tev_uniforms *u);
 
 /* Specialisation key of a state: its uniform words reduced to what decides a fragment shader's
- * code (gx_tev_spec_mask.inc), with the fields of inactive TEV and indirect stages cleared, so
- * that states drawing the same way share one key. Words the mask clears stay uniform data. */
+ * code (gx_tev_spec_mask.inc), with the fields of inactive TEV and indirect stages cleared, and
+ * the bits no active stage can read (the constant selects of a stage with no KONST input, the
+ * swap tables no stage names), so that states drawing the same way share one key. Words the mask
+ * clears stay uniform data. src/tools/tev_spec.py normalises keys the same way. */
 void fzgx_tev_spec_key(const fzgx_tev_uniforms *u, uint32_t key[FZGX_TEV_CFG_WORDS]);
 
 /* FNV-1a 64 over the key's words, each as 4 little-endian bytes (src/tools/tev_spec.py computes

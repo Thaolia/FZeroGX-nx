@@ -728,7 +728,10 @@ against hand-worked values and projects frustum corners to the texture's corners
   modulate stage needs 13 registers, the 98 first keys 10-23. A loop over a constant count is not
   unrolled and is worse than the ubershader (255 registers, 64 KB of scratch per warp). There is no
   run-time compiler: the renderer logs each key its pack lacks (`gx_dk: tev key <hash> n/4: ...`,
-  once per key) and draws that state with the ubershader; `make spec-keys LOGS="..."` merges logged
+  once per key) and draws that state with the ubershader; the key is normalised: the constant selects of a
+  stage with no KONST input and the swap tables no active stage names are cleared (`fzgx_tev_spec_key`, same
+  rule in `tev_spec.py`, which normalises every key it reads: one shader per state that draws alike,
+  checked on 4000 random states by `tests/test_gx_tev.c`); `make spec-keys LOGS="..."` merges logged
   keys into `TEV_KEYS` and `XF_KEYS` (`$BUILD_DIR/tev_keys.txt`, `xf_keys.txt`, outside the
   repository: the keys come from the game's states), and the NRO build compiles one module per key
   (cached by source) into `romfs:/shaders/tev_spec.pack` and `xf_spec.pack`, loaded at start-up; a
@@ -1286,6 +1289,14 @@ against hand-worked values and projects frustum corners to the texture's corners
     game then waited for frames until the watchdog). The log lists the DVD reads of 4 KB and more
     (`trace: DVD read N bytes at disc offset`, 600 at most) and the CALL_DL address and size on a
     decoder error. The console build embeds 667 TEV and 130 XF shaders.
+  - At `488a48720` (the story stream fix, regional copies, SELECT tables, AX voices): abi-check 968,
+    probe 3,896 of 3,898, link analysis unchanged. On Ryujinx the story movie's stream now reads five
+    consecutive 1 MiB chunks of `movie/story00.sfd` and then stops (the 5 MiB ring is full and nothing
+    drains it): the screen stays black with one fade quad per frame (M-129, the consumer side).
+    The TEV key is now normalised (see the shader paragraph): 667 logged keys reduce to 240, and with the
+    600 TEV and 108 XF keys the peer replayed from the real disc's 897 GMA files (`tev_spec.py` takes them
+    from `disc.norm.log`) the console build embeds 735 TEV (4.2 MB) and 185 XF (8.1 MB) shaders; the menus
+    log no missing key any more.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

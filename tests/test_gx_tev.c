@@ -670,6 +670,60 @@ static void test_indirect_formats(void)
     CHECK(g_calls.n == 2 && g_calls.s[1] == 3.0f * 128.0f / 4096.0f && g_calls.t[1] == 0.0f);
 }
 
+static uint32_t rnd_state = 0x9E3779B9u;
+static uint32_t rnd(void)
+{
+    rnd_state ^= rnd_state << 13;
+    rnd_state ^= rnd_state >> 17;
+    rnd_state ^= rnd_state << 5;
+    return rnd_state;
+}
+
+/* The normalised key drops only bits no active stage reads: random states and their key written back
+ * into the KSEL words give the same pixel. */
+static void test_spec_key_normalised(void)
+{
+    int konst_kept = 0, erased = 0;
+    for (int n = 0; n < 4000; n++) {
+        fzgx_tev_uniforms u, w;
+        uint32_t ku[FZGX_TEV_CFG_WORDS], kw[FZGX_TEV_CFG_WORDS];
+        memset(&u, 0, sizeof u);
+        for (int i = 1; i < 49; i++) u.cfg[i] = rnd() & 0xFFFFFFu;
+        u.cfg[0] = (rnd() % 16u) << 10;
+        for (int i = 0; i < 4; i++)
+            for (int c = 0; c < 4; c++) {
+                u.reg[i][c] = (int32_t)(rnd() % 1024u) - 256;
+                u.konst[i][c] = (int32_t)(rnd() % 256u);
+            }
+        if (n % 3 == 0) /* most stages read a konstant: the selects must stay */
+            for (unsigned s = 0; s < 16; s++) {
+                u.cfg[1 + s] = (u.cfg[1 + s] & ~0xF000u) | 0xE000u;
+                u.cfg[17 + s] = (u.cfg[17 + s] & ~(7u << 13)) | (6u << 13);
+            }
+        fzgx_tev_spec_key(&u, ku);
+        w = u;
+        for (int i = 41; i < 49; i++) w.cfg[i] = ku[i];
+        fzgx_tev_spec_key(&w, kw);
+        CHECK(!memcmp(ku, kw, sizeof ku)); /* idempotent */
+        for (int i = 41; i < 49; i++)
+            if (ku[i] != (u.cfg[i] & 0xFFFFFFu)) erased++;
+        if (n % 3 == 0 && (ku[41] & 0x3E0u)) konst_kept++;
+        for (int k = 0; k < 4; k++) {
+            fzgx_tev_inputs in;
+            memset(&in, 0, sizeof in);
+            for (int m = 0; m < 8; m++)
+                for (int c = 0; c < 4; c++) in.tex[m][c] = (uint8_t)rnd();
+            for (int m = 0; m < 2; m++)
+                for (int c = 0; c < 4; c++) in.ras[m][c] = (uint8_t)rnd();
+            uint8_t a[4], b[4];
+            int pa = fzgx_tev_eval(&u, &in, a, NULL);
+            int pb = fzgx_tev_eval(&w, &in, b, NULL);
+            CHECK(pa == pb && !memcmp(a, b, 4));
+        }
+    }
+    CHECK(erased > 1000 && konst_kept > 100);
+}
+
 /* Specialisation key: data words and inactive stages cleared, structural words kept. */
 static void test_spec_key(void)
 {
@@ -683,7 +737,9 @@ static void test_spec_key(void)
     CHECK(ku[1] == 0xFFFFFFu && ku[2] == 0xFFFFFFu && ku[3] == 0);       /* colour combiners */
     CHECK(ku[17] == 0xFFFFFFu && ku[18] == 0xFFFFFFu && ku[19] == 0);    /* alpha combiners */
     CHECK(ku[33] == 0xFFFFFFu && ku[34] == 0);                           /* orders of stages 0-1 */
-    CHECK(ku[41] == 0xFFFFFFu && ku[42] == 0xFu);                        /* KSEL 2-3: swap bits only */
+    /* every input is ZERO (15 / 7): no stage reads a constant select, and only swap table 3 is named */
+    CHECK(ku[41] == 0 && ku[42] == 0 && ku[43] == 0 && ku[46] == 0);
+    CHECK(ku[47] == 0xFu && ku[48] == 0xFu);                             /* KSEL of table 3: swap bits only */
     CHECK(ku[49] == 0xFF0000u);                                          /* functions, not references */
     CHECK(ku[50] == 0 && ku[53] == 0 && ku[55] == 0 && ku[56] == 0);     /* fog data, matrices */
     CHECK(ku[54] == 0xFu && ku[93] == 0xFu && ku[92] == 0);
@@ -727,6 +783,7 @@ int main(void)
     test_indirect_dynamic_wrap_prev_bump();
     test_indirect_formats();
     test_spec_key();
+    test_spec_key_normalised();
     if (g_fail) return 1;
     puts("test_gx_tev: OK");
     return 0;

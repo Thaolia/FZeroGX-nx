@@ -57,6 +57,42 @@ class Hash(unittest.TestCase):
         self.assertEqual(tev_spec.key_hash([i * 0x01010101 & 0xFFFFFFFF for i in range(26)]), 0x2707B507142354D9)
 
 
+class Normalize(unittest.TestCase):
+    """The bits no active stage can read are cleared, as gx_tev.c fzgx_tev_spec_key does."""
+
+    def test_konst_and_swap_tables(self):
+        key = [0] * 96
+        key[0] = 1 << 10                 # two stages
+        key[1] = 0x00E000                # stage 0: colour input A is KONST (14)
+        key[18] = (1 << 2) | 2           # stage 1: texture swap table 1, raster swap table 2
+        for w in range(41, 49):
+            key[w] = 0xFFFFFF
+        out = TEV.normalize(key)
+        self.assertEqual(out[41], 0x0001FF)   # stage 0 keeps its colour select (bits 4-8), loses the alpha one
+        self.assertEqual((out[42], out[43], out[44], out[45], out[46]), (0xFFFFFF,) * 5)  # tables 0-2 are named
+        self.assertEqual((out[47], out[48]), (0xFFFFF0, 0xFFFFF0))   # table 3 is not
+        self.assertEqual(TEV.normalize(out), out)    # idempotent
+        self.assertEqual(key[41], 0xFFFFFF)          # the argument is not modified
+
+    def test_alpha_konst_kept(self):
+        key = [0] * 96
+        key[17] = 6 << 7                 # stage 0: alpha input C is KONST (6)
+        key[41] = 0xFFFFFF
+        self.assertEqual(TEV.normalize(key)[41], 0xFFFE0F)   # the alpha select (bits 9-13) stays, the colour one goes
+
+    def test_xf_unchanged(self):
+        key = xf_key()
+        self.assertEqual(XF.normalize(key), key)
+
+    def test_log_keys_are_rehashed(self):
+        raw = [0] * 96
+        raw[41] = 0x3FF0                 # constant selects of a stage with no KONST input
+        norm = TEV.normalize(raw)
+        self.assertNotEqual(tev_spec.key_hash(raw), tev_spec.key_hash(norm))
+        keys = tev_spec.parse_logs(tev_spec.log_lines(raw, TEV), TEV)
+        self.assertEqual(list(keys), [tev_spec.key_hash(norm)])
+
+
 class Logs(unittest.TestCase):
     def test_parse(self):
         a, b = tev_key(1), tev_key(3, True)
