@@ -3050,6 +3050,26 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   première course laissées dans un état que la mise en place de la deuxième ne réinitialise pas (le crash
   n'a lieu que dans la deuxième course).
 - Vérification : deux courses de suite sur Ryujinx, avec le menu de reprise entre elles, sans faute.
+
+### M-127 · `fn_1_3F8C` trouve la liste libre des tâches vide (tête NULL) quand le film d'intro du mode histoire enregistre ses tâches, après plusieurs courses et menus à `3365aa20e`
+
+- HEAD de la décomp : `3365aa20e` · Statut : ouverte · Preuves côté port seulement
+- Catégorie : un pool de tâches qui s'épuise (une fuite, ou un pool dimensionné pour des enregistrements 32 bits), ou une lecture de `entry->...` avant le test de liste vide
+- Symptôme : sur la console (port `8c41f03`, `auto_input` jusqu'à la course, puis le propriétaire a joué jusqu'au
+  mode histoire, environ 150 s après le début de la course, frame ~7200) : data abort à l'adresse 0 dans
+  `fn_1_3F8C` (`_prolog_b.c`, l'enregistrement de tâche) ← `fn_5_169C` (`movie.c`, la mise en place du lecteur
+  de film, qui appelle `fn_1_3F8C("movie_mpeg_play_main", ...)` puis `("movie_mpeg_play_disp", ...)`) ←
+  `fn_1_ECC`. La lecture fautive est `ldr x4, [x5]` avec `x5 = lbl_1_bss_DAC->head` = 0 : la liste libre des
+  entrées de tâche est vide, et la lecture a lieu avant le `if (entry == 0) return -1` de la source. Le log juste
+  avant contient `DVDConvertPathToEntrynum: no 'stage/selst00.tpl.lz'` et `selst00.gma.lz` (le circuit 0
+  n'existe pas sur le disque ; le jeu d'origine pose la même question et l'ignore).
+- Pistes : les entrées du pool de tâches `lbl_1_bss_DAC` ne sont pas rendues (les courses, le menu de reprise,
+  les écrans de sélection enregistrent et libèrent chacun des tâches ; `fn_1_3CF0(..., 20)`/M-066 avait déjà
+  dimensionné des pools à la taille PowerPC), ou le pool contient trop peu d'entrées sur l'hôte ; et
+  `fn_1_3F8C` devrait renvoyer -1 sur une liste vide au lieu de lire à travers NULL (vérifier l'ordre des
+  lectures compilé).
+- Vérification : le mode histoire lance son film d'intro (ou le saute) sans faute ; le nombre d'entrées de
+  tâche libres au début de chaque écran reste constant au fil des courses répétées.
 <!-- manual:end -->
 
 ## Entrées automatiques
