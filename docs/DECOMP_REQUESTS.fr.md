@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `5aa8e4b5dc`
+- HEAD de la décomp : `6c553de751`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3220,7 +3220,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   (`0x2976de3a00`, posé par `fn_1_FCFA4`) avec son compteur d'octets à 0 : la valeur 4 de M-134 ne s'est pas produite.
 ### M-136 · départ de course : `fn_1_818BC_move` construit un nom de fichier de texture avec un argument `%d` manquant (« darks_cv1918985263.tpl »), la recherche échoue et le jeu meurt sur un pointeur nul, à `5aa8e4b5d`
 
-- HEAD de la décomp : `5aa8e4b5d` · Statut : **ouvert**
+- HEAD de la décomp : `5aa8e4b5d` · Statut : **corrigé dans `6c553de75`** (le `%d` vaut `(u8)to`, que le retail lisait dans r6 ; 30 sites `sprintf(buf, fmt, buf, ...)` passent par une copie ; vérifié sur Ryujinx à `6c553de75` : la course démarre, le compte à rebours se dessine et la machine accélère ; pas encore sur la console)
 - Catégorie : appel variadique avec moins d'arguments que de conversions, et tampon de destination qui est aussi
   une source `%s`
 - Symptôme (console, 2026-12-04, build de `5aa8e4b5d`) : écran noir au départ d'une course (le moteur d'affichage

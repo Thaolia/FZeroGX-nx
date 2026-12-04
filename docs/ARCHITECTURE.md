@@ -1339,7 +1339,14 @@ against hand-worked values and projects frustum corners to the texture's corners
   - At `5aa8e4b5d` (M-135: the emblem editor frees its pool by index, a banks row allocated for 128 pointers; the invisible
     emblem: `FD844_Slot`'s scale fields at the retail offsets, the 128x128 projective pass no longer draws with a
     frustum of 1e-30): abi-check 943, probe 3,896 of 3,898, link analysis unchanged, Ryujinx story movie 240 s with no
-    fault and no new key. The emblem screen is not retried yet (console only).
+    fault and no new key. The emblem screen is not retried yet (console only). On the console the emblem was still
+    invisible at `5aa8e4b5d`: the 128x128 pass is a shadow map (a Z8 depth copy) and the overlay samples it with a
+    4-map TEV (alpha compare), a port-side rendering question, not a proved decomp defect.
+  - At `6c553de75` (M-136: the race start no longer dies on `darks_cv<garbage>.tpl`, the `%d` read register r6 in retail;
+    destination = source `sprintf` through a copy; Sofdec counters no longer overlap the callback context): abi-check
+    942, probe 3,896 of 3,898, link analysis unchanged; on Ryujinx the Grand Prix starts, the countdown draws and the
+    machine accelerates (517 km/h in the owner's screenshot), the story movie runs 240 s without a fault; TEV / XF keys
+    804 / 220.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
