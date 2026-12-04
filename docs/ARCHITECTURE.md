@@ -1230,6 +1230,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     978. The Ryujinx run (cut by hand before the second race) is the same as before: the race starts
     without track, sky or collision (M-123), and the six ranking portraits are the same helmet because
     every racer loads the pilot "gazelle" (M-125). The M-124 fix is not confirmed by two races in a row.
+  - At `3415d496f` (M-123's course id fix, `2a36d98e0`): numbers unchanged. The race HUD now draws the
+    minimap's course outline, but still no track, sky or collision, and the portraits are the same.
+    The retry menu starts a second race (M-124 holds); about 385 s in, the audio thread faults in
+    `AXARTRemoveSound` on a sound that is not in the list (M-126). On the console, `auto_input` goes
+    from the title to the race by itself and keeps playing the race screen.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

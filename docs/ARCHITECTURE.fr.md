@@ -1375,6 +1375,12 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     démarre sans piste, sans ciel ni collision (M-123), et les six portraits du classement montrent le
     même casque parce que tous les pilotes chargent « gazelle » (M-125). La correction de M-124 n'est
     pas confirmée par deux courses de suite.
+  - À `3415d496f` (correction de l'identifiant de course de M-123, `2a36d98e0`) : chiffres inchangés. Le
+    HUD de course dessine maintenant le contour du circuit de la mini-carte, mais toujours ni piste, ni
+    ciel, ni collision, et les portraits sont les mêmes. Le menu de reprise lance une deuxième course
+    (M-124 tient) ; vers 385 s, le thread audio fait une faute dans `AXARTRemoveSound` sur un son qui
+    n'est pas dans la liste (M-126). Sur la console, `auto_input` va tout seul du titre à la course et
+    continue de jouer l'écran de course.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `4905c63f9`
+- HEAD de la décomp : `3415d496f`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -2976,7 +2976,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-123 · la course ne dessine ni circuit ni décor, et rien ne retient les machines : le modèle du circuit et sa collision sont chargés mais jamais utilisés à `61a6c7b99`
 
-- HEAD de la décomp : `61a6c7b99` · Statut : ouverte · Preuves côté port seulement, pas encore de cause
+- HEAD de la décomp : `61a6c7b99` · Statut : corrigée en partie dans `2a36d98e0` (vérifié à `3415d496f` : le contour du circuit de la mini-carte est maintenant dessiné dans le HUD ; la piste, le ciel et la collision manquent toujours) · Preuves côté port seulement
 - Catégorie : données du circuit qui n'arrivent ni au rendu ni à la physique en LP64 (forme inconnue)
 - Symptôme : sur Ryujinx (build heapcheck, port `780eeaf`, piloté par `auto_input`) la course démarre à
   la frame ~2400 (HUD, compte à rebours, la machine du joueur, les 29 autres), mais l'écran est noir
@@ -3000,7 +3000,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-124 · `fn_1_D123C` de `enemy_ctrl_c.c` charge une texture de visage dans un bloc NULL quand le tas est plein : DMA vers 0x20 à la deuxième course à `61a6c7b99`
 
-- HEAD de la décomp : `61a6c7b99` · Statut : corrigée dans `a74aac418` (la cause était le tas des visages : `fn_1_D123C` effaçait le drapeau « possédé » de la table de modèle à l'offset PowerPC, donc chaque échange de visage perdait un fichier modèle ; pas encore confirmée par deux courses de suite sur Ryujinx)
+- HEAD de la décomp : `61a6c7b99` · Statut : corrigée dans `a74aac418` (la cause était le tas des visages : `fn_1_D123C` effaçait le drapeau « possédé » de la table de modèle à l'offset PowerPC, donc chaque échange de visage perdait un fichier modèle ; confirmée à `3415d496f` : sur Ryujinx le menu de reprise lance une deuxième course sans la faute de DMA)
 - Symptôme : sur Ryujinx (même run), après l'écran RETIRED le jeu lance une autre course depuis son
   menu de reprise et fait une faute à 12 min : `Invalid memory access` à `0x20` dans `memmove`
   (`ARStartDMA`) ← `fn_1_458A0` ← `fn_1_D123C` ← `fn_1_D2404` ← `fn_1_407C`. `fn_1_D123C` appelle
@@ -3033,6 +3033,22 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   est lue avec la disposition hôte.
 - Vérification : sur Ryujinx le log ouvre un `chara/<pilote>_100.tpl` différent par pilote et les six
   portraits diffèrent.
+
+### M-126 · `AXARTRemoveSound` de `axart.c` retire un son qui n'est pas dans la liste : `prev` vaut NULL, une faute dans le thread audio pendant la deuxième course à `3415d496f`
+
+- HEAD de la décomp : `3415d496f` · Statut : ouverte
+- Catégorie : une enveloppe de son périmée ou libérée deux fois (forme inconnue)
+- Symptôme : sur Ryujinx (build heapcheck, port `768954b` + décomp `3415d496f`, piloté par `auto_input`), vers 385 s,
+  pendant la deuxième course : `Invalid memory access` à 0 dans `AXARTRemoveSound` (`axart.c:154`) ←
+  `fn_8005CBF4` ← `fn_8005FDE0` ← `fn_80067974` ← `fn_1_9FF58`, sur le thread audio
+  (`fzgx_ax_render_frame`). Le son n'est pas `__AXARTSoundList` et son `prev` vaut NULL, donc
+  `prev->next = next` déréférence NULL : le son n'est pas dans la liste. L'appelant de cette famille est
+  `sasnd_voice.c:448`, `AXARTRemoveSound(lbl_801A6C80->voice[v3].env)`.
+- Pistes : une voix dont l'enveloppe a déjà été retirée (ou jamais ajoutée) sans être remise à zéro ; un
+  emplacement `env` ou un lien d'`AXART_SOUND` lu à un offset ou avec un pas de 4 octets ; les voix de la
+  première course laissées dans un état que la mise en place de la deuxième ne réinitialise pas (le crash
+  n'a lieu que dans la deuxième course).
+- Vérification : deux courses de suite sur Ryujinx, avec le menu de reprise entre elles, sans faute.
 <!-- manual:end -->
 
 ## Entrées automatiques
