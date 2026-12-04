@@ -1386,6 +1386,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     (M-124 tient) ; vers 385 s, le thread audio fait une faute dans `AXARTRemoveSound` sur un son qui
     n'est pas dans la liste (M-126). Sur la console, `auto_input` va tout seul du titre à la course et
     continue de jouer l'écran de course.
+  - À `905dbc081` (M-126 corrigée, `9739a3b3d` : les emplacements d'articulateurs de `SndVoice` suivent
+    les types AXART 64 bits) : chiffres inchangés. Le build heapcheck sur Ryujinx joue 11 minutes et
+    plusieurs courses de suite (menu de reprise entre elles) sans faute : M-124 et M-126 tiennent ; il
+    n'y a toujours ni piste, ni ciel, ni collision (M-123), et les portraits sont toujours le même casque
+    (M-125).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

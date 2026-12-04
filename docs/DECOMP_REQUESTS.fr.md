@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `3415d496f`
+- HEAD de la décomp : `905dbc081`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3036,7 +3036,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-126 · `AXARTRemoveSound` de `axart.c` retire un son qui n'est pas dans la liste : `prev` vaut NULL, une faute dans le thread audio pendant la deuxième course à `3415d496f`
 
-- HEAD de la décomp : `3415d496f` · Statut : ouverte
+- HEAD de la décomp : `3415d496f` · Statut : corrigée dans `9739a3b3d` (vérifié à `905dbc081` : sur Ryujinx le jeu tient plus de 11 minutes et plusieurs courses de suite sans la faute audio)
 - Catégorie : une enveloppe de son périmée ou libérée deux fois (forme inconnue)
 - Symptôme : sur Ryujinx (build heapcheck, port `768954b` + décomp `3415d496f`, piloté par `auto_input`), vers 385 s,
   pendant la deuxième course : `Invalid memory access` à 0 dans `AXARTRemoveSound` (`axart.c:154`) ←

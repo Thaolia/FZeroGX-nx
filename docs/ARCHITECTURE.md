@@ -1240,6 +1240,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     The retry menu starts a second race (M-124 holds); about 385 s in, the audio thread faults in
     `AXARTRemoveSound` on a sound that is not in the list (M-126). On the console, `auto_input` goes
     from the title to the race by itself and keeps playing the race screen.
+  - At `905dbc081` (M-126 fixed, `9739a3b3d`: the `SndVoice` articulator slots follow the 64-bit AXART
+    types): numbers unchanged. The heapcheck build on Ryujinx plays 11 minutes and several races in a
+    row (retry menu between them) without a fault, so M-124 and M-126 hold; there is still no track,
+    sky or collision (M-123), and the portraits are still the same helmet (M-125).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
