@@ -3063,6 +3063,11 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   entrées de tâche est vide, et la lecture a lieu avant le `if (entry == 0) return -1` de la source. Le log juste
   avant contient `DVDConvertPathToEntrynum: no 'stage/selst00.tpl.lz'` et `selst00.gma.lz` (le circuit 0
   n'existe pas sur le disque ; le jeu d'origine pose la même question et l'ignore).
+- Deuxième run console (port `1fe99d9`, `auto_input` des menus seulement, aucune course jouée) : le même
+  plantage, mêmes frames (`fn_1_3F8C` ← `fn_5_169C`), vers la frame 1290, 64 s après le lancement. Le pool
+  est donc vide sans course avant : ce n'est pas une fuite au fil des courses. Avant le plantage le temps
+  de frame monte de 50 ms (190 draws) à 110 ms (247 draws, frame 1237) puis 236 ms (222 draws), temps GPU,
+  avec les mêmes recherches `selst00` juste avant.
 - Pistes : les entrées du pool de tâches `lbl_1_bss_DAC` ne sont pas rendues (les courses, le menu de reprise,
   les écrans de sélection enregistrent et libèrent chacun des tâches ; `fn_1_3CF0(..., 20)`/M-066 avait déjà
   dimensionné des pools à la taille PowerPC), ou le pool contient trop peu d'entrées sur l'hôte ; et
