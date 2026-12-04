@@ -36,6 +36,8 @@ void fzgx_os_set_progressive(unsigned int mode);
 /* Threads (os_thread.c). The calling host thread becomes the game's default thread
  * (priority 16) and holds the CPU. Call once, before the game's first OS call. */
 void fzgx_os_thread_init(void);
+/* Host threads started so far for game threads (they are reused: this stays small). For tests and logs. */
+int fzgx_os_thread_workers(void);
 
 /* Around a host wait in the platform layer (vsync, DVD transfer...): the CPU goes to the best
  * ready game thread meanwhile, and comes back by priority once the wait is over. */

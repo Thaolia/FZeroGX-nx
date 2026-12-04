@@ -145,6 +145,8 @@ static struct {
     volatile unsigned trace_frame; /* fzgx_dk_trace_frames: first frame whose commands are all logged, 0 off */
     volatile unsigned trace_count; /* how many frames, trace_step apart */
     volatile unsigned trace_step;
+    unsigned fps_value, fps_n;     /* the displayed rate, and the frames presented since fps_t0 */
+    uint64_t fps_t0;
     unsigned captures;
     volatile unsigned frames;
     unsigned logged_debug;
@@ -976,6 +978,67 @@ static void write_ppm(const char *path, int step)
     logf_("gx_dk: frame %u captured to %s", g.frames, path);
 }
 
+/* Outside g: fzgx_dk_start wipes g, and the launcher sets this once the game is up. */
+static volatile int s_show_fps;
+
+/* 5x7 glyphs of the rate counter: the digits, then F, P, S (rows top to bottom, bit 4 on the left). */
+static const uint8_t FPS_FONT[13][7] = {
+    {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
+    {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}, {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E},
+    {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
+    {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}, {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
+    {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}, {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},
+    {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10}, {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10},
+    {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E},
+};
+
+/* A rectangle of the screen image in one colour: a clear inside a scissor. */
+static void fill_rect(DkCmdBuf cmd, uint32_t x, uint32_t y, uint32_t w, uint32_t h, float r, float gr, float b)
+{
+    DkScissor sc = {x, y, w, h};
+    dkCmdBufSetScissors(cmd, 0, &sc, 1);
+    dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, r, gr, b, 1.0f);
+}
+
+/* The presented frames per second over the last half second, updated at each display copy. */
+static void fps_tick(void)
+{
+    uint64_t now = armGetSystemTick();
+    if (!g.fps_t0) g.fps_t0 = now;
+    g.fps_n++;
+    uint64_t ns = armTicksToNs(now - g.fps_t0);
+    if (ns >= 500000000ull) {
+        g.fps_value = (unsigned)((g.fps_n * 1000000000ull + ns / 2) / ns);
+        g.fps_n = 0;
+        g.fps_t0 = now;
+    }
+}
+
+/* "NN FPS" in the top right corner of the screen image, on a black box: drawn after the blit, so it
+ * is on the picture the player sees (and in captures) and never in the game's own EFB. */
+static void fps_overlay(DkCmdBuf cmd)
+{
+    fps_tick();
+    if (!s_show_fps || !g.fps_value) return;
+    char text[16];
+    int len = snprintf(text, sizeof text, "%u FPS", g.fps_value);
+    const uint32_t S = 3, advance = 6 * S, pad = 6;
+    uint32_t width = (uint32_t)len * advance - S;
+    uint32_t x0 = SCREEN_W - 16 - width, y0 = 14;
+    dkCmdBufBarrier(cmd, DkBarrier_Full, 0); /* the blit (2D engine), then the clears (3D engine) */
+    fill_rect(cmd, x0 - pad, y0 - pad, width + 2 * pad, 7 * S + 2 * pad, 0.0f, 0.0f, 0.0f);
+    for (int i = 0; i < len; i++) {
+        int glyph = text[i] >= '0' && text[i] <= '9' ? text[i] - '0' : text[i] == 'F' ? 10 : text[i] == 'P' ? 11 : text[i] == 'S' ? 12 : -1;
+        if (glyph < 0) continue;
+        for (uint32_t row = 0; row < 7; row++)
+            for (uint32_t col = 0; col < 5; col++)
+                if (FPS_FONT[glyph][row] >> (4 - col) & 1u)
+                    fill_rect(cmd, x0 + (uint32_t)i * advance + col * S, y0 + row * S, S, S, 1.0f, 1.0f, 1.0f);
+    }
+    DkScissor full = {0, 0, SCREEN_W, SCREEN_H};
+    dkCmdBufSetScissors(cmd, 0, &full, 1);
+}
+
 static void display_copy(DkCmdBuf cmd, const fzgx_fr_copy *k, int screen, bool capture)
 {
     dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);
@@ -995,6 +1058,7 @@ static void display_copy(DkCmdBuf cmd, const fzgx_fr_copy *k, int screen, bool c
                       (uint32_t)k->h * EFB_SCALE, 1};
     DkImageRect dr = {(SCREEN_W - w) / 2, 0, 0, w, h, 1};
     dkCmdBufBlitImage(cmd, &src, &sr, &dst, &dr, DkBlitFlag_FilterLinear, 0);
+    fps_overlay(cmd);
     if (capture) {
         dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
         DkImageRect all = {0, 0, 0, SCREEN_W, SCREEN_H, 1};
@@ -1399,6 +1463,8 @@ void fzgx_dk_capture_next(const char *path)
 }
 
 void fzgx_dk_capture_ab(int on) { g.capture_ab = on; }
+
+void fzgx_dk_set_show_fps(int on) { s_show_fps = on; }
 
 void fzgx_dk_trace_frames(unsigned frame, unsigned count, unsigned step)
 {

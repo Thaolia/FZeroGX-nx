@@ -183,6 +183,7 @@ static int start(menu *m)
     l.refresh_hz = is_pal(d) ? m->cfg.refresh_hz : 60;
     copy_path(l.memcard_a, m->card_path);
     l.efb_scale = m->cfg.efb_scale;
+    l.show_fps = m->cfg.show_fps;
     fzgx_log("launch: %s (%s), %s, %d Hz, EFB scale %d, card %s", d->game_id, d->path,
              l.aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9", l.refresh_hz, l.efb_scale, l.memcard_a);
 

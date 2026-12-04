@@ -14,6 +14,7 @@ typedef struct fzgx_config {
     int refresh_hz;            /* 60 (default) or 50; 50 only applies to a PAL disc */
     int memcard_blocks;        /* user blocks of a new card: 59, 123, 251 (default), 507, 1019, 2043 */
     int efb_scale;             /* render-target pixels per EFB pixel: 2 (default) or 1 */
+    int show_fps;              /* 1 (default): frames per second in the top right corner, 0: off */
 } fzgx_config;
 
 void fzgx_config_defaults(fzgx_config *c);

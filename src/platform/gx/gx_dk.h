@@ -48,6 +48,9 @@ void fzgx_dk_capture_ab(int on);
 /* Log every command of `count` rendered frames: `frame`, `frame + step`, ... (count 1 for one frame). */
 void fzgx_dk_trace_frames(unsigned frame, unsigned count, unsigned step);
 
+/* Frames per second, in the top right corner of the screen (1) or not (0), from the next frame on. */
+void fzgx_dk_set_show_fps(int on);
+
 /* Switches 16:9 (1) or 4:3 (0) from the next frame on. */
 void fzgx_dk_set_wide(int wide);
 

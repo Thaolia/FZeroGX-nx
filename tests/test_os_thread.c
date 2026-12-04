@@ -51,6 +51,39 @@ static void *worker_twice(void *arg)
 static OSThread t1, t2, t3;
 static unsigned char stack[4096];
 
+static int g_runs;
+static void *count_run(void *arg)
+{
+    (void)arg;
+    g_runs++;
+    return NULL;
+}
+
+/* The game creates a thread for every image of its gantry screens: host threads must be reused. */
+static void test_pool_reuses_host_threads(void)
+{
+    static OSThread th;
+    int before = fzgx_os_thread_workers();
+    g_runs = 0;
+    for (int i = 0; i < 400; i++) {
+        CHECK(OSCreateThread(&th, count_run, NULL, stack + sizeof stack, sizeof stack, 30, 1));
+        OSResumeThread(&th);
+        while (!OSIsThreadTerminated(&th)) host_wait();
+    }
+    EQ(g_runs, 400);
+    CHECK(fzgx_os_thread_workers() - before <= 2);
+
+    /* a cancelled thread hands its host thread back too */
+    int mid = fzgx_os_thread_workers();
+    for (int i = 0; i < 100; i++) {
+        static char c = 'z';
+        CHECK(OSCreateThread(&th, worker, &c, stack + sizeof stack, sizeof stack, 30, 1));
+        OSCancelThread(&th);
+        host_wait();
+    }
+    CHECK(fzgx_os_thread_workers() - mid <= 2);
+}
+
 static void test_low_priority_runs_when_main_waits(void)
 {
     reset_log();
@@ -189,6 +222,7 @@ int main(void)
     test_cancel();
     test_yield_same_priority();
     test_suspend_priority_scheduler();
+    test_pool_reuses_host_threads();
     if (failures) {
         fprintf(stderr, "test_os_thread: %d failure(s)\n", failures);
         return 1;

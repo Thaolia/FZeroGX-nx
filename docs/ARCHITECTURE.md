@@ -108,6 +108,12 @@ stack; the game's stack buffer is too small for 64-bit code), but only the threa
 - `OSCancelThread` marks the thread terminated at once and frees the game's `OSThread` for reuse
   (the game recreates its worker in the same structure); the parked host thread ends when it wakes.
   A detached thread ends with state 0, another with `MORIBUND` and its result in `val`.
+- Host threads are pooled (at most 32 workers, `fzgx_os_thread_workers()`): a game thread that ends
+  or is cancelled hands its host thread back (a `longjmp` out of the game's entry point), and the next
+  `OSCreateThread` reuses an idle worker whose stack is large enough. The game creates a thread for
+  every gantry JPEG frame (`bg_common.c`), and one detached pthread each ran the console out of
+  memory (`ENOMEM`) after a few dozen: no race countdown digits, an accelerator that did nothing
+  (FZeroGX-nx, console, 2026-12-04). A create that finds no worker fails and logs the pool size.
 - Game functions used: `OSCreateThread`, `OSResumeThread`, `OSCancelThread`, `OSIsThreadTerminated`;
   also provided: `OSGetCurrentThread`, `OSYieldThread`. The decomp declares the first four in
   `dolphin/os/OSThread.h` (request M-007, fixed).
@@ -1351,7 +1357,7 @@ Everything lives under `sdmc:/switch/fzerogx/`:
 | File | Role |
 |---|---|
 | `disc/<GAMEID>/` | disc extracted by `fzgx_disc.py` (`sys/boot.bin` identifies it); `*.iso`/`*.gcm` next to `config.ini` are found too |
-| `config.ini` | `disc`, `aspect` (`16:9` default, `4:3`), `refresh` (`60` default, `50` for a PAL disc only), `memcard_blocks` (size of a card the launcher creates: 59 … 2043, default 251), `efb_scale` (`2` default, `1`: the EFB at the console's resolution, a quarter of the pixels) |
+| `config.ini` | `disc`, `aspect` (`16:9` default, `4:3`), `refresh` (`60` default, `50` for a PAL disc only), `memcard_blocks` (size of a card the launcher creates: 59 … 2043, default 251), `efb_scale` (`2` default, `1`: the EFB at the console's resolution, a quarter of the pixels), `show_fps` (`1` default: "NN FPS" in the top right corner, drawn on the screen image after the EFB blit, over the last 0.5 s of presented frames; `0` hides it) |
 | `MemoryCardA.<USA\|EUR\|JAP>.raw` | the save card, created formatted at start if missing; an unreadable card is reported and never overwritten |
 | `fzerogx.log` | the log (also sent to `svcOutputDebugString`); its first line gives the commit and link time from `romfs:/build.txt`, the second `image at <address>` (the relocated start of the executable: with it every address of a console log resolves against the ELF of that build); `pad: port 1 buttons A -> B` lines (400 at most) show the buttons the game gets from the controller, and `card: <call> -> <result>` lines (300 at most, every CARD call that finishes) tell what the game was answered when it judges a save corrupted, and `OSCreateThread: host thread failed (N): entry …, game stack …, host stack …, priority …` names a thread the host refused (12 = `ENOMEM`) |
 | `skip_menu` | if present, the launcher starts the configured disc at once (scripted Ryujinx runs) |

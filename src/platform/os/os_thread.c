@@ -11,8 +11,14 @@
  * at the next scheduling point, not at once: there is no interrupt to preempt host code. The
  * game's only thread (bg_common.c, priority 30 against 16 for the main thread) runs a single
  * job per resume, so the main thread waits at most for that job.
+ *
+ * That thread is created and ends again for every image of the gantry's screens (about 60 a
+ * second): the host threads are kept in a pool and handed from one OSThread to the next. Creating
+ * a detached pthread each time ran the console out of threads after a few dozen (pthread_create
+ * failed with ENOMEM), the game's job queue stopped for good and the countdown never drew.
  */
 #include <pthread.h>
+#include <setjmp.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +41,7 @@ void __OSReschedule(void);
 void OSReport(const char *msg, ...);
 
 #define MAX_THREADS 16
+#define MAX_WORKERS 32
 #define DEFAULT_PRIORITY 16
 #define MIN_HOST_STACK (256 * 1024)
 
@@ -44,8 +51,11 @@ enum { OS_THREAD_ATTR_DETACH = 1 };
 
 typedef enum { R_READY, R_RUNNING, R_BLOCKED, R_DEAD } run_state;
 
+struct worker;
+
 typedef struct rec {
     bool used;
+    struct worker *worker; /* the pooled host thread running it, NULL for the main thread */
     OSThread *thread;
     pthread_t host;
     OSPriority priority;
@@ -58,7 +68,18 @@ typedef struct rec {
     OSThread zombie;       /* takes the place of the game's OSThread once cancelled */
 } rec;
 
+/* A pooled host thread: runs the OSThread assigned to `job`, then waits for the next one. */
+typedef struct worker {
+    pthread_t host;
+    pthread_cond_t wake;
+    size_t stack;
+    rec *job;      /* NULL: idle */
+    jmp_buf home;  /* where a finished or cancelled thread returns to */
+} worker;
+
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static worker g_workers[MAX_WORKERS];
+static int g_nworkers;
 static pthread_cond_t g_turn = PTHREAD_COND_INITIALIZER;
 static rec g_recs[MAX_THREADS];
 static rec *g_running;
@@ -66,6 +87,15 @@ static unsigned g_seq;
 static s32 g_sched_off;   /* OSDisableScheduler depth: no thread switch while positive */
 static OSThread g_default_thread;
 static _Thread_local rec *t_self;
+static _Thread_local worker *t_worker;
+
+/* Leaves the game thread's code for good (cancel, or end through a platform wait); the host thread
+ * goes back to the pool. Called with g_lock released. */
+static void end_thread(void)
+{
+    if (!t_worker) pthread_exit(NULL); /* the main thread: no pool to go back to */
+    longjmp(t_worker->home, 1);
+}
 
 static void set_os_state(rec *r, u16 state)
 {
@@ -104,6 +134,7 @@ static void finish_locked(rec *r, void *result)
     r->thread->val = result;
     set_os_state(r, (r->thread->attr & OS_THREAD_ATTR_DETACH) ? 0 : OS_THREAD_STATE_MORIBUND);
     r->used = false;
+    if (r->worker) r->worker->job = NULL; /* free for the next OSCreateThread at once */
     if (g_running == r) schedule_locked();
     else pthread_cond_broadcast(&g_turn);
 }
@@ -115,7 +146,7 @@ static void wait_turn_locked(rec *self)
         if (self->cancel) {
             finish_locked(self, NULL);
             pthread_mutex_unlock(&g_lock);
-            pthread_exit(NULL);
+            end_thread();
         }
         pthread_cond_wait(&g_turn, &g_lock);
     }
@@ -192,7 +223,7 @@ void fzgx_os_block_end(void)
     if (self->cancel) {
         finish_locked(self, NULL);
         pthread_mutex_unlock(&g_lock);
-        pthread_exit(NULL);
+        end_thread();
     }
     make_ready_locked(self);
     if (!g_running) schedule_locked();
@@ -200,9 +231,9 @@ void fzgx_os_block_end(void)
     pthread_mutex_unlock(&g_lock);
 }
 
-static void *trampoline(void *arg)
+/* Runs one OSThread to its end; returns with g_lock released. */
+static void run_job(rec *self)
 {
-    rec *self = arg;
     t_self = self;
     pthread_mutex_lock(&g_lock);
     wait_turn_locked(self);
@@ -213,7 +244,60 @@ static void *trampoline(void *arg)
     pthread_mutex_lock(&g_lock);
     finish_locked(self, result);
     pthread_mutex_unlock(&g_lock);
+}
+
+static void *worker_main(void *arg)
+{
+    worker *w = arg;
+    t_worker = w;
+    pthread_mutex_lock(&g_lock);
+    for (;;) {
+        while (!w->job) pthread_cond_wait(&w->wake, &g_lock);
+        rec *volatile job = w->job;
+        pthread_mutex_unlock(&g_lock);
+        if (setjmp(w->home) == 0) run_job(job);
+        t_self = NULL; /* the job ended (here or through end_thread), its lock released */
+        pthread_mutex_lock(&g_lock);
+    }
     return NULL;
+}
+
+/* Hands `r` to an idle pooled host thread with a big enough stack, or starts a new one. */
+static int assign_worker_locked(rec *r, size_t stack)
+{
+    for (int i = 0; i < g_nworkers; i++) {
+        worker *w = &g_workers[i];
+        if (!w->job && w->stack >= stack) {
+            w->job = r;
+            r->worker = w;
+            pthread_cond_signal(&w->wake);
+            return 0;
+        }
+    }
+    if (g_nworkers == MAX_WORKERS) return 12; /* ENOMEM: more host threads than the game can need */
+    worker *w = &g_workers[g_nworkers];
+    memset(w, 0, sizeof *w);
+    pthread_cond_init(&w->wake, NULL);
+    w->stack = stack;
+    w->job = r;
+    pthread_attr_t pa;
+    pthread_attr_init(&pa);
+    pthread_attr_setstacksize(&pa, stack);
+    pthread_attr_setdetachstate(&pa, PTHREAD_CREATE_DETACHED);
+    int rc = pthread_create(&w->host, &pa, worker_main, w);
+    pthread_attr_destroy(&pa);
+    if (rc != 0) return rc;
+    r->worker = w;
+    g_nworkers++;
+    return 0;
+}
+
+int fzgx_os_thread_workers(void)
+{
+    pthread_mutex_lock(&g_lock);
+    int n = g_nworkers;
+    pthread_mutex_unlock(&g_lock);
+    return n;
 }
 
 BOOL OSCreateThread(OSThread *thread, void *(*func)(void *), void *param, void *stack, u32 stackSize,
@@ -243,19 +327,14 @@ BOOL OSCreateThread(OSThread *thread, void *(*func)(void *), void *param, void *
     r->param = param;
     make_ready_locked(r);
 
-    pthread_attr_t pa;
-    pthread_attr_init(&pa);
     size_t host_stack = stackSize * 8u > MIN_HOST_STACK ? stackSize * 8u : MIN_HOST_STACK;
-    pthread_attr_setstacksize(&pa, host_stack);
-    pthread_attr_setdetachstate(&pa, PTHREAD_CREATE_DETACHED);
-    int rc = pthread_create(&r->host, &pa, trampoline, r);
-    pthread_attr_destroy(&pa);
+    int rc = assign_worker_locked(r, host_stack);
     if (rc != 0) {
         r->used = false;
         set_os_state(r, 0);
         pthread_mutex_unlock(&g_lock);
-        OSReport("OSCreateThread: host thread failed (%d): entry %p, game stack 0x%x, host stack 0x%zx, priority %d\n", rc,
-                 (void *)func, stackSize, host_stack, (int)priority);
+        OSReport("OSCreateThread: host thread failed (%d): entry %p, game stack 0x%x, host stack 0x%zx, priority %d, "
+                 "%d pooled host threads\n", rc, (void *)func, stackSize, host_stack, (int)priority, g_nworkers);
         return FALSE;
     }
     pthread_mutex_unlock(&g_lock);
@@ -298,7 +377,7 @@ void OSCancelThread(OSThread *thread)
     if (r == t_self) {
         finish_locked(r, NULL);
         pthread_mutex_unlock(&g_lock);
-        pthread_exit(NULL);
+        end_thread();
     }
     /* The thread is parked (waiting for the CPU, or blocked in a platform wait): it ends when it
      * next wakes. The game sees it terminated at once, as on the console, and may reuse its

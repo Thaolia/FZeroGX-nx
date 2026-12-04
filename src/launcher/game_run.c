@@ -335,6 +335,7 @@ int fzgx_game_run(const fzgx_launch *launch)
         fzgx_dvd_unmount();
         return -1;
     }
+    fzgx_dk_set_show_fps(launch->show_fps);
     fzgx_vi_set_retrace_hook(retrace);
     start_captures();
     start_draw_trace();

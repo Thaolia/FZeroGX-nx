@@ -113,6 +113,13 @@ code de jeu ; les autres sont garés.
   qu'il le réutilise (le jeu recrée son worker dans la même structure) ; le thread host garé se
   termine à son réveil. Un thread détaché finit avec l'état 0, un autre avec `MORIBUND` et son
   résultat dans `val`.
+- Les threads du host sont mis en commun (32 workers au plus, `fzgx_os_thread_workers()`) : un thread
+  du jeu qui se termine ou est annulé rend son thread host (un `longjmp` hors du point d'entrée du
+  jeu), et le `OSCreateThread` suivant réutilise un worker libre dont la pile suffit. Le jeu crée un
+  thread par image JPEG de portique (`bg_common.c`), et un pthread détaché chacun a épuisé la mémoire
+  de la console (`ENOMEM`) après quelques dizaines : plus de chiffres du compte à rebours, un
+  accélérateur sans effet (FZeroGX-nx, console, 2026-12-04). Un create qui ne trouve aucun worker
+  échoue et journalise la taille du pool.
 - Fonctions utilisées par le jeu : `OSCreateThread`, `OSResumeThread`, `OSCancelThread`,
   `OSIsThreadTerminated` ; fournies en plus : `OSGetCurrentThread`, `OSYieldThread`. La décomp
   déclare les quatre premières dans `dolphin/os/OSThread.h` (demande M-007, corrigée).
@@ -1507,7 +1514,7 @@ les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
 | Fichier | Rôle |
 |---|---|
 | `disc/<GAMEID>/` | disque extrait par `fzgx_disc.py` (`sys/boot.bin` l'identifie) ; les `*.iso`/`*.gcm` posés à côté de `config.ini` sont trouvés aussi |
-| `config.ini` | `disc`, `aspect` (`16:9` par défaut, `4:3`), `refresh` (`60` par défaut, `50` pour un disque PAL seulement), `memcard_blocks` (taille d'une carte créée par le launcher : 59 … 2043, 251 par défaut), `efb_scale` (`2` par défaut, `1` : l'EFB à la résolution de la console, quatre fois moins de pixels) |
+| `config.ini` | `disc`, `aspect` (`16:9` par défaut, `4:3`), `refresh` (`60` par défaut, `50` pour un disque PAL seulement), `memcard_blocks` (taille d'une carte créée par le launcher : 59 … 2043, 251 par défaut), `efb_scale` (`2` par défaut, `1` : l'EFB à la résolution de la console, quatre fois moins de pixels), `show_fps` (`1` par défaut : « NN FPS » en haut à droite, dessiné sur l'image d'écran après la copie de l'EFB, sur les 0,5 s de frames présentées les plus récentes ; `0` le cache) |
 | `MemoryCardA.<USA\|EUR\|JAP>.raw` | la carte de sauvegarde, créée formatée au démarrage si elle manque ; une carte illisible est signalée et jamais écrasée |
 | `fzerogx.log` | le log (envoyé aussi à `svcOutputDebugString`) ; sa première ligne donne le commit et l'heure de link tirés de `romfs:/build.txt`, la deuxième `image at <adresse>` (le début relogé de l'exécutable : avec elle toute adresse d'un log de la console se résout dans l'ELF de ce build) ; les lignes `pad: port 1 buttons A -> B` (400 au plus) montrent les boutons que le jeu reçoit de la manette, et les lignes `card: <appel> -> <résultat>` (300 au plus, chaque appel CARD qui se termine) disent ce que le jeu a reçu quand il juge une sauvegarde corrompue, et `OSCreateThread: host thread failed (N): entry …, game stack …, host stack …, priority …` nomme un thread que l'hôte a refusé (12 = `ENOMEM`) |
 | `skip_menu` | s'il existe, le launcher démarre tout de suite le disque configuré (runs Ryujinx scriptés) |
