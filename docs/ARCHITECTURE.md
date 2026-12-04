@@ -1245,9 +1245,9 @@ against hand-worked values and projects frustum corners to the texture's corners
     row (retry menu between them) without a fault, so M-124 and M-126 hold; there is still no track,
     sky or collision (M-123), and the portraits are still the same helmet (M-125).
   - At `3365aa20e` (round r175 and M-123's second defect, the GMA model bounds read big-endian):
-    abi-check 980. On Ryujinx the race shows the track with the start grid, the other machines and
-    six different portraits (M-125 fixed: no more `gazelle_100` opens), the minimap, and a
-    ranking of faces; the sky is still black, the machine still falls through the floor (RETIRED),
+    abi-check 980. On Ryujinx the race shows the start platform, the other machines, the minimap and
+    six different portraits (M-125 fixed: no more `gazelle_100` opens); the road itself is not
+    drawn (the owner confirmed it), the sky is still black, the machine still falls through the floor (RETIRED),
     and 19 `(null).skl` lookups remain. The console build embeds 233 TEV and 75 XF shaders.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and

@@ -2976,7 +2976,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-123 · la course ne dessine ni circuit ni décor, et rien ne retient les machines : le modèle du circuit et sa collision sont chargés mais jamais utilisés à `61a6c7b99`
 
-- HEAD de la décomp : `61a6c7b99` · Statut : corrigée en partie dans `2a36d98e0` et les commits suivants (vérifié à `3365aa20e` : la mini-carte et la piste sont dessinées, avec la grille de départ et les autres machines ; le ciel est toujours noir et les machines traversent toujours le sol, donc la collision ne s'applique pas) · Preuves côté port seulement
+- HEAD de la décomp : `61a6c7b99` · Statut : corrigée en partie dans `2a36d98e0` et les commits suivants (vérifié à `3365aa20e` : la mini-carte, la plateforme de départ et les autres machines sont dessinées ; la route elle-même ne l'est pas, le ciel est toujours noir et les machines traversent toujours le sol, donc la collision ne s'applique pas) · Preuves côté port seulement
 - Catégorie : données du circuit qui n'arrivent ni au rendu ni à la physique en LP64 (forme inconnue)
 - Symptôme : sur Ryujinx (build heapcheck, port `780eeaf`, piloté par `auto_input`) la course démarre à
   la frame ~2400 (HUD, compte à rebours, la machine du joueur, les 29 autres), mais l'écran est noir

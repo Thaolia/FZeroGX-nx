@@ -1392,9 +1392,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     n'y a toujours ni piste, ni ciel, ni collision (M-123), et les portraits sont toujours le même casque
     (M-125).
   - À `3365aa20e` (ronde r175 et second défaut de M-123, les bornes des modèles GMA lues en
-    big-endian) : abi-check 980. Sur Ryujinx la course montre la piste avec la grille de départ, les
-    autres machines et six portraits différents (M-125 corrigée : plus d'ouverture de `gazelle_100`),
-    la mini-carte ; le ciel est toujours noir, la machine traverse toujours le sol (RETIRED), et 19
+    big-endian) : abi-check 980. Sur Ryujinx la course montre la plateforme de départ, les autres
+    machines, la mini-carte et six portraits différents (M-125 corrigée : plus d'ouverture de
+    `gazelle_100`) ; la route elle-même n'est pas dessinée (confirmé par le propriétaire), le ciel est
+    toujours noir, la machine traverse toujours le sol (RETIRED), et 19
     recherches `(null).skl` restent. Le build console embarque 233 shaders TEV et 75 XF.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
