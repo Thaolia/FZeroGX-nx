@@ -3,6 +3,7 @@
  * export it) into a memory card image in the raw format the port stores as MemoryCardA.<region>.raw.
  *
  *   gci_import --list card.raw
+ *   gci_import --export card.raw NAME out.gci
  *   gci_import card.raw save.gci [--replace] [--create MBITS] [--serial HEX16]
  *
  * A .gci is the 0x40-byte directory entry followed by the file's blocks of 0x2000 bytes. The import
@@ -67,6 +68,48 @@ static int gci_import(gcmc *mc, const uint8_t *gci, size_t len, int replace)
     return gcmc_check(mc);
 }
 
+static void put16(uint8_t *p, unsigned v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
+static void put32(uint8_t *p, uint32_t v) { put16(p, v >> 16); put16(p + 2, v & 0xFFFF); }
+
+/* The card file `name` of any game, as a .gci (the inverse of gci_import). *len gets its size; the
+ * result is malloc'd, NULL if there is no such file. */
+static uint8_t *gci_export(const gcmc *mc, const char *name, size_t *len)
+{
+    for (int f = 0; f < GCMC_DIR_ENTRIES; f++) {
+        gcmc_entry e;
+        if (gcmc_get(mc, f, &e) != GCMC_OK) continue;
+        char n[GCMC_NAME_LEN + 1];
+        memcpy(n, e.name, GCMC_NAME_LEN);
+        n[GCMC_NAME_LEN] = 0;
+        if (strcmp(n, name) != 0) continue;
+        size_t data = (size_t)e.block_count * GCMC_BLOCK_SIZE;
+        uint8_t *g = malloc(GCI_ENTRY_SIZE + data);
+        if (!g) return NULL;
+        memcpy(g, e.gamecode, 4);
+        memcpy(g + 4, e.maker, 2);
+        g[6] = 0xFF;
+        g[7] = e.banner_format;
+        memcpy(g + 8, e.name, GCMC_NAME_LEN);
+        put32(g + 0x28, e.mtime);
+        put32(g + 0x2C, e.image_offset);
+        put16(g + 0x30, e.icon_format);
+        put16(g + 0x32, e.anim_speed);
+        g[0x34] = e.permissions;
+        g[0x35] = e.copy_counter;
+        put16(g + 0x36, e.first_block);
+        put16(g + 0x38, e.block_count);
+        put16(g + 0x3A, 0xFFFF);
+        put32(g + 0x3C, e.comment_offset);
+        if (gcmc_read(mc, f, 0, g + GCI_ENTRY_SIZE, (uint32_t)data) != GCMC_OK) {
+            free(g);
+            return NULL;
+        }
+        *len = GCI_ENTRY_SIZE + data;
+        return g;
+    }
+    return NULL;
+}
+
 /* Makes gcmc_serial(mc) return `serial`. */
 static int set_serial(gcmc *mc, uint64_t serial)
 {
@@ -122,6 +165,7 @@ static void list_card(const gcmc *mc)
 static int usage(void)
 {
     fprintf(stderr, "usage: gci_import --list card.raw\n"
+                    "       gci_import --export card.raw NAME out.gci\n"
                     "       gci_import card.raw save.gci [--replace] [--create MBITS] [--serial HEX16]\n");
     return 2;
 }
@@ -137,6 +181,28 @@ int main(int argc, char **argv)
         }
         list_card(&mc);
         gcmc_free(&mc);
+        return 0;
+    }
+    if (argc == 5 && !strcmp(argv[1], "--export")) {
+        gcmc mc;
+        int rc = gcmc_load(&mc, argv[2], NULL);
+        if (rc != GCMC_OK) {
+            fprintf(stderr, "gci_import: %s is not a valid card image (%d)\n", argv[2], rc);
+            return 1;
+        }
+        size_t len = 0;
+        uint8_t *g = gci_export(&mc, argv[3], &len);
+        gcmc_free(&mc);
+        FILE *o = g ? fopen(argv[4], "wb") : NULL;
+        if (!g || !o || fwrite(g, 1, len, o) != len) {
+            fprintf(stderr, "gci_import: cannot export %s to %s\n", argv[3], argv[4]);
+            if (o) fclose(o);
+            free(g);
+            return 1;
+        }
+        fclose(o);
+        free(g);
+        printf("%s: %zu bytes\n", argv[4], len);
         return 0;
     }
     if (argc < 3) return usage();

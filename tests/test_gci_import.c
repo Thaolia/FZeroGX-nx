@@ -6,8 +6,6 @@ static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 #define EQ(a, b) do { long _a = (long)(a), _b = (long)(b); if (_a != _b) { fprintf(stderr, "%s:%d: %s == %ld, expected %ld\n", __FILE__, __LINE__, #a, _a, _b); failures++; } } while (0)
 
-static void put16(uint8_t *p, unsigned v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
-static void put32(uint8_t *p, uint32_t v) { put16(p, v >> 16); put16(p + 2, v & 0xFFFF); }
 
 /* A save like F-Zero GX's: 4 blocks, banner, icon format, comment, copy counter 0. */
 static uint8_t *make_gci(unsigned blocks, uint8_t fill, size_t *len)
@@ -78,6 +76,17 @@ static void test_import(void)
     EQ(gcmc_read(&mc, file, 0, back, 4 * GCMC_BLOCK_SIZE), GCMC_OK);
     CHECK(back[0] == 0x5A && back[4 * GCMC_BLOCK_SIZE - 1] == 0x5A);
     EQ(gcmc_check(&mc), GCMC_OK);
+
+    /* export gives the .gci back: same entry fields, same data (the first block is the card's own) */
+    size_t olen = 0;
+    uint8_t *out = gci_export(&mc, "f_zero.dat", &olen);
+    CHECK(out != NULL);
+    EQ(olen, len);
+    CHECK(memcmp(out, g, 0x36) == 0);
+    CHECK(memcmp(out + 0x38, g + 0x38, 8) == 0);
+    CHECK(memcmp(out + GCI_ENTRY_SIZE, g + GCI_ENTRY_SIZE, 4 * GCMC_BLOCK_SIZE) == 0);
+    CHECK(gci_export(&mc, "nothing.dat", &olen) == NULL);
+    free(out);
     free(back);
     free(g);
     gcmc_free(&mc);
