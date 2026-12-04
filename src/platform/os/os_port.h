@@ -54,6 +54,10 @@ void fzgx_os_init_low_memory(const void *disk_id, unsigned int tv_mode);
 void fzgx_os_irq_enter(void);
 void fzgx_os_irq_leave(void);
 
+/* Since the last call: audio callbacks run (returned), their average and worst duration in ms, and the
+ * total time game threads waited in OSDisableInterrupts for one to finish. The counters restart. */
+unsigned fzgx_os_take_irq_stats(double *wait_ms, double *cb_avg_ms, double *cb_max_ms);
+
 /* REL modules (os_module.c). Every module of the game is linked into the executable; the
  * build registers each one with its REL id (main_rel 1, customize 3, option 4, movie 5,
  * story 7, title 8, car_colchg 9, sel 10, movie_module 12, replay 13, pilotpoint 14,

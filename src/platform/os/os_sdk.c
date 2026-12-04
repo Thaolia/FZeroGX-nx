@@ -18,6 +18,7 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include "fzgx_platform.h"
 #include "os_port.h"
 
 #include <dolphin/base/PPCArch.h>
@@ -57,12 +58,20 @@ static pthread_cond_t g_irq_cond = PTHREAD_COND_INITIALIZER;
 static int g_irq_off;          /* game threads with interrupts disabled */
 static bool g_in_irq;          /* the audio callback is running */
 static _Thread_local bool t_off, t_in_irq;
+/* Timing, under g_irq_lock: game threads blocked in OSDisableInterrupts by a running audio callback,
+ * and how long that callback (the audio frame: mixing and the game's AX callback) runs. */
+static long long g_wait_ticks, g_cb_start, g_cb_ticks, g_cb_max;
+static unsigned g_cb_n;
 
 BOOL OSDisableInterrupts(void)
 {
     if (t_in_irq || t_off) return FALSE;
     pthread_mutex_lock(&g_irq_lock);
-    while (g_in_irq) pthread_cond_wait(&g_irq_cond, &g_irq_lock);
+    if (g_in_irq) {
+        long long t0 = fzgx_platform_get_time_base();
+        while (g_in_irq) pthread_cond_wait(&g_irq_cond, &g_irq_lock);
+        g_wait_ticks += fzgx_platform_get_time_base() - t0;
+    }
     g_irq_off++;
     t_off = true;
     pthread_mutex_unlock(&g_irq_lock);
@@ -95,16 +104,35 @@ void fzgx_os_irq_enter(void)
     while (g_irq_off > 0 || g_in_irq) pthread_cond_wait(&g_irq_cond, &g_irq_lock);
     g_in_irq = true;
     t_in_irq = true;
+    g_cb_start = fzgx_platform_get_time_base();
     pthread_mutex_unlock(&g_irq_lock);
 }
 
 void fzgx_os_irq_leave(void)
 {
     pthread_mutex_lock(&g_irq_lock);
+    long long cb = fzgx_platform_get_time_base() - g_cb_start;
+    g_cb_ticks += cb;
+    if (cb > g_cb_max) g_cb_max = cb;
+    g_cb_n++;
     g_in_irq = false;
     t_in_irq = false;
     pthread_cond_broadcast(&g_irq_cond);
     pthread_mutex_unlock(&g_irq_lock);
+}
+
+unsigned fzgx_os_take_irq_stats(double *wait_ms, double *cb_avg_ms, double *cb_max_ms)
+{
+    const double ms = 1000.0 / FZGX_TIME_BASE_HZ;
+    pthread_mutex_lock(&g_irq_lock);
+    unsigned n = g_cb_n;
+    *wait_ms = (double)g_wait_ticks * ms;
+    *cb_avg_ms = n ? (double)g_cb_ticks * ms / n : 0.0;
+    *cb_max_ms = (double)g_cb_max * ms;
+    g_wait_ticks = g_cb_ticks = g_cb_max = 0;
+    g_cb_n = 0;
+    pthread_mutex_unlock(&g_irq_lock);
+    return n;
 }
 
 /* Handlers are recorded and never called: the port raises no hardware interrupt (the GX FIFO

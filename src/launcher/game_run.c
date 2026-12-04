@@ -278,9 +278,12 @@ static void retrace(void)
     if (stat_logs < VI_STAT_LOG_MAX && now_ticks - stat_t0 >= 2 * FZGX_TIME_BASE_HZ) {
         double work, worst, wait;
         unsigned n = fzgx_vi_take_stats(&work, &worst, &wait);
+        double irq_wait, cb_avg, cb_max;
+        unsigned cbs = fzgx_os_take_irq_stats(&irq_wait, &cb_avg, &cb_max);
         if (stat_t0 && n) {
-            fzgx_log("vi: %u retraces in 2 s, game thread work %.1f ms avg / %.1f ms worst, wait %.1f ms avg", n, work,
-                     worst, wait);
+            fzgx_log("vi: %u retraces in 2 s, game thread work %.1f ms avg / %.1f ms worst, wait %.1f ms avg; "
+                     "audio: %u callbacks, %.2f ms avg / %.1f ms worst, game threads blocked by them %.1f ms",
+                     n, work, worst, wait, cbs, cb_avg, cb_max, irq_wait);
             stat_logs++;
         }
         stat_t0 = now_ticks;
