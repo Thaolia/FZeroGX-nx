@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `5c60fe8ff`
+- HEAD de la décomp : `53a593ddf`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -2976,7 +2976,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-123 · la course ne dessine ni circuit ni décor, et rien ne retient les machines : le modèle du circuit et sa collision sont chargés mais jamais utilisés à `61a6c7b99`
 
-- HEAD de la décomp : `61a6c7b99` · Statut : corrigée en partie dans `2a36d98e0` et les commits suivants (vérifié à `5c60fe8ff` : le propriétaire voit plus de la course à l'écran qu'à `3365aa20e`, mais les machines traversent toujours le sol, RETIRED vers la frame 2280, donc la collision ne s'applique pas ; la troisième passe de la décomp (`382ae005a` : la référence de modèle des objets posés, le masque de dessin des sub54) ne suffit pas ; le ciel n'est pas encore analysé) · Preuves côté port seulement
+- HEAD de la décomp : `61a6c7b99` · Statut : corrigée en partie dans `2a36d98e0` et les commits suivants (vérifié à `53a593ddf` : sur Ryujinx la machine reste sur la piste pendant 20 s de course, pas de RETIRED, et la route à grille, les murs, le tunnel et les bâtiments sont dessinés, après les dispositions du contexte de requête de collision (`4f6438950` ; la troisième passe `382ae005a` n'avait pas suffi) ; le ciel et les panneaux ne sont pas encore comparés à la référence du propriétaire, et le propriétaire n'a pas confirmé sur la console) · Preuves côté port seulement
 - Catégorie : données du circuit qui n'arrivent ni au rendu ni à la physique en LP64 (forme inconnue)
 - Symptôme : sur Ryujinx (build heapcheck, port `780eeaf`, piloté par `auto_input`) la course démarre à
   la frame ~2400 (HUD, compte à rebours, la machine du joueur, les 29 autres), mais l'écran est noir

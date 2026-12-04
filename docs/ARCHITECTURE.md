@@ -1259,6 +1259,15 @@ against hand-worked values and projects frustum corners to the texture's corners
     prints a NULL `%s` as nothing, as MSL does. The story mode (M-127) has not been entered since the
     fix. The console build embeds 361 TEV and 99 XF shaders; the previous console run (266 TEV) ran the
     race at 6 fps and logged 95 TEV and 14 XF keys more, since added.
+  - At `53a593ddf` (rounds r190-r200, M-123's fourth pass: the collision query's context layouts, the
+    sub54 animation tracks, the sky chain's burner types; `be3dc8368` and the regional copies passed
+    through): abi-check 972. On Ryujinx the machine no longer falls: it stands on the track for 20 s
+    of race time (frames 2880 to 3480, no RETIRED), the grid road, the walls, the tunnel and the
+    buildings are drawn, and the lap timer runs; the speed reads 0 km/h with `auto_input`'s A pulses.
+    The sky and the signs are not compared with the owner's reference yet. The PCM16 sound banks are
+    converted once by the decomp (`sasnd: PCM16 bank wave ... converted to host order` in the log).
+    The recording time on Ryujinx is 130 ms per frame (1037 draws), so the race runs at 3.6 fps
+    there; the console build embeds 459 TEV and 121 XF shaders.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

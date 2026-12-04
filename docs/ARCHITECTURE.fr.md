@@ -1408,6 +1408,16 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     histoire (M-127) n'a pas été relancé depuis la correction. Le build console embarque 361 shaders TEV
     et 99 XF ; le run console précédent (266 TEV) faisait la
     course à 6 fps et a loggé 95 clés TEV et 14 XF de plus, depuis ajoutées.
+  - À `53a593ddf` (rondes r190-r200, quatrième passe de M-123 : les dispositions du contexte de
+    requête de collision, les pistes d'animation des sub54, les types de burner de la chaîne du ciel ;
+    `be3dc8368` et les copies régionales sont passés en route) : abi-check 972. Sur Ryujinx la machine ne
+    tombe plus : elle reste sur la piste pendant 20 s de course (frames 2880 à 3480, pas de RETIRED),
+    la route à grille, les murs, le tunnel et les bâtiments sont dessinés, et le chrono tourne ; la
+    vitesse reste à 0 km/h avec les impulsions de A d'`auto_input`. Le ciel et les panneaux ne sont pas
+    encore comparés à la référence du propriétaire. Les banques sonores PCM16 sont converties une fois
+    par la décomp (`sasnd: PCM16 bank wave ... converted to host order` dans le log). Le temps
+    d'enregistrement sur Ryujinx est de 130 ms par frame (1037 draws), donc la course y tourne à 3,6 fps ;
+    le build console embarque 459 shaders TEV et 121 XF.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
