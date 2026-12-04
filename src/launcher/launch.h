@@ -14,6 +14,7 @@ typedef struct fzgx_launch {
     char memcard_a[FZGX_PATH_MAX];        /* Dolphin .raw image, created by the launcher if missing */
     int efb_scale;                        /* 2 or 1 (config efb_scale) */
     int show_fps;                         /* config show_fps */
+    int audio;                            /* config audio: 0 starts no audio thread */
 } fzgx_launch;
 
 /* Runs the game until it exits. The launcher has released the window and the GPU before the

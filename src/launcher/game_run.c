@@ -347,8 +347,9 @@ int fzgx_game_run(const fzgx_launch *launch)
         if (fzgx_os_register_module(&MODULES[i]) != 0) fzgx_log("game: module %s not registered", MODULES[i].name);
 
     fzgx_ax_set_irq_lock(fzgx_os_irq_enter, fzgx_os_irq_leave);
-    int ax = fzgx_ax_start();
-    if (ax != 0) fzgx_log("game: audio output did not start (%d); running silent", ax);
+    int ax = launch->audio ? fzgx_ax_start() : -1;
+    if (!launch->audio) fzgx_log("game: audio = 0: no audio thread, running silent");
+    else if (ax != 0) fzgx_log("game: audio output did not start (%d); running silent", ax);
     if (fzgx_gx_game_start(launch->aspect == FZGX_ASPECT_16_9, launch->efb_scale, fzgx_log) != 0) {
         if (ax == 0) fzgx_ax_stop();
         fzgx_dvd_unmount();
