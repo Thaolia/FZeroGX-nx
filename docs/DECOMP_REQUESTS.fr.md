@@ -3044,6 +3044,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   (`fzgx_ax_render_frame`). Le son n'est pas `__AXARTSoundList` et son `prev` vaut NULL, donc
   `prev->next = next` déréférence NULL : le son n'est pas dans la liste. L'appelant de cette famille est
   `sasnd_voice.c:448`, `AXARTRemoveSound(lbl_801A6C80->voice[v3].env)`.
+- Même faute sur la console (port `43391ce`, décomp `3415d496f`, `auto_input` jusqu'à la course), dans la PREMIÈRE course : `AXARTRemoveSound` ← `fn_8005CBF4` ← `fn_8005FDE0` ← `fn_80067974` ← `fn_1_9FF58`, environ 30 frames après le début de la dernière étape du script (frame ~3300, la course vient de commencer et les machines tombent). Une deuxième course n'est donc pas nécessaire : c'est le premier retrait de son après le début de la course.
 - Pistes : une voix dont l'enveloppe a déjà été retirée (ou jamais ajoutée) sans être remise à zéro ; un
   emplacement `env` ou un lien d'`AXART_SOUND` lu à un offset ou avec un pas de 4 octets ; les voix de la
   première course laissées dans un état que la mise en place de la deuxième ne réinitialise pas (le crash
