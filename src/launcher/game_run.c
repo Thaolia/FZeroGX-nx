@@ -25,6 +25,7 @@
 #include "card_port.h"
 #include "dvd_fs.h"
 #include "dvd_port.h"
+#include "fzgx_platform.h"
 #include "gx_addr.h"
 #include "gx_dk.h"
 #include "gx_game.h"
@@ -255,6 +256,8 @@ static void on_reset(int reset, unsigned int code)
     exit(0);
 }
 
+#define VI_STAT_LOG_MAX 300 /* "vi:" lines, one per 2 s: 10 minutes */
+
 /* At each retrace, on the game thread, after the game's own callbacks. */
 static void retrace(void)
 {
@@ -269,6 +272,19 @@ static void retrace(void)
     fzgx_card_pump();
     fzgx_pad_poll();
     fzgx_gx_game_flush();
+    static long long stat_t0;
+    static int stat_logs;
+    long long now_ticks = fzgx_platform_get_time_base();
+    if (stat_logs < VI_STAT_LOG_MAX && now_ticks - stat_t0 >= 2 * FZGX_TIME_BASE_HZ) {
+        double work, worst, wait;
+        unsigned n = fzgx_vi_take_stats(&work, &worst, &wait);
+        if (stat_t0 && n) {
+            fzgx_log("vi: %u retraces in 2 s, game thread work %.1f ms avg / %.1f ms worst, wait %.1f ms avg", n, work,
+                     worst, wait);
+            stat_logs++;
+        }
+        stat_t0 = now_ticks;
+    }
     if (!fzgx_applet_running() && pthread_equal(pthread_self(), g_main)) {
         fzgx_log("game: exit requested");
         leave(0);
