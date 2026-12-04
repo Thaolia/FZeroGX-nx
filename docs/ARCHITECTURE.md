@@ -1244,6 +1244,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     types): numbers unchanged. The heapcheck build on Ryujinx plays 11 minutes and several races in a
     row (retry menu between them) without a fault, so M-124 and M-126 hold; there is still no track,
     sky or collision (M-123), and the portraits are still the same helmet (M-125).
+  - At `3365aa20e` (round r175 and M-123's second defect, the GMA model bounds read big-endian):
+    abi-check 980. On Ryujinx the race shows the track with the start grid, the other machines and
+    six different portraits (M-125 fixed: no more `gazelle_100` opens), the minimap, and a
+    ranking of faces; the sky is still black, the machine still falls through the floor (RETIRED),
+    and 19 `(null).skl` lookups remain. The console build embeds 233 TEV and 75 XF shaders.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

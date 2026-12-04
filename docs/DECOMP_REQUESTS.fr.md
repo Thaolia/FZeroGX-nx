@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `905dbc081`
+- HEAD de la décomp : `3365aa20e`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -2976,7 +2976,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-123 · la course ne dessine ni circuit ni décor, et rien ne retient les machines : le modèle du circuit et sa collision sont chargés mais jamais utilisés à `61a6c7b99`
 
-- HEAD de la décomp : `61a6c7b99` · Statut : corrigée en partie dans `2a36d98e0` (vérifié à `3415d496f` : le contour du circuit de la mini-carte est maintenant dessiné dans le HUD ; la piste, le ciel et la collision manquent toujours) · Preuves côté port seulement
+- HEAD de la décomp : `61a6c7b99` · Statut : corrigée en partie dans `2a36d98e0` et les commits suivants (vérifié à `3365aa20e` : la mini-carte et la piste sont dessinées, avec la grille de départ et les autres machines ; le ciel est toujours noir et les machines traversent toujours le sol, donc la collision ne s'applique pas) · Preuves côté port seulement
 - Catégorie : données du circuit qui n'arrivent ni au rendu ni à la physique en LP64 (forme inconnue)
 - Symptôme : sur Ryujinx (build heapcheck, port `780eeaf`, piloté par `auto_input`) la course démarre à
   la frame ~2400 (HUD, compte à rebours, la machine du joueur, les 29 autres), mais l'écran est noir
@@ -3015,7 +3015,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-125 · les 30 pilotes chargent « gazelle » (et `(null).skl`) : les six portraits du classement sont identiques à `61a6c7b99`
 
-- HEAD de la décomp : `61a6c7b99` · Statut : ouverte · Preuves côté port seulement, pas encore de cause
+- HEAD de la décomp : `61a6c7b99` · Statut : corrigée dans `7820bc838` (la table `lbl_1_rodata_8180` était lue en natif ; vérifié à `3365aa20e` : plus d'ouverture de `gazelle_100` et six portraits différents ; les recherches `(null).skl`, 19 restantes, ne sont pas encore expliquées) · Preuves côté port seulement
 - Catégorie : données de pilote par voiture lues à 0 (forme inconnue) ; peut-être la même mise en place que M-123
 - Symptôme : sur Ryujinx (port `780eeaf`), pendant la mise en place de la course le log contient, pour les 30
   pilotes, 30 ouvertures de `chara/gazelle_100.tpl` et 29 de `gazelle_100.gma` (plus `Warning: ARCOpen():
