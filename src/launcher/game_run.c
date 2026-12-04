@@ -89,15 +89,19 @@ extern unsigned int __OSTVMode; /* vi.c: the TV format fzgx_vi_init chose */
 
 /* A capture_frames file on the SD turns on periodic frame captures: its number is the interval in
  * rendered frames (30 when empty). They show which screen a colour or a hang belongs to. */
-/* trace_draws holds a rendered frame number: every command of that frame is logged. */
+/* trace_draws holds a rendered frame number, optionally followed by a count and a step: every command
+ * of that frame (and of the count - 1 frames a step apart after it) is logged. */
 static void start_draw_trace(void)
 {
     FILE *f = fopen(DRAW_TRACE_PATH, "r");
     if (!f) return;
-    unsigned frame = 0;
-    if (fscanf(f, "%u", &frame) == 1 && frame) {
-        fzgx_dk_trace_frame(frame);
-        fzgx_log("game: trace_draws present: every command of frame %u logged", frame);
+    unsigned frame = 0, count = 1, step = 1;
+    int n = fscanf(f, "%u %u %u", &frame, &count, &step);
+    if (n >= 1 && frame) {
+        if (n < 2) count = 1;
+        if (n < 3) step = 1;
+        fzgx_dk_trace_frames(frame, count, step);
+        fzgx_log("game: trace_draws present: every command of %u frame(s) from frame %u, %u apart, logged", count, frame, step);
     }
     fclose(f);
 }

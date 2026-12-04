@@ -82,6 +82,8 @@ static bool g_pad_on;                     /* PADInit done: the PAD library reads
 static bool g_ready[FZGX_PAD_PORTS];      /* origin read since the controller came or was reset */
 static bool g_fresh[FZGX_PAD_PORTS];      /* SI response not read yet */
 static bool g_motor[FZGX_PAD_PORTS];
+#define BUTTON_LOG_MAX 400 /* a console run's log shows whether the player's presses reach the game */
+static unsigned g_button_logs;
 static u32 g_poll;                        /* SI polling mask, 0x80000000 >> chan */
 static u32 g_cmd[FZGX_PAD_PORTS];
 static u32 g_cmd_pending;
@@ -121,6 +123,9 @@ static void sample(void)
             g_ready[chan] = false;
             g_motor[chan] = false; /* a controller that comes back starts still */
         }
+        if (chan == 0 && in[chan].buttons != g_in[chan].buttons && ++g_button_logs <= BUTTON_LOG_MAX)
+            OSReport("pad: port 1 buttons 0x%x -> 0x%x (stick %d,%d)\n", g_in[chan].buttons, in[chan].buttons,
+                     in[chan].stick_x, in[chan].stick_y);
         g_in[chan] = in[chan];
         g_fresh[chan] = in[chan].connected && (g_poll & chan_bit(chan));
     }

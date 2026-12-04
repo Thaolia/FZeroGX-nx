@@ -70,6 +70,13 @@ Les sauvegardes sont une image de carte mémoire Dolphin, `sdmc:/switch/fzerogx/
 (`.EUR.raw`, `.JAP.raw` pour les autres régions). La copier dans le dossier `GC` de Dolphin, ou
 l'inverse, pour passer les sauvegardes de l'un à l'autre.
 
+Une sauvegarde seule au format `.gci` (un fichier de carte, tel que l'exportent Dolphin et les outils
+de dump) entre dans une image de carte avec l'outil hôte `make /chemin/du/build/tools/gci_import` (le
+chemin BUILD_DIR du Makefile) : `gci_import --list card.raw` montre la carte, `gci_import card.raw
+save.gci [--replace]` ajoute la sauvegarde (`--replace` écrase celle du même nom ; `--create MBITS`
+crée une carte absente). Travailler sur une copie de la carte et la remettre sur la SD quand le jeu ne
+tourne pas.
+
 ## Licence
 
 MIT pour le code de ce dépôt ([LICENSE](LICENSE)). Le jeu, son code et ses données ne sont pas

@@ -196,6 +196,8 @@ static int start(menu *m)
     return 1;
 }
 
+extern char _start[]; /* the image start, relocated: every address of a log resolves against the ELF with it */
+
 static void log_build(void)
 {
     FILE *f = fopen("romfs:/build.txt", "r");
@@ -206,6 +208,7 @@ static void log_build(void)
         line[strcspn(line, "\r\n")] = 0;
     }
     fzgx_log("FZeroGX-nx launcher, %s", line);
+    fzgx_log("image at %p", (void *)_start);
 }
 
 bool fzgx_applet_running(void)

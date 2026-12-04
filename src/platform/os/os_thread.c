@@ -254,7 +254,8 @@ BOOL OSCreateThread(OSThread *thread, void *(*func)(void *), void *param, void *
         r->used = false;
         set_os_state(r, 0);
         pthread_mutex_unlock(&g_lock);
-        OSReport("OSCreateThread: host thread failed (%d)\n", rc);
+        OSReport("OSCreateThread: host thread failed (%d): entry %p, game stack 0x%x, host stack 0x%zx, priority %d\n", rc,
+                 (void *)func, stackSize, host_stack, (int)priority);
         return FALSE;
     }
     pthread_mutex_unlock(&g_lock);

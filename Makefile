@@ -47,6 +47,15 @@ $(BUILD_DIR)/tests/test_memcard: src/platform/card/gcmc.c src/platform/card/gcmc
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/card src/platform/card/gcmc.c tests/test_memcard.c -o $@
 
+$(BUILD_DIR)/tests/test_gci_import: src/tools/gci_import.c src/platform/card/gcmc.c src/platform/card/gcmc.h tests/test_gci_import.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/card src/platform/card/gcmc.c tests/test_gci_import.c -o $@
+
+# gci_import: a .gci save into a memory card image (see the header of src/tools/gci_import.c)
+$(BUILD_DIR)/tools/gci_import: src/tools/gci_import.c src/platform/card/gcmc.c src/platform/card/gcmc.h
+	@mkdir -p $(@D)
+	$(HOST_CC) -std=c99 -O2 -Wall -Wextra -Isrc/platform/card src/tools/gci_import.c src/platform/card/gcmc.c -o $@
+
 $(BUILD_DIR)/tests/test_launcher: src/launcher/config.c src/launcher/discscan.c src/launcher/config.h \
                                   src/launcher/discscan.h tests/test_launcher.c
 	@mkdir -p $(@D)
@@ -221,7 +230,7 @@ $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/o
 		-Isrc/compat -Isrc/platform/os $(DECOMP_INC) src/compat/fzgx_platform.c \
 		src/platform/os/os_core.c src/platform/os/os_thread.c tests/test_os_thread.c -lpthread -o $@
 
-test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
+test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
       $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread $(BUILD_DIR)/tests/test_os_sdk \
       $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_os_mmu $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
@@ -256,6 +265,7 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_launcher $(BUILD_D
 	$(BUILD_DIR)/tests/test_gx_frame_asan
 	$(BUILD_DIR)/tests/test_gx_frame_tsan
 	$(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests
+	$(BUILD_DIR)/tests/test_gci_import
 	$(BUILD_DIR)/tests/test_card_api $(BUILD_DIR)/tests
 	rm -rf $(BUILD_DIR)/tests/scan
 	$(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests

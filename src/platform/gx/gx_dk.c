@@ -142,7 +142,9 @@ static struct {
                                   * passes with the ubershader (the method's own differences) */
     bool force_uber;             /* this pass draws every state with the ubershader */
     bool ab_first;               /* this pass is the first of an A/B capture (frame_N_uber.ppm) */
-    volatile unsigned trace_frame; /* fzgx_dk_trace_frame: every command of this frame logged, 0 off */
+    volatile unsigned trace_frame; /* fzgx_dk_trace_frames: first frame whose commands are all logged, 0 off */
+    volatile unsigned trace_count; /* how many frames, trace_step apart */
+    volatile unsigned trace_step;
     unsigned captures;
     volatile unsigned frames;
     unsigned logged_debug;
@@ -1226,7 +1228,8 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     int screen = -1;
     bool capture = capture_path[0] != 0;
     unsigned draws = 0;
-    bool trace = g.trace_frame && frame_no == g.trace_frame && !g.ab_first;
+    bool trace = g.trace_frame && frame_no >= g.trace_frame && (frame_no - g.trace_frame) % g.trace_step == 0 &&
+                 (frame_no - g.trace_frame) / g.trace_step < g.trace_count && !g.ab_first;
     if (trace) logf_("trace %u: %zu commands, %zu states, %zu vertices", frame_no, f->nc, f->ns, f->nv);
     for (size_t c = 0; c < f->nc; c++) {
         const fzgx_fr_cmd *k = &f->c[c];
@@ -1397,7 +1400,12 @@ void fzgx_dk_capture_next(const char *path)
 
 void fzgx_dk_capture_ab(int on) { g.capture_ab = on; }
 
-void fzgx_dk_trace_frame(unsigned frame) { g.trace_frame = frame; }
+void fzgx_dk_trace_frames(unsigned frame, unsigned count, unsigned step)
+{
+    g.trace_count = count ? count : 1;
+    g.trace_step = step ? step : 1;
+    g.trace_frame = frame;
+}
 
 void fzgx_dk_capture_every(unsigned every, const char *dir)
 {
