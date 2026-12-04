@@ -3197,6 +3197,27 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   `0x1654c18` : un indice de compteur égal à 8 écrirait dans le premier octet du pointeur (hypothèse H1 de la
   décomp, non prouvée).
 - Vérification : on peut poser un emblème sur la console ; `sizeof(GXTexObj)` vaut 32 dans le port.
+### M-135 · CUSTOMIZE : quitter l'écran « Apply Emblem » plante dans la libération du tas, `fn_3_12B14` parcourt par pas de 4 octets un tableau de pointeurs de 8 octets, à `6c850dd13`
+
+- HEAD de la décomp : `6c850dd13` · Statut : **ouvert**
+- Catégorie : tableau de pointeurs parcouru avec un pas de 4 octets (famille `ptr_int_cast`, M-117/118)
+- Symptôme (console, 2026-12-04, build de trace de `6c850dd13`) : après avoir posé un emblème dans le Garage (écran
+  « Apply Emblem ») et l'avoir quitté, le jeu sauvegarde le garage (`CARDCreateAsync`, `CARDWriteAsync`,
+  `CARDRenameAsync` à 0, carte démontée) puis meurt : `CRASH exception 0x101: far 0x0de7ce9fffffffc8, esr 0x92000004`,
+  dans `fn_80009AA8` (`heap.c`, la libération du tas : elle lit l'en-tête du bloc à `ptr - HEADERSIZE`), appelée par
+  `fn_3_12B14` (`customize/emb_paste_editor.c`, l'arrêt de l'éditeur), elle-même appelée par `fn_1_ECC`. Même famille
+  que M-123 : le pointeur donné à la libération est fait de deux moitiés de pointeurs différents.
+- Cause : dans la boucle `for (k = 0; k < 0xEE; k++)`, `off = k * 4` et `*(void **)((u8 *)pool->items + off)`
+  parcourent le tableau de pointeurs du pool par pas de 4 octets ; le tableau est alloué à `0xF0 * sizeof(void *)`
+  (`fn_3_11FF0`, `emb_paste_editor.c:2645`), donc en LP64 ses entrées font 8 octets. La boucle lit, teste et libère
+  des pointeurs à cheval sur deux entrées et les efface moitié par moitié. (À vérifier aussi : `Pool` et la vue
+  `banks[]` du même objet `lbl_3_bss_87000` décrivent la même disposition en LP64.)
+- Correctif proposé : indexer le tableau : `pool->items[k]` (identité sous MWCC, où un pointeur fait 4 octets) ;
+  `ninja` à `16 files OK`.
+- Vérification : quitter « Apply Emblem » sur la console ne plante plus après la sauvegarde du garage.
+- Aussi vu : sur cet écran l'emblème n'est pas dessiné sur la machine (le tampon d'aperçu de `fn_1_FD3A8`, dessiné
+  avec le `fd3a8_texobj` hôte de M-134), et les traces montrent un pointeur sain dans `lbl_1_data_3EFA8`
+  (`0x2976de3a00`, posé par `fn_1_FCFA4`) avec son compteur d'octets à 0 : la valeur 4 de M-134 ne s'est pas produite.
 <!-- manual:end -->
 
 ## Entrées automatiques
