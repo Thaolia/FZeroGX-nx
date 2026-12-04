@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `6c850dd136`
+- HEAD de la décomp : `b0a3ccf253`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3169,7 +3169,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   l'ordre d'octets d'origine.
 ### M-133 · CUSTOMIZE : le texte de confirmation de sauvegarde est inversé dans chaque groupe de 4 octets, à `6c850dd13`
 
-- HEAD de la décomp : `6c850dd13` · Statut : **ouvert** (cause trouvée côté décomp, correctif au prochain push)
+- HEAD de la décomp : `6c850dd13` · Statut : **corrigé dans `b0a3ccf25`** (`FZGX_BE32_WORD` sur les mots de texte de `customize/_prolog.c`, `toolkit.c`, `operation.c`, `ghost.c`, `background.c`, `title.c` et des chaînes de debug du DOL ; pas encore relu sur la console)
 - Catégorie : littéraux de texte big-endian gardés dans des `static u32[]` (famille M-117/118)
 - Symptôme : le propriétaire, dans le menu CUSTOMIZE sur la console, a vu le texte de la sauvegarde écrit à
   l'envers après avoir construit une machine.

@@ -1328,7 +1328,14 @@ against hand-worked values and projects frustum corners to the texture's corners
     by name): abi-check 953 (one `data` row fewer), probe 3,896 of 3,898, link analysis unchanged; on Ryujinx the
     story movie runs for 240 s with no fault and no new shader key. The CUSTOMIZE freeze on the console is not retried
     yet. The link map shows `lbl_1_data_3EFB0` (8 bytes, a byte counter) right before `lbl_1_data_3EFA8`
-    (`0x1654c10` / `0x1654c18`), the decomp side's hypothesis for the pointer that held 4.
+    (`0x1654c10` / `0x1654c18`), the decomp side's hypothesis for the pointer that held 4. A trace build on the console
+    (patch `trace_m134`) did not reproduce the 4: `lbl_1_data_3EFA8` held a sane pointer, its counter 0. The same run
+    found M-135: leaving "Apply Emblem" crashes in the heap free of `fn_3_12B14`, a pointer array walked in 4-byte steps.
+  - At `b0a3ccf25` (text words big-endian: customize prompts, ghost / operation / title strings, M-133; screen
+    rectangles of `bg_cas` / `bg_san`, machine colour tables, `CardSlot` passed by value, `.skl` / `.mal` bounds, and the
+    decomp's new `linkcheck.py`): abi-check 943 (10 fewer, one `data` row more), probe 3,896 of 3,898, link analysis 32
+    retail data objects with several storages (34 before), Ryujinx story movie 240 s with no fault; 13 TEV and 11 XF keys
+    merged from these logs and the console's (797 / 219).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

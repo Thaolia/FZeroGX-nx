@@ -1485,7 +1485,15 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     inchangée ; sur Ryujinx le film du mode histoire tourne 240 s sans faute ni nouvelle clé de shader. Le gel de
     CUSTOMIZE sur la console n'est pas encore réessayé. La carte de lien place `lbl_1_data_3EFB0` (8 octets, un
     compteur d'octets) juste avant `lbl_1_data_3EFA8` (`0x1654c10` / `0x1654c18`), hypothèse de la décomp pour le
-    pointeur qui valait 4.
+    pointeur qui valait 4. Un build de trace sur la console (patch `trace_m134`) n'a pas reproduit le 4 :
+    `lbl_1_data_3EFA8` tenait un pointeur sain, son compteur 0. La même exécution a trouvé M-135 : quitter
+    « Apply Emblem » plante dans la libération du tas de `fn_3_12B14`, un tableau de pointeurs parcouru par pas de 4 octets.
+  - À `b0a3ccf25` (mots de texte big-endian : invites de customize, chaînes ghost / operation / title, M-133 ;
+    rectangles d'écran de `bg_cas` / `bg_san`, tables de couleurs de machine, `CardSlot` passé par valeur, bornes
+    `.skl` / `.mal`, et le nouveau `linkcheck.py` de la décomp) : abi-check 943 (10 de moins, une ligne `data` de plus),
+    probe 3 896 sur 3 898, analyse de lien : 32 objets de données retail à plusieurs stockages (34 avant), film du mode
+    histoire sur Ryujinx 240 s sans faute ; 13 clés TEV et 11 clés XF fusionnées depuis ces logs et ceux de la console
+    (797 / 219).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
