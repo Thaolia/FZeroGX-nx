@@ -3218,6 +3218,25 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Aussi vu : sur cet écran l'emblème n'est pas dessiné sur la machine (le tampon d'aperçu de `fn_1_FD3A8`, dessiné
   avec le `fd3a8_texobj` hôte de M-134), et les traces montrent un pointeur sain dans `lbl_1_data_3EFA8`
   (`0x2976de3a00`, posé par `fn_1_FCFA4`) avec son compteur d'octets à 0 : la valeur 4 de M-134 ne s'est pas produite.
+### M-136 · départ de course : `fn_1_818BC_move` construit un nom de fichier de texture avec un argument `%d` manquant (« darks_cv1918985263.tpl »), la recherche échoue et le jeu meurt sur un pointeur nul, à `5aa8e4b5d`
+
+- HEAD de la décomp : `5aa8e4b5d` · Statut : **ouvert**
+- Catégorie : appel variadique avec moins d'arguments que de conversions, et tampon de destination qui est aussi
+  une source `%s`
+- Symptôme (console, 2026-12-04, build de `5aa8e4b5d`) : écran noir au départ d'une course (le moteur d'affichage
+  présente des images vides, les threads du jeu dorment), puis `DVDConvertPathToEntrynum: no 'darks_cv1918985263.tpl'`
+  et `CRASH exception 0x101: far 0x10, esr 0x92000005` dans `fn_1_818BC_move` (`car.c`), appelée par `fn_1_818BC`,
+  `fn_1_82724`, `game_start_burner` (`game.c`), `fn_1_39420`. `1918985263` vaut `0x7261642f`, les octets de « /dar ».
+- Cause : `sprintf(buf, lbl_1_data_2053C, buf)` avec `lbl_1_data_2053C = "%s_cv%d.tpl"` (`car.c:6261`, aussi
+  `5939` et `6053`) : le format a deux conversions et l'appel passe un argument ; sur PPC le `%d` lisait ce que le
+  registre r5 contenait (la build identique ne le charge jamais), sur l'hôte il lit n'importe quoi. Les appels
+  voisins (`lbl_1_data_20530`, `buf, (u8)to - 4`) le passent. La source est le même tampon que la destination dans
+  tous ces appels (`sprintf(buf, fmt, buf, ...)`, 23 sites dans `main_rel`) : la bibliothèque C peut écraser
+  l'argument `%s` pendant le formatage (le cas de memcard.c du lot de M-133).
+- Correctif proposé : côté hôte seulement : passer `(u8)to` en second argument aux trois sites (la valeur que
+  tenait le registre retail), et formater dans un second tampon puis recopier à chaque site
+  `sprintf(buf, ..., buf, ...)` ; `ninja` à `16 files OK`.
+- Vérification : une course démarre sur la console (plus de ligne `no '..._cv...tpl'`, le compte à rebours se dessine).
 <!-- manual:end -->
 
 ## Entrées automatiques
