@@ -1426,6 +1426,18 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     la texture des lumières de la ville. Désactiver le culling du backend ne change rien. Le ciel noir est
     donc les panneaux d'étoiles sur fond noir ; le dôme de nuages et la ligne jaune de la référence du
     propriétaire ne sont pas parmi les 74 modèles de `bg_mut`.
+  - À `da5c2835a` (rondes r205-r215 : listes d'octets lues en mots, film du mode histoire, copies
+    régionales des polices) : abi-check 972, probe 3 896 sur 3 898, analyse de liens inchangée. Sur Ryujinx
+    le mode histoire passe de l'écran des chapitres à l'écran des machines et ouvre `movie/story00.sfd` (le
+    plantage de M-127 a disparu), mais l'écran reste ensuite noir : le fichier du film n'est jamais lu
+    (aucune lecture de 4 Ko ou plus après l'ouverture) et la frame ne contient qu'un quad de fondu (M-129).
+    Côté port : la FIFO GX est maintenant décodée au début de chaque lecture DVD
+    (`fzgx_dvd_set_read_hook`), parce qu'une liste d'affichage appelée par le jeu est lue au moment du
+    décodage : une lecture de 6 Mo dans l'arène libérée l'avait écrasée (l'erreur `unknown command 0x3b`) ;
+    et une erreur du décodeur ne jette plus que la fin de sa passe au lieu d'arrêter tout dessin (le jeu
+    attendait alors des frames jusqu'au chien de garde). Le log liste les lectures DVD de 4 Ko et plus
+    (`trace: DVD read N bytes at disc offset`, 600 au plus) et l'adresse et la taille du CALL_DL lors d'une
+    erreur du décodeur. Le build console embarque 667 shaders TEV et 130 XF.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

@@ -126,6 +126,7 @@ static void start_auto_input(void)
     }
     fzgx_pad_script_start(steps, n);
     fzgx_dvd_set_open_hook(fzgx_pad_script_file_opened);
+    fzgx_dvd_set_read_hook(fzgx_gx_game_flush);
     fzgx_log("game: auto_input present: %d steps on port 1", n);
 }
 
@@ -340,6 +341,7 @@ int fzgx_game_run(const fzgx_launch *launch)
 
     fzgx_vi_set_retrace_hook(NULL);
     fzgx_dvd_set_open_hook(NULL);
+    fzgx_dvd_set_read_hook(NULL);
     fzgx_pad_script_start(NULL, 0);
     fzgx_gx_game_stop();
     if (ax == 0) fzgx_ax_stop();

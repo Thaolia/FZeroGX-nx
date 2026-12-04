@@ -61,6 +61,8 @@ struct fzgx_gp {
     fzgx_gp_vertex *vbuf;
     unsigned vcap;
     unsigned depth;           /* display list nesting */
+    uint32_t dl_address, dl_size; /* the outermost display list being run: where it is and its size */
+    uint32_t dl_pos;              /* ... and the offset of its CALL_DL in the FIFO */
 };
 
 /* Why decoding stopped (fzgx_gp.error); error_detail says on what. */

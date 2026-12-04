@@ -245,6 +245,9 @@ static void (*g_open_hook)(const char *path);
 
 void fzgx_dvd_set_open_hook(void (*hook)(const char *path)) { g_open_hook = hook; }
 
+static void (*g_read_hook)(void);
+void fzgx_dvd_set_read_hook(void (*hook)(void)) { g_read_hook = hook; }
+
 BOOL DVDFastOpen(s32 entrynum, DVDFileInfo *fileInfo)
 {
     if (!g_mounted || entrynum < 0 || (u32)entrynum >= g_disc.nentries || g_disc.entries[entrynum].is_dir) return FALSE;
@@ -320,6 +323,11 @@ static void file_callback(s32 result, DVDCommandBlock *block)
 static BOOL submit(DVDCommandBlock *b, void *addr, s32 length, u32 disc_offset, DVDCBCallback cb, s32 prio)
 {
     if (!g_mounted || length < 0 || !addr) return FALSE;
+    if (g_read_hook) g_read_hook();
+    if (length >= 0x1000) { /* reads of 4 KB and more: a movie or a bank streaming in shows up in the log */
+        static unsigned big;
+        if (big++ < 600) FZGX_TRACE("DVD read %d bytes at disc offset 0x%x", (int)length, (unsigned)disc_offset);
+    }
     if (!fzgx_platform_writable(addr, (unsigned long)length)) {
         /* A destination the game computed wrong (a pointer cut to 32 bits, a bad view): refuse it
          * here, where the caller is known, instead of letting the FS service fault on it. */

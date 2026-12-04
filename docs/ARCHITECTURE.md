@@ -1275,6 +1275,17 @@ against hand-worked values and projects frustum corners to the texture's corners
     own material and no z-test they show the city-lights texture. Disabling the backend's face culling
     changes nothing. The black sky is therefore the star panels over black; the cloud dome and the yellow
     line of the owner's reference are not among the 74 models of `bg_mut`.
+  - At `da5c2835a` (rounds r205-r215: byte lists read as words, the story movie, regional font copies):
+    abi-check 972, probe 3,896 of 3,898, link analysis unchanged. On Ryujinx the story mode goes from
+    the chapter screen to the machine screen and opens `movie/story00.sfd` (the crash of M-127 is gone),
+    but the screen then stays black: the movie file is never read (no read of 4 KB or more after the
+    open) and the frame holds one fade quad (M-129). Port side: the GX FIFO is now decoded at the start
+    of every DVD read (`fzgx_dvd_set_read_hook`), because a display list the game called is read when
+    the FIFO is decoded: a 6 MB read into the freed arena had overwritten it (the `unknown command
+    0x3b` error); and a decoder error drops the rest of its flush instead of stopping all drawing (the
+    game then waited for frames until the watchdog). The log lists the DVD reads of 4 KB and more
+    (`trace: DVD read N bytes at disc offset`, 600 at most) and the CALL_DL address and size on a
+    decoder error. The console build embeds 667 TEV and 130 XF shaders.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

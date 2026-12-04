@@ -24,6 +24,12 @@ void fzgx_dvd_pump(void);
  * thread; NULL removes it. Scripted input waits on these (pad_script.h). */
 void fzgx_dvd_set_open_hook(void (*hook)(const char *path));
 
+/* Called on the calling thread at the start of every read (sync or async), before anything is
+ * queued; NULL removes it. The launcher decodes the GX FIFO there: display lists the game called are
+ * read when the FIFO is decoded, so they must be decoded before a read overwrites the memory they
+ * live in. */
+void fzgx_dvd_set_read_hook(void (*hook)(void));
+
 /* Number of files whose little-endian copy (le/) replaces the disc's, for the log. */
 int fzgx_dvd_le_count(void);
 

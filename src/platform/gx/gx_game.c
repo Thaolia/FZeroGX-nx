@@ -57,6 +57,40 @@ int fzgx_gx_game_start(int wide, int efb_scale, void (*log)(const char *fmt, ...
     return 0;
 }
 
+static void log_decoder_error(const uint8_t *data, size_t used, size_t len)
+{
+    static const char *const what[] = {"", "unknown command", "array not set", "display list not mapped",
+                                       "out of memory"};
+    int e = g_gp.error;
+    g_log("gx: decoder error %d (%s, %#x, size %#x) after %zu of %zu bytes; the rest of this flush is dropped", e,
+          e > 0 && e < (int)(sizeof what / sizeof what[0]) ? what[e] : "?", (unsigned)g_gp.error_detail,
+          (unsigned)g_gp.error_size, used, len);
+    if (e == FZGX_GP_ERR_OPCODE) {
+        const uint8_t *b = g_gp.error_bytes;
+        g_log("gx:   at %#x of %s %u: %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
+              (unsigned)g_gp.error_pos, g_gp.error_depth ? "display list, depth" : "the FIFO, depth", g_gp.error_depth,
+              b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
+        /* In the FIFO, what led there: the commands before it (before the CALL_DL of the list it is
+         * in), 16 bytes a line, up to 128. */
+        if (g_gp.error_depth) {
+            g_log("gx:   in the display list at GX address %#x, %u bytes, called from FIFO offset %u", (unsigned)g_gp.dl_address,
+                  (unsigned)g_gp.dl_size, (unsigned)g_gp.dl_pos);
+        }
+        {
+            size_t end = g_gp.error_depth ? g_gp.dl_pos : g_gp.error_pos;
+            size_t from = end > 128 ? end - 128 : 0;
+            for (size_t o = from; o < end && o < len; o += 16) {
+                char line[16 * 3 + 1];
+                size_t n = 0;
+                for (size_t k = o; k < o + 16 && k < end && k < len; k++)
+                    n += (size_t)snprintf(line + n, sizeof line - n, "%02x ", data[k]);
+                line[n] = 0;
+                g_log("gx:   FIFO %#06zx: %s", o, line);
+            }
+        }
+    }
+}
+
 void fzgx_gx_game_flush(void)
 {
     if (!g_running) return;
@@ -68,10 +102,6 @@ void fzgx_gx_game_flush(void)
     size_t len;
     const uint8_t *fifo = fzgx_gx_fifo_data(&len);
     if (!len) return;
-    if (g_gp.error) { /* decoding stopped at an unknown command: drop the stream from there */
-        fzgx_gx_fifo_consume(len);
-        return;
-    }
     if (len > g_copy_cap) {
         uint8_t *grown = realloc(g_copy, len);
         if (!grown) {
@@ -89,30 +119,17 @@ void fzgx_gx_game_flush(void)
     g_flushing = false;
     fzgx_gx_fifo_consume(used);
     if (g_gp.error) {
-        static const char *const what[] = {"", "unknown command", "array not set", "display list not mapped",
-                                           "out of memory"};
-        int e = g_gp.error;
-        g_log("gx: decoder error %d (%s, %#x, size %#x) after %zu of %zu bytes; drawing stops", e,
-              e > 0 && e < (int)(sizeof what / sizeof what[0]) ? what[e] : "?", (unsigned)g_gp.error_detail,
-              (unsigned)g_gp.error_size, used, len);
-        if (e == FZGX_GP_ERR_OPCODE) {
-            const uint8_t *b = g_gp.error_bytes;
-            g_log("gx:   at %#x of %s %u: %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
-                  (unsigned)g_gp.error_pos, g_gp.error_depth ? "display list, depth" : "the FIFO, depth", g_gp.error_depth,
-                  b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
-            /* In the FIFO, what led there: the commands before it, 16 bytes a line, up to 128. */
-            if (!g_gp.error_depth) {
-                size_t from = g_gp.error_pos > 128 ? g_gp.error_pos - 128 : 0;
-                for (size_t o = from; o < g_gp.error_pos && o < len; o += 16) {
-                    char line[16 * 3 + 1];
-                    size_t n = 0;
-                    for (size_t k = o; k < o + 16 && k < g_gp.error_pos && k < len; k++)
-                        n += (size_t)snprintf(line + n, sizeof line - n, "%02x ", data[k]);
-                    line[n] = 0;
-                    g_log("gx:   FIFO %#06zx: %s", o, line);
-                }
-            }
-        }
+        static unsigned errors;
+        if (++errors <= 8)
+            log_decoder_error(data, used, len);
+        else if (errors == 9)
+            g_log("gx: more decoder errors, not logged");
+        /* One bad command or display list costs the draws after it in this flush, not the game: the
+         * next flush starts at a command boundary. Stopping for good left the game waiting for a
+         * frame that never came (the story movie's display list, 2026-12-04). */
+        fzgx_gx_fifo_consume(len - used);
+        g_gp.error = 0;
+        g_gp.depth = 0;
     }
 }
 

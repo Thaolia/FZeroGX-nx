@@ -333,6 +333,11 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
                 fail(gp, FZGX_GP_ERR_DISPLAY_LIST, address);
                 break;
             }
+            if (gp->depth == 0) {
+                gp->dl_address = address;
+                gp->dl_size = size;
+                gp->dl_pos = (uint32_t)pos;
+            }
             gp->depth++;
             fzgx_gp_run(gp, list, size); /* a display list holds whole commands */
             gp->depth--;

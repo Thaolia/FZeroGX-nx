@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `53a593ddf`
+- HEAD de la décomp : `da5c2835a`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3053,7 +3053,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-127 · `fn_1_3F8C` trouve la liste libre des tâches vide (tête NULL) quand le film d'intro du mode histoire enregistre ses tâches, après plusieurs courses et menus à `3365aa20e`
 
-- HEAD de la décomp : `3365aa20e` · Statut : corrigée dans `0cc840f95` (la cause n'est pas une liste libre vide : `static u8 sRelInfo[8]` de `movie.c` reçoit deux pointeurs, 16 octets en LP64, et déborde sur `sHeap3`, donc `lbl_1_bss_DAC` valait 0 ; maintenant `void *sRelInfo[2]` ; pas encore vérifié : le mode histoire n'a pas été relancé) · Preuves côté port seulement
+- HEAD de la décomp : `3365aa20e` · Statut : corrigée dans `0cc840f95` (la cause n'est pas une liste libre vide : `static u8 sRelInfo[8]` de `movie.c` reçoit deux pointeurs, 16 octets en LP64, et déborde sur `sHeap3`, donc `lbl_1_bss_DAC` valait 0 ; maintenant `void *sRelInfo[2]` ; vérifié à `da5c2835a` : le mode histoire atteint les écrans des chapitres et des machines et ouvre le film d'intro sans faute) · Preuves côté port seulement
 - Catégorie : un pool de tâches qui s'épuise (une fuite, ou un pool dimensionné pour des enregistrements 32 bits), ou une lecture de `entry->...` avant le test de liste vide
 - Symptôme : sur la console (port `8c41f03`, `auto_input` jusqu'à la course, puis le propriétaire a joué jusqu'au
   mode histoire, environ 150 s après le début de la course, frame ~7200) : data abort à l'adresse 0 dans
@@ -3085,6 +3085,23 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   little-endian chaque `unk_0` valait 0, donc seul le bouton d'id 0 trouvait une entrée.
 - Vérification : neuf boutons dans les captures des frames 720 et 840 du run Ryujinx à `5c60fe8ff`. Non prouvé : la
   navigation du curseur et le verrouillage à la sélection (`fn_10_E45C`, `fn_10_E600`).
+### M-129 · le film d'intro du mode histoire ne lit jamais son fichier : écran noir après l'ouverture de `movie/story00.sfd`, à `da5c2835a`
+
+- HEAD de la décomp : `da5c2835a` · Statut : ouverte · Preuves côté port seulement
+- Catégorie : lecture du film (Sofdec) non démarrée
+- Symptôme : sur Ryujinx (script : titre, SELECT MODE, STORY, chapitre, puis appuis sur A) le jeu ouvre
+  `fze.movie.rel`, `fze.movie_module.rel` et `movie/story00.sfd` (`DVDFastOpen(2147)` = 0x216a800 octets),
+  puis la boucle de frames tourne à 60 fps avec un seul draw par frame : un quad de 6 sommets avec une
+  texture CMPR de 8x8 (un rectangle de fondu, `trace 2400: 0 tri n6 ... tex1:002fdba0 8x8 f14`) et aucun
+  quad du film. Le port logue chaque lecture DVD de 4 Ko ou plus : il n'y en a aucune après l'ouverture, donc
+  le flux n'est jamais alimenté (les lectures précédentes sont les paquets et banques de sons). Déjà corrigé
+  côté port : la liste d'affichage lue trop tard (`unknown command 0x3b`, mémoire écrasée par une lecture de
+  6 Mo) et le décodeur qui s'arrêtait pour de bon.
+- Pistes : la création du handle Sofdec après la correction 0x4000 vers 0x4628 (réussit-elle ?), l'appel de
+  démarrage/préparation, l'alimentation en lecture (MWSST_StartSj, les callbacks sj, `DVDReadAsync` du .sfd),
+  l'état de la tâche du film dans `movie.c`.
+- Vérification : des lectures de `movie/story00.sfd` apparaissent dans le log et les frames dessinent le quad
+  du film.
 <!-- manual:end -->
 
 ## Entrées automatiques

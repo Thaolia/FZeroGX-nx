@@ -100,9 +100,14 @@ static void test_paths(void)
     CHECK(!memcmp(DVDGetCurrentDiskID()->company, "01", 2));
 }
 
+static int g_read_hook_calls;
+static void read_hook(void) { g_read_hook_calls++; }
+
 static void test_reads(const unsigned char *disc)
 {
     DVDFileInfo fi;
+    g_read_hook_calls = 0;
+    fzgx_dvd_set_read_hook(read_hook);
     CHECK(DVDOpen("/Sub/b.bin", &fi));
     EQ(fi.length, 5000);
     long size;
@@ -113,6 +118,8 @@ static void test_reads(const unsigned char *disc)
     EQ(DVDReadPrio(&fi, buf, 32, 4992, 2), 32);              /* past the end: the next disc bytes */
     CHECK(!memcmp(buf, disc + fi.startAddr + 4992, 32));
     EQ(DVDReadPrio(&fi, buf, 32, 5001, 2), -1);              /* starts past the end */
+    EQ(g_read_hook_calls, 2);                                /* once per read queued, the refused one not counted */
+    fzgx_dvd_set_read_hook(NULL);
     free(want);
     CHECK(DVDClose(&fi));
 
