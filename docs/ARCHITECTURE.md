@@ -1324,6 +1324,11 @@ against hand-worked values and projects frustum corners to the texture's corners
     archive and the link failed on 216 references. A symbol the decomp defines must never be defined in the port.
     On Ryujinx the owner's real save loads once the card carries its serial number (M-132): the story menu shows chapter
     9, the best time and the machine settings of the save.
+  - At `6c850dd13` (M-134 only: the emblem preview's texture object is a host object, `fn_1_FD324` reads the machine
+    by name): abi-check 953 (one `data` row fewer), probe 3,896 of 3,898, link analysis unchanged; on Ryujinx the
+    story movie runs for 240 s with no fault and no new shader key. The CUSTOMIZE freeze on the console is not retried
+    yet. The link map shows `lbl_1_data_3EFB0` (8 bytes, a byte counter) right before `lbl_1_data_3EFA8`
+    (`0x1654c10` / `0x1654c18`), the decomp side's hypothesis for the pointer that held 4.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

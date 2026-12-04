@@ -1480,6 +1480,12 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     link a échoué sur 216 références. Un symbole que la décomp définit ne doit jamais être défini dans le port. Sur
     Ryujinx la vraie sauvegarde du propriétaire se charge dès que la carte porte son numéro de série (M-132) : le menu
     du mode histoire montre le chapitre 9, le meilleur temps et les réglages de machine de la sauvegarde.
+  - À `6c850dd13` (M-134 seulement : l'objet texture de l'aperçu d'emblème est un objet hôte, `fn_1_FD324` lit la
+    machine par son nom) : abi-check 953 (une ligne `data` de moins), probe 3 896 sur 3 898, analyse de lien
+    inchangée ; sur Ryujinx le film du mode histoire tourne 240 s sans faute ni nouvelle clé de shader. Le gel de
+    CUSTOMIZE sur la console n'est pas encore réessayé. La carte de lien place `lbl_1_data_3EFB0` (8 octets, un
+    compteur d'octets) juste avant `lbl_1_data_3EFA8` (`0x1654c10` / `0x1654c18`), hypothèse de la décomp pour le
+    pointeur qui valait 4.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

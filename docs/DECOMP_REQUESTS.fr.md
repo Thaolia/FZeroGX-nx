@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `08ba585241`
+- HEAD de la décomp : `6c850dd136`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3167,6 +3167,36 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : la sauvegarde d'origine (`cards/MemoryCardA.USA.raw.new`, faite du `.gci` du propriétaire) se
   charge sans le dialogue, une sauvegarde écrite par le port se relit, et une écriture suivie d'une lecture garde
   l'ordre d'octets d'origine.
+### M-133 · CUSTOMIZE : le texte de confirmation de sauvegarde est inversé dans chaque groupe de 4 octets, à `6c850dd13`
+
+- HEAD de la décomp : `6c850dd13` · Statut : **ouvert** (cause trouvée côté décomp, correctif au prochain push)
+- Catégorie : littéraux de texte big-endian gardés dans des `static u32[]` (famille M-117/118)
+- Symptôme : le propriétaire, dans le menu CUSTOMIZE sur la console, a vu le texte de la sauvegarde écrit à
+  l'envers après avoir construit une machine.
+- Cause (côté décomp, prouvée par objet) : `customize/_prolog.c` dessine le dialogue de confirmation
+  (« Selected parts and pilot. / Save and return to / the previous screen. OK? ») depuis un `static u32[]` initialisé
+  avec des mots big-endian (`0x53656C65` = « Sele ») ; sur un hôte little-endian les octets donnent « eleS » etc.
+  D'autres textes du même genre sont recherchés (bannière de carte mémoire, choix de ghost, `background.c`).
+- Correctif proposé : `FZGX_BE32_WORD(...)` sur les mots de texte (identité sous MWCC) ; `ninja` à `16 files OK`.
+- Vérification : le dialogue affiche « Selected parts and pilot. » sur la console / Ryujinx.
+
+### M-134 · CUSTOMIZE : la console gèle quand on pose un emblème, `GXInitTexObj` écrit à l'adresse `0x24`, à `a3d98353b`
+
+- HEAD de la décomp : `a3d98353b` · Statut : **corrigé dans `6c850dd13`** (pas encore essayé sur la console)
+- Catégorie : déclaration contre définition d'un même objet de données (`uptr` contre `uptr[2]`) et struct lue à ses
+  offsets PPC
+- Symptôme : poser un emblème dans CUSTOMIZE gelait la console. `fn_1_FD3A8` (`bg_cas_c.c`) passait
+  `lbl_1_data_3EFA8 + 0x20` comme `GXTexObj *` à `GXInitTexObj`, `GXInitTexObjLOD` et `fn_80073778` ; le mot valait
+  4, l'objet était donc à `0x24`. `bg_cas.h` déclare le symbole comme un `uptr` scalaire alors que la définition
+  hôte était `uptr[2]`.
+- Correctif dans la décomp : un `static u8 fd3a8_texobj[0x20]` aligné sur 32, réservé à l'hôte, sert d'objet texture
+  (le retail réutilisait la texture périmée de la dernière pièce ; `fn_1_FD844` reconstruit l'objet de chaque pièce à
+  chaque image) ; `fn_1_FD324` lisait la machine à ses offsets PPC 0x390/0x3A0/0x3A4 (0x3F4/0x410/0x418 en LP64),
+  maintenant par `Car *` ; `lbl_1_data_3EFA8` est un seul `uptr`. La valeur 4 n'est pas expliquée : la carte de lien
+  du port place `lbl_1_data_3EFB0` (8 octets, compteur d'octets) à `0x1654c10`, juste avant `lbl_1_data_3EFA8` à
+  `0x1654c18` : un indice de compteur égal à 8 écrirait dans le premier octet du pointeur (hypothèse H1 de la
+  décomp, non prouvée).
+- Vérification : on peut poser un emblème sur la console ; `sizeof(GXTexObj)` vaut 32 dans le port.
 <!-- manual:end -->
 
 ## Entrées automatiques
