@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `b0a3ccf253`
+- HEAD de la décomp : `5aa8e4b5dc`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3199,7 +3199,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : on peut poser un emblème sur la console ; `sizeof(GXTexObj)` vaut 32 dans le port.
 ### M-135 · CUSTOMIZE : quitter l'écran « Apply Emblem » plante dans la libération du tas, `fn_3_12B14` parcourt par pas de 4 octets un tableau de pointeurs de 8 octets, à `6c850dd13`
 
-- HEAD de la décomp : `6c850dd13` · Statut : **ouvert**
+- HEAD de la décomp : `6c850dd13` · Statut : **corrigé dans `5aa8e4b5d`** (`fn_3_12B14` indexe `pool->items[k]` ; `fn_3_11FF0` allouait aussi `banks[i].unk_8` à 0x200 octets pour 128 pointeurs, maintenant `0x80 * sizeof(void *)` ; l'emblème non dessiné est aussi corrigé : `FD844_Slot` avait ses deux champs d'échelle à 0x4100/0x4104 au lieu de 0x4104/0x4108 en LP64, donc la passe de texture projective 128x128 dessinait avec un frustum dégénéré ; pas encore relu sur la console)
 - Catégorie : tableau de pointeurs parcouru avec un pas de 4 octets (famille `ptr_int_cast`, M-117/118)
 - Symptôme (console, 2026-12-04, build de trace de `6c850dd13`) : après avoir posé un emblème dans le Garage (écran
   « Apply Emblem ») et l'avoir quitté, le jeu sauvegarde le garage (`CARDCreateAsync`, `CARDWriteAsync`,

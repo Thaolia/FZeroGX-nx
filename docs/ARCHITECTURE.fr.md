@@ -1494,6 +1494,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     probe 3 896 sur 3 898, analyse de lien : 32 objets de données retail à plusieurs stockages (34 avant), film du mode
     histoire sur Ryujinx 240 s sans faute ; 13 clés TEV et 11 clés XF fusionnées depuis ces logs et ceux de la console
     (797 / 219).
+  - À `5aa8e4b5d` (M-135 : l'éditeur d'emblèmes libère son pool par indice, une rangée de banks allouée pour 128
+    pointeurs ; l'emblème invisible : les champs d'échelle de `FD844_Slot` aux offsets retail, la passe projective
+    128x128 ne dessine plus avec un frustum de 1e-30) : abi-check 943, probe 3 896 sur 3 898, analyse de lien
+    inchangée, film du mode histoire sur Ryujinx 240 s sans faute ni nouvelle clé. L'écran des emblèmes n'est pas
+    encore réessayé (console seulement).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

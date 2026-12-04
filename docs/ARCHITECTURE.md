@@ -1336,6 +1336,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     decomp's new `linkcheck.py`): abi-check 943 (10 fewer, one `data` row more), probe 3,896 of 3,898, link analysis 32
     retail data objects with several storages (34 before), Ryujinx story movie 240 s with no fault; 13 TEV and 11 XF keys
     merged from these logs and the console's (797 / 219).
+  - At `5aa8e4b5d` (M-135: the emblem editor frees its pool by index, a banks row allocated for 128 pointers; the invisible
+    emblem: `FD844_Slot`'s scale fields at the retail offsets, the 128x128 projective pass no longer draws with a
+    frustum of 1e-30): abi-check 943, probe 3,896 of 3,898, link analysis unchanged, Ryujinx story movie 240 s with no
+    fault and no new key. The emblem screen is not retried yet (console only).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
