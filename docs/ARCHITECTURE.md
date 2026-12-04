@@ -1251,6 +1251,14 @@ against hand-worked values and projects frustum corners to the texture's corners
     six different portraits (M-125 fixed: no more `gazelle_100` opens); the road itself is not
     drawn (the owner confirmed it), the sky is still black, the machine still falls through the floor (RETIRED),
     and 19 `(null).skl` lookups remain. The console build embeds 233 TEV and 75 XF shaders.
+  - At `5c60fe8ff` (rounds r180/r185 and M-123's third pass; `771051ea4` was passed through): abi-check
+    971. On Ryujinx SELECT MODE shows its nine buttons, the machine selection shows its grid of
+    tiles, and the race screen draws more than at `3365aa20e` (the owner sees more on screen),
+    but the machine still falls through the floor (RETIRED at frame ~2280, M-123's collision). No
+    `(null).skl` lookup is left: the decomp fixed the four `rob.c` sites and the port's `vsprintf` now
+    prints a NULL `%s` as nothing, as MSL does. The story mode (M-127) has not been entered since the
+    fix. The console build embeds 361 TEV and 99 XF shaders; the previous console run (266 TEV) ran the
+    race at 6 fps and logged 95 TEV and 14 XF keys more, since added.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

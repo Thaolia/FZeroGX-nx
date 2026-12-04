@@ -1399,6 +1399,15 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     `gazelle_100`) ; la route elle-même n'est pas dessinée (confirmé par le propriétaire), le ciel est
     toujours noir, la machine traverse toujours le sol (RETIRED), et 19
     recherches `(null).skl` restent. Le build console embarque 233 shaders TEV et 75 XF.
+  - À `5c60fe8ff` (rondes r180/r185 et troisième passe de M-123 ; `771051ea4` est passé en route) :
+    abi-check 971. Sur Ryujinx SELECT MODE montre ses neuf boutons, la sélection de machine montre sa grille de
+    cases, et l'écran de course dessine plus qu'à `3365aa20e` (le propriétaire voit plus
+    de choses à l'écran), mais la machine traverse toujours le sol (RETIRED vers la frame 2280, la
+    collision de M-123). Il ne reste aucune recherche `(null).skl` : la décomp a corrigé les quatre sites
+    de `rob.c` et le `vsprintf` du port imprime maintenant un `%s` NULL comme rien, comme MSL. Le mode
+    histoire (M-127) n'a pas été relancé depuis la correction. Le build console embarque 361 shaders TEV
+    et 99 XF ; le run console précédent (266 TEV) faisait la
+    course à 6 fps et a loggé 95 clés TEV et 14 XF de plus, depuis ajoutées.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

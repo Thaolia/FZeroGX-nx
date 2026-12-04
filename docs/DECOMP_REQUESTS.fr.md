@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `3365aa20e`
+- HEAD de la décomp : `5c60fe8ff`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -2976,7 +2976,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-123 · la course ne dessine ni circuit ni décor, et rien ne retient les machines : le modèle du circuit et sa collision sont chargés mais jamais utilisés à `61a6c7b99`
 
-- HEAD de la décomp : `61a6c7b99` · Statut : corrigée en partie dans `2a36d98e0` et les commits suivants (vérifié à `3365aa20e` : la mini-carte, la plateforme de départ et les autres machines sont dessinées ; la route elle-même ne l'est pas, le ciel est toujours noir et les machines traversent toujours le sol, donc la collision ne s'applique pas) · Preuves côté port seulement
+- HEAD de la décomp : `61a6c7b99` · Statut : corrigée en partie dans `2a36d98e0` et les commits suivants (vérifié à `5c60fe8ff` : le propriétaire voit plus de la course à l'écran qu'à `3365aa20e`, mais les machines traversent toujours le sol, RETIRED vers la frame 2280, donc la collision ne s'applique pas ; la troisième passe de la décomp (`382ae005a` : la référence de modèle des objets posés, le masque de dessin des sub54) ne suffit pas ; le ciel n'est pas encore analysé) · Preuves côté port seulement
 - Catégorie : données du circuit qui n'arrivent ni au rendu ni à la physique en LP64 (forme inconnue)
 - Symptôme : sur Ryujinx (build heapcheck, port `780eeaf`, piloté par `auto_input`) la course démarre à
   la frame ~2400 (HUD, compte à rebours, la machine du joueur, les 29 autres), mais l'écran est noir
@@ -3015,7 +3015,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-125 · les 30 pilotes chargent « gazelle » (et `(null).skl`) : les six portraits du classement sont identiques à `61a6c7b99`
 
-- HEAD de la décomp : `61a6c7b99` · Statut : corrigée dans `7820bc838` (la table `lbl_1_rodata_8180` était lue en natif ; vérifié à `3365aa20e` : plus d'ouverture de `gazelle_100` et six portraits différents ; les recherches `(null).skl`, 19 restantes, ne sont pas encore expliquées) · Preuves côté port seulement
+- HEAD de la décomp : `61a6c7b99` · Statut : corrigée dans `7820bc838` (la table `lbl_1_rodata_8180` était lue en natif ; vérifié à `3365aa20e` : plus d'ouverture de `gazelle_100` et six portraits différents ; les 19 recherches `(null).skl` étaient le `%s` MSL d'un NULL : corrigé dans `rob.c` de la décomp et dans le `vsprintf` du port, aucune à `5c60fe8ff`) · Preuves côté port seulement
 - Catégorie : données de pilote par voiture lues à 0 (forme inconnue) ; peut-être la même mise en place que M-123
 - Symptôme : sur Ryujinx (port `780eeaf`), pendant la mise en place de la course le log contient, pour les 30
   pilotes, 30 ouvertures de `chara/gazelle_100.tpl` et 29 de `gazelle_100.gma` (plus `Warning: ARCOpen():
@@ -3053,7 +3053,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-127 · `fn_1_3F8C` trouve la liste libre des tâches vide (tête NULL) quand le film d'intro du mode histoire enregistre ses tâches, après plusieurs courses et menus à `3365aa20e`
 
-- HEAD de la décomp : `3365aa20e` · Statut : ouverte · Preuves côté port seulement
+- HEAD de la décomp : `3365aa20e` · Statut : corrigée dans `0cc840f95` (la cause n'est pas une liste libre vide : `static u8 sRelInfo[8]` de `movie.c` reçoit deux pointeurs, 16 octets en LP64, et déborde sur `sHeap3`, donc `lbl_1_bss_DAC` valait 0 ; maintenant `void *sRelInfo[2]` ; pas encore vérifié : le mode histoire n'a pas été relancé) · Preuves côté port seulement
 - Catégorie : un pool de tâches qui s'épuise (une fuite, ou un pool dimensionné pour des enregistrements 32 bits), ou une lecture de `entry->...` avant le test de liste vide
 - Symptôme : sur la console (port `8c41f03`, `auto_input` jusqu'à la course, puis le propriétaire a joué jusqu'au
   mode histoire, environ 150 s après le début de la course, frame ~7200) : data abort à l'adresse 0 dans
@@ -3075,6 +3075,16 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   lectures compilé).
 - Vérification : le mode histoire lance son film d'intro (ou le saute) sans faute ; le nombre d'entrées de
   tâche libres au début de chaque écran reste constant au fil des courses répétées.
+### M-128 · SELECT MODE n'affiche que GRAND PRIX : `fn_10_13ECC` de `sel_b.c` lit sa table de boutons comme des paires de `s16`, à `3365aa20e`
+
+- HEAD de la décomp : `3365aa20e` · Statut : corrigée dans `0cc840f95` (`FZGX_S16_PAIR` dans `fzgx_endian.h` ; vérifié à `5c60fe8ff` : neuf boutons sur Ryujinx, comme sur la GameCube) · Preuves côté port seulement
+- Catégorie : table d'octets lue en mots natifs (la famille de M-117/118)
+- Symptôme : sur Ryujinx et sur la console l'écran SELECT MODE dessinait un bouton, GRAND PRIX, là où l'original
+  en dessine neuf (grille 3x3, capture de référence du propriétaire). La table de neuf entrées de 16 octets
+  contient des mots écrits `0x00010000...` et la fonction les lisait comme des paires de `s16` (`lha`) : en
+  little-endian chaque `unk_0` valait 0, donc seul le bouton d'id 0 trouvait une entrée.
+- Vérification : neuf boutons dans les captures des frames 720 et 840 du run Ryujinx à `5c60fe8ff`. Non prouvé : la
+  navigation du curseur et le verrouillage à la sélection (`fn_10_E45C`, `fn_10_E600`).
 <!-- manual:end -->
 
 ## Entrées automatiques
