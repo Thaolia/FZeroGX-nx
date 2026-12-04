@@ -1308,6 +1308,16 @@ against hand-worked values and projects frustum corners to the texture's corners
     fault, but the screen stays black: with the peer's trace patches every decoded picture leaves `fn_12_27478` with
     a frame pointer, yet `fn_12_33C78` never gets a frame from the display queue (`fn_12_2B25C`), so
     `sFrame.valid` stays 0 and `movie.c` draws only its fade quad (M-131).
+  - At `b68b64521` (the save image big-endian, the PhysElem kind mask, replay garage conversion, host-layout fixes across
+    effects, collision, car, UI and backgrounds) and `08ba58524` (the missing `fzgx_skl_block_size` /
+    `fzgx_noted_block_size` definitions, the Sofdec SFH header read, null returns of the motion lookups): abi-check 954
+    at both (506 `data` rows against 517), probe 3,896 of 3,898, link analysis unchanged but for the port's own
+    symbol count. `b68b64521` did not link: its `rob.c` used two symbols defined only in the peer's working tree.
+    A first bridge, weak definitions in the port, made things worse at `08ba58524`: `game_archive.py` leaves out every
+    decomp object that defines a symbol the port defines, so `game_b.o` (with the game's own functions) fell out of the
+    archive and the link failed on 216 references. A symbol the decomp defines must never be defined in the port.
+    On Ryujinx the owner's real save loads once the card carries its serial number (M-132): the story menu shows chapter
+    9, the best time and the machine settings of the save.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

@@ -74,7 +74,7 @@ Une sauvegarde seule au format `.gci` (un fichier de carte, tel que l'exportent 
 de dump) entre dans une image de carte avec l'outil hôte `make /chemin/du/build/tools/gci_import` (le
 chemin BUILD_DIR du Makefile) : `gci_import --list card.raw` montre la carte, `gci_import card.raw
 save.gci [--replace]` ajoute la sauvegarde (`--replace` écrase celle du même nom ; `--create MBITS`
-crée une carte absente). Travailler sur une copie de la carte et la remettre sur la SD quand le jeu ne
+crée une carte absente ; `--serial HEX16` donne à la carte le numéro de série sous lequel une sauvegarde a été écrite : F-ZERO GX juge « corrompue » une sauvegarde sur une carte qui en a un autre). Travailler sur une copie de la carte et la remettre sur la SD quand le jeu ne
 tourne pas.
 
 ## Licence

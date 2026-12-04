@@ -1462,6 +1462,17 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     décodée sort de `fn_12_27478` avec un pointeur de frame, mais `fn_12_33C78` ne reçoit jamais de frame de la file
     d'affichage (`fn_12_2B25C`), donc `sFrame.valid` reste à 0 et `movie.c` ne dessine que son quad de fondu
     (M-131).
+  - À `b68b64521` (image de sauvegarde big-endian, masque de type PhysElem, conversion du garage des replays, corrections
+    de layout hôte dans les effets, la collision, la voiture, l'interface et les décors) et `08ba58524` (les
+    définitions manquantes de `fzgx_skl_block_size` / `fzgx_noted_block_size`, la lecture de l'en-tête SFH de Sofdec,
+    les retours nuls des recherches de mouvement) : abi-check 954 aux deux (506 lignes `data` contre 517), probe 3 896
+    sur 3 898, analyse de liens inchangée hormis le nombre de symboles du port. `b68b64521` ne liait pas : son `rob.c`
+    utilisait deux symboles définis seulement dans l'arbre de travail du pair. Un premier pont, des définitions
+    faibles dans le port, a aggravé les choses à `08ba58524` : `game_archive.py` écarte tout objet de la décomp qui
+    définit un symbole que le port définit, donc `game_b.o` (avec les fonctions du jeu) est sorti de l'archive et le
+    link a échoué sur 216 références. Un symbole que la décomp définit ne doit jamais être défini dans le port. Sur
+    Ryujinx la vraie sauvegarde du propriétaire se charge dès que la carte porte son numéro de série (M-132) : le menu
+    du mode histoire montre le chapitre 9, le meilleur temps et les réglages de machine de la sauvegarde.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

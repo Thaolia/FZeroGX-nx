@@ -3,12 +3,18 @@
  * export it) into a memory card image in the raw format the port stores as MemoryCardA.<region>.raw.
  *
  *   gci_import --list card.raw
- *   gci_import card.raw save.gci [--replace] [--create MBITS]
+ *   gci_import card.raw save.gci [--replace] [--create MBITS] [--serial HEX16]
  *
  * A .gci is the 0x40-byte directory entry followed by the file's blocks of 0x2000 bytes. The import
  * keeps every field of the entry (name, game and maker codes, time, icon and comment offsets,
  * permissions, copy counter) and takes new blocks from the card like the SDK does. The card is
  * written back only when it still passes the full consistency check.
+ *
+ * Some games (F-ZERO GX among them) store the serial number of the card a save was written on and
+ * judge the save corrupted on a card with another one. --serial HEX16 gives the card that number:
+ * the SDK's serial is the XOR of the four big-endian 64-bit words of the card header (0x00-0x1F), so
+ * the first word (the flash ID bytes) is rewritten to make the XOR come out as asked, and the header
+ * checksum is recomputed. Nothing else on the card changes.
  */
 #include "gcmc.h"
 
@@ -17,6 +23,7 @@
 #include <string.h>
 
 #define GCI_ENTRY_SIZE 0x40u
+#define HDR_CHECKSUM   0x1FCu /* header checksum pair, over 0x0000-0x01FB */
 
 static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
@@ -60,6 +67,26 @@ static int gci_import(gcmc *mc, const uint8_t *gci, size_t len, int replace)
     return gcmc_check(mc);
 }
 
+/* Makes gcmc_serial(mc) return `serial`. */
+static int set_serial(gcmc *mc, uint64_t serial)
+{
+    uint64_t rest = 0;
+    for (int i = 1; i < 4; i++) {
+        uint64_t w = 0;
+        for (int b = 0; b < 8; b++) w = w << 8 | mc->data[8 * i + b];
+        rest ^= w;
+    }
+    uint64_t first = serial ^ rest;
+    for (int b = 0; b < 8; b++) mc->data[b] = (uint8_t)(first >> (56 - 8 * b));
+    uint16_t sum, inv;
+    gcmc_checksum(mc->data, HDR_CHECKSUM, &sum, &inv);
+    mc->data[HDR_CHECKSUM] = (uint8_t)(sum >> 8);
+    mc->data[HDR_CHECKSUM + 1] = (uint8_t)sum;
+    mc->data[HDR_CHECKSUM + 2] = (uint8_t)(inv >> 8);
+    mc->data[HDR_CHECKSUM + 3] = (uint8_t)inv;
+    return gcmc_serial(mc) == serial ? gcmc_check(mc) : GCMC_E_ARG;
+}
+
 #ifndef GCI_IMPORT_TEST
 
 static uint8_t *read_all(const char *path, size_t *len)
@@ -83,7 +110,8 @@ static void list_card(const gcmc *mc)
 {
     int blocks, files;
     gcmc_free_blocks(mc, &blocks, &files);
-    printf("%u Mbit card, %d free blocks, %d free directory entries\n", (unsigned)gcmc_size_mbits(mc), blocks, files);
+    printf("%u Mbit card, serial %016llx, %d free blocks, %d free directory entries\n", (unsigned)gcmc_size_mbits(mc),
+           (unsigned long long)gcmc_serial(mc), blocks, files);
     for (int f = 0; f < GCMC_DIR_ENTRIES; f++) {
         gcmc_entry e;
         if (gcmc_get(mc, f, &e) != GCMC_OK) continue;
@@ -94,7 +122,7 @@ static void list_card(const gcmc *mc)
 static int usage(void)
 {
     fprintf(stderr, "usage: gci_import --list card.raw\n"
-                    "       gci_import card.raw save.gci [--replace] [--create MBITS]\n");
+                    "       gci_import card.raw save.gci [--replace] [--create MBITS] [--serial HEX16]\n");
     return 2;
 }
 
@@ -115,9 +143,17 @@ int main(int argc, char **argv)
     const char *card = argv[1], *gci_path = argv[2];
     int replace = 0;
     unsigned create_mbits = 0;
+    int have_serial = 0;
+    uint64_t serial = 0;
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "--replace")) replace = 1;
         else if (!strcmp(argv[i], "--create") && i + 1 < argc) create_mbits = (unsigned)atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--serial") && i + 1 < argc) {
+            char *end;
+            serial = strtoull(argv[++i], &end, 16);
+            if (*end || end == argv[i]) return usage();
+            have_serial = 1;
+        }
         else return usage();
     }
 
@@ -140,6 +176,10 @@ int main(int argc, char **argv)
     }
     rc = gci_import(&mc, gci, len, replace);
     free(gci);
+    if (rc == GCMC_OK && have_serial) {
+        rc = set_serial(&mc, serial);
+        if (rc != GCMC_OK) fprintf(stderr, "gci_import: cannot set the serial number (%d)\n", rc);
+    }
     if (rc == GCI_E_FORMAT) fprintf(stderr, "gci_import: %s is not a .gci file (0x40-byte entry + whole blocks)\n", gci_path);
     else if (rc == GCMC_E_EXIST) fprintf(stderr, "gci_import: the card already has this file; --replace overwrites it\n");
     else if (rc == GCMC_E_SPACE) fprintf(stderr, "gci_import: not enough free blocks on the card\n");

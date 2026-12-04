@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `a3d98353b4`
+- HEAD de la décomp : `08ba585241`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3146,7 +3146,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-132 · une sauvegarde F-ZERO GX d'origine (big-endian) est jugée corrompue : « The F-ZERO GX Game Data on the Memory Card in Slot A is corrupted and must be deleted », à `a3d98353b`
 
-- HEAD de la décomp : `a3d98353b` · Statut : ouverte · Preuves côté port (Ryujinx, capture du propriétaire, trace des appels CARD)
+- HEAD de la décomp : `a3d98353b` · Statut : **corrigée dans `b68b64521`** (l'image de sauvegarde est big-endian comme en rétail ; vérifié à `08ba58524` sur Ryujinx : « The Game Data has been loaded from the Memory Card in Slot A », le menu du mode histoire montre le chapitre 9 et le meilleur temps du propriétaire). La seconde cause n'était pas l'endianness : une sauvegarde d'origine est liée au numéro de série de sa carte (le jeu compare le u64 qu'il y stocke, 0x89166863C2BA136D ici, à `CARDGetSerialNo`), donc la carte du port doit porter ce numéro : `gci_import --serial HEX16` · Preuves côté port (Ryujinx, capture du propriétaire, trace des appels CARD)
 - Catégorie : données de sauvegarde lues dans l'ordre natif des octets (famille M-117/118), et disposition du tampon en LP64
 - Symptôme : la vraie sauvegarde du propriétaire (un `.gci` exporté d'une carte GameCube / Dolphin : `GFZE 8P
   f_zero.dat`, 4 blocs, `32832` octets avec son entrée de `0x40`) a été mise dans l'image de carte du port

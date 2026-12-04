@@ -107,8 +107,31 @@ static void test_refused(void)
     gcmc_free(&mc);
 }
 
+static void test_serial(void)
+{
+    gcmc mc;
+    EQ(gcmc_format(&mc, 16, 0, 7), GCMC_OK);
+    uint64_t other = gcmc_serial(&mc);
+    CHECK(other != 0x89166863C2BA136Dull);
+    uint8_t before[0x20];
+    memcpy(before, mc.data + 8, 0x18);
+    EQ(set_serial(&mc, 0x89166863C2BA136Dull), GCMC_OK);
+    CHECK(gcmc_serial(&mc) == 0x89166863C2BA136Dull);
+    CHECK(memcmp(before, mc.data + 8, 0x18) == 0); /* only the first word moved */
+    EQ(gcmc_check(&mc), GCMC_OK);
+    /* the serial survives a save and a reload: the header checksum is right */
+    EQ(gcmc_save(&mc, "/tmp/test_gci_serial.raw"), GCMC_OK);
+    gcmc re;
+    EQ(gcmc_load(&re, "/tmp/test_gci_serial.raw", NULL), GCMC_OK);
+    CHECK(gcmc_serial(&re) == 0x89166863C2BA136Dull);
+    gcmc_free(&re);
+    remove("/tmp/test_gci_serial.raw");
+    gcmc_free(&mc);
+}
+
 int main(void)
 {
+    test_serial();
     test_import();
     test_refused();
     if (failures) {

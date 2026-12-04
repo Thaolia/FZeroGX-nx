@@ -73,7 +73,7 @@ move saves between the two.
 A single save in `.gci` form (one card file, as Dolphin and card dumpers export it) goes into a card
 image with the host tool `make /path/to/build/tools/gci_import` (the BUILD_DIR path of the Makefile):
 `gci_import --list card.raw` shows the card, `gci_import card.raw save.gci [--replace]` adds the save
-(`--replace` overwrites the one of the same name; `--create MBITS` makes a missing card). Work on a copy
+(`--replace` overwrites the one of the same name; `--create MBITS` makes a missing card; `--serial HEX16` gives the card the serial number a save was written under: F-ZERO GX judges a save "corrupted" on a card with another one). Work on a copy
 of the card and put it back on the SD while the game is not running.
 
 ## License
