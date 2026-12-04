@@ -38,10 +38,14 @@ static long long g_epoch;          /* time base of retrace 0 */
 static u32 g_retraces;
 static void *g_next_fb, *g_pending_fb, *g_current_fb;
 static bool g_pending, g_black;
-/* What the game thread spent between retraces: its own work (everything between the end of one
- * wait and the start of the next, hooks included) and the wait itself. */
-static long long g_work_end;
-static struct { long long work, work_max, wait; unsigned n; } g_stat;
+/* What each game thread that waits for retraces spent between them: its own work (everything between
+ * the end of one wait and the start of the next, hooks included) and the wait itself. A thread gets
+ * its slot at its first wait. */
+#define STAT_SLOTS 4
+static struct { long long work, work_max, wait; unsigned n; } g_stat[STAT_SLOTS];
+static unsigned g_nslots;
+static _Thread_local int t_slot = -1;
+static _Thread_local long long t_work_end;
 static unsigned g_fb_width, g_xfb_height, g_efb_height;
 static VIRetraceCallback g_pre, g_post;
 static void (*g_waiter)(void);
@@ -110,10 +114,14 @@ void VIWaitForRetrace(void)
 {
     FZGX_TRACE_ONCE("VIWaitForRetrace (first)");
     long long t0 = fzgx_platform_get_time_base();
-    if (g_work_end) {
-        long long work = t0 - g_work_end;
-        g_stat.work += work;
-        if (work > g_stat.work_max) g_stat.work_max = work;
+    if (t_slot < 0) {
+        unsigned s = __atomic_fetch_add(&g_nslots, 1, __ATOMIC_RELAXED);
+        t_slot = s < STAT_SLOTS ? (int)s : STAT_SLOTS - 1;
+    }
+    if (t_work_end) {
+        long long work = t0 - t_work_end;
+        g_stat[t_slot].work += work;
+        if (work > g_stat[t_slot].work_max) g_stat[t_slot].work_max = work;
     }
     fzgx_os_block_begin();
     u32 before = g_retraces;
@@ -129,9 +137,9 @@ void VIWaitForRetrace(void)
         g_retraces = (u32)(next / g_period);
     }
     fzgx_os_block_end();
-    g_work_end = fzgx_platform_get_time_base();
-    g_stat.wait += g_work_end - t0;
-    g_stat.n++;
+    t_work_end = fzgx_platform_get_time_base();
+    g_stat[t_slot].wait += t_work_end - t0;
+    g_stat[t_slot].n++;
 
     if (g_retraces == before) g_retraces++;
     if (g_pre) g_pre(g_retraces);
@@ -143,17 +151,17 @@ void VIWaitForRetrace(void)
     if (g_hook) g_hook();
 }
 
-unsigned fzgx_vi_take_stats(double *work_avg_ms, double *work_max_ms, double *wait_avg_ms)
+void fzgx_vi_take_stats(fzgx_vi_thread_stats out[FZGX_VI_STAT_SLOTS])
 {
-    unsigned n = g_stat.n;
     const double ms = 1000.0 / FZGX_TIME_BASE_HZ;
-    if (n) {
-        *work_avg_ms = (double)g_stat.work * ms / n;
-        *work_max_ms = (double)g_stat.work_max * ms;
-        *wait_avg_ms = (double)g_stat.wait * ms / n;
+    for (int i = 0; i < STAT_SLOTS; i++) {
+        unsigned n = g_stat[i].n;
+        out[i].calls = n;
+        out[i].work_avg_ms = n ? (double)g_stat[i].work * ms / n : 0.0;
+        out[i].work_max_ms = (double)g_stat[i].work_max * ms;
+        out[i].wait_avg_ms = n ? (double)g_stat[i].wait * ms / n : 0.0;
     }
     memset(&g_stat, 0, sizeof g_stat);
-    return n;
 }
 
 u32 VIGetRetraceCount(void) { return g_retraces; }

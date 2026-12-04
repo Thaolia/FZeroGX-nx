@@ -33,8 +33,14 @@ void fzgx_vi_set_waiter(void (*wait_vsync)(void));
  * CARD pumps): the console ran their completions from interrupts. */
 void fzgx_vi_set_retrace_hook(void (*hook)(void));
 
-/* Retraces waited for since the last call, with the game thread's average and worst time between
- * two waits (its own work) and its average wait, in ms; the counters restart. Game thread only. */
-unsigned fzgx_vi_take_stats(double *work_avg_ms, double *work_max_ms, double *wait_avg_ms);
+/* Per thread that waits for retraces (in the order of their first wait), since the last call: the waits,
+ * the average and worst time between two waits (its own work) and the average wait, in ms. The
+ * counters restart. */
+#define FZGX_VI_STAT_SLOTS 4
+typedef struct fzgx_vi_thread_stats {
+    unsigned calls;
+    double work_avg_ms, work_max_ms, wait_avg_ms;
+} fzgx_vi_thread_stats;
+void fzgx_vi_take_stats(fzgx_vi_thread_stats out[FZGX_VI_STAT_SLOTS]);
 
 #endif

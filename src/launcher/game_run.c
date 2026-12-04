@@ -276,14 +276,21 @@ static void retrace(void)
     static int stat_logs;
     long long now_ticks = fzgx_platform_get_time_base();
     if (stat_logs < VI_STAT_LOG_MAX && now_ticks - stat_t0 >= 2 * FZGX_TIME_BASE_HZ) {
-        double work, worst, wait;
-        unsigned n = fzgx_vi_take_stats(&work, &worst, &wait);
+        fzgx_vi_thread_stats th[FZGX_VI_STAT_SLOTS];
+        fzgx_vi_take_stats(th);
         double irq_wait, cb_avg, cb_max;
         unsigned cbs = fzgx_os_take_irq_stats(&irq_wait, &cb_avg, &cb_max);
+        unsigned n = 0;
+        for (int i = 0; i < FZGX_VI_STAT_SLOTS; i++) n += th[i].calls;
         if (stat_t0 && n) {
-            fzgx_log("vi: %u retraces in 2 s, game thread work %.1f ms avg / %.1f ms worst, wait %.1f ms avg; "
-                     "audio: %u callbacks, %.2f ms avg / %.1f ms worst, game threads blocked by them %.1f ms",
-                     n, work, worst, wait, cbs, cb_avg, cb_max, irq_wait);
+            char line[320];
+            int len = snprintf(line, sizeof line, "vi: %u retraces in 2 s;", n);
+            for (int i = 0; i < FZGX_VI_STAT_SLOTS && len < (int)sizeof line; i++)
+                if (th[i].calls)
+                    len += snprintf(line + len, sizeof line - (size_t)len, " thread %d: %u waits, work %.1f ms avg / %.1f worst, wait %.1f avg;", i,
+                                    th[i].calls, th[i].work_avg_ms, th[i].work_max_ms, th[i].wait_avg_ms);
+            fzgx_log("%s audio: %u callbacks, %.2f ms avg / %.1f ms worst, game threads blocked by them %.1f ms", line,
+                     cbs, cb_avg, cb_max, irq_wait);
             stat_logs++;
         }
         stat_t0 = now_ticks;
