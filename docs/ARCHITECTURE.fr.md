@@ -1505,7 +1505,14 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     registre r6 en retail ; les `sprintf` destination = source passent par une copie ; les compteurs Sofdec ne
     chevauchent plus le contexte de rappel) : abi-check 942, probe 3 896 sur 3 898, analyse de lien inchangée ; sur
     Ryujinx le Grand Prix démarre, le compte à rebours se dessine et la machine accélère (517 km/h sur la capture du
-    propriétaire), le film du mode histoire tourne 240 s sans faute ; clés TEV / XF 804 / 220.
+    propriétaire), le film du mode histoire tourne 240 s sans faute ; clés TEV / XF 804 / 220. Sur la console la course
+    démarre, le compte à rebours se dessine et la machine accélère (propriétaire, 2026-12-04) ; les vidéos ne
+    s'affichent toujours pas, et la cadence reste à 30 fps avec le GPU à 22 ms par image (`efb_scale = 1` la divise
+    par deux, environ 10 ms, et le travail du thread du jeu se mesure ensuite, ligne `vi:` du log).
+  - À `910cb4e8a` (tampon de texte des replays aux offsets hôte de `unk_34` / `unk_35`, le test « vide » du ghost sur
+    un u32, le chargeur de son PAL, et les nouveaux `gccsweep.py` / `namedoff_audit.py` de la décomp) : abi-check 942,
+    probe 3 896 sur 3 898, analyse de lien inchangée, film du mode histoire sur Ryujinx 240 s sans faute ni nouvelle
+    clé ; clés 810 / 223.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

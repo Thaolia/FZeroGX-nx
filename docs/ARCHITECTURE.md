@@ -1346,7 +1346,12 @@ against hand-worked values and projects frustum corners to the texture's corners
     destination = source `sprintf` through a copy; Sofdec counters no longer overlap the callback context): abi-check
     942, probe 3,896 of 3,898, link analysis unchanged; on Ryujinx the Grand Prix starts, the countdown draws and the
     machine accelerates (517 km/h in the owner's screenshot), the story movie runs 240 s without a fault; TEV / XF keys
-    804 / 220.
+    804 / 220. On the console the race starts, the countdown draws and the machine accelerates (owner, 2026-12-04);
+    the videos still do not show, and the frame rate stays at 30 fps with the GPU at 22 ms a frame (`efb_scale = 1`
+    halves it to about 10 ms and the game thread's work is measured next, the `vi:` log line).
+  - At `910cb4e8a` (replay text buffer at the host offsets of `unk_34` / `unk_35`, the ghost "empty" test on a u32,
+    the PAL sound loader, and the decomp's new `gccsweep.py` / `namedoff_audit.py`): abi-check 942, probe 3,896 of
+    3,898, link analysis unchanged, Ryujinx story movie 240 s with no fault and no new key; keys 810 / 223.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
