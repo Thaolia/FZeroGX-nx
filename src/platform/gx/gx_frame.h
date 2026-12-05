@@ -93,6 +93,10 @@ void fzgx_frame_free(fzgx_frame *f);
  * the GX z range (oz - sz and oz) over 2^24 - 1. */
 void fzgx_fr_raster_from(const fzgx_gp *gp, fzgx_fr_raster *out);
 
+/* Host memory held by the decoded draw cache (command bytes, gathered arrays, packed vertices) and the
+ * number of cached draws; read from the game thread, which owns the cache. */
+void fzgx_fr_cache_stats(size_t *bytes, unsigned *entries);
+
 typedef struct fzgx_recorder fzgx_recorder;
 struct fzgx_recorder {
     fzgx_gp *gp;

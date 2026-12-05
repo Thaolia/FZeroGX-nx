@@ -61,6 +61,16 @@ float fzgx_dk_point_pixels(const fzgx_fr_raster *r);
 /* Frames presented so far (read from any thread). */
 unsigned fzgx_dk_frames(void);
 
+/* GPU memory in use, for the log's "mem:" line; read from any thread without a lock (a value may be a
+ * frame old). Pools are the texture and EFB-copy parts of the images block. */
+typedef struct fzgx_dk_mem {
+    uint32_t tex_pool_used, tex_pool_size, copy_pool_used, copy_pool_size;
+    unsigned textures, copies, tex_resets, copy_resets;
+    unsigned blocks;                 /* live DkMemBlocks */
+    uint64_t image_bytes, data_bytes, code_bytes, cmd_bytes;
+} fzgx_dk_mem;
+void fzgx_dk_mem_stats(fzgx_dk_mem *m);
+
 /* The render thread's kernel handle (for the stall watchdog), INVALID_HANDLE when stopped. */
 Handle fzgx_dk_thread_handle(void);
 

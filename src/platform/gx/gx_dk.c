@@ -252,6 +252,26 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
     p->last_present = last;
 }
 
+void fzgx_dk_mem_stats(fzgx_dk_mem *m)
+{
+    memset(m, 0, sizeof *m);
+    m->tex_pool_used = g.tex_pool_used;
+    m->tex_pool_size = TEX_POOL_SIZE;
+    m->copy_pool_used = g.copy_pool_used;
+    m->copy_pool_size = COPY_POOL_SIZE;
+    m->textures = g.ntex > 1 ? g.ntex - 1 : 0;
+    m->copies = g.ncopy;
+    m->tex_resets = g.tex_resets;
+    m->copy_resets = g.copy_resets;
+    DkMemBlock blocks[4] = { g.image_mem, g.data_mem, g.code_mem, g.cmd_mem };
+    uint64_t *bytes[4] = { &m->image_bytes, &m->data_bytes, &m->code_bytes, &m->cmd_bytes };
+    for (int i = 0; i < 4; i++)
+        if (blocks[i]) {
+            m->blocks++;
+            *bytes[i] = dkMemBlockGetSize(blocks[i]);
+        }
+}
+
 /* --- set-up --- */
 
 static void image_layout(DkImageLayout *l, uint32_t w, uint32_t h, DkImageFormat fmt, uint32_t flags)

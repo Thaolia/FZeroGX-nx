@@ -212,6 +212,7 @@ enum { DC_BUCKETS = 1 << 13, DC_MIN_VERTICES = 12 };
 static dc_entry *dc_table[DC_BUCKETS];
 static unsigned dc_gen;
 static size_t dc_bytes;
+static unsigned dc_entries;
 
 static uint64_t dc_hash(const uint8_t *p, size_t n, const uint32_t ctx[8])
 {
@@ -239,9 +240,16 @@ static uint64_t dc_hash(const uint8_t *p, size_t n, const uint32_t ctx[8])
 static void dc_free(dc_entry *e)
 {
     dc_bytes -= e->nbytes + e->glen + e->n * sizeof *e->v;
+    dc_entries--;
     free(e->src);
     free(e->v);
     free(e);
+}
+
+void fzgx_fr_cache_stats(size_t *bytes, unsigned *entries)
+{
+    *bytes = dc_bytes;
+    *entries = dc_entries;
 }
 
 /* Called when a frame ends: drops what neither this frame nor the one before it used. */
@@ -380,6 +388,7 @@ static void dc_insert(fzgx_recorder *r, uint32_t type, size_t first, size_t n)
     e->type = type;
     e->gen = dc_gen;
     dc_bytes += e->nbytes + e->glen + n * sizeof *e->v;
+    dc_entries++;
     dc_entry **head = &dc_table[e->hash & (DC_BUCKETS - 1)];
     e->next = *head;
     *head = e;

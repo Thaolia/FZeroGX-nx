@@ -8,6 +8,7 @@
  * the app (checked at each retrace), on OSPanic, and on OSResetSystem. Its threads stay parked
  * and its memory stays allocated, so a process runs the game once; the launcher quits after it.
  */
+#include <malloc.h>
 #include <pthread.h>
 #include <setjmp.h>
 #include <stdbool.h>
@@ -28,6 +29,7 @@
 #include "fzgx_platform.h"
 #include "gx_addr.h"
 #include "gx_dk.h"
+#include "gx_frame.h"
 #include "gx_game.h"
 #include "launch.h"
 #include "log.h"
@@ -257,6 +259,56 @@ static void on_reset(int reset, unsigned int code)
 }
 
 #define VI_STAT_LOG_MAX 300 /* "vi:" lines, one per 2 s: 10 minutes */
+#define MEM_LOG_EVERY 5     /* a "mem:" line with every 5th "vi:" line: 10 s */
+
+static const unsigned char *g_arena_base;
+
+/* heap.c's state as the decomp defines it (the layout heap_check.c also reads: HeapDesc 0x18 bytes). */
+typedef struct {
+    long size;
+    void *free, *allocated;
+} heap_desc;
+extern heap_desc *lbl_801A6744; /* HeapArray */
+extern int lbl_801A6740;        /* NumHeaps */
+long fn_800090A4(int heap);     /* OSCheckHeap: free bytes, or -1 */
+void *OSGetArenaLo(void);
+void *OSGetArenaHi(void);
+
+#define MIB(x) ((double)(x) / (1 << 20))
+
+/* One line on what the port and the game hold: the process heap, the game's arena and heaps, the GPU
+ * blocks and pools, the draw cache. Only the numbers a console run cannot get otherwise. */
+static void log_memory(void)
+{
+    struct mallinfo mi = mallinfo();
+    u64 total = 0;
+    svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+    const unsigned char *lo = OSGetArenaLo(), *hi = OSGetArenaHi();
+    double arena_used = MIB((size_t)(lo - g_arena_base) + (size_t)(g_arena_base + ARENA_SIZE - hi));
+    char heaps[160] = "";
+    int len = 0;
+    int nheaps = lbl_801A6744 ? lbl_801A6740 : 0;
+    for (int h = 0; h < nheaps && h < 4 && len < (int)sizeof heaps - 40; h++) {
+        long freeb = fn_800090A4(h);
+        if (freeb < 0)
+            len += snprintf(heaps + len, sizeof heaps - (size_t)len, " heap %d failed its check;", h);
+        else
+            len += snprintf(heaps + len, sizeof heaps - (size_t)len, " heap %d %.2f of %.2f MiB free;", h, MIB(freeb),
+                            MIB(lbl_801A6744[h].size));
+    }
+    fzgx_dk_mem gm;
+    fzgx_dk_mem_stats(&gm);
+    size_t cache;
+    unsigned cached;
+    fzgx_fr_cache_stats(&cache, &cached);
+    fzgx_log("mem: process %.0f MiB of %.0f MiB, malloc in use %.1f MiB (arena %.1f, mmap'd %.1f); game arena %.1f of %u MiB used;%s "
+             "gpu %u blocks, images %.0f / data %.0f / code %.0f / cmd %.0f MiB; textures %u in %.1f of %.0f MiB "
+             "(%u resets), EFB copies %u in %.1f of %.0f MiB (%u resets); draw cache %u draws, %.1f MiB",
+             MIB(mi.uordblks + mi.hblkhd), MIB(total), MIB(mi.uordblks), MIB(mi.arena), MIB(mi.hblkhd), arena_used,
+             ARENA_SIZE >> 20, heaps, gm.blocks, MIB(gm.image_bytes), MIB(gm.data_bytes), MIB(gm.code_bytes),
+             MIB(gm.cmd_bytes), gm.textures, MIB(gm.tex_pool_used), MIB(gm.tex_pool_size), gm.tex_resets, gm.copies,
+             MIB(gm.copy_pool_used), MIB(gm.copy_pool_size), gm.copy_resets, cached, MIB(cache));
+}
 
 /* At each retrace, on the game thread, after the game's own callbacks. */
 static void retrace(void)
@@ -295,6 +347,7 @@ static void retrace(void)
             fzgx_log("%s audio: %u callbacks, %.2f ms avg / %.1f ms worst, game threads blocked by them %.1f ms; "
                      "gx decode on the game thread: %u flushes, %.0f ms in 2 s, %.0f KiB",
                      line, cbs, cb_avg, cb_max, irq_wait, decodes, dec_ms, dec_kib);
+            if (stat_logs % MEM_LOG_EVERY == 0) log_memory();
             stat_logs++;
         }
         stat_t0 = now_ticks;
@@ -318,6 +371,7 @@ int fzgx_game_run(const fzgx_launch *launch)
         return -1;
     }
     memset(arena, 0, ARENA_SIZE);
+    g_arena_base = arena;
     long long now = (long long)time(NULL) - SECS_1970_TO_2000;
     fzgx_os_init(arena, ARENA_SIZE, now);
     fzgx_gx_addr_set_arena(arena, ARENA_SIZE);
