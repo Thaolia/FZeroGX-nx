@@ -16,6 +16,7 @@
 #include "gx_frame.h"
 #include "gx_game.h"
 #include "gx_gp.h"
+#include "fzgx_platform.h"
 #include "os_port.h"
 
 static fzgx_frame g_frames[2];
@@ -27,6 +28,21 @@ static bool g_flushing;
 static uint8_t *g_copy;
 static size_t g_copy_cap;
 static void (*g_log)(const char *fmt, ...);
+
+/* Decoder cost on the game thread, since the last fzgx_gx_game_take_stats. */
+static long long g_dec_ticks;
+static unsigned g_dec_calls;
+static size_t g_dec_bytes;
+
+void fzgx_gx_game_take_stats(double *decode_ms, unsigned *calls, double *kbytes)
+{
+    long long ticks = __atomic_exchange_n(&g_dec_ticks, 0, __ATOMIC_RELAXED);
+    unsigned n = __atomic_exchange_n(&g_dec_calls, 0, __ATOMIC_RELAXED);
+    size_t bytes = __atomic_exchange_n(&g_dec_bytes, 0, __ATOMIC_RELAXED);
+    *decode_ms = (double)ticks * 1000.0 / (double)FZGX_TIME_BASE_HZ;
+    *calls = n;
+    *kbytes = (double)bytes / 1024.0;
+}
 
 static fzgx_frame *frame_done(void *user, fzgx_frame *finished)
 {
@@ -115,7 +131,11 @@ void fzgx_gx_game_flush(void)
     memcpy(g_copy, fifo, len);
     const uint8_t *data = g_copy;
     g_flushing = true;
+    long long t0 = fzgx_platform_get_time_base();
     size_t used = fzgx_gp_run(&g_gp, data, len);
+    __atomic_add_fetch(&g_dec_ticks, fzgx_platform_get_time_base() - t0, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_dec_calls, 1, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_dec_bytes, len, __ATOMIC_RELAXED);
     g_flushing = false;
     fzgx_gx_fifo_consume(used);
     if (g_gp.error) {

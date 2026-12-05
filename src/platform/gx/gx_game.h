@@ -13,6 +13,10 @@ void fzgx_gx_game_flush(void);
 /* Drops what the FIFO holds and has not been decoded yet (GXAbortFrame). */
 void fzgx_gx_game_abort(void);
 
+/* Time the game thread spent decoding the FIFO since the previous call (ms), the number of
+ * decodes and the commands' size (KiB); the counters restart. */
+void fzgx_gx_game_take_stats(double *decode_ms, unsigned *calls, double *kbytes);
+
 /* Stops the renderer; the decoder's last unfinished frame is dropped. */
 void fzgx_gx_game_stop(void);
 

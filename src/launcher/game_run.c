@@ -280,17 +280,21 @@ static void retrace(void)
         fzgx_vi_take_stats(th);
         double irq_wait, cb_avg, cb_max;
         unsigned cbs = fzgx_os_take_irq_stats(&irq_wait, &cb_avg, &cb_max);
+        double dec_ms, dec_kib;
+        unsigned decodes;
+        fzgx_gx_game_take_stats(&dec_ms, &decodes, &dec_kib);
         unsigned n = 0;
         for (int i = 0; i < FZGX_VI_STAT_SLOTS; i++) n += th[i].calls;
         if (stat_t0 && n) {
-            char line[320];
+            char line[480];
             int len = snprintf(line, sizeof line, "vi: %u retraces in 2 s;", n);
             for (int i = 0; i < FZGX_VI_STAT_SLOTS && len < (int)sizeof line; i++)
                 if (th[i].calls)
                     len += snprintf(line + len, sizeof line - (size_t)len, " thread %d: %u waits, work %.1f ms avg / %.1f worst, wait %.1f avg;", i,
                                     th[i].calls, th[i].work_avg_ms, th[i].work_max_ms, th[i].wait_avg_ms);
-            fzgx_log("%s audio: %u callbacks, %.2f ms avg / %.1f ms worst, game threads blocked by them %.1f ms", line,
-                     cbs, cb_avg, cb_max, irq_wait);
+            fzgx_log("%s audio: %u callbacks, %.2f ms avg / %.1f ms worst, game threads blocked by them %.1f ms; "
+                     "gx decode on the game thread: %u flushes, %.0f ms in 2 s, %.0f KiB",
+                     line, cbs, cb_avg, cb_max, irq_wait, decodes, dec_ms, dec_kib);
             stat_logs++;
         }
         stat_t0 = now_ticks;
