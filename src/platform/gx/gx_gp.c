@@ -44,6 +44,9 @@ void fzgx_gp_free(fzgx_gp *gp)
 {
     free(gp->vbuf);
     gp->vbuf = NULL;
+    free(gp->gbuf);
+    gp->gbuf = NULL;
+    gp->gcap = 0;
     gp->vcap = 0;
 }
 
@@ -214,6 +217,93 @@ static const uint8_t *attr_data(fzgx_gp *gp, const attr_fmt *a, unsigned slot, c
     return gp->array_base[slot] + (size_t)index * gp->array_stride[slot];
 }
 
+/* --- the array data a draw reads ------------------------------------------------------------------
+ * A draw cache hit must know the arrays still hold what the cached vertices were built from, so the
+ * bytes an indexed draw reads from them (what decode_vertex converts) are gathered and compared. */
+
+/* Bytes one vertex reads from the arrays: the indexed attributes' elements. */
+static unsigned gather_size(const vtx_fmt *f)
+{
+    unsigned n = 0;
+    if (f->pos.type >= ATTR_INDEX8) n += f->pos.count * comp_size(f->pos.fmt);
+    if (f->nrm.type >= ATTR_INDEX8) n += f->nrm.count * comp_size(f->nrm.fmt);
+    for (int i = 0; i < 2; i++)
+        if (f->clr[i].type >= ATTR_INDEX8) n += color_size(f->clr[i].fmt);
+    for (int i = 0; i < 8; i++)
+        if (f->tex[i].type >= ATTR_INDEX8) n += f->tex[i].count * comp_size(f->tex[i].fmt);
+    return n;
+}
+
+/* What one vertex of a draw does to the stream: skips direct bytes, or reads an index and copies the
+ * array element it names. Built once per draw, so the per-vertex loop has no format decisions. */
+typedef struct gather_op {
+    uint8_t kind;    /* 0 skip, 1 8-bit index, 2 16-bit index */
+    uint8_t slot;
+    uint16_t size;   /* bytes skipped, or bytes copied from the array */
+} gather_op;
+
+enum { GATHER_OPS = 24 };
+
+static unsigned gather_ops(const vtx_fmt *f, gather_op *ops)
+{
+    unsigned n = 0;
+    unsigned skip = f->pnmtx;
+    for (int i = 0; i < 8; i++) skip += f->texmtx[i];
+#define ATTR(a, slot_, size_)                                                                    \
+    do {                                                                                         \
+        const attr_fmt *a_ = (a);                                                                \
+        if (a_->type == ATTR_DIRECT) {                                                           \
+            skip += (size_);                                                                     \
+        } else if (a_->type >= ATTR_INDEX8) {                                                    \
+            if (skip) ops[n++] = (gather_op){ 0, 0, (uint16_t)skip };                            \
+            skip = 0;                                                                            \
+            ops[n++] = (gather_op){ a_->type == ATTR_INDEX8 ? 1 : 2, (uint8_t)(slot_), (uint16_t)(size_) }; \
+        }                                                                                        \
+    } while (0)
+    ATTR(&f->pos, 0, f->pos.count * comp_size(f->pos.fmt));
+    ATTR(&f->nrm, 1, f->nrm.count * comp_size(f->nrm.fmt));
+    ATTR(&f->clr[0], 2, color_size(f->clr[0].fmt));
+    ATTR(&f->clr[1], 3, color_size(f->clr[1].fmt));
+    for (int t = 0; t < 8; t++) ATTR(&f->tex[t], 4 + t, f->tex[t].count * comp_size(f->tex[t].fmt));
+#undef ATTR
+    if (skip) ops[n++] = (gather_op){ 0, 0, (uint16_t)skip };
+    return n;
+}
+
+/* The gathered bytes of the whole draw (count vertices; cur: the vertex stream after the count). */
+static int gather_draw(const fzgx_gp *gp, const gather_op *ops, unsigned nops, const uint8_t *cur, unsigned count,
+                       uint8_t *out)
+{
+    for (unsigned v = 0; v < count; v++) {
+        for (unsigned k = 0; k < nops; k++) {
+            const gather_op *op = &ops[k];
+            if (op->kind == 0) {
+                cur += op->size;
+                continue;
+            }
+            unsigned index;
+            if (op->kind == 1) {
+                index = cur[0];
+                cur += 1;
+            } else {
+                index = rd16(cur);
+                cur += 2;
+            }
+            const uint8_t *base = gp->array_base[op->slot];
+            if (!base) return -1;
+            const uint8_t *src = base + (size_t)index * gp->array_stride[op->slot];
+            switch (op->size) {
+            case 4: memcpy(out, src, 4); break;
+            case 8: memcpy(out, src, 8); break;
+            case 12: memcpy(out, src, 12); break;
+            default: memcpy(out, src, op->size); break;
+            }
+            out += op->size;
+        }
+    }
+    return 0;
+}
+
 /* What a vertex holds before its own data: zeros, and the matrix indices the vertex does not carry,
  * which come from CP MATINDEX_A (0x30: position, texture 0-3) and MATINDEX_B (0x40: texture 4-7),
  * 6 bits each. The same for every vertex of a draw. */
@@ -367,16 +457,31 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             size_t need = 3 + (size_t)stream_size(&f) * count;
             if (left < need) break;
             gp->cache_offered = 0;
-            if (gp->draw_cached && f.pos.type <= ATTR_DIRECT && f.nrm.type <= ATTR_DIRECT &&
-                f.clr[0].type <= ATTR_DIRECT && f.clr[1].type <= ATTR_DIRECT && f.tex[0].type <= ATTR_DIRECT &&
-                f.tex[1].type <= ATTR_DIRECT && f.tex[2].type <= ATTR_DIRECT && f.tex[3].type <= ATTR_DIRECT &&
-                f.tex[4].type <= ATTR_DIRECT && f.tex[5].type <= ATTR_DIRECT && f.tex[6].type <= ATTR_DIRECT &&
-                f.tex[7].type <= ATTR_DIRECT) {
-                if (gp->draw_cached(gp->user, gp, prim, vat, p + 3, need - 3, count)) {
-                    pos += need;
-                    continue;
+            if (gp->draw_cached && !(f.nrm.type >= ATTR_INDEX8 && f.nrm_index3)) {
+                unsigned gsize = gather_size(&f);
+                size_t glen = (size_t)gsize * count;
+                int ok = 1;
+                if (glen > gp->gcap) {
+                    uint8_t *grown = realloc(gp->gbuf, glen);
+                    if (grown) {
+                        gp->gbuf = grown;
+                        gp->gcap = glen;
+                    } else {
+                        ok = 0;
+                    }
                 }
-                gp->cache_offered = 1;   /* a miss: the draw below is the one to cache */
+                if (ok && glen) {
+                    gather_op ops[GATHER_OPS];
+                    unsigned nops = gather_ops(&f, ops);
+                    ok = gather_draw(gp, ops, nops, p + 3, count, gp->gbuf) == 0;
+                }
+                if (ok) {
+                    if (gp->draw_cached(gp->user, gp, prim, vat, p + 3, need - 3, count, gp->gbuf, glen)) {
+                        pos += need;
+                        continue;
+                    }
+                    gp->cache_offered = 1;   /* a miss: the draw below is the one to cache */
+                }
             }
             if (count > gp->vcap) {
                 fzgx_gp_vertex *grown = realloc(gp->vbuf, sizeof *grown * count);

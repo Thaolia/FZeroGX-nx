@@ -1393,6 +1393,16 @@ against hand-worked values and projects frustum corners to the texture's corners
     the packed vertices and skips the byte-swap, conversion, triangulation and packing; entries unused for two frames
     are dropped. `make bench-gx-decode`: 20 ms down to about 9 ms for a race-like frame (the static models of a race
     are the same display lists every frame). 467 new TEV keys and 5 XF keys came from the same log (1,317 / 231).
+  - At `84c9b081b` (r380-r410: the bitfield order of the camera view and the air brake sound, the emblem slices, `LineEntry`,
+    the short arrays, three more audits): abi-check 942, probe 3,896 of 3,898, link analysis unchanged, no new key
+    (1,347 / 243 with the console log of the draw cache). On Ryujinx the story run draws the race for 330 s (frame 4,500)
+    with no fault. The game objects are now compiled with `-fno-aggressive-loop-optimizations` (M-140). The console log of
+    the first draw cache showed the decode still at about 230 ns a vertex: the game's models use indexed attributes, which
+    the first cache did not take; the cache now also takes them, gathering the array bytes a draw reads and comparing
+    them with the cached ones (`make bench-gx-decode 1400 100 30 1`: about 8 ms for a hit). The decomp's static reading
+    of the two console logs adds that the game's own code takes 1.5-5 ms a frame, and that the GPU alone is at 15-29 ms a
+    frame with 12 EFB copies in the busy windows (2 in the lighter ones): both the game thread and the GPU are over
+    16.7 ms, so the 30 fps lock needs both lowered; the EFB copies are to be counted per call site.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

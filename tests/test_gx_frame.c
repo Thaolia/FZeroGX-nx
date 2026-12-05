@@ -309,6 +309,57 @@ static void test_draw_cache(fzgx_gp *gp, fzgx_recorder *rec)
     CHECK(f->v[n].clr[0][0] == 10);
 }
 
+/* An indexed draw is cached too, but only while the arrays still hold the bytes it was built from. */
+static void put_be_f32(uint8_t *p, float f)
+{
+    uint32_t u;
+    memcpy(&u, &f, 4);
+    p[0] = (uint8_t)(u >> 24); p[1] = (uint8_t)(u >> 16); p[2] = (uint8_t)(u >> 8); p[3] = (uint8_t)u;
+}
+
+static void test_draw_cache_indexed(fzgx_gp *gp, fzgx_recorder *rec)
+{
+    fzgx_frame *f = rec->frame;
+    fzgx_frame_reset(f);
+    static uint8_t pos[32][12];
+    for (unsigned i = 0; i < 32; i++) {
+        put_be_f32(pos[i], (float)i);
+        put_be_f32(pos[i] + 4, 2.0f);
+        put_be_f32(pos[i] + 8, 3.0f);
+    }
+    fzgx_gp_set_array(gp, 0, pos, sizeof pos[0]);
+    cp(0x50, 3u << 9 | 1u << 13);                     /* position: 16-bit index; colour 0 direct */
+    cp(0x60, 0);
+    cp(0x70, 1u | 4u << 1 | 1u << 13 | 5u << 14);
+    run(gp);
+    for (int pass = 0; pass < 2; pass++) {            /* a miss, then a hit */
+        fzgx_platform_gx_write_u8(0x90);
+        fzgx_platform_gx_write_u16(15);
+        for (unsigned i = 0; i < 15; i++) {
+            fzgx_platform_gx_write_u16((uint16_t)(i + 3));
+            fzgx_platform_gx_write_u32(0x11223344u);
+        }
+        run(gp);
+    }
+    CHECK(f->nv == 30);
+    CHECK(memcmp(&f->v[0], &f->v[15], 15 * sizeof f->v[0]) == 0);
+    NEAR(f->v[0].pos[0], 3);
+    put_be_f32(pos[3], 99.0f);                        /* the array changes under the same command */
+    fzgx_platform_gx_write_u8(0x90);
+    fzgx_platform_gx_write_u16(15);
+    for (unsigned i = 0; i < 15; i++) {
+        fzgx_platform_gx_write_u16((uint16_t)(i + 3));
+        fzgx_platform_gx_write_u32(0x11223344u);
+    }
+    run(gp);
+    CHECK(f->nv == 45);
+    NEAR(f->v[30].pos[0], 99);
+    NEAR(f->v[30 + 1].pos[0], 4);
+    fzgx_gp_set_array(gp, 0, NULL, 0);
+    vertex_format();
+    run(gp);
+}
+
 int main(void)
 {
     fzgx_gp gp;
@@ -321,6 +372,7 @@ int main(void)
     test_textures(&gp, &rec);
     test_copies(&gp, &rec);
     test_draw_cache(&gp, &rec);
+    test_draw_cache_indexed(&gp, &rec);
     test_queue();
     fzgx_gp_free(&gp);
     fzgx_frame_free(&g_frames[0]);

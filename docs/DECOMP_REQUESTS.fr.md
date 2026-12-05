@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `af37513ec5`
+- HEAD de la décomp : `84c9b081bc`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3251,6 +3251,30 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Symptôme (console, 2026-12-04, propriétaire) : les flammes des propulseurs des machines ne sont pas dessinées.
 - Cause (décomp, asm retail) : `fn_1_983CC` (`burner.c`, appelée par `fn_1_82724` de `car.c` et par `ghost.c`) lit ses descripteurs de flammes directement dans l'image `.fmi` de 0x320 octets : un octet de comptage à +3, puis par descripteur (pas 0x38 à partir de 0x40) un octet de type et 13 flottants big-endian (position de l'émetteur, direction, taille, couleurs au repos et en boost). `FZGX_FMI_SWAP` ne convertissait que les 14 positions de joints à 0x208 : taille, direction et couleurs étaient du bruit sur l'hôte little-endian (dénormaux, NaN, valeurs énormes) et les flammes étaient éliminées ou dessinées sans taille.
 - Correction proposée : faite dans la décomp (voir Statut). Vérification : les flammes s'affichent sur la console (couleur de boost en boost) ; si seules les flammes des fantômes restent cassées, l'origine de `*pa` (`ghost.c:4338`) et de `ghostCar[0]` (`ghost.c:5005`) est suspecte.
+### M-140 · garage : les emblèmes ne sont dessinés que pour la première tranche, `fn_1_FCFA4` indexe `Manager.part[1]` jusqu'à `[3]` et GCC coupe la boucle après une itération, à `af37513ec`
+
+- HEAD de la décomp : `af37513ec` · Statut : **corrigé à `84c9b081b`** (`union` Manager avec `part[4]`, même classe corrigée dans `car.c` (`unk_0[4]` pour les vues A88/CC0/D70 indexées par port), `customize/_prolog.c` `SelState.slot`, `winning.c` `StageInfo.unk_4C`, `paste_banks.h` `banks[3]` ; vérifié sur Ryujinx à `84c9b081b` : la course du mode histoire tourne toujours ; l'emblème du garage du propriétaire n'est pas encore vérifié sur la console)
+- Catégorie : indice de tableau au-delà de sa borne déclarée (comportement indéfini : GCC `-O2` suppose que c'est impossible et raccourcit la boucle, sans avertissement)
+- Symptôme (console, propriétaire, 2026-12-03 à 12-05) : l'emblème appliqué dans « Apply Emblem » du garage est invisible. Cause candidate, non prouvée : seule la tranche 0 des emblèmes était dessinée.
+- Cause (décomp) : `fn_1_FCFA4` de `bg_cas_c.c` parcourait `Manager.part[1]` avec un indice allant jusqu'à 3.
+- Côté port : les objets du jeu sont maintenant compilés avec `-fno-aggressive-loop-optimizations` (`src/tools/compile_game.py`), ce qui garde ces boucles entières pour le reste du code aussi ; cela masque la classe, cela ne la corrige pas.
+- Vérification : appliquer un emblème dans une tranche >= 1 (`STATE->unk_15 >= 1`) sur la console.
+
+### M-141 · course : Y (boost) change aussi la vue et X (attaque latérale) aussi, la croix directionnelle ne le fait plus : un champ de bits lu dans le mauvais ordre, à `af37513ec`
+
+- HEAD de la décomp : `af37513ec` · Statut : **corrigé à `84c9b081b`** (`fn_1_ABAC` de `camera_b.c` et `sound.c` lisent l'octet par décalages sur l'hôte : `increase` 0x02, `decrease` 0x01, frein aérien 0x08 comme MWCC les alloue ; idem dans `sound_regional.c` ; pas encore vérifié sur la console)
+- Catégorie : ordre des champs de bits (MWCC alloue depuis le bit de poids fort, GCC little-endian depuis celui de poids faible)
+- Symptôme (console, propriétaire, 2026-12-05) : le boost est sur Y, qui change aussi la vue avec X ; la vue devrait être sur le stick droit ; le son du frein aérien venait avec L+R au lieu de B.
+- Cause (décomp) : `ABACByteFlags { u8 pad:6; u8 increase:1; u8 decrease:1; }` posé sur l'octet « nouvellement pressé » du record de contrôle : sur l'hôte `increase` valait 0x40 (boost, Y) et `decrease` 0x80 (attaque latérale, X) ; le retail utilise 0x02 et 0x01 (Adjust View, la paire de la croix). Idem pour `b4` de `BssA88`/`BssCC0` (0x08 en retail, 0x10 sur l'hôte : L+R).
+- Côté port : rien à changer, le mapping 1:1 de la manette était bon. La vue sur le stick droit est une option du jeu (Options > Controller > Adjust View, `C Stick haut/bas`), ou `lbl_1_bss_AA0[port][0].button[3] = 0x0080` après le chargement du profil.
+- Vérification : sur la console, la croix haut/bas change la vue, Y ne fait que le boost, X que l'attaque latérale.
+
+### M-142 · course : `LineEntry` de `get_line.c` est une vue de `CarProgress` aux offsets retail, donc `lbl_1_bss_86EC0` (position sur la piste, lignes) était faux, à `af37513ec`
+
+- HEAD de la décomp : `af37513ec` · Statut : **corrigé à `84c9b081b`** (`LAYOUT_OFFSETOF` ; même version : `fn_1_FDC00` de `bg_cas_c_regional.c` à pointeurs de 8 octets, `FontViewport` de `font_b_regional.c` à 24 octets, `fn_1_4B040` / `fn_1_4B068` de `font_regional.c` renvoient `f32`)
+- Catégorie : vue de structure aux offsets retail sur un enregistrement à pointeurs de 8 octets (la classe de M-138)
+- Cause (décomp) : `unk_100` et `rel_xpos` étaient lus à `unk_F8` et `unk_100` sur l'hôte parce que `unk_90` / `unk_94` sont des pointeurs de 8 octets.
+- Vérification : le tampon de position sur la piste est juste en course (classement, lignes).
 <!-- manual:end -->
 
 ## Entrées automatiques

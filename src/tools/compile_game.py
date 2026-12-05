@@ -56,7 +56,10 @@ def classify(err: str) -> str:
 def gcc_flags(decomp: Path, include: Path) -> list[str]:
     # -fno-strict-aliasing: game code reads typed objects through byte and struct views (MWCC never
     # used type-based aliasing); GCC otherwise keeps stale values across such writes (replay.c, M-041).
-    return ["-std=gnu11", "-O2", "-g0", "-fsigned-char", "-fno-strict-aliasing",
+    # -fno-aggressive-loop-optimizations: decompiled code indexes past the end of arrays the retail layout
+    # continues (Manager.part[1] read up to [3]); GCC otherwise cuts such a loop after its first
+    # iteration, with no warning (the emblems of a garage slice >= 1 were never drawn, M-140).
+    return ["-std=gnu11", "-O2", "-g0", "-fsigned-char", "-fno-strict-aliasing", "-fno-aggressive-loop-optimizations",
             "-ffunction-sections", "-fdata-sections",
             "-march=armv8-a+crc+crypto", "-mtune=cortex-a57", "-mtp=soft", "-fPIE", "-fcommon", "-D__SWITCH__",
             "-nostdinc", "-ffreestanding", "-fno-builtin", "-w", "-Werror=implicit-function-declaration",

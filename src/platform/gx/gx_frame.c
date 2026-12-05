@@ -200,7 +200,8 @@ typedef struct dc_entry {
     uint64_t hash;
     uint32_t ctx[8];            /* prim and vat, then the CP registers that shape a vertex */
     size_t nbytes;              /* the draw command's vertex data */
-    uint8_t *src;
+    size_t glen;                /* the array bytes it read, for its indexed attributes */
+    uint8_t *src;               /* the command bytes, then the gathered bytes */
     fzgx_xf_vertex *v;          /* triangulated and packed */
     size_t n;
     uint32_t type;
@@ -237,7 +238,7 @@ static uint64_t dc_hash(const uint8_t *p, size_t n, const uint32_t ctx[8])
 
 static void dc_free(dc_entry *e)
 {
-    dc_bytes -= e->nbytes + e->n * sizeof *e->v;
+    dc_bytes -= e->nbytes + e->glen + e->n * sizeof *e->v;
     free(e->src);
     free(e->v);
     free(e);
@@ -261,11 +262,12 @@ static void dc_advance(void)
     }
 }
 
-static dc_entry *dc_find(uint64_t hash, const uint32_t ctx[8], const uint8_t *src, size_t nbytes)
+static dc_entry *dc_find(uint64_t hash, const uint32_t ctx[8], const uint8_t *src, size_t nbytes,
+                         const uint8_t *gathered, size_t glen)
 {
     for (dc_entry *e = dc_table[hash & (DC_BUCKETS - 1)]; e; e = e->next)
-        if (e->hash == hash && e->nbytes == nbytes && memcmp(e->ctx, ctx, sizeof e->ctx) == 0 &&
-            memcmp(e->src, src, nbytes) == 0)
+        if (e->hash == hash && e->nbytes == nbytes && e->glen == glen && memcmp(e->ctx, ctx, sizeof e->ctx) == 0 &&
+            memcmp(e->src, src, nbytes) == 0 && (!glen || memcmp(e->src + nbytes, gathered, glen) == 0))
             return e;
     return NULL;
 }
@@ -324,7 +326,7 @@ static void dc_context(const fzgx_gp *gp, unsigned prim, unsigned vat, uint32_t 
 }
 
 static int on_draw_cached(void *user, fzgx_gp *gp, unsigned prim, unsigned vat, const uint8_t *data, size_t nbytes,
-                          unsigned count)
+                          unsigned count, const uint8_t *gathered, size_t glen)
 {
     fzgx_recorder *r = user;
     fzgx_frame *f = r->frame;
@@ -333,13 +335,15 @@ static int on_draw_cached(void *user, fzgx_gp *gp, unsigned prim, unsigned vat, 
     uint32_t ctx[8];
     dc_context(gp, prim, vat, ctx);
     uint64_t hash = dc_hash(data, nbytes, ctx);
-    dc_entry *e = dc_find(hash, ctx, data, nbytes);
+    dc_entry *e = dc_find(hash, ctx, data, nbytes, gathered, glen);
     if (!e) {
         r->dc_pending = 1;
         r->dc_hash = hash;
         memcpy(r->dc_ctx, ctx, sizeof ctx);
         r->dc_src = data;
         r->dc_nbytes = nbytes;
+        r->dc_gathered = gathered;
+        r->dc_glen = glen;
         return 0;
     }
     e->gen = dc_gen;
@@ -357,7 +361,7 @@ static void dc_insert(fzgx_recorder *r, uint32_t type, size_t first, size_t n)
     if (dc_bytes > ((size_t)192 << 20)) return;   /* the two-frame sweep keeps this far below in practice */
     dc_entry *e = calloc(1, sizeof *e);
     if (!e) return;
-    e->src = malloc(r->dc_nbytes);
+    e->src = malloc(r->dc_nbytes + r->dc_glen);
     e->v = malloc(n * sizeof *e->v);
     if (!e->src || !e->v) {
         free(e->src);
@@ -366,6 +370,8 @@ static void dc_insert(fzgx_recorder *r, uint32_t type, size_t first, size_t n)
         return;
     }
     memcpy(e->src, r->dc_src, r->dc_nbytes);
+    if (r->dc_glen) memcpy(e->src + r->dc_nbytes, r->dc_gathered, r->dc_glen);
+    e->glen = r->dc_glen;
     memcpy(e->v, &f->v[first], n * sizeof *e->v);
     memcpy(e->ctx, r->dc_ctx, sizeof e->ctx);
     e->hash = r->dc_hash;
@@ -373,7 +379,7 @@ static void dc_insert(fzgx_recorder *r, uint32_t type, size_t first, size_t n)
     e->n = n;
     e->type = type;
     e->gen = dc_gen;
-    dc_bytes += e->nbytes + n * sizeof *e->v;
+    dc_bytes += e->nbytes + e->glen + n * sizeof *e->v;
     dc_entry **head = &dc_table[e->hash & (DC_BUCKETS - 1)];
     e->next = *head;
     *head = e;

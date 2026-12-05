@@ -47,10 +47,11 @@ struct fzgx_gp {
     /* Called for each primitive, with the register state at that point. Vertices are only valid
      * during the call. prim is FZGX_GP_*; vat the vertex format (0-7). */
     void (*draw)(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, const fzgx_gp_vertex *v, unsigned count);
-    /* Optional: offered each draw whose attributes are all direct, before it is decoded (data: its
-     * vertex bytes). Returns 1 if it handled the draw (the decoder then skips it). */
+    /* Optional: offered each draw before it is decoded (data: its vertex bytes; gathered: the bytes it
+     * reads from the arrays for its indexed attributes, none for a direct draw). Returns 1 if it
+     * handled the draw (the decoder then skips it). NBT3 draws are not offered. */
     int (*draw_cached)(void *user, fzgx_gp *gp, unsigned prim, unsigned vat, const uint8_t *data, size_t nbytes,
-                       unsigned count);
+                       unsigned count, const uint8_t *gathered, size_t glen);
     int cache_offered;        /* the draw being decoded was offered to draw_cached and missed */
     /* Optional: told about every BP write after it is applied (texture loads, copies, draw done). */
     void (*bp_written)(void *user, fzgx_gp *gp, unsigned reg, uint32_t value);
@@ -67,6 +68,8 @@ struct fzgx_gp {
     uint8_t error_bytes[16];  /* the bytes from there (fewer at the end of the buffer: zeros) */
     fzgx_gp_vertex *vbuf;
     unsigned vcap;
+    uint8_t *gbuf;            /* gathered array bytes of the draw being offered to draw_cached */
+    size_t gcap;
     unsigned depth;           /* display list nesting */
     uint32_t dl_address, dl_size; /* the outermost display list being run: where it is and its size */
     uint32_t dl_pos;              /* ... and the offset of its CALL_DL in the FIFO */

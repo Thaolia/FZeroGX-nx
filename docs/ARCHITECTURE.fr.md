@@ -1561,6 +1561,18 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     supprimées. `make bench-gx-decode` : de 20 ms à environ 9 ms pour une image de course (les modèles statiques d'une
     course sont les mêmes listes d'affichage à chaque image). 467 nouvelles clés TEV et 5 XF viennent du même log
     (1 317 / 231).
+  - À `84c9b081b` (r380-r410 : l'ordre des champs de bits de la vue de la caméra et du son du frein aérien, les tranches
+    d'emblème, `LineEntry`, les tableaux courts, trois audits de plus) : abi-check 942, probe 3 896 sur 3 898, analyse de
+    lien inchangée, aucune nouvelle clé (1 347 / 243 avec le log console du cache de dessins). Sur Ryujinx le run histoire
+    dessine la course pendant 330 s (frame 4 500) sans faute. Les objets du jeu sont maintenant compilés avec
+    `-fno-aggressive-loop-optimizations` (M-140). Le log console du premier cache de dessins montrait le décodage encore
+    à environ 230 ns par sommet : les modèles du jeu utilisent des attributs indexés, que le premier cache ne prenait pas ;
+    le cache les prend maintenant, en rassemblant les octets des tableaux qu'un dessin lit et en les comparant à ceux du
+    cache (`make bench-gx-decode 1400 100 30 1` : environ 8 ms pour un succès). La lecture statique des deux logs console
+    par la décomp ajoute que le code du jeu lui-même prend 1,5 à 5 ms par image, et que le GPU seul est à 15-29 ms par
+    image avec 12 copies EFB dans les fenêtres chargées (2 dans les plus légères) : le thread de jeu et le GPU dépassent
+    tous deux 16,7 ms, donc le plafond de 30 i/s demande de baisser les deux ; les copies EFB sont à compter par site
+    d'appel.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
