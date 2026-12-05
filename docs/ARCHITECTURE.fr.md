@@ -1534,6 +1534,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     `fn_1_9BBE4`) ; avec la correction, le run histoire dessine la course pendant 420 s sans faute (frame 3 900, une
     course à Cosmo Terminal). Retirer le passage du CPU de l'OS dans l'attente de la file de frames GX a été essayé
     d'abord et n'a rien changé, donc pas gardé. Une nouvelle clé TEV, 821 / 224.
+  - À `ccc9f1f22` (M-139 : les descripteurs de flammes de l'image `.fmi` sont aussi inversés d'octets, `fn_1_983CC` de
+    `burner.c` les lisait comme des flottants big-endian retail) : abi-check 942, probe 3 896 sur 3 898, analyse de lien
+    inchangée, aucune nouvelle clé (821 / 224). Sur Ryujinx la course du mode histoire (300 s, frame 3 300) montre des
+    feux arrière lumineux sur la machine adverse devant, que les captures précédentes n'avaient pas ; la vérification des
+    flammes sur la console reste à faire.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

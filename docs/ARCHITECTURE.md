@@ -1370,6 +1370,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     showed the high word turning into a float at pass 318 of `fn_1_9BBE4`); with the fix the story run draws the
     race for 420 s with no fault (frame 3,900, a Cosmo Terminal race). Removing the OS-CPU hand-over from the GX
     frame queue wait was tried first and changed nothing, so it was not kept. One new TEV key, 821 / 224.
+  - At `ccc9f1f22` (M-139: the engine-flame descriptors of the `.fmi` image are byte-swapped too, `burner.c`
+    `fn_1_983CC` read them as retail big-endian floats): abi-check 942, probe 3,896 of 3,898, link analysis unchanged,
+    no new key (821 / 224). On Ryujinx the story race (300 s, frame 3,300) shows glowing rear lights on the opponent
+    machine ahead, which earlier captures never had; the console check of the flames is still to do.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

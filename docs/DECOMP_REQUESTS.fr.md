@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `95b107f490`
+- HEAD de la décomp : `ccc9f1f22c`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3244,6 +3244,13 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Symptôme (Ryujinx, 2026-12-05, `757efa3df`) : `Invalid memory access` à `0x700875000` (puis `0x900875000`, `0x600875000` : le mot haut change d'un run à l'autre), vers 170 s dans le run à entrées automatiques du mode histoire, juste après le chargement de la course. La pile invité finit dans `fn_1_9BBE4` (`background.c`, la boucle d'affichage des objets placés) via `fn_1_9CC6C` et `fn_1_9AD88` ; le PC que Ryujinx donne (`lbl_8006E13C`) n'est que le début du bloc JIT.
 - Cause (trouvée avec le patch `m138_trace2` de la décomp) : les 317 premières passes de `fn_1_9BBE4` sur les 543 objets placés étaient propres ; à la passe 318 (l'écran de classement démarre), le mot haut du `model` (`obj + 0xC`) de 15 objets est devenu un flottant (0x41136927 = 9,2f, ...). `RankingModel` de `ranking_c.c` est une vue d'un `ColiSub54` aux offsets retail (position à 0xC, angles à 0x18) : sur l'hôte `model` occupe 0x08..0x0F et `pos` est à 0x10.
 - Correction : faite dans la décomp (voir Statut). Vérification : `[tr2 badhi]` et `[tr2 changed]` restent à 0 ; le run histoire sur Ryujinx arrive à la course et continue d'afficher.
+### M-139 · flammes de moteur non dessinées : `fn_1_983CC` lit les descripteurs de flammes de l'image `.fmi` comme des flottants big-endian retail, seules les positions des joints étaient inversées, à `95b107f49`
+
+- HEAD de la décomp : `95b107f49` · Statut : **corrigé à `ccc9f1f22`** (`fzgx_fmi_swap` convertit maintenant aussi les descripteurs de flammes : octet de comptage à +3, puis 13 mots à `0x44 + 0x38 * i` ; vérifié sur Ryujinx à `ccc9f1f22` : la voiture adverse devant montre des feux arrière lumineux sur la capture de course ; pas encore vérifié sur la console, où le propriétaire a signalé les flammes absentes)
+- Catégorie : données big-endian lues comme du little-endian hôte (les flottants de l'image du disque), non converties par la macro d'inversion partagée
+- Symptôme (console, 2026-12-04, propriétaire) : les flammes des propulseurs des machines ne sont pas dessinées.
+- Cause (décomp, asm retail) : `fn_1_983CC` (`burner.c`, appelée par `fn_1_82724` de `car.c` et par `ghost.c`) lit ses descripteurs de flammes directement dans l'image `.fmi` de 0x320 octets : un octet de comptage à +3, puis par descripteur (pas 0x38 à partir de 0x40) un octet de type et 13 flottants big-endian (position de l'émetteur, direction, taille, couleurs au repos et en boost). `FZGX_FMI_SWAP` ne convertissait que les 14 positions de joints à 0x208 : taille, direction et couleurs étaient du bruit sur l'hôte little-endian (dénormaux, NaN, valeurs énormes) et les flammes étaient éliminées ou dessinées sans taille.
+- Correction proposée : faite dans la décomp (voir Statut). Vérification : les flammes s'affichent sur la console (couleur de boost en boost) ; si seules les flammes des fantômes restent cassées, l'origine de `*pa` (`ghost.c:4338`) et de `ghostCar[0]` (`ghost.c:5005`) est suspecte.
 <!-- manual:end -->
 
 ## Entrées automatiques
