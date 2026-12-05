@@ -15,7 +15,9 @@ Remote: `git@github.com:Thaolia/FZeroGX-nx.git`. License: MIT.
   `build/` of the decomp. Assets are loaded at run time from the user's own disc. In
   `DECOMP_REQUESTS`, cite `path:line` and at most a one-line excerpt.
 - Never copy Dolphin source (GPL) into this MIT repository; DolphinTool is only called as an
-  external program.
+  external program. One exception, owner decision 2026-12-05: the Gekko `frsqrte` estimate table
+  (decomp `include/fzgx_ppcfp.h`, `fzgx_frsqrte`) is admitted, and only that: `__frsqrte` calls it.
+  Nothing else from Dolphin.
 - After a decomp update: `make probe`, then refresh `docs/FINDINGS{,.fr}.md` and add
   `docs/probe_<head>.md` in the same session; quote the decomp HEAD with every number.
 - Graphics target is deko3d (owner decision, 2026-11-28); no OpenGL backend. Follow

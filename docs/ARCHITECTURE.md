@@ -29,6 +29,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/tools/compile_game.py`, `link_game.py`, `game_archive.py` | every decomp source compiled for the Switch, the link analysis (duplicates, undefined references, retail objects split into several copies), the game's archive for `make game-nro` |
 | `src/tools/abi_check.py`, `wrap_trace.py` | cross-file declaration mismatches (`make abi-check`); the call tracer of `make trace-nro` |
 | `src/debug/heap_check.c` | `make heapcheck-nro`: the game's `OSCheckHeap` before and after every heap operation |
+| `src/debug/tev_stages.c` | in `game-nro` (`-Wl,--wrap=fn_80073678`): logs a TEV stage count above 8 (`tev stages: N …`, the multiply/add colour flags, the material hook, the frame chain) to find what asks for 16 stages (438 such shader keys came from one console run) |
 | `src/probe_build.py` | LP64 probe of the decomp, writes `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | host tests (`make test`) |
 | `docs/` | findings, requests to the decomp, this file |

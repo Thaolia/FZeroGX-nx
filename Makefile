@@ -355,8 +355,10 @@ GAME_LIB := $(BUILD_DIR)/game/libfzgx_game.a
 $(GAME_LIB): link-game src/tools/game_archive.py
 	python3 -I src/tools/game_archive.py --game $(BUILD_DIR)/game --prefix $(NX_PREFIX) --out $@
 
-$(NX_DIR)/fzerogx_game.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB)
-	$(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_game.map) $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB) $(NX_LIBS) -o $@
+# src/debug/tev_stages.c wraps fn_80073678 (the stage-count setter) to log a count above 8 with its caller.
+$(NX_DIR)/fzerogx_game.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(NX_DIR)/obj/debug/tev_stages.o $(GAME_LIB)
+	$(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_game.map) $(NX_OBJ) $(NX_GAME_OBJ) $(NX_DIR)/obj/debug/tev_stages.o \
+		-Wl,--wrap=fn_80073678 $(GAME_LIB) $(NX_LIBS) -o $@
 	@if $(NX_PREFIX)objdump -d $@ | grep -q cntvct_el0; then echo "error: cntvct_el0 traps on the console" >&2; exit 1; fi
 
 # The build stamp lives in romfs, never in a compile definition (it would defeat ccache).
