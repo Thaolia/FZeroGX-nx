@@ -1539,6 +1539,10 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     inchangée, aucune nouvelle clé (821 / 224). Sur Ryujinx la course du mode histoire (300 s, frame 3 300) montre des
     feux arrière lumineux sur la machine adverse devant, que les captures précédentes n'avaient pas ; la vérification des
     flammes sur la console reste à faire.
+  - À `af37513ec` (r361 : `Display151054`, la vue d'un `ColiSub54` de l'écran de sélection, aux offsets hôte, trouvée par le
+    nouveau `viewshift_audit.py` de la décomp) : abi-check 942, probe 3 896 sur 3 898, analyse de lien inchangée, aucune
+    nouvelle clé (821 / 224). Sur Ryujinx le run histoire affiche la sélection du niveau de l'histoire (chapitre 9) comme
+    avant et la course pendant 300 s sans faute.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

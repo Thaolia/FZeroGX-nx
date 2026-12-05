@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `ccc9f1f22c`
+- HEAD de la décomp : `af37513ec5`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3239,7 +3239,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : une course démarre sur la console (plus de ligne `no '..._cv...tpl'`, le compte à rebours se dessine).
 ### M-138 · course (histoire, Ryujinx) : `fn_1_158984` écrit la position du classement à l'offset retail 0xC d'un `ColiSub54`, sur la moitié haute du pointeur `model`, et `fn_1_9BBE4` plante dessus, à `757efa3df`
 
-- HEAD de la décomp : `757efa3df` · Statut : **corrigé à `95b107f49`** (remplissage de `RankingModel` calculé avec `LAYOUT_OFFSETOF(ColiSub54, pos)`, même motif dans `DispObject` de `sel_static_disp_c.c` et `DrawRecord` de `bg_cas.c` ; vérifié sur Ryujinx à `95b107f49` : la course du mode histoire tourne 420 s sans faute ; pas encore sur la console)
+- HEAD de la décomp : `757efa3df` · Statut : **corrigé à `95b107f49`** (remplissage de `RankingModel` calculé avec `LAYOUT_OFFSETOF(ColiSub54, pos)`, même motif dans `DispObject` de `sel_static_disp_c.c` et `DrawRecord` de `bg_cas.c`, et `Display151054` (`fn_1_151054`, l'écran de sélection) à `af37513ec` ; vérifié sur Ryujinx à `95b107f49` : la course du mode histoire tourne 420 s sans faute ; pas encore sur la console)
 - Catégorie : vue de structure écrite aux offsets retail sur un enregistrement dont les pointeurs font 8 octets sur l'hôte
 - Symptôme (Ryujinx, 2026-12-05, `757efa3df`) : `Invalid memory access` à `0x700875000` (puis `0x900875000`, `0x600875000` : le mot haut change d'un run à l'autre), vers 170 s dans le run à entrées automatiques du mode histoire, juste après le chargement de la course. La pile invité finit dans `fn_1_9BBE4` (`background.c`, la boucle d'affichage des objets placés) via `fn_1_9CC6C` et `fn_1_9AD88` ; le PC que Ryujinx donne (`lbl_8006E13C`) n'est que le début du bloc JIT.
 - Cause (trouvée avec le patch `m138_trace2` de la décomp) : les 317 premières passes de `fn_1_9BBE4` sur les 543 objets placés étaient propres ; à la passe 318 (l'écran de classement démarre), le mot haut du `model` (`obj + 0xC`) de 15 objets est devenu un flottant (0x41136927 = 9,2f, ...). `RankingModel` de `ranking_c.c` est une vue d'un `ColiSub54` aux offsets retail (position à 0xC, angles à 0x18) : sur l'hôte `model` occupe 0x08..0x0F et `pos` est à 0x10.

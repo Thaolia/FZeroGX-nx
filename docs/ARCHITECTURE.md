@@ -1374,6 +1374,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     `fn_1_983CC` read them as retail big-endian floats): abi-check 942, probe 3,896 of 3,898, link analysis unchanged,
     no new key (821 / 224). On Ryujinx the story race (300 s, frame 3,300) shows glowing rear lights on the opponent
     machine ahead, which earlier captures never had; the console check of the flames is still to do.
+  - At `af37513ec` (r361: `Display151054`, the selection screen's view of a `ColiSub54`, at the host offsets, found by the
+    decomp's new `viewshift_audit.py`): abi-check 942, probe 3,896 of 3,898, link analysis unchanged, no new key (821 / 224).
+    On Ryujinx the story run draws the story level select (chapter 9 shown) the same as before and the race for 300 s with
+    no fault.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
