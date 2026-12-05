@@ -39,6 +39,8 @@ struct fzgx_gp {
     uint32_t cp[256];
     uint32_t xf[0x1058];      /* XF memory 0x0000-0x0FFF (matrices, lights), registers 0x1000-0x1057 */
     uint32_t bp_mask;         /* applies to the next BP write (register 0xFE sets it) */
+    uint32_t state_serial;    /* changes with every BP, XF or CP register write: a draw with the same
+                               * serial as the previous one runs with the same state */
     const uint8_t *array_base[FZGX_GP_ARRAYS];
     uint32_t array_stride[FZGX_GP_ARRAYS];
 

@@ -104,6 +104,7 @@ struct fzgx_recorder {
     fzgx_frame *(*frame_done)(void *user, fzgx_frame *finished);
     void *user;
     fzgx_fr_state scratch;        /* the state being compared with the last recorded one */
+    uint32_t state_serial;        /* gp->state_serial when scratch was built */
 };
 
 /* Installs the recorder's draw and BP callbacks on gp (gp->user becomes the recorder; keep

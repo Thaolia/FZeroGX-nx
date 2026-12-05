@@ -61,6 +61,7 @@ typedef struct attr_fmt {
     unsigned count;   /* components */
     unsigned fmt;     /* CF_* or CLR_* */
     unsigned frac;
+    float scale;      /* 1 / 2^frac, set once per draw by read_format (fixed-point components) */
 } attr_fmt;
 
 typedef struct vtx_fmt {
@@ -94,11 +95,11 @@ static void read_format(const fzgx_gp *gp, unsigned vat, vtx_fmt *f)
     memset(f, 0, sizeof *f);
     f->pnmtx = bits(lo, 0, 1);
     for (int i = 0; i < 8; i++) f->texmtx[i] = bits(lo, 1 + i, 1);
-    f->pos = (attr_fmt){ bits(lo, 9, 2), bits(a, 0, 1) ? 3 : 2, bits(a, 1, 3), bits(a, 4, 5) };
-    f->nrm = (attr_fmt){ bits(lo, 11, 2), bits(a, 9, 1) ? 9 : 3, bits(a, 10, 3), 0 };
+    f->pos = (attr_fmt){ bits(lo, 9, 2), bits(a, 0, 1) ? 3 : 2, bits(a, 1, 3), bits(a, 4, 5), 0 };
+    f->nrm = (attr_fmt){ bits(lo, 11, 2), bits(a, 9, 1) ? 9 : 3, bits(a, 10, 3), 0, 0 };
     f->nrm.frac = f->nrm.fmt == CF_S8 ? 6 : f->nrm.fmt == CF_S16 ? 14 : 0;
-    f->clr[0] = (attr_fmt){ bits(lo, 13, 2), bits(a, 13, 1) ? 4 : 3, bits(a, 14, 3), 0 };
-    f->clr[1] = (attr_fmt){ bits(lo, 15, 2), bits(a, 17, 1) ? 4 : 3, bits(a, 18, 3), 0 };
+    f->clr[0] = (attr_fmt){ bits(lo, 13, 2), bits(a, 13, 1) ? 4 : 3, bits(a, 14, 3), 0, 0 };
+    f->clr[1] = (attr_fmt){ bits(lo, 15, 2), bits(a, 17, 1) ? 4 : 3, bits(a, 18, 3), 0, 0 };
     f->nrm_index3 = bits(a, 31, 1);
     /* Texture coordinate formats are spread over the three VAT words. */
     const unsigned cnt_bit[8] = { 21, 0, 9, 18, 27, 5, 14, 23 };
@@ -111,6 +112,9 @@ static void read_format(const fzgx_gp *gp, unsigned vat, vtx_fmt *f)
         f->tex[t].fmt = bits(w, at + 1, 3);
         f->tex[t].frac = t == 4 ? bits(c, 0, 5) : bits(w, at + 4, 5);
     }
+    f->pos.scale = 1.0f / (float)(1u << f->pos.frac);
+    f->nrm.scale = 1.0f / (float)(1u << f->nrm.frac);
+    for (int t = 0; t < 8; t++) f->tex[t].scale = 1.0f / (float)(1u << f->tex[t].frac);
 }
 
 static unsigned attr_stream_size(const attr_fmt *a, unsigned direct_size, unsigned indices)
@@ -141,9 +145,8 @@ unsigned fzgx_gp_vertex_size(const fzgx_gp *gp, unsigned vat)
     return stream_size(&f);
 }
 
-static float component(const uint8_t *p, unsigned fmt, unsigned frac)
+static float component(const uint8_t *p, unsigned fmt, float scale)
 {
-    float scale = 1.0f / (float)(1u << frac);
     switch (fmt) {
     case CF_U8: return p[0] * scale;
     case CF_S8: return (int8_t)p[0] * scale;
@@ -211,14 +214,21 @@ static const uint8_t *attr_data(fzgx_gp *gp, const attr_fmt *a, unsigned slot, c
     return gp->array_base[slot] + (size_t)index * gp->array_stride[slot];
 }
 
-static int decode_vertex(fzgx_gp *gp, const vtx_fmt *f, const uint8_t **cur, fzgx_gp_vertex *v)
+/* What a vertex holds before its own data: zeros, and the matrix indices the vertex does not carry,
+ * which come from CP MATINDEX_A (0x30: position, texture 0-3) and MATINDEX_B (0x40: texture 4-7),
+ * 6 bits each. The same for every vertex of a draw. */
+static void vertex_template(const fzgx_gp *gp, fzgx_gp_vertex *v)
 {
     memset(v, 0, sizeof *v);
-    /* A matrix index the vertex does not carry comes from CP MATINDEX_A (0x30: position, texture
-     * 0-3) and MATINDEX_B (0x40: texture 4-7), 6 bits each. */
     v->pnmtx = (uint8_t)bits(gp->cp[0x30], 0, 6);
     for (int i = 0; i < 4; i++) v->texmtx[i] = (uint8_t)bits(gp->cp[0x30], 6 + 6 * i, 6);
     for (int i = 0; i < 4; i++) v->texmtx[4 + i] = (uint8_t)bits(gp->cp[0x40], 6 * i, 6);
+}
+
+static int decode_vertex(fzgx_gp *gp, const vtx_fmt *f, const fzgx_gp_vertex *proto, const uint8_t **cur,
+                         fzgx_gp_vertex *v)
+{
+    *v = *proto;
     if (f->pnmtx) v->pnmtx = *(*cur)++;
     for (int i = 0; i < 8; i++)
         if (f->texmtx[i]) v->texmtx[i] = *(*cur)++;
@@ -226,7 +236,7 @@ static int decode_vertex(fzgx_gp *gp, const vtx_fmt *f, const uint8_t **cur, fzg
         unsigned cs = comp_size(f->pos.fmt);
         const uint8_t *p = attr_data(gp, &f->pos, 0, cur, f->pos.count * cs);
         if (!p) return -1;
-        for (unsigned i = 0; i < f->pos.count; i++) v->pos[i] = component(p + i * cs, f->pos.fmt, f->pos.frac);
+        for (unsigned i = 0; i < f->pos.count; i++) v->pos[i] = component(p + i * cs, f->pos.fmt, f->pos.scale);
     }
     if (f->nrm.type) {
         /* N, or N, B, T (NBT); with three indices (NBT3) vector i is read from its own entry,
@@ -238,13 +248,13 @@ static int decode_vertex(fzgx_gp *gp, const vtx_fmt *f, const uint8_t **cur, fzg
             for (unsigned i = 0; i < 3; i++) {
                 const uint8_t *p = attr_data(gp, &f->nrm, 1, cur, 0);
                 if (!p) return -1;
-                for (unsigned k = 0; k < 3; k++) dst[i][k] = component(p + (i * 3 + k) * cs, f->nrm.fmt, f->nrm.frac);
+                for (unsigned k = 0; k < 3; k++) dst[i][k] = component(p + (i * 3 + k) * cs, f->nrm.fmt, f->nrm.scale);
             }
         } else {
             const uint8_t *p = attr_data(gp, &f->nrm, 1, cur, f->nrm.count * cs);
             if (!p) return -1;
             for (unsigned i = 0; i < vecs; i++)
-                for (unsigned k = 0; k < 3; k++) dst[i][k] = component(p + (i * 3 + k) * cs, f->nrm.fmt, f->nrm.frac);
+                for (unsigned k = 0; k < 3; k++) dst[i][k] = component(p + (i * 3 + k) * cs, f->nrm.fmt, f->nrm.scale);
         }
     }
     for (int c = 0; c < 2; c++) {
@@ -258,7 +268,7 @@ static int decode_vertex(fzgx_gp *gp, const vtx_fmt *f, const uint8_t **cur, fzg
         unsigned cs = comp_size(f->tex[t].fmt);
         const uint8_t *p = attr_data(gp, &f->tex[t], 4 + t, cur, f->tex[t].count * cs);
         if (!p) return -1;
-        for (unsigned i = 0; i < f->tex[t].count; i++) v->tex[t][i] = component(p + i * cs, f->tex[t].fmt, f->tex[t].frac);
+        for (unsigned i = 0; i < f->tex[t].count; i++) v->tex[t][i] = component(p + i * cs, f->tex[t].fmt, f->tex[t].scale);
     }
     return 0;
 }
@@ -273,6 +283,7 @@ static void write_bp(fzgx_gp *gp, uint32_t word)
         gp->bp_mask = value;
         return;
     }
+    gp->state_serial++;
     gp->bp[reg] = (gp->bp[reg] & ~gp->bp_mask & 0xFFFFFF) | (value & gp->bp_mask) | ((uint32_t)reg << 24);
     gp->bp_mask = 0xFFFFFF;
     if (gp->bp_written) gp->bp_written(gp->user, gp, reg, gp->bp[reg] & 0xFFFFFF);
@@ -280,6 +291,7 @@ static void write_bp(fzgx_gp *gp, uint32_t word)
 
 static void write_xf(fzgx_gp *gp, unsigned addr, uint32_t value)
 {
+    gp->state_serial++;
     if (addr < sizeof gp->xf / sizeof gp->xf[0]) gp->xf[addr] = value;
 }
 
@@ -298,6 +310,7 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             if (left < 6) break;
             unsigned reg = p[1];
             gp->cp[reg] = rd32(p + 2);
+            gp->state_serial++;
             /* array registers carry GX addresses (GXSetArray): with a resolver they set the arrays */
             if (gp->resolve && reg >= CP_ARRAY_BASE && reg < CP_ARRAY_BASE + FZGX_GP_ARRAYS)
                 gp->array_base[reg - CP_ARRAY_BASE] = gp->resolve(gp->user, gp->cp[reg], 0);
@@ -363,8 +376,10 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
                 gp->vcap = count;
             }
             const uint8_t *cur = p + 3;
+            fzgx_gp_vertex proto;
+            vertex_template(gp, &proto);
             for (unsigned i = 0; i < count && !gp->error; i++)
-                if (decode_vertex(gp, &f, &cur, &gp->vbuf[i]) != 0) fail(gp, FZGX_GP_ERR_ARRAY, 0xFF);
+                if (decode_vertex(gp, &f, &proto, &cur, &gp->vbuf[i]) != 0) fail(gp, FZGX_GP_ERR_ARRAY, 0xFF);
             if (gp->error) break;
             if (gp->draw && count) gp->draw(gp->user, gp, prim, vat, gp->vbuf, count);
             pos += need;

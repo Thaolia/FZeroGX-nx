@@ -28,7 +28,7 @@ HOST_CC     ?= gcc
 HOST_CFLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
 HOST_GNU_CFLAGS := $(subst -std=c99,-std=gnu11,$(HOST_CFLAGS))
 
-.PHONY: all test check probe compile-game link-game abi-check nro game-nro trace-nro heapcheck-nro shaders spec-keys clean
+.PHONY: bench-gx-decode all test check probe compile-game link-game abi-check nro game-nro trace-nro heapcheck-nro shaders spec-keys clean
 
 all: check test nro
 
@@ -185,6 +185,12 @@ FRAME_SRC := src/platform/gx/gx_frame.c src/platform/gx/gx_gp.c src/platform/gx/
 FRAME_DEPS := $(FRAME_SRC) src/platform/gx/gx_frame.h src/platform/gx/gx_gp.h src/platform/gx/gx_tev.h \
               src/platform/gx/gx_xf.h src/platform/gx/gx_tev_core.inc src/platform/gx/gx_xf_core.inc tests/test_gx_frame.c
 FRAME_FLAGS := -std=gnu11 -O1 -g -Wall -Wextra -Werror -Isrc/platform/gx $(DECOMP_INC)
+
+# Times the game thread's GX decode on a synthetic race frame (not part of `make test`).
+bench-gx-decode: $(FRAME_SRC) tests/bench_gx_decode.c | $(SDK_ADDR)
+	@mkdir -p $(BUILD_DIR)/tests
+	$(HOST_CC) -std=gnu11 -O2 -g -Wall -Wextra -Isrc/platform/gx $(DECOMP_INC) $(FRAME_SRC) tests/bench_gx_decode.c -lm -lpthread -o $(BUILD_DIR)/tests/bench_gx_decode
+	$(BUILD_DIR)/tests/bench_gx_decode
 
 $(BUILD_DIR)/tests/test_gx_frame_asan: $(FRAME_DEPS) | $(SDK_ADDR)
 	@mkdir -p $(@D)

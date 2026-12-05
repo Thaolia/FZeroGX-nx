@@ -191,42 +191,46 @@ static size_t triangulate(unsigned prim, unsigned count, unsigned *idx, uint32_t
 static void on_draw(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, const fzgx_gp_vertex *v,
                     unsigned count)
 {
-    (void)gp;
     (void)vat;
     fzgx_recorder *r = user;
     fzgx_frame *f = r->frame;
     if (!f) return;
+    /* Index scratch, kept between draws: the recorder runs on the game thread only. */
+    static unsigned *idx;
+    static size_t idx_cap;
     size_t max = (size_t)count * 3;
-    unsigned *idx = malloc(max * sizeof *idx);
-    if (!idx) {
-        f->oom = 1;
-        return;
+    if (max > idx_cap) {
+        unsigned *grown = realloc(idx, max * sizeof *idx);
+        if (!grown) {
+            f->oom = 1;
+            return;
+        }
+        idx = grown;
+        idx_cap = max;
     }
     uint32_t type;
     size_t n = triangulate(prim, count, idx, &type);
-    if (n == 0) {
-        free(idx);
-        return;
-    }
+    if (n == 0) return;
 
-    state_from(r, &r->scratch);
-    if (f->ns == 0 || memcmp(&f->s[f->ns - 1], &r->scratch, sizeof r->scratch) != 0) {
-        if (grow((void **)&f->s, &f->cap_s, f->ns + 1, sizeof *f->s)) {
-            f->oom = 1;
-            free(idx);
-            return;
+    /* The same register state as the last draw of this frame: its state record is the one to use. */
+    if (f->ns == 0 || r->state_serial != gp->state_serial) {
+        state_from(r, &r->scratch);
+        r->state_serial = gp->state_serial;
+        if (f->ns == 0 || memcmp(&f->s[f->ns - 1], &r->scratch, sizeof r->scratch) != 0) {
+            if (grow((void **)&f->s, &f->cap_s, f->ns + 1, sizeof *f->s)) {
+                f->oom = 1;
+                return;
+            }
+            memcpy(&f->s[f->ns++], &r->scratch, sizeof r->scratch); /* byte copy: compared with memcmp */
         }
-        memcpy(&f->s[f->ns++], &r->scratch, sizeof r->scratch); /* byte copy: compared with memcmp */
     }
     if (grow((void **)&f->v, &f->cap_v, f->nv + n, sizeof *f->v) ||
         grow((void **)&f->c, &f->cap_c, f->nc + 1, sizeof *f->c)) {
         f->oom = 1;
-        free(idx);
         return;
     }
     size_t first = f->nv;
     for (size_t i = 0; i < n; i++) fzgx_xf_vertex_pack(&f->v[f->nv++], &v[idx[i]]);
-    free(idx);
 
     uint32_t state = (uint32_t)(f->ns - 1);
     fzgx_fr_cmd *last = f->nc ? &f->c[f->nc - 1] : NULL;

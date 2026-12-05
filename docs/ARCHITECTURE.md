@@ -1378,6 +1378,13 @@ against hand-worked values and projects frustum corners to the texture's corners
     decomp's new `viewshift_audit.py`): abi-check 942, probe 3,896 of 3,898, link analysis unchanged, no new key (821 / 224).
     On Ryujinx the story run draws the story level select (chapter 9 shown) the same as before and the race for 300 s with
     no fault.
+  - Console race frames (owner log, 2026-12-05): the game thread's work was 36-73 ms a frame at 12-25 fps, and 91-94 % of it
+    was the GX decode (`gx_gp.c` + the recorder), measured by the new `gx decode on the game thread` part of the `vi:` line
+    (about 0.5 us a vertex, 1,400 draws and 140,000 vertices in a busy frame; the GPU and the render thread were at 16-25
+    ms). `make bench-gx-decode` rebuilds such a frame on the PC (56 ms before, about 20 ms after): the per-vertex matrix
+    index defaults and fixed-point scales are computed once per draw instead of per vertex or per component, a draw
+    that follows a register-free draw reuses the state record (`gp->state_serial`), and the draw's index scratch is
+    kept. Not yet measured on the console.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

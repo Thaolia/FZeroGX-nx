@@ -1543,6 +1543,14 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     nouveau `viewshift_audit.py` de la décomp) : abi-check 942, probe 3 896 sur 3 898, analyse de lien inchangée, aucune
     nouvelle clé (821 / 224). Sur Ryujinx le run histoire affiche la sélection du niveau de l'histoire (chapitre 9) comme
     avant et la course pendant 300 s sans faute.
+  - Images de course sur la console (log du propriétaire, 2026-12-05) : le travail du thread de jeu était de 36 à 73 ms
+    par image à 12-25 i/s, et 91 à 94 % de ce temps était le décodage GX (`gx_gp.c` + l'enregistreur), mesuré par la
+    nouvelle partie `gx decode on the game thread` de la ligne `vi:` (environ 0,5 us par sommet, 1 400 dessins et
+    140 000 sommets dans une image chargée ; le GPU et le thread de rendu étaient à 16-25 ms). `make bench-gx-decode`
+    reconstruit une telle image sur le PC (56 ms avant, environ 20 ms après) : les index de matrice par défaut et les
+    échelles du point fixe sont calculés une fois par dessin et non par sommet ou par composante, un dessin qui suit
+    un dessin sans écriture de registre réutilise l'enregistrement d'état (`gp->state_serial`), et le tampon d'index
+    du dessin est conservé. Pas encore mesuré sur la console.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
