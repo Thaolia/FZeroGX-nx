@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `84c9b081bc`
+- HEAD de la décomp : `3281670bcf`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3275,6 +3275,13 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Catégorie : vue de structure aux offsets retail sur un enregistrement à pointeurs de 8 octets (la classe de M-138)
 - Cause (décomp) : `unk_100` et `rel_xpos` étaient lus à `unk_F8` et `unk_100` sur l'hôte parce que `unk_90` / `unk_94` sont des pointeurs de 8 octets.
 - Vérification : le tampon de position sur la piste est juste en course (classement, lignes).
+### M-143 · ordre des champs de bits, 7 sites de plus : état enregistrement/pause des replays, vues des boutons de la manette des menus du titre et de la carte mémoire, moitiés du garage, mode de fichier MSL, à `84c9b081b`
+
+- HEAD de la décomp : `84c9b081b` · Statut : **corrigé à `3281670bc`** (le texte MWCC est inchangé ; sur l'hôte les champs sont déclarés dans l'ordre inverse ou lus par décalages ; vérifié sur Ryujinx à `3281670bc` : la course du mode histoire tourne 330 s ; pas encore vérifié sur la console)
+- Catégorie : ordre des champs de bits (MWCC alloue depuis le bit de poids fort, GCC little-endian depuis celui de poids faible), la classe de M-141
+- Sites (audit de la classe entière par la décomp) : `ReplayFlags_F326C` de `replay.c` (`replay_is_recording` / `replay_is_paused` lisaient 0x80 / 0x20 / 0x10 au lieu de 0x01 / 0x04 / 0x08 : l'état d'enregistrement et de pause des replays était faux, ce qui touche les replays, le ghost et l'écran de classement) ; `fn_8_D034_Bits` de `operation_b.c` et `B40InputBits` de `memcard.c` (vues de l'u16 des boutons de la manette, lues par `.value >> n` dans le mauvais ordre : les menus du titre et de la carte mémoire réagissaient à d'autres boutons) ; `InputBits` de `memcard.c` (quartets échangés, aucun lecteur aujourd'hui) ; moitiés de `toolkit_b.c` (`.low` lisait la moitié haute du s32 : garage / customize) ; `SIComm_s` de `SIBios.c` (l'image de COMCSR écrite dans `__SIRegs[13]`) ; `setvbuf` de `buffer_io.c` et `fn_8008D92C` de `UDP_Stubs.c` (le mot de mode de fichier MSL).
+- Côté port : `SIBios.c` n'est pas dans l'archive du jeu (le `pad.c` du port définit `SITransfer`, donc `__SITransfer` ne s'exécute jamais sur l'hôte) ; `mmu.c` est remplacé par `os_mmu.c`.
+- Vérification (console) : la croix, Y et X et le frein aérien (M-141), puis l'écran de replay (enregistrement et pause), les menus du titre et de la carte mémoire (navigation aux boutons) et le garage.
 <!-- manual:end -->
 
 ## Entrées automatiques

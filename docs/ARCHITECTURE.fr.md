@@ -1573,6 +1573,11 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     image avec 12 copies EFB dans les fenêtres chargées (2 dans les plus légères) : le thread de jeu et le GPU dépassent
     tous deux 16,7 ms, donc le plafond de 30 i/s demande de baisser les deux ; les copies EFB sont à compter par site
     d'appel.
+  - À `3281670bc` (r420-r430 : l'audit complet de l'ordre des champs de bits, 7 sites de plus : état enregistrement /
+    pause des replays, vues des boutons de la manette des menus du titre et de la carte mémoire, moitiés du garage, mode
+    de fichier MSL) : abi-check 942, probe 3 896 sur 3 898, analyse de lien inchangée, aucune nouvelle clé (1 347 / 243).
+    Sur Ryujinx le run histoire dessine la course pendant 330 s (frame 6 000) sans faute. `SIBios.c` n'est pas dans
+    l'archive du jeu, donc `__SITransfer` ne s'exécute jamais sur l'hôte.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

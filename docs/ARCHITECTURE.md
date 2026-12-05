@@ -1403,6 +1403,10 @@ against hand-worked values and projects frustum corners to the texture's corners
     of the two console logs adds that the game's own code takes 1.5-5 ms a frame, and that the GPU alone is at 15-29 ms a
     frame with 12 EFB copies in the busy windows (2 in the lighter ones): both the game thread and the GPU are over
     16.7 ms, so the 30 fps lock needs both lowered; the EFB copies are to be counted per call site.
+  - At `3281670bc` (r420-r430: the complete audit of the bitfield order, 7 more sites: replay recording / pause state, the
+    pad button views of the title and memory card menus, the garage halves, the MSL file mode): abi-check 942, probe
+    3,896 of 3,898, link analysis unchanged, no new key (1,347 / 243). On Ryujinx the story run draws the race for 330 s
+    (frame 6,000) with no fault. `SIBios.c` is not in the game archive, so `__SITransfer` never runs on the host.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
