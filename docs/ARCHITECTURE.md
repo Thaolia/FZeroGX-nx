@@ -1352,6 +1352,17 @@ against hand-worked values and projects frustum corners to the texture's corners
   - At `910cb4e8a` (replay text buffer at the host offsets of `unk_34` / `unk_35`, the ghost "empty" test on a u32,
     the PAL sound loader, and the decomp's new `gccsweep.py` / `namedoff_audit.py`): abi-check 942, probe 3,896 of
     3,898, link analysis unchanged, Ryujinx story movie 240 s with no fault and no new key; keys 810 / 223.
+  - At `757efa3df` (r330/r340: 5,484 lines of dead host declarations removed, regional PAL/JP copies audited, the
+    PAL/JP rodata templates `lbl_1_rodata_92C0` / `lbl_1_rodata_9318` now defined by the decomp, new `idxunder` and
+    `threadsites` audits): abi-check 942, probe 3,896 of 3,898, link analysis unchanged (the port's USA-only link
+    closes none of the PAL/JP undefined data the decomp lists). On Ryujinx the story run reaches the race load at
+    171 s and faults there: `Invalid memory access` at `0x700875000` (the stage's placed-object array lives at
+    `0x200875xxx`, so the pointer is 5 x 2^32 too high), PC in `lbl_8006E13C` (`mathutil.c`, scale matrix), called
+    from `fn_1_9BBE4` (`background.c`, the placed-object / burner draw loop) through `fn_1_9CC6C` and `fn_1_9AD88`;
+    the same last disc read (`0x4f59d104`) ends the Ryujinx runs of `910cb4e8a`, `6c553de75`, `b0a3ccf25` and
+    `5aa8e4b5d`, whose emulator logs are gone, so the same address cannot be confirmed. The console race starts and
+    runs, so this is Ryujinx / story-stage specific so far. The cause is not found yet (the `Obj` and `ColiSub54`
+    strides are asserted equal); reported to the decomp session. One new TEV key, 820 / 224.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

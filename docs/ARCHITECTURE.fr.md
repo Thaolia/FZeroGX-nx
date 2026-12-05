@@ -1513,6 +1513,19 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     un u32, le chargeur de son PAL, et les nouveaux `gccsweep.py` / `namedoff_audit.py` de la décomp) : abi-check 942,
     probe 3 896 sur 3 898, analyse de lien inchangée, film du mode histoire sur Ryujinx 240 s sans faute ni nouvelle
     clé ; clés 810 / 223.
+  - À `757efa3df` (r330/r340 : 5 484 lignes de déclarations hôte mortes retirées, copies régionales PAL/JP
+    auditées, les modèles rodata PAL/JP `lbl_1_rodata_92C0` / `lbl_1_rodata_9318` maintenant définis par la décomp,
+    nouveaux audits `idxunder` et `threadsites`) : abi-check 942, probe 3 896 sur 3 898, analyse de lien inchangée
+    (l'édition de liens USA seule du port ne ferme aucune des données PAL/JP non définies que liste la décomp). Sur
+    Ryujinx, le run du mode histoire arrive au chargement de la course à 171 s et plante là : `Invalid memory access`
+    à `0x700875000` (le tableau d'objets placés du stage est à `0x200875xxx`, le pointeur est donc trop haut de
+    5 x 2^32), PC dans `lbl_8006E13C` (`mathutil.c`, matrice d'échelle), appelée par `fn_1_9BBE4` (`background.c`, la
+    boucle d'affichage des objets placés / réacteurs) via `fn_1_9CC6C` et `fn_1_9AD88` ; la même dernière lecture
+    disque (`0x4f59d104`) termine les runs Ryujinx de `910cb4e8a`, `6c553de75`, `b0a3ccf25` et `5aa8e4b5d`, dont les
+    logs de l'émulateur ont disparu : la même adresse ne peut pas être confirmée. La course sur la console démarre
+    et tourne, donc c'est propre à Ryujinx / au stage de l'histoire pour l'instant. La cause n'est pas trouvée (les
+    pas de `Obj` et `ColiSub54` sont assertés égaux) ; signalé à la session de la décomp. Une nouvelle clé TEV,
+    820 / 224.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
