@@ -59,7 +59,12 @@ def gcc_flags(decomp: Path, include: Path) -> list[str]:
     # -fno-aggressive-loop-optimizations: decompiled code indexes past the end of arrays the retail layout
     # continues (Manager.part[1] read up to [3]); GCC otherwise cuts such a loop after its first
     # iteration, with no warning (the emblems of a garage slice >= 1 were never drawn, M-140).
+    # -fno-delete-null-pointer-checks: GCC inserts a trap (brk #1000) where it proves a NULL dereference and
+    # drops tests the retail keeps (39 traps in 37 functions: car.c, OSRtc, avload...). -fwrapv: MWCC wraps
+    # signed integers on PowerPC, GCC may assume they never overflow. -fno-math-errno: no fallback call to
+    # sqrt/sqrtf for errno. All three measured on 1042 files / 5567 functions by the decomp's session.
     return ["-std=gnu11", "-O2", "-g0", "-fsigned-char", "-fno-strict-aliasing", "-fno-aggressive-loop-optimizations",
+            "-fno-delete-null-pointer-checks", "-fwrapv", "-fno-math-errno",
             "-ffunction-sections", "-fdata-sections",
             "-march=armv8-a+crc+crypto", "-mtune=cortex-a57", "-mtp=soft", "-fPIE", "-fcommon", "-D__SWITCH__",
             "-nostdinc", "-ffreestanding", "-fno-builtin", "-w", "-Werror=implicit-function-declaration",

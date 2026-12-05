@@ -1403,6 +1403,12 @@ against hand-worked values and projects frustum corners to the texture's corners
     of the two console logs adds that the game's own code takes 1.5-5 ms a frame, and that the GPU alone is at 15-29 ms a
     frame with 12 EFB copies in the busy windows (2 in the lighter ones): both the game thread and the GPU are over
     16.7 ms, so the 30 fps lock needs both lowered; the EFB copies are to be counted per call site.
+  - Compile flags added on the decomp session's measurement (1,042 files, 5,567 functions): `-fno-delete-null-pointer-checks` (39 `brk #1000`
+    traps in 37 functions gone: car.c, OSRtc, avload, alloc, phys), `-fwrapv` (MWCC wraps signed integers) and `-fno-math-errno`
+    (no fallback call to `sqrt`/`sqrtf`). Story run on Ryujinx, 150 s, frame 3,600, no fault. `-ffp-contract` stays at GCC's
+    default (fuse): no global flag reproduces MWCC's fused multiply-adds (2,268 at retail), so ghosts and replays imported from a
+    real GameCube would need `-ffp-contract=off` plus explicit `__fmadds` at the retail sites (+1 % instructions, 1.4 % in the physics
+    files); those recorded on the Switch replay exactly. Left to the owner.
   - At `3281670bc` (r420-r430: the complete audit of the bitfield order, 7 more sites: replay recording / pause state, the
     pad button views of the title and memory card menus, the garage halves, the MSL file mode): abi-check 942, probe
     3,896 of 3,898, link analysis unchanged, no new key (1,347 / 243). On Ryujinx the story run draws the race for 330 s

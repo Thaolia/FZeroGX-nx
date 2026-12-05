@@ -1573,6 +1573,13 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     image avec 12 copies EFB dans les fenêtres chargées (2 dans les plus légères) : le thread de jeu et le GPU dépassent
     tous deux 16,7 ms, donc le plafond de 30 i/s demande de baisser les deux ; les copies EFB sont à compter par site
     d'appel.
+  - Flags de compilation ajoutés d'après la mesure de la session décomp (1 042 fichiers, 5 567 fonctions) :
+    `-fno-delete-null-pointer-checks` (39 pièges `brk #1000` dans 37 fonctions disparus : car.c, OSRtc, avload, alloc, phys),
+    `-fwrapv` (MWCC fait déborder les entiers signés) et `-fno-math-errno` (plus d'appel de repli à `sqrt`/`sqrtf`). Run histoire
+    sur Ryujinx, 150 s, frame 3 600, sans faute. `-ffp-contract` reste au défaut de GCC (fusion) : aucun flag global ne reproduit
+    les multiply-add fusionnés de MWCC (2 268 au retail), donc des ghosts et replays importés d'une vraie GameCube demanderaient
+    `-ffp-contract=off` plus des `__fmadds` explicites aux sites du retail (+1 % d'instructions, 1,4 % dans les fichiers de
+    physique) ; ceux enregistrés sur Switch se rejouent exactement. Décision laissée au propriétaire.
   - À `3281670bc` (r420-r430 : l'audit complet de l'ordre des champs de bits, 7 sites de plus : état enregistrement /
     pause des replays, vues des boutons de la manette des menus du titre et de la carte mémoire, moitiés du garage, mode
     de fichier MSL) : abi-check 942, probe 3 896 sur 3 898, analyse de lien inchangée, aucune nouvelle clé (1 347 / 243).
