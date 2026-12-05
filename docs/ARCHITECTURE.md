@@ -1363,6 +1363,13 @@ against hand-worked values and projects frustum corners to the texture's corners
     `5aa8e4b5d`, whose emulator logs are gone, so the same address cannot be confirmed. The console race starts and
     runs, so this is Ryujinx / story-stage specific so far. The cause is not found yet (the `Obj` and `ColiSub54`
     strides are asserted equal); reported to the decomp session. One new TEV key, 820 / 224.
+  - At `95b107f49` (M-138: `RankingModel`, `DispObject` and `DrawRecord`, views of a `ColiSub54`, now sit at the host
+    offsets; r350 adds the `regread` and `heapbudget` audits): abi-check 942, probe 3,896 of 3,898, link analysis
+    unchanged. The Ryujinx fault of the story race was the ranking screen writing the object position at the retail
+    offset 0xC, over the high half of the `model` pointer of 15 placed objects (the decomp's `m138_trace2` patch
+    showed the high word turning into a float at pass 318 of `fn_1_9BBE4`); with the fix the story run draws the
+    race for 420 s with no fault (frame 3,900, a Cosmo Terminal race). Removing the OS-CPU hand-over from the GX
+    frame queue wait was tried first and changed nothing, so it was not kept. One new TEV key, 821 / 224.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

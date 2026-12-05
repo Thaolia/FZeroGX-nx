@@ -1526,6 +1526,14 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     et tourne, donc c'est propre à Ryujinx / au stage de l'histoire pour l'instant. La cause n'est pas trouvée (les
     pas de `Obj` et `ColiSub54` sont assertés égaux) ; signalé à la session de la décomp. Une nouvelle clé TEV,
     820 / 224.
+  - À `95b107f49` (M-138 : `RankingModel`, `DispObject` et `DrawRecord`, des vues d'un `ColiSub54`, sont maintenant
+    aux offsets hôte ; r350 ajoute les audits `regread` et `heapbudget`) : abi-check 942, probe 3 896 sur 3 898,
+    analyse de lien inchangée. Le plantage Ryujinx de la course du mode histoire était l'écran de classement qui
+    écrivait la position de l'objet à l'offset retail 0xC, sur la moitié haute du pointeur `model` de 15 objets
+    placés (le patch `m138_trace2` de la décomp a montré le mot haut devenir un flottant à la passe 318 de
+    `fn_1_9BBE4`) ; avec la correction, le run histoire dessine la course pendant 420 s sans faute (frame 3 900, une
+    course à Cosmo Terminal). Retirer le passage du CPU de l'OS dans l'attente de la file de frames GX a été essayé
+    d'abord et n'a rien changé, donc pas gardé. Une nouvelle clé TEV, 821 / 224.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
