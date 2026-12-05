@@ -15,6 +15,7 @@ typedef struct fzgx_launch {
     int efb_scale;                        /* 2 or 1 (config efb_scale) */
     int show_fps;                         /* config show_fps */
     int audio;                            /* config audio: 0 starts no audio thread */
+    int overclock;                        /* config overclock: 1 raises the CPU and GPU clocks while the game runs */
 } fzgx_launch;
 
 /* Runs the game until it exits. The launcher has released the window and the GPU before the

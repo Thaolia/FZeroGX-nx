@@ -38,25 +38,28 @@ static void test_config(const char *dir)
     EQ(c.efb_scale, 2);
     EQ(c.show_fps, 1);
     EQ(c.audio, 1);
+    EQ(c.overclock, 0);
 
-    EQ(fzgx_config_parse(&c, "aspect = 4:3\r\nrefresh=50\n# comment\n\n  memcard_blocks = 2043  \ndisc = sdmc:/x y\nefb_scale = 1\nshow_fps = 0\naudio = 0\n"), 0);
+    EQ(fzgx_config_parse(&c, "aspect = 4:3\r\nrefresh=50\n# comment\n\n  memcard_blocks = 2043  \ndisc = sdmc:/x y\nefb_scale = 1\nshow_fps = 0\naudio = 0\noverclock = 1\n"), 0);
     EQ(c.aspect, FZGX_ASPECT_4_3);
     EQ(c.refresh_hz, 50);
     EQ(c.memcard_blocks, 2043);
     EQ(c.efb_scale, 1);
     EQ(c.show_fps, 0);
     EQ(c.audio, 0);
+    EQ(c.overclock, 1);
     CHECK(!strcmp(c.disc, "sdmc:/x y"));
 
     fzgx_config d;
     fzgx_config_defaults(&d);
-    EQ(fzgx_config_parse(&d, "aspect = 21:9\nrefresh = 75\nmemcard_blocks = 250\nbogus\nunknown = 1\nrefresh = 6x\nefb_scale = 3\nshow_fps = 2\naudio = 2\n"), 9);
+    EQ(fzgx_config_parse(&d, "aspect = 21:9\nrefresh = 75\nmemcard_blocks = 250\nbogus\nunknown = 1\nrefresh = 6x\nefb_scale = 3\nshow_fps = 2\naudio = 2\noverclock = 2\n"), 10);
     EQ(d.aspect, FZGX_ASPECT_16_9);
     EQ(d.refresh_hz, 60);
     EQ(d.memcard_blocks, 251);
     EQ(d.efb_scale, 2);
     EQ(d.show_fps, 1);
     EQ(d.audio, 1);
+    EQ(d.overclock, 0);
 
     char buf[1024];
     CHECK(fzgx_config_format(&c, buf, sizeof buf) > 0);

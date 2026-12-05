@@ -34,6 +34,7 @@
 #include "launch.h"
 #include "log.h"
 #include "nx_abort.h"
+#include "nx_clock.h"
 #include "nx_watchdog.h"
 #include "os_port.h"
 #include "pad_port.h"
@@ -280,6 +281,7 @@ void *OSGetArenaHi(void);
  * blocks and pools, the draw cache. Only the numbers a console run cannot get otherwise. */
 static void log_memory(void)
 {
+    fzgx_clock_poll();
     struct mallinfo mi = mallinfo();
     u64 total = 0;
     svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
@@ -420,6 +422,7 @@ int fzgx_game_run(const fzgx_launch *launch)
         fzgx_dvd_unmount();
         return -1;
     }
+    fzgx_clock_start(launch->overclock);
     fzgx_dk_set_show_fps(launch->show_fps);
     fzgx_vi_set_retrace_hook(retrace);
     start_captures();
@@ -436,6 +439,7 @@ int fzgx_game_run(const fzgx_launch *launch)
         g_exit_code = 0;
     }
     fzgx_watchdog_stop();
+    fzgx_clock_stop();
     fzgx_log("game: left main (%d)", g_exit_code);
 
     fzgx_vi_set_retrace_hook(NULL);

@@ -25,7 +25,7 @@
 #define GC_TICKS_PER_SEC 40500000ull  /* GameCube OS timer: bus clock / 4 */
 #define SECS_1970_TO_2000 946684800ull
 
-enum { ROW_DISC, ROW_ASPECT, ROW_REFRESH, ROW_CARD_SIZE, ROW_START, ROW_COUNT };
+enum { ROW_DISC, ROW_ASPECT, ROW_REFRESH, ROW_CARD_SIZE, ROW_CLOCKS, ROW_START, ROW_COUNT };
 
 static const int CARD_SIZES[] = { 59, 123, 251, 507, 1019, 2043 };
 #define CARD_SIZE_COUNT ((int)(sizeof CARD_SIZES / sizeof CARD_SIZES[0]))
@@ -91,7 +91,7 @@ static void draw(const menu *m)
     printf(CONSOLE_ESC(2;3H) CONSOLE_WHITE "FZeroGX-nx" CONSOLE_RESET "  native port launcher");
     printf(CONSOLE_ESC(3;3H) "Up/Down: select   Left/Right: change   A: confirm   +: quit");
 
-    const char *labels[ROW_COUNT] = { "Disc", "Aspect", "Refresh", "New card size", "Start" };
+    const char *labels[ROW_COUNT] = { "Disc", "Aspect", "Refresh", "New card size", "Clocks", "Start" };
     char value[ROW_COUNT][200];
     if (m->ndiscs == 0) {
         snprintf(value[ROW_DISC], sizeof value[0], "none found in " ROOT);
@@ -108,6 +108,7 @@ static void draw(const menu *m)
         snprintf(value[ROW_REFRESH], sizeof value[0], "60 Hz (NTSC disc)");
     snprintf(value[ROW_CARD_SIZE], sizeof value[0], "%d blocks%s", m->cfg.memcard_blocks,
              m->card_state == 1 ? " (card exists, not used)" : "");
+    snprintf(value[ROW_CLOCKS], sizeof value[0], "%s", m->cfg.overclock ? "boost (CPU 1785 MHz, GPU 768 MHz)" : "system default");
     snprintf(value[ROW_START], sizeof value[0], "%s", m->ndiscs ? "press A" : "no disc");
 
     for (int i = 0; i < ROW_COUNT; i++) {
@@ -150,6 +151,9 @@ static void change(menu *m, int dir)
         m->cfg.memcard_blocks = CARD_SIZES[i];
         break;
     }
+    case ROW_CLOCKS:
+        m->cfg.overclock = !m->cfg.overclock;
+        break;
     default:
         break;
     }
@@ -185,6 +189,7 @@ static int start(menu *m)
     l.efb_scale = m->cfg.efb_scale;
     l.show_fps = m->cfg.show_fps;
     l.audio = m->cfg.audio;
+    l.overclock = m->cfg.overclock;
     fzgx_log("launch: %s (%s), %s, %d Hz, EFB scale %d, card %s", d->game_id, d->path,
              l.aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9", l.refresh_hz, l.efb_scale, l.memcard_a);
 

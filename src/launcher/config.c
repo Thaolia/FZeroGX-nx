@@ -14,6 +14,7 @@ void fzgx_config_defaults(fzgx_config *c)
     c->efb_scale = 2;
     c->show_fps = 1;
     c->audio = 1;
+    c->overclock = 0;
 }
 
 int fzgx_memcard_mbits(int blocks)
@@ -81,6 +82,11 @@ static int apply(fzgx_config *c, const char *key, const char *val)
         c->audio = n;
         return 1;
     }
+    if (!strcmp(key, "overclock")) {
+        if (!parse_int(val, &n) || (n != 0 && n != 1)) return 0;
+        c->overclock = n;
+        return 1;
+    }
     return 0;
 }
 
@@ -122,9 +128,10 @@ int fzgx_config_format(const fzgx_config *c, char *buf, size_t size)
                      "memcard_blocks = %d\n"
                      "efb_scale = %d\n"
                      "show_fps = %d\n"
-                     "audio = %d\n",
+                     "audio = %d\n"
+                     "overclock = %d\n",
                      c->disc, c->aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9", c->refresh_hz,
-                     c->memcard_blocks, c->efb_scale, c->show_fps, c->audio);
+                     c->memcard_blocks, c->efb_scale, c->show_fps, c->audio, c->overclock);
     return (n < 0 || (size_t)n >= size) ? -1 : n;
 }
 

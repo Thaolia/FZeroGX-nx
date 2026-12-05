@@ -16,6 +16,7 @@ typedef struct fzgx_config {
     int efb_scale;             /* render-target pixels per EFB pixel: 2 (default) or 1 */
     int show_fps;              /* 1 (default): frames per second in the top right corner, 0: off */
     int audio;                 /* 1 (default): sound, 0: no audio thread at all (the game runs silent) */
+    int overclock;             /* 0 (default): the system's clocks; 1: CPU 1785 MHz, GPU 768 MHz while the game runs */
 } fzgx_config;
 
 void fzgx_config_defaults(fzgx_config *c);
