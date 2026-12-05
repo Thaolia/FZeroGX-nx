@@ -1,6 +1,7 @@
 /*
- * Diagnostic for TEV stage counts above 8: 438 shader keys with 16 stages came from one console run
- * (2026-12-05), in 2D scenes, where no game path should ask for more than a handful.
+ * Guard for TEV stage counts above 8: 438 shader keys with 16 stages came from one console run of a
+ * transient build (2026-12-05), in 2D scenes, and never again (the next run, same scenes: none). No game
+ * path should ask for more than a handful.
  *
  * Every call of fn_80073678 (avdisp's cached GXSetNumTevStages, the only caller with a run-time count:
  * avdisp_mat.c fn_80075908 passes its stage counter) from another object goes through a wrapper

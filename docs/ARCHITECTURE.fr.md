@@ -29,7 +29,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/tools/compile_game.py`, `link_game.py`, `game_archive.py` | toutes les sources de la décomp compilées pour la Switch, l'analyse d'édition de liens (doublons, références non définies, objets retail découpés en plusieurs copies), l'archive du jeu pour `make game-nro` |
 | `src/tools/abi_check.py`, `wrap_trace.py` | incohérences de déclarations d'un fichier à l'autre (`make abi-check`) ; le traceur d'appels de `make trace-nro` |
 | `src/debug/heap_check.c` | `make heapcheck-nro` : l'`OSCheckHeap` du jeu avant et après chaque opération de tas |
-| `src/debug/tev_stages.c` | dans `game-nro` (`-Wl,--wrap=fn_80073678`) : journalise un nombre d'étages TEV supérieur à 8 (`tev stages: N …`, les drapeaux de couleur multiply/add, le hook matériau, la chaîne de trames) pour trouver ce qui demande 16 étages (438 clés de shader de ce type viennent d'un run console) |
+| `src/debug/tev_stages.c` | dans `game-nro` (`-Wl,--wrap=fn_80073678`) : journalise un nombre d'étages TEV supérieur à 8 (`tev stages: N …`, les drapeaux de couleur multiply/add, le hook matériau, la chaîne de trames) pour repérer une demande de 16 étages (438 clés de shader de ce type viennent d'un run d'un build transitoire le 2026-12-05 et ne sont pas revues ; elles sont retirées du fichier de clés) |
 | `src/probe_build.py` | probe LP64 de la décomp, écrit `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
