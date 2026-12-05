@@ -105,6 +105,11 @@ struct fzgx_recorder {
     void *user;
     fzgx_fr_state scratch;        /* the state being compared with the last recorded one */
     uint32_t state_serial;        /* gp->state_serial when scratch was built */
+    int dc_pending;               /* the draw being decoded is to be cached (a miss of on_draw_cached) */
+    uint64_t dc_hash;
+    uint32_t dc_ctx[8];
+    const uint8_t *dc_src;
+    size_t dc_nbytes;
 };
 
 /* Installs the recorder's draw and BP callbacks on gp (gp->user becomes the recorder; keep

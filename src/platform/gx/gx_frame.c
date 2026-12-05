@@ -188,12 +188,205 @@ static size_t triangulate(unsigned prim, unsigned count, unsigned *idx, uint32_t
     return n;
 }
 
+/* --- decoded draw cache ----------------------------------------------------------------------
+ * Most of a race frame is static models, the same display list drawn every frame. Decoding a draw
+ * (byte-swapping and converting each vertex, triangulating, packing) is the game thread's main cost,
+ * so a draw whose attributes are all direct is looked up by its command bytes and the registers that
+ * shape its vertices; a hit copies the packed vertices and skips the decoding. The entry holds the
+ * command bytes too, so a hit is exact. Entries not used for two frames are dropped. */
+
+typedef struct dc_entry {
+    struct dc_entry *next;
+    uint64_t hash;
+    uint32_t ctx[8];            /* prim and vat, then the CP registers that shape a vertex */
+    size_t nbytes;              /* the draw command's vertex data */
+    uint8_t *src;
+    fzgx_xf_vertex *v;          /* triangulated and packed */
+    size_t n;
+    uint32_t type;
+    unsigned gen;               /* frame of the last use */
+} dc_entry;
+
+enum { DC_BUCKETS = 1 << 13, DC_MIN_VERTICES = 12 };
+static dc_entry *dc_table[DC_BUCKETS];
+static unsigned dc_gen;
+static size_t dc_bytes;
+
+static uint64_t dc_hash(const uint8_t *p, size_t n, const uint32_t ctx[8])
+{
+    /* four independent lanes over 8-byte words, then the tail and the context */
+    const uint64_t K1 = 0x9E3779B97F4A7C15ull, K2 = 0xC2B2AE3D27D4EB4Full;
+    uint64_t h0 = K1, h1 = K2, h2 = K1 ^ n, h3 = K2 ^ (n << 7);
+    size_t i = 0;
+    for (; i + 32 <= n; i += 32) {
+        uint64_t w0, w1, w2, w3;
+        memcpy(&w0, p + i, 8); memcpy(&w1, p + i + 8, 8); memcpy(&w2, p + i + 16, 8); memcpy(&w3, p + i + 24, 8);
+        h0 = (h0 ^ w0) * K1; h0 ^= h0 >> 29;
+        h1 = (h1 ^ w1) * K2; h1 ^= h1 >> 31;
+        h2 = (h2 ^ w2) * K1; h2 ^= h2 >> 27;
+        h3 = (h3 ^ w3) * K2; h3 ^= h3 >> 33;
+    }
+    for (; i < n; i++) h0 = (h0 ^ p[i]) * K1;
+    uint64_t h = h0 ^ (h1 << 1) ^ (h2 << 2) ^ (h3 << 3);
+    for (int k = 0; k < 8; k++) {
+        h = (h ^ ctx[k]) * K2;
+        h ^= h >> 32;
+    }
+    return h;
+}
+
+static void dc_free(dc_entry *e)
+{
+    dc_bytes -= e->nbytes + e->n * sizeof *e->v;
+    free(e->src);
+    free(e->v);
+    free(e);
+}
+
+/* Called when a frame ends: drops what neither this frame nor the one before it used. */
+static void dc_advance(void)
+{
+    dc_gen++;
+    for (size_t b = 0; b < DC_BUCKETS; b++) {
+        dc_entry **pp = &dc_table[b];
+        while (*pp) {
+            dc_entry *e = *pp;
+            if (dc_gen - e->gen > 2) {
+                *pp = e->next;
+                dc_free(e);
+            } else {
+                pp = &e->next;
+            }
+        }
+    }
+}
+
+static dc_entry *dc_find(uint64_t hash, const uint32_t ctx[8], const uint8_t *src, size_t nbytes)
+{
+    for (dc_entry *e = dc_table[hash & (DC_BUCKETS - 1)]; e; e = e->next)
+        if (e->hash == hash && e->nbytes == nbytes && memcmp(e->ctx, ctx, sizeof e->ctx) == 0 &&
+            memcmp(e->src, src, nbytes) == 0)
+            return e;
+    return NULL;
+}
+
+/* The state record and the room for a draw of n packed vertices: 0 on success. */
+static int begin_draw(fzgx_recorder *r, fzgx_frame *f, size_t n)
+{
+    const fzgx_gp *gp = r->gp;
+    /* The same register state as the last draw of this frame: its state record is the one to use. */
+    if (f->ns == 0 || r->state_serial != gp->state_serial) {
+        state_from(r, &r->scratch);
+        r->state_serial = gp->state_serial;
+        if (f->ns == 0 || memcmp(&f->s[f->ns - 1], &r->scratch, sizeof r->scratch) != 0) {
+            if (grow((void **)&f->s, &f->cap_s, f->ns + 1, sizeof *f->s)) {
+                f->oom = 1;
+                return -1;
+            }
+            memcpy(&f->s[f->ns++], &r->scratch, sizeof r->scratch); /* byte copy: compared with memcmp */
+        }
+    }
+    if (grow((void **)&f->v, &f->cap_v, f->nv + n, sizeof *f->v) ||
+        grow((void **)&f->c, &f->cap_c, f->nc + 1, sizeof *f->c)) {
+        f->oom = 1;
+        return -1;
+    }
+    return 0;
+}
+
+/* The draw command for the n vertices just written at first. */
+static void end_draw(fzgx_frame *f, uint32_t type, size_t first, size_t n)
+{
+    uint32_t state = (uint32_t)(f->ns - 1);
+    fzgx_fr_cmd *last = f->nc ? &f->c[f->nc - 1] : NULL;
+    if (last && last->type == type && last->state == state && last->first + last->count == first) {
+        last->count += (uint32_t)n;
+        return;
+    }
+    fzgx_fr_cmd *c = &f->c[f->nc++];
+    memset(c, 0, sizeof *c);
+    c->type = type;
+    c->state = state;
+    c->first = (uint32_t)first;
+    c->count = (uint32_t)n;
+}
+
+static void dc_context(const fzgx_gp *gp, unsigned prim, unsigned vat, uint32_t ctx[8])
+{
+    ctx[0] = prim | vat << 8;
+    ctx[1] = gp->cp[0x50];
+    ctx[2] = gp->cp[0x60];
+    ctx[3] = gp->cp[0x70 + vat];
+    ctx[4] = gp->cp[0x80 + vat];
+    ctx[5] = gp->cp[0x90 + vat];
+    ctx[6] = gp->cp[0x30];
+    ctx[7] = gp->cp[0x40];
+}
+
+static int on_draw_cached(void *user, fzgx_gp *gp, unsigned prim, unsigned vat, const uint8_t *data, size_t nbytes,
+                          unsigned count)
+{
+    fzgx_recorder *r = user;
+    fzgx_frame *f = r->frame;
+    r->dc_pending = 0;
+    if (!f || count < DC_MIN_VERTICES) return 0;
+    uint32_t ctx[8];
+    dc_context(gp, prim, vat, ctx);
+    uint64_t hash = dc_hash(data, nbytes, ctx);
+    dc_entry *e = dc_find(hash, ctx, data, nbytes);
+    if (!e) {
+        r->dc_pending = 1;
+        r->dc_hash = hash;
+        memcpy(r->dc_ctx, ctx, sizeof ctx);
+        r->dc_src = data;
+        r->dc_nbytes = nbytes;
+        return 0;
+    }
+    e->gen = dc_gen;
+    if (begin_draw(r, f, e->n) != 0) return 1;
+    size_t first = f->nv;
+    memcpy(&f->v[first], e->v, e->n * sizeof *e->v);
+    f->nv += e->n;
+    end_draw(f, e->type, first, e->n);
+    return 1;
+}
+
+static void dc_insert(fzgx_recorder *r, uint32_t type, size_t first, size_t n)
+{
+    fzgx_frame *f = r->frame;
+    if (dc_bytes > ((size_t)192 << 20)) return;   /* the two-frame sweep keeps this far below in practice */
+    dc_entry *e = calloc(1, sizeof *e);
+    if (!e) return;
+    e->src = malloc(r->dc_nbytes);
+    e->v = malloc(n * sizeof *e->v);
+    if (!e->src || !e->v) {
+        free(e->src);
+        free(e->v);
+        free(e);
+        return;
+    }
+    memcpy(e->src, r->dc_src, r->dc_nbytes);
+    memcpy(e->v, &f->v[first], n * sizeof *e->v);
+    memcpy(e->ctx, r->dc_ctx, sizeof e->ctx);
+    e->hash = r->dc_hash;
+    e->nbytes = r->dc_nbytes;
+    e->n = n;
+    e->type = type;
+    e->gen = dc_gen;
+    dc_bytes += e->nbytes + n * sizeof *e->v;
+    dc_entry **head = &dc_table[e->hash & (DC_BUCKETS - 1)];
+    e->next = *head;
+    *head = e;
+}
+
 static void on_draw(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, const fzgx_gp_vertex *v,
                     unsigned count)
 {
     (void)vat;
     fzgx_recorder *r = user;
     fzgx_frame *f = r->frame;
+    int pending = r->dc_pending && gp->cache_offered;
+    r->dc_pending = 0;
     if (!f) return;
     /* Index scratch, kept between draws: the recorder runs on the game thread only. */
     static unsigned *idx;
@@ -211,39 +404,11 @@ static void on_draw(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, 
     uint32_t type;
     size_t n = triangulate(prim, count, idx, &type);
     if (n == 0) return;
-
-    /* The same register state as the last draw of this frame: its state record is the one to use. */
-    if (f->ns == 0 || r->state_serial != gp->state_serial) {
-        state_from(r, &r->scratch);
-        r->state_serial = gp->state_serial;
-        if (f->ns == 0 || memcmp(&f->s[f->ns - 1], &r->scratch, sizeof r->scratch) != 0) {
-            if (grow((void **)&f->s, &f->cap_s, f->ns + 1, sizeof *f->s)) {
-                f->oom = 1;
-                return;
-            }
-            memcpy(&f->s[f->ns++], &r->scratch, sizeof r->scratch); /* byte copy: compared with memcmp */
-        }
-    }
-    if (grow((void **)&f->v, &f->cap_v, f->nv + n, sizeof *f->v) ||
-        grow((void **)&f->c, &f->cap_c, f->nc + 1, sizeof *f->c)) {
-        f->oom = 1;
-        return;
-    }
+    if (begin_draw(r, f, n) != 0) return;
     size_t first = f->nv;
     for (size_t i = 0; i < n; i++) fzgx_xf_vertex_pack(&f->v[f->nv++], &v[idx[i]]);
-
-    uint32_t state = (uint32_t)(f->ns - 1);
-    fzgx_fr_cmd *last = f->nc ? &f->c[f->nc - 1] : NULL;
-    if (last && last->type == type && last->state == state && last->first + last->count == first) {
-        last->count += (uint32_t)n;
-        return;
-    }
-    fzgx_fr_cmd *c = &f->c[f->nc++];
-    memset(c, 0, sizeof *c);
-    c->type = type;
-    c->state = state;
-    c->first = (uint32_t)first;
-    c->count = (uint32_t)n;
+    end_draw(f, type, first, n);
+    if (pending) dc_insert(r, type, first, n);
 }
 
 static void on_copy(fzgx_recorder *r, uint32_t control)
@@ -274,6 +439,7 @@ static void on_copy(fzgx_recorder *r, uint32_t control)
         k->clear_z = bits(bp[0x51], 0, 24);
     }
     if (bits(control, 14, 1) && r->frame_done) {
+        dc_advance();
         r->frame = r->frame_done(r->user, f);
         if (r->frame) fzgx_frame_reset(r->frame);
     }
@@ -305,6 +471,7 @@ void fzgx_recorder_init(fzgx_recorder *r, fzgx_gp *gp, fzgx_frame *frame,
     r->user = user;
     if (frame) fzgx_frame_reset(frame);
     gp->draw = on_draw;
+    gp->draw_cached = on_draw_cached;
     gp->bp_written = on_bp;
     gp->user = r;
 }

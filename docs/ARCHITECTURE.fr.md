@@ -1551,6 +1551,16 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     échelles du point fixe sont calculés une fois par dessin et non par sommet ou par composante, un dessin qui suit
     un dessin sans écriture de registre réutilise l'enregistrement d'état (`gp->state_serial`), et le tampon d'index
     du dessin est conservé. Pas encore mesuré sur la console.
+  - Deuxième log console du travail sur le décodage (propriétaire, 2026-12-05) : le décodage est passé d'environ 70 à
+    19 ms par image (environ 215 ns par sommet), mais le thread de jeu prenait encore 17 à 26 ms, au-dessus des 16,7 ms
+    d'un retrace, donc le jeu ratait un retrace sur deux : 30 i/s alors que le CPU (un thread occupé sur trois cœurs) et
+    le GPU (15 ms) ne sont pas saturés. Pour passer sous 16,7 ms les dessins sont maintenant mis en cache : un dessin
+    dont tous les attributs sont directs est cherché par ses octets de sommets et les registres qui façonnent ses
+    sommets (`gx_frame.c`, « decoded draw cache ») ; un succès copie les sommets empaquetés et saute l'inversion
+    d'octets, la conversion, la triangulation et l'empaquetage ; les entrées inutilisées depuis deux images sont
+    supprimées. `make bench-gx-decode` : de 20 ms à environ 9 ms pour une image de course (les modèles statiques d'une
+    course sont les mêmes listes d'affichage à chaque image). 467 nouvelles clés TEV et 5 XF viennent du même log
+    (1 317 / 231).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

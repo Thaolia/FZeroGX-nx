@@ -1385,6 +1385,14 @@ against hand-worked values and projects frustum corners to the texture's corners
     index defaults and fixed-point scales are computed once per draw instead of per vertex or per component, a draw
     that follows a register-free draw reuses the state record (`gp->state_serial`), and the draw's index scratch is
     kept. Not yet measured on the console.
+  - Second console log of the decode work (owner, 2026-12-05): the decode fell from about 70 to 19 ms a frame
+    (about 215 ns a vertex), but the game thread still took 17-26 ms, over the 16.7 ms of one retrace, so the game
+    missed every second retrace: 30 fps with the CPU (one busy thread out of three cores) and the GPU (15 ms) not
+    saturated. To get under 16.7 ms the draws are now cached: a draw whose attributes are all direct is looked up
+    by its vertex bytes and the registers that shape its vertices (`gx_frame.c`, "decoded draw cache"); a hit copies
+    the packed vertices and skips the byte-swap, conversion, triangulation and packing; entries unused for two frames
+    are dropped. `make bench-gx-decode`: 20 ms down to about 9 ms for a race-like frame (the static models of a race
+    are the same display lists every frame). 467 new TEV keys and 5 XF keys came from the same log (1,317 / 231).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

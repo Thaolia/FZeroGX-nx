@@ -283,6 +283,32 @@ static void test_queue(void)
     fzgx_fq_destroy(&g_q);
 }
 
+/* A draw of at least 12 direct vertices seen before is replayed from the decoded-draw cache: the same
+ * packed vertices, and a changed byte of vertex data is not a hit. */
+static void test_draw_cache(fzgx_gp *gp, fzgx_recorder *rec)
+{
+    fzgx_frame *f = rec->frame;
+    fzgx_frame_reset(f);
+    vertex_format();
+    run(gp);
+    prim(0x90, 15, 10);
+    run(gp);
+    size_t n = f->nv;
+    CHECK(n == 15);
+    prim(0x90, 15, 10);                   /* the same command: a cache hit */
+    run(gp);
+    CHECK(f->nv == 2 * n);
+    CHECK(memcmp(&f->v[0], &f->v[n], n * sizeof f->v[0]) == 0);
+    CHECK(f->nc == 1 && f->c[0].count == 2 * n);   /* the two draws merge as before */
+    prim(0x90, 15, 11);                   /* another colour in the data: decoded again */
+    run(gp);
+    CHECK(f->nv == 3 * n);
+    CHECK(memcmp(&f->v[0], &f->v[2 * n], n * sizeof f->v[0]) != 0);
+    NEAR(f->v[2 * n].pos[1], 0);
+    CHECK(f->v[2 * n].clr[0][0] == 11);
+    CHECK(f->v[n].clr[0][0] == 10);
+}
+
 int main(void)
 {
     fzgx_gp gp;
@@ -294,6 +320,7 @@ int main(void)
     test_draws(&gp, &rec);
     test_textures(&gp, &rec);
     test_copies(&gp, &rec);
+    test_draw_cache(&gp, &rec);
     test_queue();
     fzgx_gp_free(&gp);
     fzgx_frame_free(&g_frames[0]);

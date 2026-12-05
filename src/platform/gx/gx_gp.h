@@ -47,6 +47,11 @@ struct fzgx_gp {
     /* Called for each primitive, with the register state at that point. Vertices are only valid
      * during the call. prim is FZGX_GP_*; vat the vertex format (0-7). */
     void (*draw)(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, const fzgx_gp_vertex *v, unsigned count);
+    /* Optional: offered each draw whose attributes are all direct, before it is decoded (data: its
+     * vertex bytes). Returns 1 if it handled the draw (the decoder then skips it). */
+    int (*draw_cached)(void *user, fzgx_gp *gp, unsigned prim, unsigned vat, const uint8_t *data, size_t nbytes,
+                       unsigned count);
+    int cache_offered;        /* the draw being decoded was offered to draw_cached and missed */
     /* Optional: told about every BP write after it is applied (texture loads, copies, draw done). */
     void (*bp_written)(void *user, fzgx_gp *gp, unsigned reg, uint32_t value);
     /* Optional: host memory behind a GX address of the stream (CALL_DL list, CP array base), or

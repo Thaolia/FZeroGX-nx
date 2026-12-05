@@ -366,6 +366,18 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             read_format(gp, vat, &f);
             size_t need = 3 + (size_t)stream_size(&f) * count;
             if (left < need) break;
+            gp->cache_offered = 0;
+            if (gp->draw_cached && f.pos.type <= ATTR_DIRECT && f.nrm.type <= ATTR_DIRECT &&
+                f.clr[0].type <= ATTR_DIRECT && f.clr[1].type <= ATTR_DIRECT && f.tex[0].type <= ATTR_DIRECT &&
+                f.tex[1].type <= ATTR_DIRECT && f.tex[2].type <= ATTR_DIRECT && f.tex[3].type <= ATTR_DIRECT &&
+                f.tex[4].type <= ATTR_DIRECT && f.tex[5].type <= ATTR_DIRECT && f.tex[6].type <= ATTR_DIRECT &&
+                f.tex[7].type <= ATTR_DIRECT) {
+                if (gp->draw_cached(gp->user, gp, prim, vat, p + 3, need - 3, count)) {
+                    pos += need;
+                    continue;
+                }
+                gp->cache_offered = 1;   /* a miss: the draw below is the one to cache */
+            }
             if (count > gp->vcap) {
                 fzgx_gp_vertex *grown = realloc(gp->vbuf, sizeof *grown * count);
                 if (!grown) {
