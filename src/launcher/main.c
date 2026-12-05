@@ -190,8 +190,9 @@ static int start(menu *m)
     l.show_fps = m->cfg.show_fps;
     l.audio = m->cfg.audio;
     l.overclock = m->cfg.overclock;
-    fzgx_log("launch: %s (%s), %s, %d Hz, EFB scale %d, card %s", d->game_id, d->path,
-             l.aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9", l.refresh_hz, l.efb_scale, l.memcard_a);
+    fzgx_log("launch: %s (%s), %s, %d Hz, EFB scale %d, clocks %s, card %s", d->game_id, d->path,
+             l.aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9", l.refresh_hz, l.efb_scale,
+             l.overclock ? "boost" : "system default", l.memcard_a);
 
     fzgx_ui_close();
     int rc = fzgx_game_run(&l);
