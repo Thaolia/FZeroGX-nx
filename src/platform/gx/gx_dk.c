@@ -9,6 +9,7 @@
 #include <pthread.h>
 #include <stdarg.h>
 #include <stddef.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1389,6 +1390,59 @@ static void trace_dump_texture(const fzgx_fr_texture *t)
  * colour 0, texture coordinate 0). */
 #define TRACE_DETAIL_MIN 200u
 
+/* The lighting a lit draw runs with (colour channel 0 control, ambient and material colours, the lights it enables as
+ * the XF memory holds them), the normal matrix of its first vertex, and the diffuse term the port gets for the
+ * first vertices with the light's position and with its direction: what to compare with the game's values. */
+static void trace_lighting(const fzgx_frame *f, const fzgx_fr_cmd *k, const fzgx_fr_state *st, unsigned frame_no, size_t c)
+{
+    const uint32_t *w = st->xf.w;
+    const uint32_t ctrl = w[736 + 0x0E];
+    if (!(ctrl >> 1 & 1u)) return;   /* channel 0 not lit */
+    const unsigned mask = (ctrl >> 2 & 15u) | (ctrl >> 11 & 15u) << 4;
+    logf_("trace %u: %zu   light chan0 ctrl %05x (matsrc %u, light %u, mask %02x, ambsrc %u, diff %u, attn %u/%u) ncolors %u amb0 %08x mat0 %08x chan1 ctrl %05x alpha0 %05x",
+          frame_no, c, (unsigned)ctrl, ctrl & 1u, ctrl >> 1 & 1u, mask, ctrl >> 6 & 1u, ctrl >> 7 & 3u, ctrl >> 9 & 1u,
+          ctrl >> 10 & 1u, (unsigned)(w[736 + 0x09] & 3u), (unsigned)w[736 + 0x0A], (unsigned)w[736 + 0x0C],
+          (unsigned)w[736 + 0x0F], (unsigned)w[736 + 0x10]);
+    for (unsigned i = 0; i < 8; i++) {
+        if (!(mask >> i & 1u)) continue;
+        const uint32_t *l = &w[608 + 16 * i];
+        logf_("trace %u: %zu   light%u color %08x cos %g %g %g dist %g %g %g pos %g %g %g dir %g %g %g", frame_no, c, i,
+              (unsigned)l[3], word_f(l[4]), word_f(l[5]), word_f(l[6]), word_f(l[7]), word_f(l[8]), word_f(l[9]),
+              word_f(l[10]), word_f(l[11]), word_f(l[12]), word_f(l[13]), word_f(l[14]), word_f(l[15]));
+    }
+    const fzgx_xf_vertex *v0 = &f->v[f->idx[k->first]];
+    const unsigned pn = v0->idx[0] & 255u;
+    const uint32_t *nm = &w[256 + (pn & 31u) * 3u];
+    logf_("trace %u: %zu   normal matrix (position matrix %u) %g %g %g / %g %g %g / %g %g %g", frame_no, c, pn, word_f(nm[0]),
+          word_f(nm[1]), word_f(nm[2]), word_f(nm[3]), word_f(nm[4]), word_f(nm[5]), word_f(nm[6]), word_f(nm[7]),
+          word_f(nm[8]));
+    for (unsigned i = 0; i < 4 && i < k->count; i++) {
+        const fzgx_xf_vertex *v = &f->v[f->idx[k->first + i]];
+        const uint32_t *pm = &w[(v->idx[0] & 255u) * 4u];
+        float vp[3], n[3];
+        for (int r = 0; r < 3; r++) {
+            vp[r] = word_f(pm[r * 4]) * v->pos[0] + word_f(pm[r * 4 + 1]) * v->pos[1] + word_f(pm[r * 4 + 2]) * v->pos[2] +
+                    word_f(pm[r * 4 + 3]);
+            n[r] = word_f(nm[r * 3]) * v->nrm[0] + word_f(nm[r * 3 + 1]) * v->nrm[1] + word_f(nm[r * 3 + 2]) * v->nrm[2];
+        }
+        const float nl = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        char dots[160];
+        int len = snprintf(dots, sizeof dots, "n %g %g %g (|n| %g) view %g %g %g clr0 %02x%02x%02x%02x", n[0], n[1], n[2], nl,
+                           vp[0], vp[1], vp[2], v->clr[0][0], v->clr[0][1], v->clr[0][2], v->clr[0][3]);
+        for (unsigned l = 0; l < 8 && len < (int)sizeof dots - 50; l++) {
+            if (!(mask >> l & 1u)) continue;
+            const uint32_t *lw = &w[608 + 16 * l];
+            float d[3] = {word_f(lw[10]) - vp[0], word_f(lw[11]) - vp[1], word_f(lw[12]) - vp[2]};
+            float dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            float dn = sqrtf(word_f(lw[13]) * word_f(lw[13]) + word_f(lw[14]) * word_f(lw[14]) + word_f(lw[15]) * word_f(lw[15]));
+            float dp = dl > 0 ? (n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / dl : 0;
+            float dd = dn > 0 ? -(n[0] * word_f(lw[13]) + n[1] * word_f(lw[14]) + n[2] * word_f(lw[15])) / dn : 0;
+            len += snprintf(dots + len, sizeof dots - (size_t)len, " L%u:pos%.2f/dir%.2f", l, dp, dd);
+        }
+        logf_("trace %u: %zu   lv%u %s", frame_no, c, i, dots);
+    }
+}
+
 static void trace_detail(const fzgx_frame *f, const fzgx_fr_cmd *k, const fzgx_fr_state *st, unsigned frame_no,
                          size_t c)
 {
@@ -1414,7 +1468,7 @@ static void trace_detail(const fzgx_frame *f, const fzgx_fr_cmd *k, const fzgx_f
         logf_("trace %u: %zu   tev%u color %06x alpha %06x order %03x", frame_no, c, i, (unsigned)(cfg[1 + i] & 0xFFFFFFu),
               (unsigned)(cfg[17 + i] & 0xFFFFFFu), (unsigned)((cfg[33 + i / 2] >> (i & 1u ? 12 : 0)) & 0xFFFu));
     for (unsigned i = 0; i < ntexgen && i < 8; i++) {
-        const fzgx_xf_vertex *v0 = &f->v[k->first];
+        const fzgx_xf_vertex *v0 = &f->v[f->idx[k->first]];
         unsigned mi = i < 3 ? v0->idx[0] >> (8 * (i + 1)) : i < 7 ? v0->idx[1] >> (8 * (i - 3)) : v0->idx[2];
         mi &= 255u;
         const uint32_t *row = &w[mi * 4];
@@ -1423,13 +1477,14 @@ static void trace_detail(const fzgx_frame *f, const fzgx_fr_cmd *k, const fzgx_f
               word_f(row[6]), word_f(row[7]), word_f(row[8]), word_f(row[9]), word_f(row[10]), word_f(row[11]));
     }
     for (unsigned i = 0; i < ntexgen && i < 8; i++) logf_("trace %u: %zu   texgen%u xf %06x dual %06x", frame_no, c, i, (unsigned)(w[736 + 0x40 + i] & 0xFFFFFFu), (unsigned)(w[736 + 0x50 + i] & 0xFFFFFFu));
-    for (unsigned i = 0; i < 4 && k->first + i < f->nv && i < k->count; i++) {
-        const fzgx_xf_vertex *v = &f->v[k->first + i];
+    for (unsigned i = 0; i < 4 && i < k->count; i++) {
+        const fzgx_xf_vertex *v = &f->v[f->idx[k->first + i]];
         logf_("trace %u: %zu   v%u pos %g %g %g clr %02x%02x%02x%02x uv0 %g %g uv1 %g %g uv2 %g %g mtx idx %08x %08x %08x", frame_no, c, i, v->pos[0], v->pos[1],
               v->pos[2], v->clr[0][0], v->clr[0][1], v->clr[0][2], v->clr[0][3], v->tex[0][0], v->tex[0][1],
               v->tex[1][0], v->tex[1][1], v->tex[2][0], v->tex[2][1], (unsigned)v->idx[0], (unsigned)v->idx[1],
               (unsigned)v->idx[2]);
     }
+    trace_lighting(f, k, st, frame_no, c);
 }
 
 /* One line per command of a traced frame: a draw's raster state, TEV key, first texture, and
@@ -1447,8 +1502,8 @@ static void trace_cmd(const fzgx_frame *f, size_t c, unsigned frame_no)
     const fzgx_fr_raster *r = &st->raster;
     const uint32_t *w = st->xf.w;
     float ndc_x = 0, ndc_y = 0, z = 0;
-    if (k->count && k->first < f->nv) {
-        const fzgx_xf_vertex *v = &f->v[k->first];
+    if (k->count && k->first < f->ni) {
+        const fzgx_xf_vertex *v = &f->v[f->idx[k->first]];
         unsigned m = (v->idx[0] & 255u) * 4u;
         float e[3];
         for (unsigned row = 0; row < 3; row++) {
@@ -1598,17 +1653,20 @@ static void render(const fzgx_frame *f, unsigned frame_no)
 
     /* vertices of the whole frame, then the uniform blocks of each state */
     size_t vbytes = f->nv * sizeof(fzgx_xf_vertex);
+    const size_t ioff = (vbytes + 255u) & ~(size_t)255u;   /* the index list follows the vertices */
+    const size_t ibytes = f->ni * sizeof(uint32_t);
     size_t states = f->ns;
     size_t copies = 0;
     for (size_t c = 0; c < f->nc; c++) copies += f->c[c].type == FZGX_FR_COPY && !f->c[c].copy.display;
-    if (vbytes > VTX_SIZE || states * (XF_UBO_SIZE + TEV_UBO_SIZE) + copies * COPY_UBO_SIZE > UBO_SIZE) {
-        logf_("gx_dk: frame %u too large (%zu vertices, %zu states, %zu copies), skipped", frame_no, f->nv, f->ns,
-              copies);
+    if (ioff + ibytes > VTX_SIZE || states * (XF_UBO_SIZE + TEV_UBO_SIZE) + copies * COPY_UBO_SIZE > UBO_SIZE) {
+        logf_("gx_dk: frame %u too large (%zu vertices, %zu indices, %zu states, %zu copies), skipped", frame_no, f->nv,
+              f->ni, f->ns, copies);
         return;
     }
     uint64_t tm = armGetSystemTick();
     const bool helper = vbytes >= COPY_THREAD_MIN && copier_submit(fcpu + s->fr_off, f->v, vbytes);
     if (!helper) memcpy(fcpu + s->fr_off, f->v, vbytes);
+    if (ibytes) memcpy(fcpu + s->fr_off + ioff, f->idx, ibytes);
     uint32_t ubo = s->fr_off + VTX_SIZE;
     const float hscale = g.wide ? 0.75f : 1.0f;
     for (size_t i = 0; i < states; i++) {
@@ -1666,6 +1724,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     bind_fixed(cmd, debug);
     bind_efb(cmd);
     dkCmdBufBindVtxBuffer(cmd, 0, fgpu + s->fr_off, (uint32_t)vbytes ? (uint32_t)vbytes : 4);
+    dkCmdBufBindIdxBuffer(cmd, DkIdxFormat_Uint32, fgpu + s->fr_off + ioff);
     uint32_t bound = UINT32_MAX;
     const DkShader *vbound = &g.vsh, *fbound = &g.fsh;
     uint32_t copy_no = 0;
@@ -1674,7 +1733,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     unsigned draws = 0;
     bool trace = g.trace_frame && frame_no >= g.trace_frame && (frame_no - g.trace_frame) % g.trace_step == 0 &&
                  (frame_no - g.trace_frame) / g.trace_step < g.trace_count && !g.ab_first;
-    if (trace) logf_("trace %u: %zu commands, %zu states, %zu vertices", frame_no, f->nc, f->ns, f->nv);
+    if (trace) logf_("trace %u: %zu commands, %zu states, %zu vertices, %zu indices", frame_no, f->nc, f->ns, f->nv, f->ni);
     const bool prof = g.prof;
     const uint32_t prof_base = g.prof_off + (uint32_t)(s - g.slots) * (PROF_GROUPS + 1) * 16;
     const unsigned grp_size = prof ? (unsigned)((f->nc + PROF_GROUPS - 3) / (PROF_GROUPS - 2)) < 16 ? 16 : (unsigned)((f->nc + PROF_GROUPS - 3) / (PROF_GROUPS - 2)) : 0;
@@ -1733,7 +1792,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 prim = DkPrimitive_Points; /* the vertex shader writes gl_PointSize (XF word 827) */
             }
             if (hide && k->type == FZGX_FR_DRAW) continue;
-            dkCmdBufDraw(cmd, prim, k->count, 1, k->first, 0);
+            dkCmdBufDrawIndexed(cmd, prim, k->count, 1, k->first, 0, 0);
             draws++;
             if (prof && ngrp < PROF_GROUPS) {
                 cur.draws++;
@@ -1787,7 +1846,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
         g.perf.t_upwait += ns_since(tm);
     }
     tm = armGetSystemTick();
-    if (vbytes && g.fr_cached) dkMemBlockFlushCpuCache(g.fr_mem, s->fr_off, (uint32_t)vbytes);
+    if (vbytes && g.fr_cached) dkMemBlockFlushCpuCache(g.fr_mem, s->fr_off, (uint32_t)(ioff + ibytes));
     uint32_t ubytes = (uint32_t)(states * (XF_UBO_SIZE + TEV_UBO_SIZE) + copy_no * COPY_UBO_SIZE);
     if (ubytes && g.fr_cached) dkMemBlockFlushCpuCache(g.fr_mem, ubo, ubytes);
     g.perf.t_flush += ns_since(tm);
@@ -1808,13 +1867,14 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     s->timed = true;
     s->frame_no = frame_no;
     s->draws = draws;
-    s->vertices = f->nv;
+    s->vertices = f->ni;   /* vertices drawn (indices), as the triangle lists counted them */
     s->copies = copy_no;
     s->record_ns = armTicksToNs(armGetSystemTick() - t1);
     perf_frame(t0, armTicksToNs(t1 - t0), s);
     if (frame_no < 3 || frame_no % 300 == 0)
-        logf_("gx_dk: frame %u: %zu commands, %u draws, %zu states, %zu vertices, %u textures, %s", frame_no, f->nc,
-              draws, f->ns, f->nv, g.ntex - 1 + g.ncopy, screen >= 0 ? "presented" : "no display copy");
+        logf_("gx_dk: frame %u: %zu commands, %u draws, %zu states, %zu vertices drawn from %zu packed, %u textures, %s",
+              frame_no, f->nc, draws, f->ns, f->ni, f->nv, g.ntex - 1 + g.ncopy,
+              screen >= 0 ? "presented" : "no display copy");
     if (capture && screen >= 0) {
         wait_slot(s);
         write_ppm(capture_path, capture_step);

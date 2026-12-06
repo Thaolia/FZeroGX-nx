@@ -463,9 +463,12 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
 
 ### Chemin de rendu : enregistreur, file de frames, thread deko3d
 
-- `gx_frame.c` se branche sur le décodeur : chaque primitive devient une liste de triangles au
-  format de sommet XF (quads, strips avec leur sens, fans), les line strips une liste de lignes et
-  les points une liste de points, avec son état : uniform blocks TEV et XF, état raster (culling, z, blend/logique,
+- `gx_frame.c` se branche sur le décodeur : les sommets de chaque primitive sont emballés une seule fois
+  au format de sommet XF et une liste d'indices (32 bits, absolus dans les sommets de la frame) nomme les triangles (quads,
+  strips avec leur sens, fans), les lignes des line strips et les points ; le moteur de rendu les dessine indexés. Un draw
+  d'une frame de course emballe environ moitié moins de sommets que les listes de triangles (68 499 dessinés pour 35 813
+  emballés sur Ryujinx à la frame 3000), et le cache de draws décodés garde ses sommets et ses indices relatifs à eux.
+  Chaque draw porte son état : uniform blocks TEV et XF, état raster (culling, z, blend/logique,
   masques d'écriture, viewport, scissor avec son décalage ; ce décalage, BP 0x59, déplace aussi le
   viewport : les menus dessinent chaque élément à l'origine de son propre décalage), les texture maps lues par les étages
   actifs et les palettes chargées en TMEM. Un état égal à celui du draw précédent n'est pas

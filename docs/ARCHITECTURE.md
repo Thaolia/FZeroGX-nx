@@ -427,9 +427,11 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
 
 ### Render path: recorder, frame queue, deko3d thread
 
-- `gx_frame.c` sits on the decoder: each primitive becomes a triangle list in the XF vertex layout
-  (quads, strips with their winding, fans), line strips a line list and points a point list, with its
-  state: TEV and XF uniform blocks, raster state (cull, z, blend/logic, write masks, viewport,
+- `gx_frame.c` sits on the decoder: each primitive's vertices are packed once in the XF vertex layout and
+  an index list (32-bit, absolute into the frame's vertices) names the triangles (quads, strips with their winding,
+  fans), the line strips' lines and the points; the renderer draws them indexed. A draw of a race frame packs about
+  half the vertices the triangle lists did (68 499 drawn from 35 813 packed on Ryujinx at frame 3000), and the decoded
+  draw cache keeps its vertices and its indices relative to them. Each draw has its state: TEV and XF uniform blocks, raster state (cull, z, blend/logic, write masks, viewport,
   scissor with its box offset; the offset, BP 0x59, moves the viewport as well: menus draw each item at the
   origin of its own offset), the texture maps the active stages read and the palettes loaded
   into TMEM. A state equal to the previous draw's is not stored again, and consecutive draws of

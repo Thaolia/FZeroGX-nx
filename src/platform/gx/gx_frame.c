@@ -27,7 +27,7 @@ static int grow(void **p, size_t *cap, size_t need, size_t elem)
 
 void fzgx_frame_reset(fzgx_frame *f)
 {
-    f->nv = f->ns = f->nc = 0;
+    f->nv = f->ni = f->ns = f->nc = 0;
     f->oom = 0;
     f->tex_invalidated = 0;
 }
@@ -35,6 +35,7 @@ void fzgx_frame_reset(fzgx_frame *f)
 void fzgx_frame_free(fzgx_frame *f)
 {
     free(f->v);
+    free(f->idx);
     free(f->s);
     free(f->c);
     memset(f, 0, sizeof *f);
@@ -202,8 +203,10 @@ typedef struct dc_entry {
     size_t nbytes;              /* the draw command's vertex data */
     size_t glen;                /* the array bytes it read, for its indexed attributes */
     uint8_t *src;               /* the command bytes, then the gathered bytes */
-    fzgx_xf_vertex *v;          /* triangulated and packed */
-    size_t n;
+    fzgx_xf_vertex *v;          /* the decoded vertices, packed */
+    size_t nverts;
+    uint32_t *idx;              /* the triangulation, as indices relative to v */
+    size_t n;                   /* indices */
     uint32_t type;
     unsigned gen;               /* frame of the last use */
 } dc_entry;
@@ -239,10 +242,11 @@ static uint64_t dc_hash(const uint8_t *p, size_t n, const uint32_t ctx[8])
 
 static void dc_free(dc_entry *e)
 {
-    dc_bytes -= e->nbytes + e->glen + e->n * sizeof *e->v;
+    dc_bytes -= e->nbytes + e->glen + e->nverts * sizeof *e->v + e->n * sizeof *e->idx;
     dc_entries--;
     free(e->src);
     free(e->v);
+    free(e->idx);
     free(e);
 }
 
@@ -282,8 +286,8 @@ static dc_entry *dc_find(uint64_t hash, const uint32_t ctx[8], const uint8_t *sr
     return NULL;
 }
 
-/* The state record and the room for a draw of n packed vertices: 0 on success. */
-static int begin_draw(fzgx_recorder *r, fzgx_frame *f, size_t n)
+/* The state record and the room for a draw of nverts packed vertices and n indices: 0 on success. */
+static int begin_draw(fzgx_recorder *r, fzgx_frame *f, size_t nverts, size_t n)
 {
     const fzgx_gp *gp = r->gp;
     /* The same register state as the last draw of this frame: its state record is the one to use. */
@@ -303,7 +307,8 @@ static int begin_draw(fzgx_recorder *r, fzgx_frame *f, size_t n)
         fzgx_dp_end(FZGX_DP_STATE_CMP, tc);
     }
     uint64_t tg = fzgx_dp_begin();
-    if (grow((void **)&f->v, &f->cap_v, f->nv + n, sizeof *f->v) ||
+    if (grow((void **)&f->v, &f->cap_v, f->nv + nverts, sizeof *f->v) ||
+        grow((void **)&f->idx, &f->cap_i, f->ni + n, sizeof *f->idx) ||
         grow((void **)&f->c, &f->cap_c, f->nc + 1, sizeof *f->c)) {
         f->oom = 1;
         return -1;
@@ -312,7 +317,7 @@ static int begin_draw(fzgx_recorder *r, fzgx_frame *f, size_t n)
     return 0;
 }
 
-/* The draw command for the n vertices just written at first. */
+/* The draw command for the n indices just written at first. */
 static void end_draw(fzgx_frame *f, uint32_t type, size_t first, size_t n)
 {
     uint32_t state = (uint32_t)(f->ns - 1);
@@ -365,45 +370,52 @@ static int on_draw_cached(void *user, fzgx_gp *gp, unsigned prim, unsigned vat, 
         return 0;
     }
     e->gen = dc_gen;
-    if (begin_draw(r, f, e->n) != 0) return 1;
+    if (begin_draw(r, f, e->nverts, e->n) != 0) return 1;
     uint64_t th = fzgx_dp_begin();
-    size_t first = f->nv;
-    memcpy(&f->v[first], e->v, e->n * sizeof *e->v);
-    f->nv += e->n;
-    end_draw(f, e->type, first, e->n);
+    const uint32_t base = (uint32_t)f->nv;
+    memcpy(&f->v[f->nv], e->v, e->nverts * sizeof *e->v);
+    f->nv += e->nverts;
+    const size_t firsti = f->ni;
+    for (size_t i = 0; i < e->n; i++) f->idx[f->ni++] = base + e->idx[i];
+    end_draw(f, e->type, firsti, e->n);
     fzgx_dp_end(FZGX_DP_HIT, th);
     if (fzgx_dp_stats.on) {
         fzgx_dp_stats.hits++;
-        fzgx_dp_stats.vout += e->n;
+        fzgx_dp_stats.vout += e->nverts;
     }
     return 1;
 }
 
-static void dc_insert(fzgx_recorder *r, uint32_t type, size_t first, size_t n)
+/* The draw just recorded: nverts vertices from firstv and n indices from firsti. */
+static void dc_insert(fzgx_recorder *r, uint32_t type, size_t firstv, size_t nverts, size_t firsti, size_t n)
 {
     fzgx_frame *f = r->frame;
     if (dc_bytes > ((size_t)192 << 20)) return;   /* the two-frame sweep keeps this far below in practice */
     dc_entry *e = calloc(1, sizeof *e);
     if (!e) return;
     e->src = malloc(r->dc_nbytes + r->dc_glen);
-    e->v = malloc(n * sizeof *e->v);
-    if (!e->src || !e->v) {
+    e->v = malloc(nverts * sizeof *e->v);
+    e->idx = malloc(n * sizeof *e->idx);
+    if (!e->src || !e->v || !e->idx) {
         free(e->src);
         free(e->v);
+        free(e->idx);
         free(e);
         return;
     }
     memcpy(e->src, r->dc_src, r->dc_nbytes);
     if (r->dc_glen) memcpy(e->src + r->dc_nbytes, r->dc_gathered, r->dc_glen);
     e->glen = r->dc_glen;
-    memcpy(e->v, &f->v[first], n * sizeof *e->v);
+    memcpy(e->v, &f->v[firstv], nverts * sizeof *e->v);
+    for (size_t i = 0; i < n; i++) e->idx[i] = f->idx[firsti + i] - (uint32_t)firstv;
+    e->nverts = nverts;
     memcpy(e->ctx, r->dc_ctx, sizeof e->ctx);
     e->hash = r->dc_hash;
     e->nbytes = r->dc_nbytes;
     e->n = n;
     e->type = type;
     e->gen = dc_gen;
-    dc_bytes += e->nbytes + e->glen + n * sizeof *e->v;
+    dc_bytes += e->nbytes + e->glen + nverts * sizeof *e->v + n * sizeof *e->idx;
     dc_entries++;
     dc_entry **head = &dc_table[e->hash & (DC_BUCKETS - 1)];
     e->next = *head;
@@ -437,15 +449,18 @@ static void on_draw(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, 
     size_t n = triangulate(prim, count, idx, &type);
     fzgx_dp_end(FZGX_DP_TRI, tt);
     if (n == 0) return;
-    if (begin_draw(r, f, n) != 0) return;
+    if (begin_draw(r, f, count, n) != 0) return;
     uint64_t tp = fzgx_dp_begin();
-    size_t first = f->nv;
-    for (size_t i = 0; i < n; i++) fzgx_xf_vertex_pack(&f->v[f->nv++], &v[idx[i]]);
-    end_draw(f, type, first, n);
+    /* Each decoded vertex is packed once; the triangulation names them (a strip's vertices are shared by up to three
+     * triangles, which the triangle list had packed again each time). */
+    const size_t firstv = f->nv, firsti = f->ni;
+    for (unsigned i = 0; i < count; i++) fzgx_xf_vertex_pack(&f->v[f->nv++], &v[i]);
+    for (size_t i = 0; i < n; i++) f->idx[f->ni++] = (uint32_t)firstv + idx[i];
+    end_draw(f, type, firsti, n);
     fzgx_dp_end(FZGX_DP_PACK, tp);
-    fzgx_dp_stats.vout += fzgx_dp_stats.on ? n : 0;
+    fzgx_dp_stats.vout += fzgx_dp_stats.on ? count : 0;
     uint64_t ti = fzgx_dp_begin();
-    if (pending) dc_insert(r, type, first, n);
+    if (pending) dc_insert(r, type, firstv, count, firsti, n);
     fzgx_dp_end(FZGX_DP_INSERT, ti);
 }
 

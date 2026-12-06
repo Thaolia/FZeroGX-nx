@@ -64,6 +64,9 @@ static void prim(unsigned op, unsigned count, uint8_t first_r)
     for (unsigned i = 0; i < count; i++) vertex((float)i, 0, (uint8_t)(first_r + i));
 }
 
+/* Vertex i of the frame's index list: what the triangle, line and point lists held when each entry was a vertex. */
+#define DV(f, i) ((f)->v[(f)->idx[(i)]])
+
 static int g_done_calls;
 static fzgx_frame g_frames[2];
 
@@ -126,26 +129,27 @@ static void test_draws(fzgx_gp *gp, fzgx_recorder *rec)
     prim(FZGX_GP_LINES, 2, 50);
     prim(FZGX_GP_POINTS, 1, 60);
     run(gp);
-    CHECK(f->nc == 3 && f->ns == 1 && f->nv == 30);
+    CHECK(f->nc == 3 && f->ns == 1 && f->ni == 30);
+    CHECK(f->nv == 22);                 /* each decoded vertex packed once: 4 + 5 + 4 + 6 + 2 + 1 */
     CHECK(f->c[0].type == FZGX_FR_DRAW && f->c[0].first == 0 && f->c[0].count == 27);
     CHECK(f->c[1].type == FZGX_FR_LINES && f->c[1].first == 27 && f->c[1].count == 2);
     CHECK(f->c[2].type == FZGX_FR_POINTS && f->c[2].first == 29 && f->c[2].count == 1);
-    CHECK(f->nv >= 30 && f->v[27].clr[0][0] == 50 && f->v[28].clr[0][0] == 51 && f->v[29].clr[0][0] == 60);
+    CHECK(f->ni >= 30 && DV(f, 27).clr[0][0] == 50 && DV(f, 28).clr[0][0] == 51 && DV(f, 29).clr[0][0] == 60);
     static const uint8_t want[27] = {10, 11, 12, 10, 12, 13,         /* quad */
                                      20, 21, 22, 22, 21, 23, 22, 23, 24, /* strip, odd swapped */
                                      30, 31, 32, 30, 32, 33,         /* fan */
                                      40, 41, 42, 43, 44, 45};        /* triangles */
-    for (int i = 0; i < 27 && i < (int)f->nv; i++) CHECK(f->v[i].clr[0][0] == want[i]);
+    for (int i = 0; i < 27 && i < (int)f->ni; i++) CHECK(DV(f, i).clr[0][0] == want[i]);
 
     /* a line strip of 4 gives 3 lines; consecutive line draws merge; widths come from BP 0x22 */
     bp(0x22, 12 | 18u << 8);
     prim(FZGX_GP_LINESTRIP, 4, 110);
     prim(FZGX_GP_LINES, 2, 120);
     run(gp);
-    CHECK(f->ns == 2 && f->nc == 4 && f->nv == 38);
+    CHECK(f->ns == 2 && f->nc == 4 && f->ni == 38);
     CHECK(f->c[3].type == FZGX_FR_LINES && f->c[3].state == 1 && f->c[3].first == 30 && f->c[3].count == 8);
     static const uint8_t strip[8] = {110, 111, 111, 112, 112, 113, 120, 121};
-    for (int i = 0; i < 8 && 30 + i < (int)f->nv; i++) CHECK(f->v[30 + i].clr[0][0] == strip[i]);
+    for (int i = 0; i < 8 && 30 + i < (int)f->ni; i++) CHECK(DV(f, 30 + i).clr[0][0] == strip[i]);
     CHECK(f->s[1].raster.line_width == 12 && f->s[1].raster.point_size == 18);
     bp(0x22, 0);
     fzgx_frame_reset(f);
@@ -158,7 +162,7 @@ static void test_draws(fzgx_gp *gp, fzgx_recorder *rec)
     prim(FZGX_GP_TRIANGLES, 3, 80);
     prim(FZGX_GP_TRIANGLES, 3, 90);
     run(gp);
-    CHECK(f->ns == 3 && f->nc == 3 && f->nv == 36);
+    CHECK(f->ns == 3 && f->nc == 3 && f->ni == 36 && f->nv == 36);
     CHECK(f->c[1].state == 1 && f->c[1].first == 27 && f->c[1].count == 3);
     CHECK(f->c[2].state == 2 && f->c[2].first == 30 && f->c[2].count == 6);
     CHECK(f->s[1].tev.cfg[1] == 0x8F && f->s[2].tev.cfg[1] == 0);
@@ -323,6 +327,7 @@ static void test_draw_cache(fzgx_gp *gp, fzgx_recorder *rec)
     CHECK(f->nv == 2 * n);
     CHECK(memcmp(&f->v[0], &f->v[n], n * sizeof f->v[0]) == 0);
     CHECK(f->nc == 1 && f->c[0].count == 2 * n);   /* the two draws merge as before */
+    CHECK(f->ni == 2 * n && f->idx[n] == n && f->idx[2 * n - 1] == 2 * n - 1);   /* the hit indices follow its vertices */
     prim(0x90, 15, 11);                   /* another colour in the data: decoded again */
     run(gp);
     CHECK(f->nv == 3 * n);
@@ -330,6 +335,58 @@ static void test_draw_cache(fzgx_gp *gp, fzgx_recorder *rec)
     NEAR(f->v[2 * n].pos[1], 0);
     CHECK(f->v[2 * n].clr[0][0] == 11);
     CHECK(f->v[n].clr[0][0] == 10);
+}
+
+/* Every primitive type and count: the indexed output, read back vertex by vertex, is the triangle, line or point
+ * list the primitive stands for, for a decoded draw and for a draw served by the cache. The reference lists are
+ * written out here from the primitives' definitions (GX: a strip's odd triangles swap their first two vertices to
+ * keep the winding; a quad is two triangles sharing its first and third vertex). */
+static size_t ref_list(unsigned op, unsigned n, unsigned *o)
+{
+    size_t k = 0;
+    switch (op) {
+    case 0x80: for (unsigned q = 0; q + 3 < n; q += 4) { o[k++] = q; o[k++] = q + 1; o[k++] = q + 2; o[k++] = q; o[k++] = q + 2; o[k++] = q + 3; } break;
+    case 0x90: for (unsigned i = 0; i + 2 < n; i += 3) { o[k++] = i; o[k++] = i + 1; o[k++] = i + 2; } break;
+    case 0x98: for (unsigned i = 0; i + 2 < n; i++) { o[k++] = i & 1 ? i + 1 : i; o[k++] = i & 1 ? i : i + 1; o[k++] = i + 2; } break;
+    case 0xA0: for (unsigned i = 1; i + 1 < n; i++) { o[k++] = 0; o[k++] = i; o[k++] = i + 1; } break;
+    case 0xA8: for (unsigned i = 0; i + 1 < n; i += 2) { o[k++] = i; o[k++] = i + 1; } break;
+    case 0xB0: for (unsigned i = 0; i + 1 < n; i++) { o[k++] = i; o[k++] = i + 1; } break;
+    case 0xB8: for (unsigned i = 0; i < n; i++) o[k++] = i; break;
+    default: break;
+    }
+    return k;
+}
+
+static void test_indexed_equivalence(fzgx_gp *gp, fzgx_recorder *rec)
+{
+    static const unsigned ops[] = {0x80, 0x90, 0x98, 0xA0, 0xA8, 0xB0, 0xB8};
+    fzgx_frame *f = rec->frame;
+    vertex_format();
+    run(gp);
+    for (unsigned oi = 0; oi < sizeof ops / sizeof ops[0]; oi++)
+        for (unsigned n = 0; n <= 29; n++)
+            for (int pass = 0; pass < 2; pass++) {   /* the second pass of a draw of 12 or more is a cache hit */
+                fzgx_frame_reset(f);
+                unsigned want[96];
+                size_t k = ref_list(ops[oi], n, want);
+                prim(ops[oi], n, 7);
+                run(gp);
+                CHECK(f->ni == k);
+                CHECK(f->nv == (k ? n : 0));
+                for (size_t i = 0; i < f->ni; i++) {
+                    CHECK(f->idx[i] < f->nv);
+                    if (f->idx[i] < f->nv) CHECK(DV(f, i).clr[0][0] == 7 + want[i]);
+                }
+                if (f->nv) NEAR(f->v[f->nv - 1].pos[0], (float)(f->nv - 1));
+            }
+    /* a cache hit after other vertices: its indices are rebased to where its vertices landed */
+    fzgx_frame_reset(f);
+    prim(0x90, 15, 7);
+    prim(0x98, 14, 40);
+    prim(0x90, 15, 7);
+    run(gp);
+    CHECK(f->nv == 15 + 14 + 15 && f->ni == 15 + 36 + 15);
+    for (size_t i = 0; i < 15; i++) CHECK(f->idx[51 + i] == 29 + i && DV(f, 51 + i).clr[0][0] == 7 + i);
 }
 
 /* An indexed draw is cached too, but only while the arrays still hold the bytes it was built from. */
@@ -392,6 +449,7 @@ int main(void)
     CHECK(gp.user == &rec);
     test_raster(&gp);
     test_draws(&gp, &rec);
+    test_indexed_equivalence(&gp, &rec);
     test_textures(&gp, &rec);
     test_copies(&gp, &rec);
     test_draw_cache(&gp, &rec);

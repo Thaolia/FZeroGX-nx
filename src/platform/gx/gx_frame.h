@@ -1,7 +1,7 @@
 /*
  * Frame recording: what the game thread hands to the render thread. The recorder sits on the
- * command stream decoder (gx_gp.c): every primitive becomes a triangle list in the XF vertex
- * layout plus the state it was drawn with (TEV and XF uniform blocks, raster state, texture
+ * command stream decoder (gx_gp.c): every primitive's vertices are packed once in the XF vertex
+ * layout and an index list names the triangles, lines or points (quads, strips, fans), plus the state it was drawn with (TEV and XF uniform blocks, raster state, texture
  * maps), deduplicated against the previous draw; EFB copies and clears are commands of their own,
  * and a display copy ends the frame. Nothing here touches the GPU, so all of it is tested on PC.
  *
@@ -52,7 +52,8 @@ typedef struct fzgx_fr_state {
     uint32_t tex_used;      /* maps read by the active TEV and indirect stages */
 } fzgx_fr_state;
 
-/* DRAW is a triangle list, LINES a line list, POINTS a point list. */
+/* DRAW is a triangle list, LINES a line list, POINTS a point list. Each is drawn indexed: first and count of the
+ * command are a range of the frame's index list (fzgx_frame.idx), whose entries name vertices of fzgx_frame.v. */
 enum { FZGX_FR_DRAW = 1, FZGX_FR_COPY = 2, FZGX_FR_LINES = 3, FZGX_FR_POINTS = 4 };
 
 typedef struct fzgx_fr_copy {
@@ -69,13 +70,15 @@ typedef struct fzgx_fr_copy {
 typedef struct fzgx_fr_cmd {
     uint32_t type;
     uint32_t state;        /* draw, lines, points: index into states */
-    uint32_t first, count; /* draw, lines, points: vertices */
+    uint32_t first, count; /* draw, lines, points: a range of the frame's indices */
     fzgx_fr_copy copy;     /* copy */
 } fzgx_fr_cmd;
 
 typedef struct fzgx_frame {
-    fzgx_xf_vertex *v;
+    fzgx_xf_vertex *v;                      /* each vertex a primitive decoded, packed once */
     size_t nv, cap_v;
+    uint32_t *idx;                          /* the triangle, line and point lists, as absolute indices into v */
+    size_t ni, cap_i;
     fzgx_fr_state *s;
     size_t ns, cap_s;
     fzgx_fr_cmd *c;
