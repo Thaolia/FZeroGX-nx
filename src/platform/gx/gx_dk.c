@@ -1477,6 +1477,19 @@ static void trace_detail(const fzgx_frame *f, const fzgx_fr_cmd *k, const fzgx_f
               word_f(row[6]), word_f(row[7]), word_f(row[8]), word_f(row[9]), word_f(row[10]), word_f(row[11]));
     }
     for (unsigned i = 0; i < ntexgen && i < 8; i++) logf_("trace %u: %zu   texgen%u xf %06x dual %06x", frame_no, c, i, (unsigned)(w[736 + 0x40 + i] & 0xFFFFFFu), (unsigned)(w[736 + 0x50 + i] & 0xFFFFFFu));
+    {
+        /* A model matrix with a negative determinant mirrors the model and turns its triangles' winding round: which
+         * of the two faces a cull mode keeps then depends on it. */
+        const fzgx_xf_vertex *v0 = &f->v[f->idx[k->first]];
+        const uint32_t *pm = &w[(v0->idx[0] & 255u) * 4u];
+        float m[3][3];
+        for (int r = 0; r < 3; r++)
+            for (int q = 0; q < 3; q++) m[r][q] = word_f(pm[r * 4 + q]);
+        const float det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+                          m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+        logf_("trace %u: %zu   position matrix %u determinant %g, cull hw %u", frame_no, c, (unsigned)(v0->idx[0] & 255u),
+              det, (unsigned)st->raster.cull);
+    }
     for (unsigned i = 0; i < 4 && i < k->count; i++) {
         const fzgx_xf_vertex *v = &f->v[f->idx[k->first + i]];
         logf_("trace %u: %zu   v%u pos %g %g %g clr %02x%02x%02x%02x uv0 %g %g uv1 %g %g uv2 %g %g mtx idx %08x %08x %08x", frame_no, c, i, v->pos[0], v->pos[1],
