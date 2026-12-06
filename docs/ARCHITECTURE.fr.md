@@ -506,7 +506,12 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   Le fichier SD `frame_uncached` remet `fr_mem` en mémoire non cachée (sans vidage) : un interrupteur A/B pour une
   faute GPU. Une file en état d'erreur (faute GPU : `dkQueueAcquireImage` abandonne ensuite avec 2359-0001,
   `diagAbortWithResult`) est journalisée par `render` juste après le vidage ou avant la frame suivante, avec la
-  dernière frame soumise.
+  dernière frame soumise. Le fichier SD `gpu_profile` active un profil GPU : un horodatage GPU tous les quelques draws
+  (groupes d'au moins 16, au plus 96 par frame, `PROF_GROUPS`), et toutes les 2 s un ajustement par moindres carrés
+  du temps GPU des groupes sur 1 par groupe, draws, 1000 sommets, changements de shader, changements de jeu de
+  textures et copies EFB (`gx_dk: GPU profile …` : coefficient en µs × nombre par frame = ms par frame, et R2). Il
+  dit de quoi le temps GPU d'une frame est fait ; les horodatages ralentissent un peu le GPU : run de diagnostic
+  seulement.
 - Copies vers texture : la première copie vers une adresse crée dans le pool de textures une
   image RGBA8 à la taille de la copie (divisée par deux si le bit 9 du contrôle le demande), et
   une texture map dont l'adresse est la destination d'une copie échantillonne cette image avant

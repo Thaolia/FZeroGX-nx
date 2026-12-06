@@ -464,7 +464,11 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   (`dkMemBlockFlushCpuCache`) before the GPU reads it; the line's `cache flush` figure is that cost. The SD file `frame_uncached` puts `fr_mem` back in uncached memory
   (no flush): an A/B switch for a GPU fault. A queue in error state (a GPU fault: `dkQueueAcquireImage` then aborts
   with 2359-0001, `diagAbortWithResult`) is logged by `render` right after the flush or before the next frame,
-  with the last frame submitted.
+  with the last frame submitted. The SD file `gpu_profile` turns on a GPU profile: a GPU timestamp every few draws
+  (groups of at least 16, at most 96 a frame, `PROF_GROUPS`), and each 2 s a least-squares fit of the groups' GPU time on
+  1 per group, draws, 1000 vertices, shader switches, texture-set changes and EFB copies (`gx_dk: GPU profile …`:
+  coefficient in µs × count a frame = ms a frame, and R2). It says what a frame's GPU time is made of; the
+  timestamps slow the GPU a little, so use it for a diagnostic run only.
 - Texture copies: the first copy to an address creates an RGBA8 image at the copy's size (halved
   when control bit 9 asks for it) in the texture pool, and a texture map whose address is a
   copy's destination samples that image before any decoded texture, whatever format it declares.

@@ -86,6 +86,14 @@ typedef struct spec_set {
     unsigned logged;
 } spec_set;
 
+/* GPU profile (SD file gpu_profile): a timestamp every few draws, and what each group of draws did, so a
+ * least-squares fit over a perf window tells what the GPU time of a frame is made of. */
+#define PROF_GROUPS 96
+#define PROF_REGS 6 /* 1 per group, draws, 1000 vertices, shader switches, texture-set changes, EFB copies */
+typedef struct prof_group {
+    uint32_t draws, vertices, shader_sw, tex_chg, efb;
+} prof_group;
+
 typedef struct slot {
     DkCmdBuf cmd;
     DkFence fence;
@@ -97,6 +105,8 @@ typedef struct slot {
     unsigned draws;              /* of that frame, for the slow-frame line */
     size_t vertices, copies;
     uint64_t record_ns;
+    prof_group grp[PROF_GROUPS];
+    unsigned ngrp;               /* groups of the submitted frame; its ngrp + 1 timestamps are in data_mem */
 } slot;
 
 /* One perf window: CPU times of the render thread and the GPU time of each frame (timestamps
@@ -108,6 +118,9 @@ typedef struct perf_window {
     /* where the render thread's recording time goes (summed over the window's frames) */
     uint64_t t_upload, t_flush, t_textures, t_loop, t_acquire, t_display, t_copies, t_submit;
     uint64_t draws, vertices, copies;
+    double pa[PROF_REGS][PROF_REGS], pb[PROF_REGS], psum, psq;   /* normal equations of the GPU profile */
+    double pt[PROF_REGS];                                         /* summed regressors: for per-frame shares */
+    unsigned pn;
 } perf_window;
 
 /* Periodic captures stop after this many images (about 170 KB each at 320x180). */
@@ -121,6 +134,8 @@ static struct {
     DkQueue queue;
     DkMemBlock image_mem, data_mem, code_mem, cmd_mem;
     DkMemBlock fr_mem;           /* per slot: the frame's vertices, then its uniform blocks; CPU-cached, flushed */
+    bool prof;                   /* SD file gpu_profile: timestamps between groups of draws */
+    uint32_t prof_off;           /* the groups' timestamps in data_mem */
     bool fr_cached;              /* fr_mem is CPU-cached (default); the SD file frame_uncached makes it uncached */
     unsigned last_frame, last_draws; /* the last frame submitted, for a GPU error report */
     DkImage screen[SCREEN_IMAGES], efb, depth;
@@ -212,10 +227,90 @@ static uint64_t gpu_time(slot *s)
     return (r[3] - r[1]) * 625 / 384;
 }
 
+/* Adds the groups of the slot's last frame to the window's normal equations. */
+static void prof_harvest(slot *s)
+{
+    if (!g.prof || !s->ngrp) return;
+    const uint64_t *r = (const uint64_t *)((const uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + g.prof_off +
+                                           (size_t)(s - g.slots) * (PROF_GROUPS + 1) * 16);
+    perf_window *p = &g.perf;
+    for (unsigned i = 0; i < s->ngrp; i++) {
+        uint64_t t0 = r[2 * i + 1], t1 = r[2 * (i + 1) + 1];
+        if (t1 < t0) continue;
+        double dt = (double)((t1 - t0) * 625 / 384) / 1000.0; /* us */
+        const prof_group *q = &s->grp[i];
+        double x[PROF_REGS] = {1, q->draws, q->vertices / 1000.0, q->shader_sw, q->tex_chg, q->efb};
+        for (int a = 0; a < PROF_REGS; a++) {
+            for (int b = 0; b < PROF_REGS; b++) p->pa[a][b] += x[a] * x[b];
+            p->pb[a] += x[a] * dt;
+            p->pt[a] += x[a];
+        }
+        p->psum += dt;
+        p->psq += dt * dt;
+        p->pn++;
+    }
+    s->ngrp = 0;
+}
+
+/* Solves the window's least squares (columns that never varied are left out) and logs what the GPU time
+ * of a frame is made of. */
+static void prof_report(unsigned frames)
+{
+    perf_window *p = &g.perf;
+    if (!g.prof || p->pn < 8 || !frames) return;
+    static const char *const name[PROF_REGS] = {"group base", "draws", "1000 vertices", "shader switches",
+                                                "texture-set changes", "EFB copies"};
+    int idx[PROF_REGS], n = 0;
+    for (int a = 0; a < PROF_REGS; a++)
+        if (p->pa[a][a] > 0) idx[n++] = a;
+    double m[PROF_REGS][PROF_REGS + 1];
+    for (int i = 0; i < n; i++) {
+        for (int j = 0; j < n; j++) m[i][j] = p->pa[idx[i]][idx[j]];
+        m[i][i] *= 1.0 + 1e-9;
+        m[i][n] = p->pb[idx[i]];
+    }
+    for (int c = 0; c < n; c++) {
+        int piv = c;
+        for (int r = c + 1; r < n; r++)
+            if (m[r][c] * m[r][c] > m[piv][c] * m[piv][c]) piv = r;
+        if (m[piv][c] * m[piv][c] < 1e-18) return;
+        for (int j = 0; j <= n; j++) {
+            double t = m[c][j];
+            m[c][j] = m[piv][j];
+            m[piv][j] = t;
+        }
+        for (int r = 0; r < n; r++) {
+            if (r == c) continue;
+            double f = m[r][c] / m[c][c];
+            for (int j = c; j <= n; j++) m[r][j] -= f * m[c][j];
+        }
+    }
+    char line[640];
+    int len = snprintf(line, sizeof line, "gx_dk: GPU profile (%u groups, %u frames, %.1f ms of GPU a frame in groups):", p->pn,
+                       frames, p->psum / frames / 1000.0);
+    double coef[PROF_REGS] = {0};
+    for (int i = 0; i < n; i++) coef[idx[i]] = m[i][n] / m[i][i];
+    for (int a = 0; a < PROF_REGS && len < (int)sizeof line; a++) {
+        if (p->pa[a][a] <= 0) continue;
+        double per_frame = p->pt[a] / frames;
+        len += snprintf(line + len, sizeof line - (size_t)len, " %s %.2f us x %.1f = %.1f ms;", name[a], coef[a], per_frame,
+                        coef[a] * per_frame / 1000.0);
+    }
+    double ss_res = p->psq, mean = p->psum / p->pn;
+    for (int a = 0; a < PROF_REGS; a++) {
+        ss_res -= 2 * coef[a] * p->pb[a];
+        for (int b = 0; b < PROF_REGS; b++) ss_res += coef[a] * coef[b] * p->pa[a][b];
+    }
+    double ss_tot = p->psq - p->pn * mean * mean;
+    snprintf(line + len, sizeof line - (size_t)len, " R2 %.2f", ss_tot > 0 ? 1.0 - ss_res / ss_tot : 0.0);
+    logf_("%s", line);
+}
+
 static void perf_gpu(slot *s)
 {
     uint64_t gpu = gpu_time(s);
     if (gpu == UINT64_MAX) return;
+    prof_harvest(s);
     perf_window *p = &g.perf;
     p->gpu += gpu;
     if (gpu > p->gpu_max) p->gpu_max = gpu;
@@ -258,6 +353,7 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
           "acquire %.1f, display copy %.1f, EFB copies %.1f), submit+present+flush %.1f",
           ms(p->t_upload / n), ms(p->t_flush / n), ms(p->t_textures / n), ms(p->t_loop / n), ms(p->t_acquire / n), ms(p->t_display / n),
           ms(p->t_copies / n), ms(p->t_submit / n));
+    prof_report(p->gpu_frames);
     uint64_t last = p->last_present;
     memset(p, 0, sizeof *p);
     p->start = armGetSystemTick();
@@ -576,7 +672,11 @@ static int gpu_init(void)
                                       (MAX_TEX + SAMPLER_KEYS) * sizeof(DkSamplerDescriptor), 0x1000);
     g.readback_off = g.desc_off + desc_size;
     g.ts_off = g.readback_off + SCREEN_W * SCREEN_H * 4;
-    uint32_t data_size = align_up(g.ts_off + SLOTS * 32, DK_MEMBLOCK_ALIGNMENT);
+    g.prof_off = g.ts_off + SLOTS * 32;
+    uint32_t data_size = align_up(g.prof_off + SLOTS * (PROF_GROUPS + 1) * 16, DK_MEMBLOCK_ALIGNMENT);
+    FILE *pf = fopen("sdmc:/switch/fzerogx/gpu_profile", "rb");
+    g.prof = pf != NULL;
+    if (pf) fclose(pf);
     dkMemBlockMakerDefaults(&mm, g.device, data_size);
     mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
     g.data_mem = dkMemBlockCreate(&mm);
@@ -589,6 +689,7 @@ static int gpu_init(void)
     if (unc) fclose(unc);
     mm.flags = (g.fr_cached ? DkMemBlockFlags_CpuCached : DkMemBlockFlags_CpuUncached) | DkMemBlockFlags_GpuCached;
     g.fr_mem = dkMemBlockCreate(&mm);
+    if (g.prof) logf_("gx_dk: GPU profile on (SD file gpu_profile): timestamps between groups of draws slow the GPU a little");
     logf_("gx_dk: frame vertices and uniforms in %s memory%s", g.fr_cached ? "CPU-cached" : "uncached",
           g.fr_cached ? "" : " (SD file frame_uncached)");
 
@@ -1356,6 +1457,14 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     bool trace = g.trace_frame && frame_no >= g.trace_frame && (frame_no - g.trace_frame) % g.trace_step == 0 &&
                  (frame_no - g.trace_frame) / g.trace_step < g.trace_count && !g.ab_first;
     if (trace) logf_("trace %u: %zu commands, %zu states, %zu vertices", frame_no, f->nc, f->ns, f->nv);
+    const bool prof = g.prof;
+    const uint32_t prof_base = g.prof_off + (uint32_t)(s - g.slots) * (PROF_GROUPS + 1) * 16;
+    const unsigned grp_size = prof ? (unsigned)((f->nc + PROF_GROUPS - 3) / (PROF_GROUPS - 2)) < 16 ? 16 : (unsigned)((f->nc + PROF_GROUPS - 3) / (PROF_GROUPS - 2)) : 0;
+    unsigned ngrp = 0, in_grp = 0;
+    prof_group cur = {0};
+    DkResHandle prev_th[8];
+    memset(prev_th, 0, sizeof prev_th);
+    if (prof) dkCmdBufReportCounter(cmd, DkCounter_Timestamp, gpu + prof_base);
     tm = armGetSystemTick();
     for (size_t c = 0; c < f->nc; c++) {
         const fzgx_fr_cmd *k = &f->c[c];
@@ -1371,6 +1480,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 /* new code in code_mem: drop whatever the GPU's shader caches hold of that range */
                 if (loaded) dkCmdBufBarrier(cmd, DkBarrier_None, DkInvalidateFlags_Shader);
                 if (vsh != vbound || fsh != fbound) {
+                    cur.shader_sw++;
                     bind_shaders(cmd, debug, vsh, fsh);
                     vbound = vsh;
                     fbound = fsh;
@@ -1384,6 +1494,8 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                     th[m] = tex_handles[bound * 8 + m];
                 }
                 dkCmdBufBindTextures(cmd, DkStage_Fragment, 0, th, 8);
+                if (memcmp(th, prev_th, sizeof th)) cur.tex_chg++;
+                memcpy(prev_th, th, sizeof th);
             }
             const fzgx_fr_raster *ra = &f->s[k->state].raster;
             DkPrimitive prim = DkPrimitive_Triangles;
@@ -1396,6 +1508,16 @@ static void render(const fzgx_frame *f, unsigned frame_no)
             }
             dkCmdBufDraw(cmd, prim, k->count, 1, k->first, 0);
             draws++;
+            if (prof && ngrp < PROF_GROUPS) {
+                cur.draws++;
+                cur.vertices += k->count;
+                if (++in_grp >= grp_size) {
+                    s->grp[ngrp++] = cur;
+                    dkCmdBufReportCounter(cmd, DkCounter_Timestamp, gpu + prof_base + ngrp * 16);
+                    memset(&cur, 0, sizeof cur);
+                    in_grp = 0;
+                }
+            }
         } else if (k->type == FZGX_FR_COPY) {
             if (k->copy.display) {
                 uint64_t ta = armGetSystemTick();
@@ -1410,6 +1532,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 uint64_t tc = armGetSystemTick();
                 texture_copy(cmd, &k->copy, fcpu + uoff, fgpu + uoff);
                 copy_no++;
+                cur.efb++;
                 bind_fixed(cmd, debug);
                 vbound = &g.vsh;
                 fbound = &g.fsh;
@@ -1425,6 +1548,11 @@ static void render(const fzgx_frame *f, unsigned frame_no)
         }
     }
     free(tex_handles);
+    if (prof && ngrp < PROF_GROUPS && (in_grp || cur.efb)) {
+        s->grp[ngrp++] = cur;
+        dkCmdBufReportCounter(cmd, DkCounter_Timestamp, gpu + prof_base + ngrp * 16);
+    }
+    s->ngrp = prof ? ngrp : 0;
     g.perf.t_loop += ns_since(tm);
     tm = armGetSystemTick();
     if (vbytes && g.fr_cached) dkMemBlockFlushCpuCache(g.fr_mem, s->fr_off, (uint32_t)vbytes);
