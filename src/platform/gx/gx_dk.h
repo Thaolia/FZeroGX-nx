@@ -50,6 +50,8 @@ void fzgx_dk_trace_frames(unsigned frame, unsigned count, unsigned step);
 /* Diagnostic: hides the triangle draws whose TEV specialisation hash (the `tev` field of a `trace N:` line) is `hash`
  * (only = 0), or every triangle draw whose hash is not `hash` (only = 1). mode 0 clears it. */
 void fzgx_dk_draw_filter(int only, int on, unsigned long long hash);
+/* Diagnostic: every draw's face culling is replaced (1 none, 2 the two single-face modes swapped); 0 as the game set it. */
+void fzgx_dk_cull_override(int mode);
 
 /* Frames per second, in the top right corner of the screen (1) or not (0), from the next frame on. */
 void fzgx_dk_set_show_fps(int on);

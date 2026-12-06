@@ -139,14 +139,19 @@ static void start_draw_trace(void)
 }
 
 /* draw_filter holds "skip <hash>" or "only <hash>" (hex, the `tev` field of a trace line): the run hides the triangle
- * draws with that TEV hash, or all the others, to see what a surface is made of. Used up by the run, like trace_draws. */
+ * draws with that TEV hash, or all the others, to see what a surface is made of; or "cull none" / "cull swap": face
+ * culling off, or front and back swapped, for every draw. Used up by the run, like trace_draws. */
 static void start_draw_filter(void)
 {
     FILE *f = fopen(DRAW_FILTER_PATH, "r");
     if (!f) return;
-    char mode[8] = "";
+    char mode[8] = "", arg[8] = "";
     unsigned long long hash = 0;
-    if (fscanf(f, "%7s %llx", mode, &hash) == 2 && (!strcmp(mode, "skip") || !strcmp(mode, "only"))) {
+    if (fscanf(f, "%7s", mode) == 1 && !strcmp(mode, "cull") && fscanf(f, "%7s", arg) == 1 &&
+        (!strcmp(arg, "none") || !strcmp(arg, "swap"))) {
+        fzgx_dk_cull_override(arg[0] == 'n' ? 1 : 2);
+        fzgx_log("game: draw_filter present: face culling %s", arg[0] == 'n' ? "off for every draw" : "swapped (front and back)");
+    } else if (fscanf(f, "%llx", &hash) == 1 && (!strcmp(mode, "skip") || !strcmp(mode, "only"))) {
         fzgx_dk_draw_filter(mode[0] == 'o', 1, hash);
         fzgx_log("game: draw_filter present: %s the triangle draws with TEV hash %016llx", mode, hash);
     }

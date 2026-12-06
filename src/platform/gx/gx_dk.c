@@ -175,6 +175,7 @@ static struct {
                                   * passes with the ubershader (the method's own differences) */
     bool force_uber;             /* this pass draws every state with the ubershader */
     bool ab_first;               /* this pass is the first of an A/B capture (frame_N_uber.ppm) */
+    volatile int cull_override;            /* fzgx_dk_cull_override */
     volatile int filter_on, filter_only;   /* fzgx_dk_draw_filter */
     volatile unsigned long long filter_hash;
     volatile unsigned trace_frame; /* fzgx_dk_trace_frames: first frame whose commands are all logged, 0 off */
@@ -1072,7 +1073,10 @@ static void bind_raster(DkCmdBuf cmd, const fzgx_fr_raster *r)
     static const DkFace culls[4] = {DkFace_None, DkFace_Back, DkFace_Front, DkFace_FrontAndBack};
     DkRasterizerState rs;
     dkRasterizerStateDefaults(&rs);
-    rs.cullMode = culls[r->cull & 3];
+    unsigned cull = r->cull & 3u;
+    if (g.cull_override == 1) cull = 0;
+    else if (g.cull_override == 2 && (cull == 1 || cull == 2)) cull ^= 3u;
+    rs.cullMode = culls[cull];
     /* GX's front faces are clockwise on screen; with NDC +1 at the top (as GX's NDC) deko3d's CW
      * is the same orientation (GX self-test on Ryujinx: CW kept, CCW culled) */
     rs.frontFace = DkFrontFace_CW;
@@ -1908,6 +1912,8 @@ void fzgx_dk_capture_next(const char *path)
 void fzgx_dk_capture_ab(int on) { g.capture_ab = on; }
 
 void fzgx_dk_set_show_fps(int on) { s_show_fps = on; }
+
+void fzgx_dk_cull_override(int mode) { g.cull_override = mode; }
 
 void fzgx_dk_draw_filter(int only, int on, unsigned long long hash)
 {
