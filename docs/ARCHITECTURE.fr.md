@@ -1668,6 +1668,13 @@ les coins du frustum sur les coins de la texture.
     les 30 frames, sans faute ; les lignes de relien des modules sont les mêmes qu'à `99894478d` (remise à zéro de story à
     115 s et 138 s, de sel à 122 s) et la course de l'histoire montre toujours la route brouillée. Clés shader : le run en a
     ajouté 7 TEV et 12 XF (986 TEV, 299 XF fusionnées).
+  - À `73231ba33` (outils r610 : audits de vue et de taille des callbacks, audit de ré-entrée des REL, seau `bound` de tumatch) :
+    aucun octet de source ni de MWCC n'a changé, donc probe (3 896 sur 3 898) et abi-check (936) sont ceux de `01793b53c`, et
+    aucun run du jeu n'a été fait. Le `reentry_audit.py` de la décomp liste l'état des modules REL que retail renouvelle à
+    chaque entrée (90 HIGH, 152 MED, 143 LOW, 19 triés à cette tête ; environ 30 minutes à froid, hors `auditall`) : à lire
+    comme ce que le cliché `.data` et la remise à zéro du bss du port doivent couvrir, pas comme des défauts. Les objets COMMON
+    exigent que la plage bss du module les collecte : le script du port le fait (`.bss .bss.* COMMON` sur les membres d'archive
+    de chaque module, `game_archive.py`).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

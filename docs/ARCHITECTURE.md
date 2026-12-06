@@ -1483,6 +1483,12 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     Nothing to change in the port. Story run on Ryujinx, 240 s, frame 3,689 with a capture every 30 frames, no fault; the
     module relink log lines are the same as at `99894478d` (story reset at 115 s and 138 s, sel at 122 s) and the story race still
     shows the garbled road. Shader keys: the run added 7 TEV and 12 XF (986 TEV, 299 XF merged).
+  - At `73231ba33` (r610 tools: callback view and size audits, REL re-entry audit, tumatch `bound` bucket): no source or MWCC
+    byte changed, so probe (3,896 of 3,898) and abi-check (936) are the same as at `01793b53c`, and no game run was made. The
+    decomp's `reentry_audit.py` lists the REL module state that retail renews at each entry (90 HIGH, 152 MED, 143 LOW, 19
+    triaged at that head; about 30 minutes cold, outside `auditall`): read it as what the port's `.data` snapshot and bss reset
+    have to cover, not as defects. COMMON objects need the module's bss range to collect them: the port's script does
+    (`.bss .bss.* COMMON` over each module's archive members, `game_archive.py`).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
