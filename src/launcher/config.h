@@ -8,6 +8,10 @@
 
 typedef enum { FZGX_ASPECT_16_9 = 0, FZGX_ASPECT_4_3 = 1 } fzgx_aspect;
 
+/* Frame skip: how many frames the port leaves undrawn so that the game keeps its 60 ticks a second (values are
+ * those of vi_port.h's FZGX_VI_SKIP_*). */
+enum { FZGX_SKIP_OFF = 0, FZGX_SKIP_AUTO = 1, FZGX_SKIP_HALF = 2, FZGX_SKIP_THIRD = 3, FZGX_SKIP_COUNT };
+
 typedef struct fzgx_config {
     char disc[FZGX_PATH_MAX];  /* extracted disc folder or ISO/GCM path; empty: first one found */
     fzgx_aspect aspect;        /* default 16:9 */
@@ -17,6 +21,7 @@ typedef struct fzgx_config {
     int show_fps;              /* 1 (default): frames per second in the top right corner, 0: off */
     int audio;                 /* 1 (default): sound, 0: no audio thread at all (the game runs silent) */
     int overclock;             /* 0 (default): the system's clocks; 1: CPU 1785 MHz, GPU 768 MHz while the game runs */
+    int frame_skip;            /* FZGX_SKIP_*: off (default), auto (when behind), half (1 frame of 2), third (1 of 3) */
 } fzgx_config;
 
 void fzgx_config_defaults(fzgx_config *c);
@@ -28,6 +33,9 @@ int fzgx_config_format(const fzgx_config *c, char *buf, size_t size);
 
 int fzgx_config_load(fzgx_config *c, const char *path);   /* 0 ok, 1 missing (defaults), -1 error */
 int fzgx_config_save(const fzgx_config *c, const char *path);
+
+/* The config text of a frame skip mode ("off", "auto", "half", "third"); "off" for a value out of range. */
+const char *fzgx_skip_name(int mode);
 
 /* Card size in Mbit for a block count (59 -> 4 ... 2043 -> 128), 0 if not a valid count. */
 int fzgx_memcard_mbits(int blocks);

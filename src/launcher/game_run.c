@@ -218,6 +218,10 @@ static void load_dol_image(const char *game_id)
 
 static jmp_buf g_exit;
 static int g_exit_code;
+static int g_frame_skip; /* the launch's frame skip mode, for the vi: log line */
+_Static_assert((int)FZGX_SKIP_AUTO == (int)FZGX_VI_SKIP_AUTO && (int)FZGX_SKIP_HALF == (int)FZGX_VI_SKIP_HALF &&
+                   (int)FZGX_SKIP_THIRD == (int)FZGX_VI_SKIP_THIRD,
+               "the config's frame skip values are the VI layer's");
 static pthread_t g_main;
 
 static _Noreturn void leave(int code)
@@ -373,6 +377,8 @@ static void retrace(void)
                 if (th[i].calls)
                     len += snprintf(line + len, sizeof line - (size_t)len, " thread %d: %u waits, work %.1f ms avg / %.1f worst, wait %.1f avg;", i,
                                     th[i].calls, th[i].work_avg_ms, th[i].work_max_ms, th[i].wait_avg_ms);
+            unsigned ticks, skipped = fzgx_vi_take_skipped(&ticks);
+            if (g_frame_skip) len += snprintf(line + len, sizeof line - (size_t)len, " frames not drawn: %u of %u;", skipped, ticks);
             fzgx_log("%s audio: %u callbacks, %.2f ms avg / %.1f ms worst, game threads blocked by them %.1f ms; "
                      "gx decode (own thread unless sync_decode): %u flushes, %.0f ms in 2 s (%.0f of them waiting for the renderer), %.0f KiB",
                      line, cbs, cb_avg, cb_max, irq_wait, decodes, dec_ms, dec_wait_ms, dec_kib);
@@ -429,6 +435,9 @@ int fzgx_game_run(const fzgx_launch *launch)
     if ((d->game_id[3] == 'P') != pal_code)
         fzgx_log("game: %s disc run by %s code: %s video", d->game_id, BUILT_GAME_ID, pal_code ? "PAL" : "NTSC");
     fzgx_vi_init(pal_code, pal_code ? launch->refresh_hz : 60);
+    g_frame_skip = launch->frame_skip;
+    fzgx_vi_set_frame_skip(launch->frame_skip);   /* the config's FZGX_SKIP_* are vi_port.h's FZGX_VI_SKIP_* */
+    if (launch->frame_skip) fzgx_log("game: frame skip %s", fzgx_skip_name(launch->frame_skip));
     uint8_t disk_id[0x20];
     if (dvdfs_read(0, disk_id, sizeof disk_id) != 0) {
         fzgx_log("game: cannot read the disc ID");
@@ -454,6 +463,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_clock_start(launch->overclock);
     fzgx_dk_set_show_fps(launch->show_fps);
     fzgx_vi_set_retrace_hook(retrace);
+    fzgx_vi_set_skip_callback(fzgx_gx_game_set_skip);
     start_captures();
     start_draw_trace();
     start_auto_input();
@@ -471,6 +481,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_clock_stop();
     fzgx_log("game: left main (%d)", g_exit_code);
 
+    fzgx_vi_set_skip_callback(NULL);
     fzgx_vi_set_retrace_hook(NULL);
     fzgx_dvd_set_open_hook(NULL);
     fzgx_dvd_set_read_hook(NULL);

@@ -674,6 +674,10 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             size_t need = 3 + (size_t)fe->stream * count;
             fzgx_dp_end(FZGX_DP_FORMAT, t0);
             if (left < need) break;
+            if (gp->skip_draws) {
+                pos += need;
+                continue;
+            }
             fzgx_dp_stats.draws += fzgx_dp_stats.on;
             gp->cache_offered = 0;
             if (gp->draw_cached && !(f->nrm.type >= ATTR_INDEX8 && f->nrm_index3)) {

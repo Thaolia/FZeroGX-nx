@@ -39,8 +39,9 @@ static void test_config(const char *dir)
     EQ(c.show_fps, 1);
     EQ(c.audio, 1);
     EQ(c.overclock, 0);
+    EQ(c.frame_skip, FZGX_SKIP_OFF);
 
-    EQ(fzgx_config_parse(&c, "aspect = 4:3\r\nrefresh=50\n# comment\n\n  memcard_blocks = 2043  \ndisc = sdmc:/x y\nefb_scale = 1\nshow_fps = 0\naudio = 0\noverclock = 1\n"), 0);
+    EQ(fzgx_config_parse(&c, "aspect = 4:3\r\nrefresh=50\n# comment\n\n  memcard_blocks = 2043  \ndisc = sdmc:/x y\nefb_scale = 1\nshow_fps = 0\naudio = 0\noverclock = 1\nframe_skip = half\n"), 0);
     EQ(c.aspect, FZGX_ASPECT_4_3);
     EQ(c.refresh_hz, 50);
     EQ(c.memcard_blocks, 2043);
@@ -48,11 +49,12 @@ static void test_config(const char *dir)
     EQ(c.show_fps, 0);
     EQ(c.audio, 0);
     EQ(c.overclock, 1);
+    EQ(c.frame_skip, FZGX_SKIP_HALF);
     CHECK(!strcmp(c.disc, "sdmc:/x y"));
 
     fzgx_config d;
     fzgx_config_defaults(&d);
-    EQ(fzgx_config_parse(&d, "aspect = 21:9\nrefresh = 75\nmemcard_blocks = 250\nbogus\nunknown = 1\nrefresh = 6x\nefb_scale = 3\nshow_fps = 2\naudio = 2\noverclock = 2\n"), 10);
+    EQ(fzgx_config_parse(&d, "aspect = 21:9\nrefresh = 75\nmemcard_blocks = 250\nbogus\nunknown = 1\nrefresh = 6x\nefb_scale = 3\nshow_fps = 2\naudio = 2\noverclock = 2\nframe_skip = 2\n"), 11);
     EQ(d.aspect, FZGX_ASPECT_16_9);
     EQ(d.refresh_hz, 60);
     EQ(d.memcard_blocks, 251);
@@ -60,6 +62,14 @@ static void test_config(const char *dir)
     EQ(d.show_fps, 1);
     EQ(d.audio, 1);
     EQ(d.overclock, 0);
+    EQ(d.frame_skip, FZGX_SKIP_OFF);
+    for (int m = 0; m < FZGX_SKIP_COUNT; m++) {
+        char line[40];
+        snprintf(line, sizeof line, "frame_skip = %s\n", fzgx_skip_name(m));
+        EQ(fzgx_config_parse(&d, line), 0);
+        EQ(d.frame_skip, m);
+    }
+    CHECK(!strcmp(fzgx_skip_name(FZGX_SKIP_THIRD), "third") && !strcmp(fzgx_skip_name(99), "off"));
 
     char buf[1024];
     CHECK(fzgx_config_format(&c, buf, sizeof buf) > 0);

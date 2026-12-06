@@ -13,6 +13,11 @@ int fzgx_gx_game_start(int wide, int efb_scale, void (*log)(const char *fmt, ...
  * sync_decode it returns once they are decoded. Game threads only. */
 void fzgx_gx_game_flush(void);
 
+/* From the next flush on, the frame being built is not drawn: its primitives are skipped by the decoder, and its
+ * EFB copies and display copy are not recorded, so the screen keeps the last frame shown. Set from the retrace
+ * hook, once the frame that ended there is flushed; game threads only. */
+void fzgx_gx_game_set_skip(int skip);
+
 /* 1 when the decoder runs on its own thread. */
 int fzgx_gx_game_async(void);
 /* Events the decode thread runs after the bytes that precede them (gx_misc.c's PE token and draw-done). */

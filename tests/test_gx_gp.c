@@ -87,6 +87,40 @@ static void test_direct_draw(fzgx_gp *gp)
     CHECK(g_v[1].clr[0][0] == 0x11 && g_v[1].clr[0][2] == 0x33 && g_v[1].clr[0][3] == 1);
 }
 
+static void test_skip_draws(fzgx_gp *gp)
+{
+    /* The format of test_direct_draw (VAT 0, 16 bytes a vertex). A skipped primitive is read past whole:
+     * no draw, no vertex decoded, the stream goes on with the register writes after it. */
+    gp->skip_draws = 1;
+    fzgx_platform_gx_write_u8(0x90);
+    fzgx_platform_gx_write_u16(3);
+    for (int i = 0; i < 3; i++) {
+        fzgx_platform_gx_write_f32((float)i);
+        fzgx_platform_gx_write_f32(0);
+        fzgx_platform_gx_write_f32(0);
+        fzgx_platform_gx_write_u32(0);
+    }
+    fzgx_platform_gx_write_u8(0x10);               /* LOAD_XF: one word into 0x1000 */
+    fzgx_platform_gx_write_u32(0x00001000);
+    fzgx_platform_gx_write_u32(0x5A5A);
+    g_draws = 0;
+    CHECK(run_fifo(gp) == 3 + 16 * 3 + 9);
+    CHECK(g_draws == 0 && !gp->error && gp->xf[0x1000] == 0x5A5A);
+    /* A primitive cut short still waits for the rest of its bytes. */
+    uint8_t cut[3 + 16 * 3] = { 0x90, 0, 3 };
+    CHECK(fzgx_gp_run(gp, cut, sizeof cut - 1) == 0);
+    gp->skip_draws = 0;
+    g_draws = 0;
+    fzgx_platform_gx_write_u8(0x90);
+    fzgx_platform_gx_write_u16(3);
+    for (int i = 0; i < 3; i++) {
+        fzgx_platform_gx_write_f32(0); fzgx_platform_gx_write_f32(0); fzgx_platform_gx_write_f32(0);
+        fzgx_platform_gx_write_u32(0);
+    }
+    run_fifo(gp);
+    CHECK(g_draws == 1);
+}
+
 static void test_split_stream(fzgx_gp *gp)
 {
     /* Same format; the primitive arrives in two pieces. */
@@ -331,6 +365,7 @@ int main(void)
     gp.bp_written = on_bp;
     test_registers(&gp);
     test_direct_draw(&gp);
+    test_skip_draws(&gp);
     test_split_stream(&gp);
     test_indexed_and_formats(&gp);
     test_nbt(&gp);

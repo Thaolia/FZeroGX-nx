@@ -236,6 +236,29 @@ static void test_copies(fzgx_gp *gp, fzgx_recorder *rec)
     CHECK(rec->frame != f && rec->frame->nc == 1 && rec->frame->nv == 3);
 }
 
+/* Skipped frame: no draw, no EFB copy and no display copy recorded, the frame stays open; the next one is
+ * recorded as usual. */
+static void test_skip(fzgx_gp *gp, fzgx_recorder *rec)
+{
+    fzgx_frame *f = rec->frame;
+    fzgx_frame_reset(f);
+    int done = g_done_calls;
+    gp->skip_draws = 1;
+    vertex_format();
+    prim(FZGX_GP_TRIANGLES, 3, 1);
+    bp(0x52, 1u << 11);                 /* texture copy with clear */
+    bp(0x66, 0);                        /* texture memory invalidated: the flag waits in the open frame */
+    bp(0x52, 1u << 14);                 /* display copy */
+    run(gp);
+    CHECK(g_done_calls == done && rec->frame == f && f->nc == 0 && f->nv == 0 && f->ns == 0);
+    CHECK(f->tex_invalidated);
+    gp->skip_draws = 0;
+    prim(FZGX_GP_TRIANGLES, 3, 1);
+    bp(0x52, 1u << 14);
+    run(gp);
+    CHECK(g_done_calls == done + 1 && f->nv == 3 && f->nc == 2 && f->c[0].type == FZGX_FR_DRAW && f->c[1].copy.display == 1);
+}
+
 /* --- frame queue under two threads --- */
 
 enum { QUEUE_FRAMES = 300 };
@@ -373,6 +396,7 @@ int main(void)
     test_copies(&gp, &rec);
     test_draw_cache(&gp, &rec);
     test_draw_cache_indexed(&gp, &rec);
+    test_skip(&gp, &rec);
     test_queue();
     fzgx_gp_free(&gp);
     fzgx_frame_free(&g_frames[0]);

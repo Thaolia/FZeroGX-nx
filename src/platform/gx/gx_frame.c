@@ -454,6 +454,10 @@ static void on_copy(fzgx_recorder *r, uint32_t control)
     const uint32_t *bp = r->gp->bp;
     fzgx_frame *f = r->frame;
     if (!f) return;
+    /* A frame whose draws are skipped has nothing in the EFB: its copies would overwrite textures with
+     * emptiness and its display copy would show it. Neither is recorded, so the screen keeps the last
+     * frame drawn (the frame being recorded stays open, with whatever it already holds). */
+    if (r->gp->skip_draws) return;
     if (grow((void **)&f->c, &f->cap_c, f->nc + 1, sizeof *f->c)) {
         f->oom = 1;
     } else {

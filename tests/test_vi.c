@@ -69,6 +69,65 @@ static void test_pacing(bool pal, int hz, double period)
     CHECK(line >= 1 && line <= (pal && hz == 50 ? 625u : 525u));
 }
 
+static int g_seen[16], g_nseen;
+static void skip_cb(int skip) { if (g_nseen < 16) g_seen[g_nseen++] = skip; }
+
+/* Frame skipping: the main thread (the first to wait) keeps a schedule, so a late frame is not followed by a
+ * sleep to the boundary after it, and the port is told which frames are not drawn. */
+static void test_frame_skip(void)
+{
+    fzgx_vi_set_skip_callback(skip_cb);
+
+    /* Half and third skip on a fixed pattern, whatever the timing. */
+    fzgx_vi_init(false, 60);
+    VIInit();
+    fzgx_vi_set_frame_skip(FZGX_VI_SKIP_HALF);
+    g_nseen = 0;
+    for (int i = 0; i < 6; i++) VIWaitForRetrace();
+    static const int half[] = { 1, 0, 1, 0, 1, 0 };
+    EQ(g_nseen, 6);
+    for (int i = 0; i < 6 && i < g_nseen; i++) EQ(g_seen[i], half[i]);
+    unsigned ticks, skipped = fzgx_vi_take_skipped(&ticks);
+    EQ(ticks, 6);
+    EQ(skipped, 3);
+
+    fzgx_vi_set_frame_skip(FZGX_VI_SKIP_THIRD);
+    g_nseen = 0;
+    for (int i = 0; i < 6; i++) VIWaitForRetrace();
+    static const int third[] = { 1, 1, 0, 1, 1, 0 };
+    for (int i = 0; i < 6 && i < g_nseen; i++) EQ(g_seen[i], third[i]);
+
+    /* Auto: a frame that ran 25 ms instead of 16.7 is followed by a skipped one, and its wait does not sleep. */
+    fzgx_vi_set_frame_skip(FZGX_VI_SKIP_AUTO);
+    VIWaitForRetrace();                   /* starts the schedule, on a boundary */
+    g_nseen = 0;
+    double t0 = secs();
+    sleep_ms(25);
+    double t1 = secs();
+    VIWaitForRetrace();
+    CHECK(secs() - t1 < 0.004);
+    EQ(g_seen[0], 1);
+    u32 n = VIGetRetraceCount();
+    sleep_ms(2);                          /* the skipped frame is cheap: the next wait catches up with the schedule */
+    VIWaitForRetrace();
+    double pair = secs() - t0;
+    CHECK(pair > 0.030 && pair < 0.045);  /* two ticks of 16.7 ms for the late frame and the cheap one */
+    EQ(g_seen[1], 0);
+    CHECK(VIGetRetraceCount() > n);
+    for (int i = 0; i < 4; i++) VIWaitForRetrace();    /* on time: nothing skipped */
+    for (int i = 2; i < g_nseen; i++) EQ(g_seen[i], 0);
+
+    /* Far behind: the schedule is given up, not caught up at full speed. */
+    sleep_ms(120);
+    VIWaitForRetrace();
+    double t2 = secs();
+    VIWaitForRetrace();
+    CHECK(secs() - t2 > 0.008);
+
+    fzgx_vi_set_frame_skip(FZGX_VI_SKIP_OFF);
+    fzgx_vi_set_skip_callback(NULL);
+}
+
 int main(void)
 {
     fzgx_os_thread_init();
@@ -160,6 +219,8 @@ int main(void)
     CHECK(!g_worker_ran);
     VIWaitForRetrace();
     CHECK(g_worker_ran);
+
+    test_frame_skip();
 
     if (failures) {
         fprintf(stderr, "test_vi: %d failure(s)\n", failures);

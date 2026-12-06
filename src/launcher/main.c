@@ -25,7 +25,7 @@
 #define GC_TICKS_PER_SEC 40500000ull  /* GameCube OS timer: bus clock / 4 */
 #define SECS_1970_TO_2000 946684800ull
 
-enum { ROW_DISC, ROW_ASPECT, ROW_REFRESH, ROW_CARD_SIZE, ROW_CLOCKS, ROW_START, ROW_COUNT };
+enum { ROW_DISC, ROW_ASPECT, ROW_REFRESH, ROW_CARD_SIZE, ROW_CLOCKS, ROW_FRAME_SKIP, ROW_START, ROW_COUNT };
 
 static const int CARD_SIZES[] = { 59, 123, 251, 507, 1019, 2043 };
 #define CARD_SIZE_COUNT ((int)(sizeof CARD_SIZES / sizeof CARD_SIZES[0]))
@@ -91,7 +91,7 @@ static void draw(const menu *m)
     printf(CONSOLE_ESC(2;3H) CONSOLE_WHITE "FZeroGX-nx" CONSOLE_RESET "  native port launcher");
     printf(CONSOLE_ESC(3;3H) "Up/Down: select   Left/Right: change   A: confirm   +: quit");
 
-    const char *labels[ROW_COUNT] = { "Disc", "Aspect", "Refresh", "New card size", "Clocks", "Start" };
+    const char *labels[ROW_COUNT] = { "Disc", "Aspect", "Refresh", "New card size", "Clocks", "Frame skip", "Start" };
     char value[ROW_COUNT][200];
     if (m->ndiscs == 0) {
         snprintf(value[ROW_DISC], sizeof value[0], "none found in " ROOT);
@@ -109,6 +109,12 @@ static void draw(const menu *m)
     snprintf(value[ROW_CARD_SIZE], sizeof value[0], "%d blocks%s", m->cfg.memcard_blocks,
              m->card_state == 1 ? " (card exists, not used)" : "");
     snprintf(value[ROW_CLOCKS], sizeof value[0], "%s", m->cfg.overclock ? "boost (CPU 1785 MHz, GPU 768 MHz)" : "system default");
+    static const char *const SKIP_TEXT[FZGX_SKIP_COUNT] = {
+        "off (every frame drawn)",
+        "auto (skips drawing when behind, keeps 60 ticks/s)",
+        "half (draws 1 frame of 2: 30 images/s)",
+        "third (draws 1 frame of 3: 20 images/s)" };
+    snprintf(value[ROW_FRAME_SKIP], sizeof value[0], "%s", SKIP_TEXT[m->cfg.frame_skip]);
     snprintf(value[ROW_START], sizeof value[0], "%s", m->ndiscs ? "press A" : "no disc");
 
     for (int i = 0; i < ROW_COUNT; i++) {
@@ -118,14 +124,14 @@ static void draw(const menu *m)
         printf(CONSOLE_RESET "  %s", value[i]);
     }
 
-    printf(CONSOLE_ESC(18;3H) "Memory card A: ");
+    printf(CONSOLE_ESC(20;3H) "Memory card A: ");
     if (!m->card_path[0]) printf("-");
     else if (m->card_state == 1) printf("%s  %d blocks, %d free", m->card_path, m->card_blocks, m->card_free);
     else if (m->card_state == 0) printf("%s  missing, created at start", m->card_path);
     else printf(CONSOLE_RED "%s  unreadable (error %d), not touched" CONSOLE_RESET, m->card_path, m->card_state);
 
-    printf(CONSOLE_ESC(20;3H) "Discs: " ROOT "/disc/<ID>/ (fzgx_disc.py extract) or *.iso / *.gcm");
-    if (m->message[0]) printf(CONSOLE_ESC(23;3H) CONSOLE_YELLOW "%s" CONSOLE_RESET, m->message);
+    printf(CONSOLE_ESC(22;3H) "Discs: " ROOT "/disc/<ID>/ (fzgx_disc.py extract) or *.iso / *.gcm");
+    if (m->message[0]) printf(CONSOLE_ESC(25;3H) CONSOLE_YELLOW "%s" CONSOLE_RESET, m->message);
     fzgx_ui_present();
 }
 
@@ -153,6 +159,9 @@ static void change(menu *m, int dir)
     }
     case ROW_CLOCKS:
         m->cfg.overclock = !m->cfg.overclock;
+        break;
+    case ROW_FRAME_SKIP:
+        m->cfg.frame_skip = (m->cfg.frame_skip + dir + FZGX_SKIP_COUNT) % FZGX_SKIP_COUNT;
         break;
     default:
         break;
@@ -190,9 +199,10 @@ static int start(menu *m)
     l.show_fps = m->cfg.show_fps;
     l.audio = m->cfg.audio;
     l.overclock = m->cfg.overclock;
-    fzgx_log("launch: %s (%s), %s, %d Hz, EFB scale %d, clocks %s, card %s", d->game_id, d->path,
+    l.frame_skip = m->cfg.frame_skip;
+    fzgx_log("launch: %s (%s), %s, %d Hz, EFB scale %d, clocks %s, frame skip %s, card %s", d->game_id, d->path,
              l.aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9", l.refresh_hz, l.efb_scale,
-             l.overclock ? "boost" : "system default", l.memcard_a);
+             l.overclock ? "boost" : "system default", fzgx_skip_name(l.frame_skip), l.memcard_a);
 
     fzgx_ui_close();
     int rc = fzgx_game_run(&l);

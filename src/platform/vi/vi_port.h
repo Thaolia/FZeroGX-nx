@@ -13,6 +13,17 @@ enum { FZGX_VI_NTSC = 0, FZGX_VI_PAL = 1, FZGX_VI_MPAL = 2, FZGX_VI_EURGB60 = 5 
  * Call before the game's VIInit. */
 void fzgx_vi_init(bool pal_disc, int refresh_hz);
 
+/* Frame skipping modes (the launcher's Frame skip): auto skips the drawing of a frame when the game's main
+ * thread is behind its 60 Hz schedule, half skips every other frame, third two of every three. Off (the default)
+ * paces as the console's retrace interrupt did. Call before the game's VIInit. */
+enum { FZGX_VI_SKIP_OFF = 0, FZGX_VI_SKIP_AUTO = 1, FZGX_VI_SKIP_HALF = 2, FZGX_VI_SKIP_THIRD = 3 };
+void fzgx_vi_set_frame_skip(int mode);
+/* Called on the main game thread after each of its retrace waits, once the port's retrace hook has run, with
+ * whether the frame that starts is skipped. */
+void fzgx_vi_set_skip_callback(void (*cb)(int skip));
+/* Frames skipped out of the main thread's ticks since the last call (both restart from zero). */
+unsigned fzgx_vi_take_skipped(unsigned *ticks);
+
 /* What the renderer needs at present time. */
 typedef struct fzgx_vi_state {
     void *frame_buffer;         /* the game's current external frame buffer */

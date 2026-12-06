@@ -35,6 +35,7 @@ static bool g_flushing;
 static bool g_async;     /* the decoder runs on its own thread (below) */
 static Thread g_dthread;
 static void decode_main(void *arg);
+static bool g_skip;      /* the game's current frame is not drawn (fzgx_gx_game_set_skip); game threads only */
 static uint8_t *g_copy;
 static size_t g_copy_cap;
 static void (*g_log)(const char *fmt, ...);
@@ -205,6 +206,7 @@ typedef struct job {
     unsigned events;   /* FZGX_GX_EV_*: what gx_misc.c does once the bytes are decoded */
     uint16_t token;
     bool discard;      /* GXAbortFrame came after it was queued */
+    bool skip;         /* g_skip when the bytes were queued: their draws are not decoded */
 } job;
 
 static job g_jobs[JOBS];
@@ -239,6 +241,7 @@ static void process_job(job *j)
             data = g_left;
             len += g_left_len;
         }
+        g_gp.skip_draws = j->skip;
         size_t used = run_decoder(data, len);
         size_t rest = len - used;
         if (rest) {
@@ -343,6 +346,7 @@ static void flush_async(unsigned events, uint16_t token)
     j->events = events;
     j->token = token;
     j->discard = false;
+    j->skip = g_skip;
     pthread_mutex_lock(&g_jl);
     g_head = (g_head + 1) % JOBS;
     g_count++;
@@ -375,6 +379,7 @@ static void flush_sync(void)
     memcpy(g_copy, fifo, len);
     fzgx_dp_end(FZGX_DP_FIFO_COPY, tf);
     g_flushing = true;
+    g_gp.skip_draws = g_skip;
     size_t used = run_decoder(g_copy, len);
     g_flushing = false;
     /* After an error run_decoder gives all of it up: the next flush starts at a command boundary. */
@@ -382,6 +387,8 @@ static void flush_sync(void)
 }
 
 int fzgx_gx_game_async(void) { return g_async; }
+
+void fzgx_gx_game_set_skip(int skip) { g_skip = skip != 0; }
 
 void fzgx_gx_game_flush(void)
 {

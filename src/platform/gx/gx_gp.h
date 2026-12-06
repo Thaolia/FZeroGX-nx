@@ -53,6 +53,9 @@ struct fzgx_gp {
     int (*draw_cached)(void *user, fzgx_gp *gp, unsigned prim, unsigned vat, const uint8_t *data, size_t nbytes,
                        unsigned count, const uint8_t *gathered, size_t glen);
     int cache_offered;        /* the draw being decoded was offered to draw_cached and missed */
+    /* Set by the owner of the decoder: primitives are read past without being decoded or drawn (register
+     * writes, loads and display lists still run, so the state stays what the game made it). */
+    int skip_draws;
     /* Optional: told about every BP write after it is applied (texture loads, copies, draw done). */
     void (*bp_written)(void *user, fzgx_gp *gp, unsigned reg, uint32_t value);
     /* Optional: host memory behind a GX address of the stream (CALL_DL list, CP array base), or

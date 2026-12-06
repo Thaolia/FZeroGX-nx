@@ -9,6 +9,14 @@
  *
  * At each retrace the game's pre- and post-retrace callbacks run on the game thread, then the
  * port's retrace hook (DVD and CARD completions).
+ *
+ * Frame skipping (fzgx_vi_set_frame_skip): the game's main thread, the first to wait, then keeps a
+ * schedule of its own. A frame that ran late does not make the next wait sleep to the boundary after
+ * it: the next frame starts at once and the main thread only sleeps when it is ahead of the schedule
+ * again, so a frame the port skips drawing (the cheap one) pays back the one that ran long and the
+ * game keeps 60 ticks a second at fewer drawn frames. After each wait the port is told whether the
+ * frame that starts is to be drawn (fzgx_vi_set_skip_callback). The count VIGetRetraceCount returns
+ * stays the clock's, the same for every thread.
  */
 #include <stdbool.h>
 #include <string.h>
@@ -51,6 +59,15 @@ static VIRetraceCallback g_pre, g_post;
 static void (*g_waiter)(void);
 static void (*g_hook)(void);
 
+/* Frame skipping: the main game thread's schedule and the decision for the frame that starts. */
+#define SKIP_MAX_LAG 4   /* retraces behind after which the schedule is given up (a load, a stall) */
+#define AUTO_MAX_RUN 2   /* auto: at most this many frames skipped in a row */
+static int g_skip_mode;
+static long long g_sched;            /* time base of the main thread's current tick; 0: not started */
+static unsigned g_skip_run;          /* frames skipped in a row up to now */
+static unsigned g_skip_total, g_tick_total;
+static void (*g_skip_cb)(int skip);
+
 void fzgx_vi_init(bool pal_disc, int refresh_hz)
 {
     bool pal50 = pal_disc && refresh_hz == 50;
@@ -58,6 +75,38 @@ void fzgx_vi_init(bool pal_disc, int refresh_hz)
     __OSTVMode = pal_disc ? FZGX_VI_PAL : FZGX_VI_NTSC;
     g_period = FZGX_TIME_BASE_HZ / (pal50 ? 50 : 60);
     g_lines = pal50 ? 625 : 525;
+}
+
+void fzgx_vi_set_frame_skip(int mode)
+{
+    g_skip_mode = mode >= FZGX_VI_SKIP_AUTO && mode <= FZGX_VI_SKIP_THIRD ? mode : FZGX_VI_SKIP_OFF;
+    g_sched = 0;
+    g_skip_run = 0;
+}
+
+void fzgx_vi_set_skip_callback(void (*cb)(int skip)) { g_skip_cb = cb; }
+
+unsigned fzgx_vi_take_skipped(unsigned *ticks)
+{
+    unsigned skipped = __atomic_exchange_n(&g_skip_total, 0, __ATOMIC_RELAXED);
+    *ticks = __atomic_exchange_n(&g_tick_total, 0, __ATOMIC_RELAXED);
+    return skipped;
+}
+
+/* Whether the frame that starts after a wait is skipped, from how far behind its schedule the main
+ * thread arrived (lag, time base ticks, 0 when ahead). Auto skips when more than a quarter of a
+ * retrace behind, and never more than AUTO_MAX_RUN in a row; half and third skip 1 of 2 and 2 of 3. */
+static bool decide_skip(long long lag)
+{
+    bool skip = false;
+    switch (g_skip_mode) {
+    case FZGX_VI_SKIP_AUTO: skip = lag > g_period / 4 && g_skip_run < AUTO_MAX_RUN; break;
+    case FZGX_VI_SKIP_HALF: skip = g_skip_run < 1; break;
+    case FZGX_VI_SKIP_THIRD: skip = g_skip_run < 2; break;
+    default: break;
+    }
+    g_skip_run = skip ? g_skip_run + 1 : 0;
+    return skip;
 }
 
 void fzgx_vi_get_state(fzgx_vi_state *out)
@@ -125,9 +174,26 @@ void VIWaitForRetrace(void)
     }
     fzgx_os_block_begin();
     u32 before = g_retraces;
+    bool pacer = g_skip_mode && !g_waiter && t_slot == 0;
+    int skip_next = 0;
     if (g_waiter) {
         g_waiter();
         g_retraces++;
+    } else if (pacer) {
+        long long elapsed = fzgx_platform_get_time_base() - g_epoch;
+        if (!g_sched) g_sched = (elapsed / g_period) * g_period;
+        g_sched += g_period;
+        long long lag = elapsed - g_sched;
+        if (lag >= SKIP_MAX_LAG * g_period) {   /* too far behind: start over at the next boundary */
+            g_sched = (elapsed / g_period + 1) * g_period;
+            lag = -(g_sched - elapsed);
+        }
+        if (lag < 0) sleep_ticks(-lag);
+        skip_next = decide_skip(lag > 0 ? lag : 0);
+        long long wall = (fzgx_platform_get_time_base() - g_epoch) / g_period;
+        if (wall > (long long)g_retraces) g_retraces = (u32)wall;
+        __atomic_fetch_add(&g_tick_total, 1, __ATOMIC_RELAXED);
+        if (skip_next) __atomic_fetch_add(&g_skip_total, 1, __ATOMIC_RELAXED);
     } else {
         /* Next boundary after now; boundaries already passed count as retraces too. */
         long long now = fzgx_platform_get_time_base();
@@ -141,7 +207,7 @@ void VIWaitForRetrace(void)
     g_stat[t_slot].wait += t_work_end - t0;
     g_stat[t_slot].n++;
 
-    if (g_retraces == before) g_retraces++;
+    if (g_retraces == before && !pacer) g_retraces++;
     if (g_pre) g_pre(g_retraces);
     if (g_pending) {
         g_current_fb = g_pending_fb;
@@ -149,6 +215,7 @@ void VIWaitForRetrace(void)
     }
     if (g_post) g_post(g_retraces);
     if (g_hook) g_hook();
+    if (pacer && g_skip_cb) g_skip_cb(skip_next);
 }
 
 void fzgx_vi_take_stats(fzgx_vi_thread_stats out[FZGX_VI_STAT_SLOTS])
