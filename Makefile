@@ -170,7 +170,7 @@ $(BUILD_DIR)/tests/test_gx_texture: src/platform/gx/gx_texture.c src/platform/gx
 $(BUILD_DIR)/tests/test_gx_gp: src/platform/gx/gx_gp.c src/platform/gx/gx_gp.h src/platform/gx/gx_fifo.c \
                                src/platform/gx/gx_fifo.h tests/test_gx_gp.c
 	@mkdir -p $(@D)
-	$(HOST_CC) $(HOST_GNU_CFLAGS) -Isrc/platform/gx $(DECOMP_INC) src/platform/gx/gx_gp.c \
+	$(HOST_CC) $(HOST_GNU_CFLAGS) -DFZGX_GP_VERIFY -Isrc/platform/gx $(DECOMP_INC) src/platform/gx/gx_gp.c \
 		src/platform/gx/gx_fifo.c tests/test_gx_gp.c -lm -o $@
 
 # The scheduler test runs under ThreadSanitizer (it cannot be combined with ASan).
@@ -184,7 +184,8 @@ FRAME_SRC := src/platform/gx/gx_frame.c src/platform/gx/gx_gp.c src/platform/gx/
              src/platform/gx/gx_xf.c
 FRAME_DEPS := $(FRAME_SRC) src/platform/gx/gx_frame.h src/platform/gx/gx_gp.h src/platform/gx/gx_tev.h \
               src/platform/gx/gx_xf.h src/platform/gx/gx_tev_core.inc src/platform/gx/gx_xf_core.inc tests/test_gx_frame.c
-FRAME_FLAGS := -std=gnu11 -O1 -g -Wall -Wextra -Werror -Isrc/platform/gx $(DECOMP_INC)
+# FZGX_GP_VERIFY: gx_gp.c decodes every vertex with the generic reference too and stops on a difference.
+FRAME_FLAGS := -std=gnu11 -O1 -g -Wall -Wextra -Werror -DFZGX_GP_VERIFY -Isrc/platform/gx $(DECOMP_INC)
 
 # Times the game thread's GX decode on a synthetic race frame (not part of `make test`).
 bench-gx-decode: $(FRAME_SRC) tests/bench_gx_decode.c | $(SDK_ADDR)

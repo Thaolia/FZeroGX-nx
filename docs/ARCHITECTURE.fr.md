@@ -553,6 +553,21 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   d'affichage exécute l'attente et le balayage à l'intérieur d'une écriture BP, et ils sont retirés du temps BP.
   `make bench-gx-decode 1400 100 30 0 1` affiche les mêmes seaux sur le PC, pour une frame synthétique que le cache de
   draws sert presque entièrement (1 353 succès sur 1 400 draws).
+  Premiers chiffres console (2026-12-06, boost, build `01ec86b`, la course à 29 bots, 30 FPS) : le thread du jeu décode
+  pendant 21,9 ms par frame (24,8 ms de travail avec le jeu lui-même) pour 13 500 commandes de draw d'environ quatre
+  sommets, que le moteur de rendu fusionne en 1 350 draws GPU : décodage des sommets 9,1 ms (58 000 sommets, 157 ns
+  chacun), empaquetage des sommets 2,8, format des sommets 2,7 (environ 200 ns par draw : dix divisions pour les échelles
+  en virgule fixe et un memset de 400 octets), construction d'état 1,4 et comparaison+copie 1,0, copie d'un succès du
+  cache 1,3 (le cache ne sert que 374 de ces draws), rassemblement 0,6, recherche 0,4, BP 0,3 (14 900 écritures), autre
+  1,9. Le thread de rendu (15,4 ms après le changement de recherche de textures) et le GPU (15,5 ms) sont juste sous
+  un rafraîchissement là ; le thread du jeu est la limite, et dans la scène de type garage de 12 à 18 s (GPU 7,5 ms,
+  130 000 sommets) il est le seul. `gx_gp.c` garde maintenant, par VAT, le format analysé, la taille du sommet dans le
+  flux, les opérations de rassemblement et le sommet modèle tant que les sept registres CP dont ils viennent ne changent
+  pas, et décode un sommet par une courte liste d'opérations construite avec eux (`vfmt_entry`, `decode_vertex_fast`) ;
+  `decode_vertex` reste la référence, et les tests hôte sont compilés avec `FZGX_GP_VERIFY`, qui décode chaque sommet
+  des deux façons et s'arrête à la première différence. Sur le PC (13 000 draws de quatre sommets) le format est passé de
+  3,3 à 0,8 ms et le décodage des sommets de 7,9 à 4,1 ; sur Ryujinx les mêmes seaux de 10,2 à 2,4 et de 74 à 33. Le
+  chiffre console n'est pas encore mesuré.
 - Copies vers texture : la première copie vers une adresse crée dans le pool de textures une
   image RGBA8 à la taille de la copie (divisée par deux si le bit 9 du contrôle le demande), et
   une texture map dont l'adresse est la destination d'une copie échantillonne cette image avant

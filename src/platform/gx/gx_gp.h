@@ -68,6 +68,7 @@ struct fzgx_gp {
     uint8_t error_bytes[16];  /* the bytes from there (fewer at the end of the buffer: zeros) */
     fzgx_gp_vertex *vbuf;
     unsigned vcap;
+    void *vfmt;               /* per-format cache of the decoder (gx_gp.c), allocated at the first draw */
     uint8_t *gbuf;            /* gathered array bytes of the draw being offered to draw_cached */
     size_t gcap;
     unsigned depth;           /* display list nesting */

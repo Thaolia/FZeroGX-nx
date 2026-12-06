@@ -43,6 +43,8 @@ void fzgx_gp_init(fzgx_gp *gp)
 
 void fzgx_gp_free(fzgx_gp *gp)
 {
+    free(gp->vfmt);
+    gp->vfmt = NULL;
     free(gp->vbuf);
     gp->vbuf = NULL;
     free(gp->gbuf);
@@ -364,6 +366,159 @@ static int decode_vertex(fzgx_gp *gp, const vtx_fmt *f, const fzgx_gp_vertex *pr
     return 0;
 }
 
+/* --- per-format cache and the fast vertex decode ------------------------------------------------
+ * A race frame holds 13,000 draws of about four vertices each, and parsing the vertex format of each
+ * (ten divisions for the fixed-point scales alone) and walking its attributes with a decision per
+ * component took more of the game thread than anything else (console, 2026-12-06: 2.7 ms of 21.9 for
+ * the format, 9.1 for the vertices). The format of a VAT, the size of its vertex in the stream, the gather
+ * operations of the draw cache and the template vertex are kept per VAT while the CP registers that
+ * determine them stay the same, and the attributes of a vertex are a short list of operations built
+ * with them. decode_vertex stays as the reference: a build with FZGX_GP_VERIFY (the host tests)
+ * decodes every vertex both ways and stops on the first difference. */
+
+enum { VOP_PNMTX, VOP_TEXMTX, VOP_POS, VOP_NRM, VOP_CLR, VOP_TEX };
+
+typedef struct vop {
+    uint8_t kind;
+    uint8_t src;     /* ATTR_* */
+    uint8_t slot;    /* array slot of an indexed attribute */
+    uint8_t fmt;     /* CF_* or CLR_* */
+    uint8_t count;   /* components */
+    uint8_t dst;     /* colour or texture coordinate set, texture matrix */
+    uint8_t dsize;   /* bytes of a direct attribute */
+    float scale;
+} vop;
+
+enum { VOP_MAX = 1 + 8 + 1 + 1 + 2 + 8 };
+
+typedef struct vfmt_entry {
+    uint32_t key[7];             /* CP 0x30 0x40 0x50 0x60 and the VAT's three words when this was built */
+    int valid;
+    int complex;                 /* NBT with three indices: decoded by decode_vertex */
+    vtx_fmt f;
+    unsigned stream;             /* bytes of one vertex in the stream */
+    unsigned gsize;              /* bytes of one vertex read from the arrays (indexed attributes) */
+    unsigned nops;
+    gather_op ops[GATHER_OPS];
+    fzgx_gp_vertex proto;
+    unsigned nvop;
+    vop prog[VOP_MAX];
+} vfmt_entry;
+
+/* The program writes the normal's nine components as one run of floats. */
+_Static_assert(offsetof(fzgx_gp_vertex, bnm) == offsetof(fzgx_gp_vertex, nrm) + 3 * sizeof(float) &&
+                   offsetof(fzgx_gp_vertex, tan) == offsetof(fzgx_gp_vertex, nrm) + 6 * sizeof(float),
+               "nrm, bnm and tan are contiguous");
+
+static void vfmt_build(fzgx_gp *gp, unsigned vat, vfmt_entry *e)
+{
+    read_format(gp, vat, &e->f);
+    const vtx_fmt *f = &e->f;
+    e->stream = stream_size(f);
+    e->gsize = gather_size(f);
+    e->nops = gather_ops(f, e->ops);
+    vertex_template(gp, &e->proto);
+    e->complex = f->nrm.type >= ATTR_INDEX8 && f->nrm.count == 9 && f->nrm_index3;
+    unsigned n = 0;
+    if (f->pnmtx) e->prog[n++] = (vop){ VOP_PNMTX, ATTR_DIRECT, 0, 0, 0, 0, 1, 0 };
+    for (unsigned i = 0; i < 8; i++)
+        if (f->texmtx[i]) e->prog[n++] = (vop){ VOP_TEXMTX, ATTR_DIRECT, 0, 0, 0, (uint8_t)i, 1, 0 };
+    if (f->pos.type)
+        e->prog[n++] = (vop){ VOP_POS, (uint8_t)f->pos.type, 0, (uint8_t)f->pos.fmt, (uint8_t)f->pos.count, 0,
+                              (uint8_t)(f->pos.count * comp_size(f->pos.fmt)), f->pos.scale };
+    if (f->nrm.type && !e->complex)
+        e->prog[n++] = (vop){ VOP_NRM, (uint8_t)f->nrm.type, 1, (uint8_t)f->nrm.fmt, (uint8_t)f->nrm.count, 0,
+                              (uint8_t)(f->nrm.count * comp_size(f->nrm.fmt)), f->nrm.scale };
+    for (unsigned c = 0; c < 2; c++)
+        if (f->clr[c].type)
+            e->prog[n++] = (vop){ VOP_CLR, (uint8_t)f->clr[c].type, (uint8_t)(2 + c), (uint8_t)f->clr[c].fmt, 0,
+                                  (uint8_t)c, (uint8_t)color_size(f->clr[c].fmt), 0 };
+    for (unsigned t = 0; t < 8; t++)
+        if (f->tex[t].type)
+            e->prog[n++] = (vop){ VOP_TEX, (uint8_t)f->tex[t].type, (uint8_t)(4 + t), (uint8_t)f->tex[t].fmt,
+                                  (uint8_t)f->tex[t].count, (uint8_t)t,
+                                  (uint8_t)(f->tex[t].count * comp_size(f->tex[t].fmt)), f->tex[t].scale };
+    e->nvop = n;
+}
+
+/* The decode state of VAT vat for the current registers, rebuilt when one of them changed. */
+static vfmt_entry *vfmt_get(fzgx_gp *gp, unsigned vat)
+{
+    if (!gp->vfmt) {
+        gp->vfmt = calloc(8, sizeof(vfmt_entry));
+        if (!gp->vfmt) return NULL;
+    }
+    vfmt_entry *e = &((vfmt_entry *)gp->vfmt)[vat];
+    const uint32_t key[7] = { gp->cp[0x30], gp->cp[0x40], gp->cp[CP_VCD_LO], gp->cp[CP_VCD_HI], gp->cp[CP_VAT_A + vat],
+                              gp->cp[CP_VAT_B + vat], gp->cp[CP_VAT_C + vat] };
+    if (e->valid && memcmp(e->key, key, sizeof key) == 0) return e;
+    vfmt_build(gp, vat, e);
+    memcpy(e->key, key, sizeof key);
+    e->valid = 1;
+    return e;
+}
+
+static void convert(float *dst, const uint8_t *p, unsigned n, unsigned fmt, float scale)
+{
+    switch (fmt) {
+    case CF_U8: for (unsigned i = 0; i < n; i++) dst[i] = p[i] * scale; break;
+    case CF_S8: for (unsigned i = 0; i < n; i++) dst[i] = (int8_t)p[i] * scale; break;
+    case CF_U16: for (unsigned i = 0; i < n; i++) dst[i] = rd16(p + 2 * i) * scale; break;
+    case CF_S16: for (unsigned i = 0; i < n; i++) dst[i] = (int16_t)rd16(p + 2 * i) * scale; break;
+    default:
+        for (unsigned i = 0; i < n; i++) {
+            uint32_t u = rd32(p + 4 * i);
+            memcpy(&dst[i], &u, sizeof u);
+        }
+        break;
+    }
+}
+
+static int decode_vertex_fast(fzgx_gp *gp, const vfmt_entry *e, const uint8_t **cur, fzgx_gp_vertex *v)
+{
+    *v = e->proto;
+    const uint8_t *c = *cur;
+    for (unsigned k = 0; k < e->nvop; k++) {
+        const vop *op = &e->prog[k];
+        if (op->kind == VOP_PNMTX) {
+            v->pnmtx = *c++;
+            continue;
+        }
+        if (op->kind == VOP_TEXMTX) {
+            v->texmtx[op->dst] = *c++;
+            continue;
+        }
+        const uint8_t *p;
+        if (op->src == ATTR_DIRECT) {
+            p = c;
+            c += op->dsize;
+        } else {
+            unsigned index;
+            if (op->src == ATTR_INDEX8) {
+                index = c[0];
+                c += 1;
+            } else {
+                index = rd16(c);
+                c += 2;
+            }
+            const uint8_t *base = gp->array_base[op->slot];
+            if (!base) {
+                fail(gp, FZGX_GP_ERR_ARRAY, op->slot);
+                return -1;
+            }
+            p = base + (size_t)index * gp->array_stride[op->slot];
+        }
+        switch (op->kind) {
+        case VOP_POS: convert(v->pos, p, op->count, op->fmt, op->scale); break;
+        case VOP_NRM: convert(v->nrm, p, op->count, op->fmt, op->scale); break;
+        case VOP_CLR: color(p, op->fmt, v->clr[op->dst]); break;
+        default: convert(v->tex[op->dst], p, op->count, op->fmt, op->scale); break;
+        }
+    }
+    *cur = c;
+    return 0;
+}
+
 /* --- decode profile ---------------------------------------------------------------------------- */
 
 fzgx_dp fzgx_dp_stats;
@@ -509,18 +664,21 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
         } else if (op >= 0x80 && op <= 0xBF) {
             if (left < 3) break;
             unsigned prim = op & 0xF8, vat = op & 7, count = rd16(p + 1);
-            vtx_fmt f;
             uint64_t t0 = fzgx_dp_begin();
-            read_format(gp, vat, &f);
-            size_t need = 3 + (size_t)stream_size(&f) * count;
+            vfmt_entry *fe = vfmt_get(gp, vat);
+            if (!fe) {
+                fail(gp, FZGX_GP_ERR_MEMORY, 0);
+                break;
+            }
+            const vtx_fmt *f = &fe->f;
+            size_t need = 3 + (size_t)fe->stream * count;
             fzgx_dp_end(FZGX_DP_FORMAT, t0);
             if (left < need) break;
             fzgx_dp_stats.draws += fzgx_dp_stats.on;
             gp->cache_offered = 0;
-            if (gp->draw_cached && !(f.nrm.type >= ATTR_INDEX8 && f.nrm_index3)) {
+            if (gp->draw_cached && !(f->nrm.type >= ATTR_INDEX8 && f->nrm_index3)) {
                 uint64_t tg = fzgx_dp_begin();
-                unsigned gsize = gather_size(&f);
-                size_t glen = (size_t)gsize * count;
+                size_t glen = (size_t)fe->gsize * count;
                 int ok = 1;
                 if (glen > gp->gcap) {
                     uint8_t *grown = realloc(gp->gbuf, glen);
@@ -531,11 +689,7 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
                         ok = 0;
                     }
                 }
-                if (ok && glen) {
-                    gather_op ops[GATHER_OPS];
-                    unsigned nops = gather_ops(&f, ops);
-                    ok = gather_draw(gp, ops, nops, p + 3, count, gp->gbuf) == 0;
-                }
+                if (ok && glen) ok = gather_draw(gp, fe->ops, fe->nops, p + 3, count, gp->gbuf) == 0;
                 fzgx_dp_end(FZGX_DP_GATHER, tg);
                 if (ok) {
                     if (gp->draw_cached(gp->user, gp, prim, vat, p + 3, need - 3, count, gp->gbuf, glen)) {
@@ -555,11 +709,24 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
                 gp->vcap = count;
             }
             const uint8_t *cur = p + 3;
-            fzgx_gp_vertex proto;
             uint64_t tv = fzgx_dp_begin();
-            vertex_template(gp, &proto);
-            for (unsigned i = 0; i < count && !gp->error; i++)
-                if (decode_vertex(gp, &f, &proto, &cur, &gp->vbuf[i]) != 0) fail(gp, FZGX_GP_ERR_ARRAY, 0xFF);
+            for (unsigned i = 0; i < count && !gp->error; i++) {
+#ifdef FZGX_GP_VERIFY
+                const uint8_t *start = cur;
+#endif
+                int rc = fe->complex ? decode_vertex(gp, f, &fe->proto, &cur, &gp->vbuf[i])
+                                     : decode_vertex_fast(gp, fe, &cur, &gp->vbuf[i]);
+                if (rc != 0) fail(gp, FZGX_GP_ERR_ARRAY, 0xFF);
+#ifdef FZGX_GP_VERIFY
+                if (rc == 0 && !fe->complex) {
+                    fzgx_gp_vertex ref;
+                    const uint8_t *c2 = start;
+                    if (decode_vertex(gp, f, &fe->proto, &c2, &ref) != 0 || c2 != cur ||
+                        memcmp(&ref, &gp->vbuf[i], sizeof ref) != 0)
+                        fail(gp, FZGX_GP_ERR_ARRAY, 0xFD);
+                }
+#endif
+            }
             fzgx_dp_end(FZGX_DP_VERTEX, tv);
             fzgx_dp_stats.vin += fzgx_dp_stats.on ? count : 0;
             if (gp->error) break;

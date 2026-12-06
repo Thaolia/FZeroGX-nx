@@ -505,6 +505,19 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   starts: the clock is `cntpct_el0`, 19.2 MHz). The buckets do not overlap: a display copy runs the wait and the sweep
   inside a BP write, and those are taken out of the BP time. `make bench-gx-decode 1400 100 30 0 1` prints the same
   buckets on the PC, for a synthetic frame that the draw cache serves almost entirely (1,353 hits of 1,400 draws).
+  First console figures (2026-12-06, boost, build `01ec86b`, the 29-bot race, 30 FPS): the game thread decodes for 21.9 ms
+  a frame (24.8 ms of work with the game itself) for 13,500 draw commands of about four vertices each, which the
+  renderer merges into 1,350 GPU draws: vertex decode 9.1 ms (58,000 vertices, 157 ns each), vertex packing 2.8,
+  vertex format 2.7 (about 200 ns a draw: ten divisions for the fixed-point scales and a 400-byte memset), state build 1.4
+  and compare+copy 1.0, cache-hit copy 1.3 (the cache serves only 374 of those draws), gather 0.6, lookup 0.4, BP 0.3
+  (14,900 writes), other 1.9. The render thread (15.4 ms after the texture lookup change) and the GPU (15.5 ms) are
+  just under a refresh there; the game thread is the limit, and in the garage-like scene at 12 to 18 s (GPU 7.5 ms,
+  130,000 vertices) it is the only one. `gx_gp.c` now keeps, per VAT, the parsed format, the vertex's stream size, the
+  gather operations and the template vertex while the seven CP registers they come from are unchanged, and decodes a
+  vertex through a short list of operations built with them (`vfmt_entry`, `decode_vertex_fast`); `decode_vertex` stays
+  as the reference, and the host tests are built with `FZGX_GP_VERIFY`, which decodes every vertex both ways and stops on
+  a difference. On the PC (13,000 draws of four vertices) the format went from 3.3 to 0.8 ms and the vertex decode from
+  7.9 to 4.1; on Ryujinx the same buckets from 10.2 to 2.4 and 74 to 33. The console figure is not measured yet.
 - Texture copies: the first copy to an address creates an RGBA8 image at the copy's size (halved
   when control bit 9 asks for it) in the texture pool, and a texture map whose address is a
   copy's destination samples that image before any decoded texture, whatever format it declares.
