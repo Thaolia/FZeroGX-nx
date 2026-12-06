@@ -1,6 +1,7 @@
 /* Not part of make test: times the game thread's GX decode (gx_gp.c + the recorder in gx_frame.c) on a
  * synthetic frame shaped like a console race frame (about 1,400 draws, 140,000 vertices), to see where
- * the time goes. Build: make bench-gx-decode. */
+ * the time goes. Build: make bench-gx-decode. Arguments: draws vertices frames indexed profile (profile 1 prints the
+ * decode profile's buckets). */
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,6 +10,7 @@
 
 #include "gx_fifo.h"
 #include "gx_frame.h"
+#include "gx_gp.h"
 
 static uint8_t *g_buf;
 static size_t g_len, g_cap;
@@ -45,6 +47,7 @@ int main(int argc, char **argv)
     unsigned verts = argc > 2 ? (unsigned)atoi(argv[2]) : 100; /* per draw, triangles */
     unsigned frames = argc > 3 ? (unsigned)atoi(argv[3]) : 20;
     int indexed = argc > 4 && atoi(argv[4]);
+    int profile = argc > 5 && atoi(argv[5]); /* time the decode's buckets (fzgx_dp) */
     /* position, normal, colour 0 and texture 0: f32 x3, f32 x3, RGBA8, f32 x2; direct, or 16-bit indices
      * into arrays as the game's models do */
     unsigned mode = indexed ? 3u : 1u;
@@ -88,6 +91,7 @@ int main(int argc, char **argv)
     }
     fzgx_recorder rec;
     fzgx_recorder_init(&rec, &gp, &g_frames[0], frame_done, NULL);
+    if (profile) fzgx_dp_enable();
     double t0 = now_ms(), worst = 0, best = 1e9;
     for (unsigned f = 0; f < frames; f++) {
         double a = now_ms();
@@ -102,5 +106,18 @@ int main(int argc, char **argv)
     printf("sizeof state %zu, vertex %zu\n", sizeof(fzgx_fr_state), sizeof(fzgx_xf_vertex));
     printf("%u draws x %u vertices (%zu KiB of commands): %.2f ms per frame avg, %.2f best, %.2f worst; %zu recorded vertices\n",
            draws, verts, g_len / 1024, total / frames, best, worst, g_frames[0].nv);
+    if (profile) {
+        static const char *const name[FZGX_DP_COUNT] = {"fifo copy", "run", "wait", "sweep", "format", "gather", "lookup",
+                                                          "hit copy", "vertex decode", "triangulate", "state build",
+                                                          "state compare+copy", "pack", "insert", "BP", "XF", "CP"};
+        fzgx_dp dp;
+        fzgx_dp_take(&dp);
+        printf("per frame over %u frames (timer pair %.0f ns):\n", frames, dp.pair_ticks * 1e9 / fzgx_dp_hz());
+        for (int i = 0; i < FZGX_DP_COUNT; i++)
+            printf("  %-18s %7.3f ms  %8.0f calls\n", name[i], (double)dp.ticks[i] * 1000.0 / fzgx_dp_hz() / frames,
+                   (double)dp.calls[i] / frames);
+        printf("  draws %.0f, cache hits %.0f, vertices decoded %.0f, packed %.0f\n", (double)dp.draws / frames,
+               (double)dp.hits / frames, (double)dp.vin / frames, (double)dp.vout / frames);
+    }
     return 0;
 }

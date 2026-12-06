@@ -2,6 +2,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* Command opcodes */
 #define OP_NOP 0x00
@@ -363,6 +364,54 @@ static int decode_vertex(fzgx_gp *gp, const vtx_fmt *f, const fzgx_gp_vertex *pr
     return 0;
 }
 
+/* --- decode profile ---------------------------------------------------------------------------- */
+
+fzgx_dp fzgx_dp_stats;
+
+uint64_t fzgx_dp_now(void)
+{
+#ifdef __SWITCH__
+    uint64_t t;
+    __asm__ volatile("mrs %0, cntpct_el0" : "=r"(t)); /* the physical counter: the virtual one traps on the console */
+    return t;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+#endif
+}
+
+double fzgx_dp_hz(void)
+{
+#ifdef __SWITCH__
+    return 19200000.0;
+#else
+    return 1e9;
+#endif
+}
+
+void fzgx_dp_enable(void)
+{
+    fzgx_dp_stats.on = 1;
+    enum { PAIRS = 20000 };
+    uint64_t t = fzgx_dp_now();
+    for (int i = 0; i < PAIRS; i++) fzgx_dp_end(FZGX_DP_CP, fzgx_dp_begin());
+    double pair = (double)(fzgx_dp_now() - t) / PAIRS;
+    memset(&fzgx_dp_stats, 0, sizeof fzgx_dp_stats);
+    fzgx_dp_stats.on = 1;
+    fzgx_dp_stats.pair_ticks = pair;
+}
+
+void fzgx_dp_take(fzgx_dp *out)
+{
+    *out = fzgx_dp_stats;
+    int on = fzgx_dp_stats.on;
+    double pair = fzgx_dp_stats.pair_ticks;
+    memset(&fzgx_dp_stats, 0, sizeof fzgx_dp_stats);
+    fzgx_dp_stats.on = on;
+    fzgx_dp_stats.pair_ticks = pair;
+}
+
 /* --- registers ------------------------------------------------------------------------------ */
 
 static void write_bp(fzgx_gp *gp, uint32_t word)
@@ -398,6 +447,7 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             pos += 1;
         } else if (op == OP_LOAD_CP) {
             if (left < 6) break;
+            uint64_t t0 = fzgx_dp_begin();
             unsigned reg = p[1];
             gp->cp[reg] = rd32(p + 2);
             gp->state_serial++;
@@ -406,13 +456,16 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
                 gp->array_base[reg - CP_ARRAY_BASE] = gp->resolve(gp->user, gp->cp[reg], 0);
             else if (gp->resolve && reg >= CP_ARRAY_STRIDE && reg < CP_ARRAY_STRIDE + FZGX_GP_ARRAYS)
                 gp->array_stride[reg - CP_ARRAY_STRIDE] = gp->cp[reg] & 0xFF;
+            fzgx_dp_end(FZGX_DP_CP, t0);
             pos += 6;
         } else if (op == OP_LOAD_XF) {
             if (left < 5) break;
             uint32_t hdr = rd32(p + 1);
             unsigned count = (hdr >> 16) + 1, addr = hdr & 0xFFFF;
             if (left < 5 + 4 * (size_t)count) break;
+            uint64_t t0 = fzgx_dp_begin();
             for (unsigned i = 0; i < count; i++) write_xf(gp, addr + i, rd32(p + 5 + 4 * i));
+            fzgx_dp_end(FZGX_DP_XF, t0);
             pos += 5 + 4 * (size_t)count;
         } else if (op >= OP_LOAD_INDX_A && op <= OP_LOAD_INDX_D && (op & 7) == 0) {
             if (left < 5) break;
@@ -425,7 +478,9 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
                 break;
             }
             src += (size_t)index * gp->array_stride[slot];
+            uint64_t t0 = fzgx_dp_begin();
             for (unsigned i = 0; i < size; i++) write_xf(gp, addr + i, rd32(src + 4 * i));
+            fzgx_dp_end(FZGX_DP_XF, t0);
             pos += 5;
         } else if (op == OP_CALL_DL) {
             if (left < 9) break;
@@ -447,17 +502,23 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             pos += 9;
         } else if (op == OP_LOAD_BP) {
             if (left < 5) break;
+            uint64_t t0 = fzgx_dp_begin(), n0 = fzgx_dp_stats.nested;
             write_bp(gp, rd32(p + 1));
+            fzgx_dp_end_bp(t0, n0);
             pos += 5;
         } else if (op >= 0x80 && op <= 0xBF) {
             if (left < 3) break;
             unsigned prim = op & 0xF8, vat = op & 7, count = rd16(p + 1);
             vtx_fmt f;
+            uint64_t t0 = fzgx_dp_begin();
             read_format(gp, vat, &f);
             size_t need = 3 + (size_t)stream_size(&f) * count;
+            fzgx_dp_end(FZGX_DP_FORMAT, t0);
             if (left < need) break;
+            fzgx_dp_stats.draws += fzgx_dp_stats.on;
             gp->cache_offered = 0;
             if (gp->draw_cached && !(f.nrm.type >= ATTR_INDEX8 && f.nrm_index3)) {
+                uint64_t tg = fzgx_dp_begin();
                 unsigned gsize = gather_size(&f);
                 size_t glen = (size_t)gsize * count;
                 int ok = 1;
@@ -475,6 +536,7 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
                     unsigned nops = gather_ops(&f, ops);
                     ok = gather_draw(gp, ops, nops, p + 3, count, gp->gbuf) == 0;
                 }
+                fzgx_dp_end(FZGX_DP_GATHER, tg);
                 if (ok) {
                     if (gp->draw_cached(gp->user, gp, prim, vat, p + 3, need - 3, count, gp->gbuf, glen)) {
                         pos += need;
@@ -494,9 +556,12 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             }
             const uint8_t *cur = p + 3;
             fzgx_gp_vertex proto;
+            uint64_t tv = fzgx_dp_begin();
             vertex_template(gp, &proto);
             for (unsigned i = 0; i < count && !gp->error; i++)
                 if (decode_vertex(gp, &f, &proto, &cur, &gp->vbuf[i]) != 0) fail(gp, FZGX_GP_ERR_ARRAY, 0xFF);
+            fzgx_dp_end(FZGX_DP_VERTEX, tv);
+            fzgx_dp_stats.vin += fzgx_dp_stats.on ? count : 0;
             if (gp->error) break;
             if (gp->draw && count) gp->draw(gp->user, gp, prim, vat, gp->vbuf, count);
             pos += need;

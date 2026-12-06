@@ -95,4 +95,72 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len);
 /* Bytes one vertex of format vat takes in the stream, with the current VCD/VAT registers. */
 unsigned fzgx_gp_vertex_size(const fzgx_gp *gp, unsigned vat);
 
+/* Decode profile (SD file gpu_profile): where the game thread's decode time goes. Each bucket is the time
+ * between a fzgx_dp_begin and its fzgx_dp_end; the leaf buckets do not overlap (BP leaves out the frame
+ * wait and the cache sweep that a display copy runs inside it), so "other" in the log is what no bucket
+ * covers. Off, a begin costs one branch. Written by the decoding thread, read by fzgx_dp_take. */
+enum {
+    FZGX_DP_FIFO_COPY,  /* the flush's copy of the FIFO bytes */
+    FZGX_DP_RUN,        /* the whole fzgx_gp_run of a flush (contains the buckets below) */
+    FZGX_DP_WAIT,       /* waiting for the renderer to free a frame (display copy) */
+    FZGX_DP_SWEEP,      /* the draw cache's end-of-frame sweep (display copy) */
+    FZGX_DP_FORMAT,     /* vertex format of a draw: read_format, stream size */
+    FZGX_DP_GATHER,     /* gathering the bytes of indexed attributes for the draw cache */
+    FZGX_DP_LOOKUP,     /* draw cache: context, hash, find */
+    FZGX_DP_HIT,        /* draw cache hit: copy of the cached vertices, draw command */
+    FZGX_DP_VERTEX,     /* decoding the draw's vertices (cache miss) */
+    FZGX_DP_TRI,        /* triangulation (miss) */
+    FZGX_DP_STATE_BUILD,/* state_from: the register state packed into a state record */
+    FZGX_DP_STATE_CMP,  /* compare with the last record, copy of a new one, room for the vertices */
+    FZGX_DP_PACK,       /* packing the vertices into the renderer's 132-byte format (miss) */
+    FZGX_DP_INSERT,     /* adding the draw to the cache (miss) */
+    FZGX_DP_BP,         /* a BP register write, with its callback */
+    FZGX_DP_XF,         /* XF loads, direct and indexed */
+    FZGX_DP_CP,         /* CP register loads */
+    FZGX_DP_COUNT
+};
+
+typedef struct fzgx_dp {
+    int on;
+    uint64_t ticks[FZGX_DP_COUNT], calls[FZGX_DP_COUNT];
+    uint64_t nested;    /* time of buckets that run inside a BP write, to leave out of it */
+    uint64_t draws, hits, vin, vout, frames;
+    double pair_ticks;  /* measured cost of one begin + end */
+} fzgx_dp;
+
+extern fzgx_dp fzgx_dp_stats;
+
+uint64_t fzgx_dp_now(void);       /* the profile's clock */
+double fzgx_dp_hz(void);          /* its ticks a second */
+void fzgx_dp_enable(void);        /* turns the profile on and measures the cost of one begin + end */
+void fzgx_dp_take(fzgx_dp *out);  /* the counters since the last call, which restart from zero */
+
+static inline uint64_t fzgx_dp_begin(void) { return fzgx_dp_stats.on ? fzgx_dp_now() : 0; }
+
+static inline void fzgx_dp_end(int what, uint64_t t0)
+{
+    if (!t0) return;
+    fzgx_dp_stats.ticks[what] += fzgx_dp_now() - t0;
+    fzgx_dp_stats.calls[what]++;
+}
+
+/* Like end, for a bucket that runs inside a BP write: its time is left out of the BP bucket. */
+static inline void fzgx_dp_end_nested(int what, uint64_t t0)
+{
+    if (!t0) return;
+    uint64_t dt = fzgx_dp_now() - t0;
+    fzgx_dp_stats.ticks[what] += dt;
+    fzgx_dp_stats.calls[what]++;
+    fzgx_dp_stats.nested += dt;
+}
+
+/* A BP write: end leaves out what the nested buckets took since begin (n0 = fzgx_dp_stats.nested then). */
+static inline void fzgx_dp_end_bp(uint64_t t0, uint64_t n0)
+{
+    if (!t0) return;
+    fzgx_dp_stats.ticks[FZGX_DP_BP] += fzgx_dp_now() - t0 - (fzgx_dp_stats.nested - n0);
+    fzgx_dp_stats.calls[FZGX_DP_BP]++;
+}
+
+
 #endif

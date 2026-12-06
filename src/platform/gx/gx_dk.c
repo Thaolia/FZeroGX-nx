@@ -16,6 +16,7 @@
 #include <switch.h>
 
 #include "gx_addr.h"
+#include "gx_gp.h"
 #include "gx_texture.h"
 
 #define SCREEN_W 1280
@@ -698,7 +699,11 @@ static int gpu_init(void)
     if (unc) fclose(unc);
     mm.flags = (g.fr_cached ? DkMemBlockFlags_CpuCached : DkMemBlockFlags_CpuUncached) | DkMemBlockFlags_GpuCached;
     g.fr_mem = dkMemBlockCreate(&mm);
-    if (g.prof) logf_("gx_dk: GPU profile on (SD file gpu_profile): timestamps between groups of draws slow the GPU a little");
+    if (g.prof) {
+        fzgx_dp_enable();
+        logf_("gx_dk: GPU profile on (SD file gpu_profile): timestamps between groups of draws slow the GPU a little; "
+              "the game thread's decode is timed too (%.0f ns a timer pair)", fzgx_dp_stats.pair_ticks * 1e9 / fzgx_dp_hz());
+    }
     logf_("gx_dk: frame vertices and uniforms in %s memory%s", g.fr_cached ? "CPU-cached" : "uncached",
           g.fr_cached ? "" : " (SD file frame_uncached)");
 

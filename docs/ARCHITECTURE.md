@@ -496,6 +496,15 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   compared, contents hashed and their bytes). On Ryujinx (the story scenes, 500 draws) the texture phase went from 27 ms
   to 4 ms with about one slot compared a call and the same images; the console figure is not measured yet. The upload
   (7.6 ms: about 15 MB of vertices and uniform blocks a frame) and the GX decoding are the next two costs.
+  The same SD file `gpu_profile` also times the game thread's decode (`gx_gp.h`, `fzgx_dp_*`): each 2 s, after the
+  `vi:` line, `gx decode profile per frame` gives the run's milliseconds a frame split into the wait for the renderer,
+  the draw cache sweep, the vertex format, the gather of indexed attributes, the cache lookup, the cache-hit copy, the
+  vertex decode, triangulation, the state build (`state_from`) and its compare and copy, the vertex packing, the cache
+  insert, and the BP, XF and CP writes (with their counts), then `other` (what no bucket covers), the draws, cache hits,
+  vertices decoded and packed, and what the timers themselves cost (a begin and end pair is measured when the profile
+  starts: the clock is `cntpct_el0`, 19.2 MHz). The buckets do not overlap: a display copy runs the wait and the sweep
+  inside a BP write, and those are taken out of the BP time. `make bench-gx-decode 1400 100 30 0 1` prints the same
+  buckets on the PC, for a synthetic frame that the draw cache serves almost entirely (1,353 hits of 1,400 draws).
 - Texture copies: the first copy to an address creates an RGBA8 image at the copy's size (halved
   when control bit 9 asks for it) in the texture pool, and a texture map whose address is a
   copy's destination samples that image before any decoded texture, whatever format it declares.

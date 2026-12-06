@@ -542,6 +542,17 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   leurs octets). Sur Ryujinx (les scènes de l'histoire, 500 draws) la phase textures est passée de 27 ms à 4 ms avec
   environ un emplacement comparé par appel et les mêmes images ; le chiffre console n'est pas encore mesuré. L'envoi
   (7,6 ms : environ 15 Mo de sommets et de blocs d'uniformes par frame) et le décodage GX sont les deux coûts suivants.
+  Le même fichier SD `gpu_profile` chronomètre aussi le décodage du thread du jeu (`gx_gp.h`, `fzgx_dp_*`) : toutes les
+  2 s, après la ligne `vi:`, `gx decode profile per frame` donne les millisecondes de la passe par frame réparties entre
+  l'attente du moteur de rendu, le balayage du cache de draws, le format des sommets, le rassemblement des attributs
+  indexés, la recherche dans le cache, la copie d'un succès du cache, le décodage des sommets, la triangulation, la
+  construction de l'état (`state_from`) et sa comparaison et sa copie, l'empaquetage des sommets, l'insertion dans le
+  cache, et les écritures BP, XF et CP (avec leur nombre), puis `other` (ce qu'aucun seau ne couvre), les draws, les
+  succès du cache, les sommets décodés et empaquetés, et ce que coûtent les chronomètres eux-mêmes (un couple début-fin
+  est mesuré au démarrage du profil : l'horloge est `cntpct_el0`, 19,2 MHz). Les seaux ne se recouvrent pas : une copie
+  d'affichage exécute l'attente et le balayage à l'intérieur d'une écriture BP, et ils sont retirés du temps BP.
+  `make bench-gx-decode 1400 100 30 0 1` affiche les mêmes seaux sur le PC, pour une frame synthétique que le cache de
+  draws sert presque entièrement (1 353 succès sur 1 400 draws).
 - Copies vers texture : la première copie vers une adresse crée dans le pool de textures une
   image RGBA8 à la taille de la copie (divisée par deux si le bit 9 du contrôle le demande), et
   une texture map dont l'adresse est la destination d'une copie échantillonne cette image avant

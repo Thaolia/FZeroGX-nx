@@ -376,6 +376,8 @@ static void retrace(void)
             fzgx_log("%s audio: %u callbacks, %.2f ms avg / %.1f ms worst, game threads blocked by them %.1f ms; "
                      "gx decode on the game thread: %u flushes, %.0f ms in 2 s (%.0f of them waiting for the renderer), %.0f KiB",
                      line, cbs, cb_avg, cb_max, irq_wait, decodes, dec_ms, dec_wait_ms, dec_kib);
+            char prof[1100];
+            if (fzgx_gx_game_take_profile(prof, sizeof prof)) fzgx_log("%s", prof);
             if (stat_logs % MEM_LOG_EVERY == 0) log_memory();
             stat_logs++;
         }

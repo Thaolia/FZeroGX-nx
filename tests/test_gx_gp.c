@@ -276,6 +276,53 @@ static void test_nbt(fzgx_gp *gp)
     fzgx_gp_set_array(gp, 1, NULL, 0);
 }
 
+/* The decode profile: off it counts nothing; on it counts the commands and the draws, a nested bucket is left
+ * out of the BP time, and fzgx_dp_take restarts the counters. */
+static void test_decode_profile(fzgx_gp *gp)
+{
+    size_t left;
+    fzgx_gx_fifo_data(&left);                               /* the bad command the last test left behind */
+    fzgx_gx_fifo_consume(left);
+    gp->error = 0;
+    gp->depth = 0;
+    cp(0x50, (1u << 9));
+    cp(0x60, 0);
+    cp(0x70, 1u | (4u << 1));
+    bp(0x45000002u);
+    CHECK(run_fifo(gp) > 0);
+    CHECK(fzgx_dp_stats.calls[FZGX_DP_BP] == 0 && fzgx_dp_stats.calls[FZGX_DP_CP] == 0 && fzgx_dp_stats.draws == 0);
+
+    fzgx_dp_enable();
+    CHECK(fzgx_dp_stats.on && fzgx_dp_stats.pair_ticks > 0 && fzgx_dp_stats.calls[FZGX_DP_CP] == 0);
+    cp(0x50, (1u << 9));
+    bp(0x45000003u);
+    bp(0x45000004u);
+    fzgx_platform_gx_write_u8(0x90);
+    fzgx_platform_gx_write_u16(3);
+    for (int i = 0; i < 9; i++) fzgx_platform_gx_write_f32((float)i);
+    CHECK(run_fifo(gp) > 0);
+    CHECK(fzgx_dp_stats.calls[FZGX_DP_CP] == 1 && fzgx_dp_stats.calls[FZGX_DP_BP] == 2);
+    CHECK(fzgx_dp_stats.calls[FZGX_DP_FORMAT] == 1 && fzgx_dp_stats.calls[FZGX_DP_VERTEX] == 1);
+    CHECK(fzgx_dp_stats.draws == 1 && fzgx_dp_stats.vin == 3);
+
+    /* what a display copy runs inside a BP write is not counted twice */
+    uint64_t t0 = fzgx_dp_begin(), n0 = fzgx_dp_stats.nested;
+    uint64_t inner = fzgx_dp_begin();
+    while (fzgx_dp_now() - inner < 20000) { /* a short busy wait: at least 20 us on the host clock */ }
+    fzgx_dp_end_nested(FZGX_DP_WAIT, inner);
+    uint64_t bp_before = fzgx_dp_stats.ticks[FZGX_DP_BP];
+    fzgx_dp_end_bp(t0, n0);
+    CHECK(fzgx_dp_stats.ticks[FZGX_DP_WAIT] >= 20000);
+    CHECK(fzgx_dp_stats.ticks[FZGX_DP_BP] - bp_before < 10000);
+
+    fzgx_dp taken;
+    fzgx_dp_take(&taken);
+    CHECK(taken.draws == 1 && taken.calls[FZGX_DP_BP] == 3);
+    CHECK(fzgx_dp_stats.on && fzgx_dp_stats.draws == 0 && fzgx_dp_stats.calls[FZGX_DP_BP] == 0 &&
+          fzgx_dp_stats.pair_ticks == taken.pair_ticks);
+    fzgx_dp_stats.on = 0;
+}
+
 int main(void)
 {
     fzgx_gp gp;
@@ -289,6 +336,7 @@ int main(void)
     test_nbt(&gp);
     test_matrix_indices_and_xf_index(&gp);
     test_display_list(&gp);
+    test_decode_profile(&gp);
     CHECK(!fzgx_gx_fifo_overflowed());
     fzgx_gp_free(&gp);
     if (failures) {

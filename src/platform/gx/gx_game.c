@@ -47,12 +47,48 @@ void fzgx_gx_game_take_stats(double *decode_ms, unsigned *calls, double *kbytes,
     *kbytes = (double)bytes / 1024.0;
 }
 
+/* The decode profile since the last call, as one log line (frames = display copies); 0 when it is off or
+ * no frame ended. Milliseconds are per frame; "other" is the run's time no bucket covers. */
+int fzgx_gx_game_take_profile(char *buf, size_t size)
+{
+    if (!fzgx_dp_stats.on) return 0;
+    fzgx_dp dp;
+    fzgx_dp_take(&dp);
+    if (!dp.frames) return 0;
+    double hz = fzgx_dp_hz(), fr = (double)dp.frames;
+    double ms[FZGX_DP_COUNT];
+    for (int i = 0; i < FZGX_DP_COUNT; i++) ms[i] = (double)dp.ticks[i] * 1000.0 / hz / fr;
+    double leaves = 0;
+    for (int i = FZGX_DP_FORMAT; i < FZGX_DP_COUNT; i++) leaves += ms[i];
+    leaves += ms[FZGX_DP_WAIT] + ms[FZGX_DP_SWEEP];
+    double overhead = 0, calls = 0;
+    for (int i = 0; i < FZGX_DP_COUNT; i++)
+        if (i != FZGX_DP_FIFO_COPY && i != FZGX_DP_RUN) calls += (double)dp.calls[i];
+    overhead = calls * dp.pair_ticks * 1000.0 / hz / fr;
+    snprintf(buf, size,
+             "gx decode profile per frame (%.0f frames): run %.1f ms = wait for the renderer %.1f, cache sweep %.1f, format %.1f, "
+             "gather %.1f, cache lookup %.1f, cache hit copy %.1f, vertex decode %.1f, triangulate %.1f, state build %.1f, "
+             "state compare+copy %.1f, pack %.1f, cache insert %.1f, BP %.1f (%.0f writes), XF %.1f (%.0f), CP %.1f (%.0f), "
+             "other %.1f; FIFO copy %.1f ms outside the run; %.0f draws (%.0f cache hits), %.0f vertices decoded, "
+             "%.0f packed, %.0f state builds; timers cost %.1f ms of these figures (%.0f ns a begin+end)",
+             fr, ms[FZGX_DP_RUN], ms[FZGX_DP_WAIT], ms[FZGX_DP_SWEEP], ms[FZGX_DP_FORMAT], ms[FZGX_DP_GATHER],
+             ms[FZGX_DP_LOOKUP], ms[FZGX_DP_HIT], ms[FZGX_DP_VERTEX], ms[FZGX_DP_TRI], ms[FZGX_DP_STATE_BUILD],
+             ms[FZGX_DP_STATE_CMP], ms[FZGX_DP_PACK], ms[FZGX_DP_INSERT], ms[FZGX_DP_BP], (double)dp.calls[FZGX_DP_BP] / fr,
+             ms[FZGX_DP_XF], (double)dp.calls[FZGX_DP_XF] / fr, ms[FZGX_DP_CP], (double)dp.calls[FZGX_DP_CP] / fr,
+             ms[FZGX_DP_RUN] - leaves, ms[FZGX_DP_FIFO_COPY], (double)dp.draws / fr, (double)dp.hits / fr,
+             (double)dp.vin / fr, (double)dp.vout / fr, (double)dp.calls[FZGX_DP_STATE_BUILD] / fr, overhead,
+             dp.pair_ticks * 1e9 / hz);
+    return 1;
+}
+
 static fzgx_frame *frame_done(void *user, fzgx_frame *finished)
 {
     (void)user;
     long long t0 = fzgx_platform_get_time_base();
+    uint64_t tw = fzgx_dp_begin();
     fzgx_fq_submit(&g_q, finished);
     fzgx_frame *next = fzgx_fq_acquire(&g_q);
+    fzgx_dp_end_nested(FZGX_DP_WAIT, tw);
     __atomic_add_fetch(&g_dec_wait_ticks, fzgx_platform_get_time_base() - t0, __ATOMIC_RELAXED);
     return next;
 }
@@ -134,11 +170,15 @@ void fzgx_gx_game_flush(void)
         g_copy = grown;
         g_copy_cap = len;
     }
+    uint64_t tf = fzgx_dp_begin();
     memcpy(g_copy, fifo, len);
+    fzgx_dp_end(FZGX_DP_FIFO_COPY, tf);
     const uint8_t *data = g_copy;
     g_flushing = true;
     long long t0 = fzgx_platform_get_time_base();
+    uint64_t tr = fzgx_dp_begin();
     size_t used = fzgx_gp_run(&g_gp, data, len);
+    fzgx_dp_end(FZGX_DP_RUN, tr);
     __atomic_add_fetch(&g_dec_ticks, fzgx_platform_get_time_base() - t0, __ATOMIC_RELAXED);
     __atomic_add_fetch(&g_dec_calls, 1, __ATOMIC_RELAXED);
     __atomic_add_fetch(&g_dec_bytes, len, __ATOMIC_RELAXED);
