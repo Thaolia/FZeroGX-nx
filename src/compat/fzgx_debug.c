@@ -11,6 +11,7 @@ static const struct { const char *name, *label; } DEFS[FZGX_DBG_COUNT] = {
     { "gpu_profile", "GPU and decode profile in the log" },
     { "sync_decode", "Decode on the game thread (no decode thread)" },
     { "frame_uncached", "Uncached memory for the frame's vertices" },
+    { "no_draw_cache", "Decode every draw afresh (no draw cache)" },
 };
 
 static const char *const MODES[FZGX_DBG_MODES] = { "off", "once", "always" };

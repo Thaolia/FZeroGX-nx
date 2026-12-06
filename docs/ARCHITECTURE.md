@@ -1622,7 +1622,8 @@ Everything lives under `sdmc:/switch/fzerogx/`:
 | `auto_input` | a button script for port 1 (`pad_script.h`): `@<text>` waits until the game opens a disc file whose path contains the text, `<frames> <BUTTON[+BUTTON]> [held [every]]` waits that many presented frames then holds the buttons for `held` frames (6 by default); with `every`, it presses them for the first min(6, every / 2) frames of each `every` frames instead (`240 A 1800 50`: A every 50 frames for 30 s). The log shows `game: auto_input step N at frame F`. `assets/auto_input.example` goes from the title screen to SELECT MACHINE and leaves the rest to the player (the real controller keeps working all the time); `assets/auto_input_race.example` goes on to the race for scripted test runs (its `@init/race.gma` step is the "race loaded" marker) |
 
 - Debug options: the launcher's "Debug options" row (A opens a view, B returns) lists `trace_boot`, `capture_frames`,
-  `gpu_profile`, `sync_decode` and `frame_uncached`, each `off`, `once` ("next run only") or `always`, then the FPS counter,
+  `gpu_profile`, `sync_decode`, `frame_uncached` and `no_draw_cache` (every draw decoded afresh, an A/B switch for a
+  rendering fault), each `off`, `once` ("next run only") or `always`, then the FPS counter,
   audio and EFB scale, which are plain settings. They are the config keys `debug_<name>`. At Start the launcher hands the
   options set to `once` or `always` to the game (`fzgx_launch.debug`, `fzgx_dbg_set_run`) and saves the config with the
   `once` ones back to `off`; a game that does not start gives them back. The game asks `fzgx_dbg_on(id)`

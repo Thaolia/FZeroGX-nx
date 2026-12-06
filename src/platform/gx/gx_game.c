@@ -123,6 +123,10 @@ int fzgx_gx_game_start(int wide, int efb_scale, void (*log)(const char *fmt, ...
      * stops at the first display list (the menu's models were the first to call one). */
     g_gp.resolve = fzgx_gx_addr_resolve;
     fzgx_recorder_init(&g_rec, &g_gp, fzgx_fq_acquire(&g_q), frame_done, NULL);
+    if (fzgx_dbg_on(FZGX_DBG_NO_DRAW_CACHE)) {
+        g_gp.draw_cached = NULL;   /* no lookup, so no draw is ever offered to the cache either */
+        log("gx: draw cache off (debug option no_draw_cache)");
+    }
     if (fzgx_dbg_on(FZGX_DBG_SYNC_DECODE)) {
         log("gx: decoding on the game thread (debug option sync_decode)");
     } else if (R_FAILED(threadCreate(&g_dthread, decode_main, NULL, NULL, 0x100000, 0x2C, 2)) ||

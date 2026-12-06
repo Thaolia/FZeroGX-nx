@@ -15,6 +15,7 @@ typedef enum {
     FZGX_DBG_GPU_PROFILE,     /* GPU timestamps and the decode profile in the log */
     FZGX_DBG_SYNC_DECODE,     /* decode the GX FIFO on the game thread instead of its own thread */
     FZGX_DBG_FRAME_UNCACHED,  /* the frame's vertices in uncached GPU memory (the old behaviour) */
+    FZGX_DBG_NO_DRAW_CACHE,   /* every draw decoded afresh: the decoded draw cache is not used (an A/B switch for a rendering fault) */
     FZGX_DBG_COUNT
 } fzgx_dbg_id;
 

@@ -1819,7 +1819,8 @@ les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
 | `auto_input` | un script de boutons pour le port 1 (`pad_script.h`) : `@<texte>` attend que le jeu ouvre un fichier du disque dont le chemin contient ce texte, `<frames> <BOUTON[+BOUTON]> [maintien [tous]]` attend ce nombre de frames présentées puis maintient les boutons pendant `maintien` frames (6 par défaut) ; avec `tous`, il les presse à la place pendant les min(6, tous / 2) premières frames de chaque période de `tous` frames (`240 A 1800 50` : A toutes les 50 frames pendant 30 s). Le log affiche `game: auto_input step N at frame F`. `assets/auto_input.example` va de l'écran titre à SELECT MACHINE et laisse le reste au joueur (la vraie manette marche tout le temps) ; `assets/auto_input_race.example` va jusqu'à la course pour les runs de test scriptés (son étape `@init/race.gma` est le repère « course chargée ») |
 
 - Options de debug : la ligne « Debug options » du lanceur (A ouvre une vue, B revient) liste `trace_boot`,
-  `capture_frames`, `gpu_profile`, `sync_decode` et `frame_uncached`, chacune `off`, `once` (« next run only », au prochain
+  `capture_frames`, `gpu_profile`, `sync_decode`, `frame_uncached` et `no_draw_cache` (chaque draw décodé à neuf, un
+  interrupteur A/B pour un défaut de rendu), chacune `off`, `once` (« next run only », au prochain
   lancement seulement) ou `always`, puis le compteur de FPS, le son et l'échelle de l'EFB, qui sont des réglages simples.
   Ce sont les clés `debug_<nom>` du `config.ini`. Au Start le lanceur passe au jeu les options à `once` ou `always`
   (`fzgx_launch.debug`, `fzgx_dbg_set_run`) et enregistre le config avec les `once` remises à `off` ; un jeu qui ne démarre
