@@ -881,7 +881,10 @@ les coins du frustum sur les coins de la texture.
   les sources propres du port (le décodeur GX, l'enregistreur, le moteur de rendu) avec `-flto`, dans `nx/obj-lto/` pour
   que les objets d'un build normal restent valides ; les objets de l'archive du jeu ne sont pas LTO (leurs 934 déclarations
   incohérentes feraient échouer l'édition de liens sous `-Werror`). Le lien prend environ 3,5 minutes ; ce qu'il gagne se
-  mesure sur la console avec les lignes `gx decode profile` et `render thread`, contre le NRO normal.
+  mesure sur la console avec les lignes `gx decode profile` et `render thread`, contre le NRO normal. LTO a trouvé un
+  vrai défaut dans le code du port : `__peReg` était déclaré `uptr` dans `gx_platform.c` et `volatile u16 *` dans
+  `gx_misc.c` (`-Wlto-type-mismatch`), désormais un seul type. L'avertissement de l'éditeur de liens « size of symbol
+  `__nx_exception_stack` changed from 1024 to 32768 » vient de la taille provisoire du plugin : l'ELF contient 0x8000.
 - Les objets du jeu sont compilés avec `-fsigned-char`, `-fcommon` et `-fno-strict-aliasing`
   (`compile_game.py`). Le jeu lit des objets typés à travers des vues en octets et en structures,
   et MWCC ne s'est jamais appuyé sur l'aliasing basé sur les types. Avec le réglage par défaut de

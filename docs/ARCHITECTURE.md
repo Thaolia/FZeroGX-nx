@@ -801,7 +801,9 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
   decoder, the recorder, the renderer) with `-flto`, into `nx/obj-lto/` so that a plain build's objects stay valid;
   the game archive's objects are not LTO (their 934 mismatching declarations would fail under `-Werror`). The link
   takes about 3.5 minutes; what it gains is measured on the console from the `gx decode profile` and `render thread`
-  lines, against the plain NRO.
+  lines, against the plain NRO. LTO found a real fault in the port's own code: `__peReg` was declared `uptr` in
+  `gx_platform.c` and `volatile u16 *` in `gx_misc.c` (`-Wlto-type-mismatch`), now one type. The linker's
+  "size of symbol `__nx_exception_stack` changed from 1024 to 32768" is the plugin's placeholder size: the ELF holds 0x8000.
 - Game objects are compiled with `-fsigned-char`, `-fcommon` and `-fno-strict-aliasing`
   (`compile_game.py`). The game reads typed objects through byte and structure views, and MWCC never
   relied on type-based aliasing. Under GCC's default a write through such a view could leave a

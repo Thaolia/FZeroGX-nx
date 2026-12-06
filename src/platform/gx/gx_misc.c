@@ -56,7 +56,8 @@ void __GXPEInit(void);
 
 void fn_8003458C(void); /* __GXSetDirtyState (the decomp's GXGeometry.c) */
 
-extern volatile u16 *__peReg; /* GXInit points it at plain memory (gx_platform.c) */
+extern uptr __peReg; /* GXInit points it at plain memory (gx_platform.c); the same type there, for LTO's sake */
+#define PE_REGS ((volatile u16 *)__peReg)
 
 #define PE_TOKEN 7 /* the PE register the token interrupt reads */
 
@@ -206,7 +207,7 @@ void GXTokenInterruptHandler(s16 interrupt, OSContext *context)
 {
     (void)interrupt;
     (void)context;
-    __peReg[PE_TOKEN] = g_token;
+    PE_REGS[PE_TOKEN] = g_token;
     if (g_sync_cb) {
         BOOL enabled = OSDisableInterrupts();
         g_sync_cb(g_token);
@@ -231,7 +232,7 @@ void GXFinishInterruptHandler(s16 interrupt, OSContext *context)
  * bracket, which belongs to the game's threads. */
 void fzgx_gx_misc_event(unsigned events, unsigned short token)
 {
-    if (events & FZGX_GX_EV_TOKEN) __peReg[PE_TOKEN] = token;
+    if (events & FZGX_GX_EV_TOKEN) PE_REGS[PE_TOKEN] = token;
     if (events & FZGX_GX_EV_DONE) {
         GXDrawDoneCallback cb = g_done_cb;
         __atomic_thread_fence(__ATOMIC_SEQ_CST);
