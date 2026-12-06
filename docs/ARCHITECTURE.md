@@ -1522,7 +1522,7 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     (no fallback call to `sqrt`/`sqrtf`). Story run on Ryujinx, 150 s, frame 3,600, no fault. `-ffp-contract` stays at GCC's
     default (fuse): no global flag reproduces MWCC's fused multiply-adds (2,268 at retail), so ghosts and replays imported from a
     real GameCube would need `-ffp-contract=off` plus explicit `__fmadds` at the retail sites (+1 % instructions, 1.4 % in the physics
-    files); those recorded on the Switch replay exactly. Left to the owner.
+    files); those recorded on the Switch replay exactly. Owner decision 2026-12-07: `-ffp-contract` stays at GCC's default (`fast`); ghosts and replays from a real GameCube or Dolphin are not a goal, and a replay recorded with one setting does not replay with the other.
   - At `3281670bc` (r420-r430: the complete audit of the bitfield order, 7 more sites: replay recording / pause state, the
     pad button views of the title and memory card menus, the garage halves, the MSL file mode): abi-check 942, probe
     3,896 of 3,898, link analysis unchanged, no new key (1,347 / 243). On Ryujinx the story run draws the race for 330 s
@@ -1536,7 +1536,7 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     here (CLAUDE.md), kept in the decomp's header and only called from the port. The decomp's measurement with the helpers in
     place: `-ffp-contract=off` is the setting that makes 1,012 of 1,188 floating-point functions exact (fast 741, on 886) and
     the 170 or so functions where retail fuses go through the explicit helpers, so it is the port's exact setting; the port
-    still compiles with GCC's default, a decision for the owner. Three scenery hooks (`fn_1_103B00`, `fn_1_E87FC`,
+    still compiles with GCC's default (the owner kept `fast` on 2026-12-07). Three scenery hooks (`fn_1_103B00`, `fn_1_E87FC`,
     `fn_1_FBFE4`) named the hook record's `state` at 0xC and read or wrote the high half of two pointers (0x18 on the host):
     fixed with `AV_HOOK_STATE_OFS`. Shader keys: the decomp's `shaderkeys.py` (display lists and constant-argument GX calls
     of every disc file through the port's own key functions, the harness copied read-only) lists 10,112 TEV and 240 XF
@@ -1551,8 +1551,8 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     `ax/mix.c` uses for its tables, now run on the decomp's `__ieee754_log10`, `__ieee754_rem_pio2` and `__kernel_cos`; `pow` and
     `__kernel_sin` are still newlib's, so those tables are not retail-exact yet. `C_MTXLightPerspective` calls `fn_800885DC` (above), and the REL relink reset (above) is new. The decomp's
     measurement of `-ffp-contract`: 979 functions where GCC's default fuses and retail does not (`off` 973, `fast` 649, `on` 755
-    against retail), the explicit macros stay needed under any setting, and the 320 `F-fuse` MED rows all close with `off`: still the
-    owner's decision. Story run on Ryujinx, 240 s, frame 2,850 with a capture every 30 frames, no fault; the log shows each module's
+    against retail), the explicit macros stay needed under any setting, and the 320 `F-fuse` MED rows all close with `off`: the
+    owner kept `fast` on 2026-12-07. Story run on Ryujinx, 240 s, frame 2,850 with a capture every 30 frames, no fault; the log shows each module's
     data kept at its first link (title, sel, story, movie, movie_module) and put back at the second link of story and sel.
   - At `01793b53c` (r610: pragma resets at the end of each collapsed unit, floating-point pins, wide helpers merged into
     `fzgx_ppcfp.h`, hook view): abi-check 936 (unchanged), probe 3,896 of 3,898. The decomp's 24 `#pragma ... reset` lines

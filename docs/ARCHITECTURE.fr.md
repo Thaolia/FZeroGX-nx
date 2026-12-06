@@ -1708,7 +1708,7 @@ les coins du frustum sur les coins de la texture.
     sur Ryujinx, 150 s, frame 3 600, sans faute. `-ffp-contract` reste au défaut de GCC (fusion) : aucun flag global ne reproduit
     les multiply-add fusionnés de MWCC (2 268 au retail), donc des ghosts et replays importés d'une vraie GameCube demanderaient
     `-ffp-contract=off` plus des `__fmadds` explicites aux sites du retail (+1 % d'instructions, 1,4 % dans les fichiers de
-    physique) ; ceux enregistrés sur Switch se rejouent exactement. Décision laissée au propriétaire.
+    physique) ; ceux enregistrés sur Switch se rejouent exactement. Décision du propriétaire le 2026-12-07 : `-ffp-contract` reste au défaut de GCC (`fast`) ; les fantômes et replays d'une vraie GameCube ou de Dolphin ne sont pas un objectif, et un replay enregistré avec un réglage ne se rejoue pas avec l'autre.
   - À `3281670bc` (r420-r430 : l'audit complet de l'ordre des champs de bits, 7 sites de plus : état enregistrement /
     pause des replays, vues des boutons de la manette des menus du titre et de la carte mémoire, moitiés du garage, mode
     de fichier MSL) : abi-check 942, probe 3 896 sur 3 898, analyse de lien inchangée, aucune nouvelle clé (1 347 / 243).
@@ -1724,7 +1724,7 @@ les coins du frustum sur les coins de la texture.
     (CLAUDE.md), gardé dans l'en-tête de la décomp et seulement appelé depuis le port. La mesure de la décomp avec les aides en
     place : `-ffp-contract=off` rend 1 012 des 1 188 fonctions flottantes exactes (fast 741, on 886) et les 170 environ de
     fonctions où retail fusionne passe par les aides explicites, donc c'est le réglage exact du port ; le port compile
-    toujours avec le défaut de GCC, décision du propriétaire. Trois hooks de décor (`fn_1_103B00`, `fn_1_E87FC`,
+    toujours avec le défaut de GCC (le propriétaire a gardé `fast` le 2026-12-07). Trois hooks de décor (`fn_1_103B00`, `fn_1_E87FC`,
     `fn_1_FBFE4`) nommaient `state` du record des hooks à 0xC et lisaient ou écrivaient la moitié haute de deux pointeurs
     (0x18 sur l'hôte) : corrigés avec `AV_HOOK_STATE_OFS`. Clés de shader : le `shaderkeys.py` de la décomp (listes d'affichage
     et appels GX à arguments constants de chaque fichier du disque, passés par les fonctions de clé du port, le harnais copié en
@@ -1743,7 +1743,7 @@ les coins du frustum sur les coins de la texture.
     appelle `fn_800885DC` (ci-dessus), et la remise à zéro des modules REL (ci-dessus) est nouvelle. La mesure de la décomp sur
     `-ffp-contract` : 979 fonctions où le défaut de GCC fusionne et pas retail (`off` 973, `fast` 649, `on` 755 contre retail),
     les macros explicites restent nécessaires quel que soit le réglage, et les 320 lignes `F-fuse` MED se ferment toutes avec
-    `off` : toujours la décision du propriétaire. Run histoire sur Ryujinx, 240 s, frame 2 850 avec une capture toutes les 30
+    `off` : le propriétaire a gardé `fast` le 2026-12-07. Run histoire sur Ryujinx, 240 s, frame 2 850 avec une capture toutes les 30
     frames, sans faute ; le journal montre les données de chaque module gardées à son premier lien (title, sel, story, movie,
     movie_module) et remises en place au deuxième lien de story et de sel.
   - À `01793b53c` (r610 : remises à zéro des pragmas à la fin de chaque unité collapsée, épinglages flottants, helpers larges
