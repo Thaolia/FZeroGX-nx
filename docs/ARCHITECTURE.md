@@ -797,7 +797,11 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
   `link_game.json`). The game's `main` is renamed `fzgx_game_main` (the launcher keeps `main`), each
   module's `_prolog`/`_epilog` `fzgx_rel_<module>__prolog`/`__epilog`. Being an archive, the link
   takes only what the game's main and the fifteen module prologs reach. `make nro` still builds the
-  launcher alone (with `game_stub.c`).
+  launcher alone (with `game_stub.c`). `make game-nro LTO=1` compiles and links the port's own sources (the GX
+  decoder, the recorder, the renderer) with `-flto`, into `nx/obj-lto/` so that a plain build's objects stay valid;
+  the game archive's objects are not LTO (their 934 mismatching declarations would fail under `-Werror`). The link
+  takes about 3.5 minutes; what it gains is measured on the console from the `gx decode profile` and `render thread`
+  lines, against the plain NRO.
 - Game objects are compiled with `-fsigned-char`, `-fcommon` and `-fno-strict-aliasing`
   (`compile_game.py`). The game reads typed objects through byte and structure views, and MWCC never
   relied on type-based aliasing. Under GCC's default a write through such a view could leave a
@@ -1581,6 +1585,17 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     still garbled in the captures, so the pool is not the cause on this run; next, as the decomp says, the draw cache off and
     `trace_draws` on a road draw. Shader keys: the run added none (992 TEV, 306 XF). Decomp-side audit pending a fix: `sel_b.c`
     `fn_10_12E34` writes the selection screen's IA8 noise texture as native u16 (intensity and alpha swapped).
+  - At `a2b798a98` (r620 / r630: movie_module `sfd_lib`, `mpv_dec`, `mwsfdsfx`, `mwsfdsvr`, `sfd_buf`, `sfx_cnv`, `sfd_ply`,
+    `sfd_mps`, `mpv_vlc`, `mpv_hdec`, `mwsfdlib` and `sfd_tim` collapsed, `get_line.c` and `sfx_lib.c` hoisted into units that
+    own their data, `sfd_hds`, `mpv_cmc` and `sfd_tim` cut by compiler version; `units.json` changes, so the probe's source
+    list does too): probe 3,897 of 3,899 (one `data` unit and a dozen split files fewer), abi-check 934 (one `data` row
+    fewer), 16 of 16 gate hashes on GFZE01 and GFZP01. Host fixes the port gets for free: `sel_b.c` `fn_10_12E34` writes the
+    selection screen's IA8 noise texture through `FZGX_BE16_STORE` (intensity and alpha were swapped), `sfx_cnv.c` `fn_12_1578`
+    lost a message literal retail does not have (it shifted the unit's `.rodata`), `SfxLibState` is 0x4A8 bytes (the two words at
+    0x4B8 are separate objects), `.bss` extents are declared once per run in a header, and the `ord_tbl.c` / `font_c_regional.c`
+    host pools are 0x30000. Story run on Ryujinx (240 s, frame 5,750, no fault, `Config.json` restored): menu, chapter select
+    and race reached as before; the road overlay is unchanged. Shader keys: 2 TEV keys added from the console log of the same
+    day (994 TEV, 306 XF).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

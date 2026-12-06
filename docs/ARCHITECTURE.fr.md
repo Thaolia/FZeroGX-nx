@@ -877,7 +877,11 @@ les coins du frustum sur les coins de la texture.
   `link_game.json`). Le `main` du jeu est renommé `fzgx_game_main` (le launcher garde `main`), les
   `_prolog`/`_epilog` de chaque module `fzgx_rel_<module>__prolog`/`__epilog`. Comme c'est une
   archive, l'édition de liens ne prend que ce qu'atteignent le `main` du jeu et les quinze prologues
-  de modules. `make nro` construit toujours le launcher seul (avec `game_stub.c`).
+  de modules. `make nro` construit toujours le launcher seul (avec `game_stub.c`). `make game-nro LTO=1` compile et lie
+  les sources propres du port (le décodeur GX, l'enregistreur, le moteur de rendu) avec `-flto`, dans `nx/obj-lto/` pour
+  que les objets d'un build normal restent valides ; les objets de l'archive du jeu ne sont pas LTO (leurs 934 déclarations
+  incohérentes feraient échouer l'édition de liens sous `-Werror`). Le lien prend environ 3,5 minutes ; ce qu'il gagne se
+  mesure sur la console avec les lignes `gx decode profile` et `render thread`, contre le NRO normal.
 - Les objets du jeu sont compilés avec `-fsigned-char`, `-fcommon` et `-fno-strict-aliasing`
   (`compile_game.py`). Le jeu lit des objets typés à travers des vues en octets et en structures,
   et MWCC ne s'est jamais appuyé sur l'aliasing basé sur les types. Avec le réglage par défaut de
@@ -1778,6 +1782,18 @@ les coins du frustum sur les coins de la texture.
     draws coupé et `trace_draws` sur un draw de la route. Clés de shader : le run n'en a ajouté aucune (992 TEV, 306 XF). Audit
     côté décomp en attente de correctif : `sel_b.c` `fn_10_12E34` écrit la texture de bruit IA8 de l'écran de sélection en
     u16 natifs (intensité et alpha échangées).
+  - À `a2b798a98` (r620 / r630 : movie_module `sfd_lib`, `mpv_dec`, `mwsfdsfx`, `mwsfdsvr`, `sfd_buf`, `sfx_cnv`, `sfd_ply`,
+    `sfd_mps`, `mpv_vlc`, `mpv_hdec`, `mwsfdlib` et `sfd_tim` collapsés, `get_line.c` et `sfx_lib.c` hissés en unités qui
+    possèdent leurs données, `sfd_hds`, `mpv_cmc` et `sfd_tim` coupés par version de compilateur ; `units.json` change, donc la
+    liste de sources du probe aussi) : probe 3 897 sur 3 899 (une unité `data` et une douzaine de fichiers découpés de moins),
+    abi-check 934 (une ligne `data` de moins), 16 hachages de porte sur 16 pour GFZE01 et GFZP01. Les correctifs hôte que le
+    port reçoit : `sel_b.c` `fn_10_12E34` écrit la texture de bruit IA8 de l'écran de sélection par `FZGX_BE16_STORE`
+    (intensité et alpha étaient inversés), `sfx_cnv.c` `fn_12_1578` perd un littéral de message que le retail n'a pas (il
+    décalait le `.rodata` de l'unité), `SfxLibState` fait 0x4A8 octets (les deux mots à 0x4B8 sont des objets séparés), les
+    étendues `.bss` sont déclarées une fois par run dans un en-tête, et les pools hôte de `ord_tbl.c` / `font_c_regional.c`
+    font 0x30000. Run d'histoire sur Ryujinx (240 s, frame 5 750, sans faute, `Config.json` restauré) : menu, choix du
+    chapitre et course atteints comme avant ; le calque de la route est inchangé. Clés de shader : 2 clés TEV ajoutées depuis
+    le log console du jour (994 TEV, 306 XF).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

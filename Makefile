@@ -305,6 +305,13 @@ NX_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsigned-char -ffunction-se
              $(DECOMP_SYS)
 NX_LDFLAGS := -specs=$(DEVKITPRO)/libnx/switch.specs -g $(NX_ARCH) -Wl,-Map,$(NX_DIR)/fzerogx.map \
               -L$(DEVKITPRO)/libnx/lib -L$(DEVKITPRO)/portlibs/switch/lib
+# LTO=1: the port's own sources (not the game archive, whose objects are not LTO) are compiled and linked with -flto,
+# into objects of their own, so that a plain build's objects stay valid: make game-nro LTO=1
+NX_OBJ_DIR := $(NX_DIR)/obj$(if $(filter 1,$(LTO)),-lto)
+ifeq ($(LTO),1)
+NX_CFLAGS  += -flto=auto
+NX_LDFLAGS += -flto=auto -O2
+endif
 ifeq ($(DEBUG),1)
 NX_LIBS   := -ldeko3dd -lnx -lm
 else
@@ -317,17 +324,17 @@ NX_SRC    := $(filter-out src/launcher/game_run.c,$(wildcard src/launcher/*.c)) 
              src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c src/platform/gx/gx_dk.c \
              src/platform/gx/gx_addr.c src/platform/gx/gx_platform.c src/platform/pad/pad.c src/platform/pad/pad_script.c src/platform/pad/pad_nx.c src/platform/ar/ar.c src/platform/ax/ax.c \
              src/platform/ax/mix.c src/platform/ax/axfx.c src/platform/ax/ax_out.c src/platform/mtx/mtx.c
-NX_OBJ    := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_SRC))
+NX_OBJ    := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_SRC))
 # What the game-nro link adds: the code that calls into the game or into the decomp's GX library.
 NX_GAME_SRC := src/launcher/game_run.c src/platform/os/os_sdk.c src/compat/mwcc_runtime.c src/compat/mwcc_frsqrte.c \
                src/platform/gx/gx_api.c src/platform/gx/gx_misc.c src/platform/gx/gx_game.c
-NX_GAME_OBJ := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_GAME_SRC))
+NX_GAME_OBJ := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_GAME_SRC))
 $(NX_OBJ) $(NX_GAME_OBJ): | $(SDK_ADDR)
 APP_TITLE   := FZeroGX-nx
 APP_AUTHOR  := FZeroGX-nx contributors
 APP_VERSION := 0.1.0
 
-$(NX_DIR)/obj/%.o: src/%.c
+$(NX_OBJ_DIR)/%.o: src/%.c
 	@mkdir -p $(@D)
 	$(NX_CC) $(NX_CFLAGS) -MMD -MP -c $< -o $@
 
@@ -363,8 +370,8 @@ $(GAME_LIB): link-game src/tools/game_archive.py
 		--linker-script $(DEVKITPRO)/libnx/switch.ld
 
 # src/debug/tev_stages.c wraps fn_80073678 (the stage-count setter) to log a count above 8 with its caller.
-$(NX_DIR)/fzerogx_game.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(NX_DIR)/obj/debug/tev_stages.o $(GAME_LIB)
-	$(GAME_LD_ENV) $(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_game.map) $(NX_OBJ) $(NX_GAME_OBJ) $(NX_DIR)/obj/debug/tev_stages.o \
+$(NX_DIR)/fzerogx_game.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(NX_OBJ_DIR)/debug/tev_stages.o $(GAME_LIB)
+	$(GAME_LD_ENV) $(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_game.map) $(NX_OBJ) $(NX_GAME_OBJ) $(NX_OBJ_DIR)/debug/tev_stages.o \
 		-Wl,--wrap=fn_80073678 $(GAME_LIB) $(NX_LIBS) -o $@
 	@if $(NX_PREFIX)objdump -d $@ | grep -q cntvct_el0; then echo "error: cntvct_el0 traps on the console" >&2; exit 1; fi
 
@@ -504,9 +511,9 @@ trace-nro: check $(NX_DIR)/fzerogx_trace.nro
 HEAP_CHECK_FUNCS := fn_80008E34 fn_80008E5C fn_80008F60 fn_80008F88 fn_80008FB0 fn_80009830 fn_80009AA8 \
                     fn_80009CAC fn_80009CD4 fzgx_platform_mmu_address
 HEAP_CHECK_TRACE := $(if $(strip $(TRACE_FUNCS)),$(NX_DIR)/trace_wrap.o)
-$(NX_DIR)/fzerogx_heapcheck.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB) $(NX_DIR)/obj/debug/heap_check.o $(HEAP_CHECK_TRACE)
+$(NX_DIR)/fzerogx_heapcheck.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB) $(NX_OBJ_DIR)/debug/heap_check.o $(HEAP_CHECK_TRACE)
 	$(GAME_LD_ENV) $(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_heapcheck.map) $(NX_OBJ) $(NX_GAME_OBJ) \
-		$(NX_DIR)/obj/debug/heap_check.o $(HEAP_CHECK_TRACE) \
+		$(NX_OBJ_DIR)/debug/heap_check.o $(HEAP_CHECK_TRACE) \
 		$(foreach f,$(HEAP_CHECK_FUNCS) $(TRACE_FUNCS),-Wl,--wrap=$(f)) $(GAME_LIB) $(NX_LIBS) -o $@
 
 $(NX_DIR)/fzerogx_heapcheck.nro: $(NX_DIR)/fzerogx_heapcheck.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt \
