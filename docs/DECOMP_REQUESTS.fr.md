@@ -3141,6 +3141,9 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   demande à `fn_12_2F210(module, 6, 11, data, 0)` (callback 11 de l'interface de transport 6) la prochaine image
   affichable ; le côté dépôt est `fn_12_2B1E8` (`6, 12`). Soit le décodeur ne met rien en file, soit le callback
   écrit l'adresse de la frame dans une case de 4 octets que la lecture sur 8 octets rate.
+- Console (propriétaire, 2026-12-06, port à `d606030`, décomp `73231ba33`) : les sous-titres du film du mode
+  histoire s'affichent maintenant, pas l'image. Les sous-titres passent par le chemin de texte du jeu, ils ne disent
+  rien de la file d'affichage : M-131 reste ouverte.
 - Vérification : `dec-frame-out` et `dec-sframe-valid` se déclenchent, `sFrame.valid` passe à 1 et la trace de
   frame montre des quads `sTexY` / `sTexUV`.
 
