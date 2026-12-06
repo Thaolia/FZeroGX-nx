@@ -175,6 +175,8 @@ static struct {
                                   * passes with the ubershader (the method's own differences) */
     bool force_uber;             /* this pass draws every state with the ubershader */
     bool ab_first;               /* this pass is the first of an A/B capture (frame_N_uber.ppm) */
+    volatile int filter_on, filter_only;   /* fzgx_dk_draw_filter */
+    volatile unsigned long long filter_hash;
     volatile unsigned trace_frame; /* fzgx_dk_trace_frames: first frame whose commands are all logged, 0 off */
     volatile unsigned trace_count; /* how many frames, trace_step apart */
     volatile unsigned trace_step;
@@ -1678,6 +1680,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     memset(prev_th, 0, sizeof prev_th);
     if (prof) dkCmdBufReportCounter(cmd, DkCounter_Timestamp, gpu + prof_base);
     tm = armGetSystemTick();
+    bool hide = false;   /* the bound state's draws are hidden by the diagnostic draw filter */
     for (size_t c = 0; c < f->nc; c++) {
         const fzgx_fr_cmd *k = &f->c[c];
         if (trace) trace_cmd(f, c, frame_no);
@@ -1685,6 +1688,13 @@ static void render(const fzgx_frame *f, unsigned frame_no)
             if (k->state != bound) {
                 bound = k->state;
                 const fzgx_fr_state *st = &f->s[bound];
+                if (g.filter_on) {
+                    uint32_t fkey[FZGX_TEV_CFG_WORDS];
+                    fzgx_tev_spec_key(&st->tev, fkey);
+                    hide = (fzgx_tev_spec_hash(fkey) == g.filter_hash) != (g.filter_only != 0);
+                } else {
+                    hide = false;
+                }
                 bind_raster(cmd, &st->raster);
                 bool loaded = false;
                 const DkShader *vsh = xf_shader(&st->xf, &loaded);
@@ -1718,6 +1728,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
             } else if (k->type == FZGX_FR_POINTS) {
                 prim = DkPrimitive_Points; /* the vertex shader writes gl_PointSize (XF word 827) */
             }
+            if (hide && k->type == FZGX_FR_DRAW) continue;
             dkCmdBufDraw(cmd, prim, k->count, 1, k->first, 0);
             draws++;
             if (prof && ngrp < PROF_GROUPS) {
@@ -1897,6 +1908,13 @@ void fzgx_dk_capture_next(const char *path)
 void fzgx_dk_capture_ab(int on) { g.capture_ab = on; }
 
 void fzgx_dk_set_show_fps(int on) { s_show_fps = on; }
+
+void fzgx_dk_draw_filter(int only, int on, unsigned long long hash)
+{
+    g.filter_hash = hash;
+    g.filter_only = only;
+    g.filter_on = on;
+}
 
 void fzgx_dk_trace_frames(unsigned frame, unsigned count, unsigned step)
 {

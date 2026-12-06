@@ -113,6 +113,7 @@ extern unsigned int __OSTVMode; /* vi.c: the TV format fzgx_vi_init chose */
 #define CAPTURE_PATH "sdmc:/switch/fzerogx/capture_frames"
 #define CAPTURE_DIR "sdmc:/switch/fzerogx/captures"
 #define DRAW_TRACE_PATH "sdmc:/switch/fzerogx/trace_draws"
+#define DRAW_FILTER_PATH "sdmc:/switch/fzerogx/draw_filter"
 #define AUTO_INPUT_PATH "sdmc:/switch/fzerogx/auto_input"
 
 /* A capture_frames file on the SD turns on periodic frame captures: its number is the interval in
@@ -135,6 +136,22 @@ static void start_draw_trace(void)
     /* One shot: a forgotten file made every 50th frame of every later run cost 0.5 to 3.5 s of logging
      * (a stale "1300 30 50" on the console's SD froze the ship selection and the race countdown). */
     if (remove(DRAW_TRACE_PATH) == 0) fzgx_log("game: trace_draws removed: it applies to this run only");
+}
+
+/* draw_filter holds "skip <hash>" or "only <hash>" (hex, the `tev` field of a trace line): the run hides the triangle
+ * draws with that TEV hash, or all the others, to see what a surface is made of. Used up by the run, like trace_draws. */
+static void start_draw_filter(void)
+{
+    FILE *f = fopen(DRAW_FILTER_PATH, "r");
+    if (!f) return;
+    char mode[8] = "";
+    unsigned long long hash = 0;
+    if (fscanf(f, "%7s %llx", mode, &hash) == 2 && (!strcmp(mode, "skip") || !strcmp(mode, "only"))) {
+        fzgx_dk_draw_filter(mode[0] == 'o', 1, hash);
+        fzgx_log("game: draw_filter present: %s the triangle draws with TEV hash %016llx", mode, hash);
+    }
+    fclose(f);
+    if (remove(DRAW_FILTER_PATH) == 0) fzgx_log("game: draw_filter removed: it applies to this run only");
 }
 
 #define CARD_LOG_MAX 300
@@ -481,6 +498,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_vi_set_skip_callback(fzgx_gx_game_set_skip);
     start_captures();
     start_draw_trace();
+    start_draw_filter();
     start_auto_input();
 
     got_snapshot();
