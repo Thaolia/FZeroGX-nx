@@ -8,9 +8,17 @@
  * modules and clears the bss the game allocated, and the entry points come from the registry
  * (fzgx_platform_module_entry), never from the 32-bit fields of the image (request M-008).
  *
+ * Retail relinks a module at every entry into its mode (the game reads the REL again, OSLink
+ * relocates it and zeroes its bss), so a module's variables start from their initial values each
+ * time. In the port they live in the executable and would keep the last mode's values: the registry
+ * gives the ranges of each module that retail relinks (fzgx_module.data_*, bss_*): OSLink copies
+ * the initialised data at the module's first link and puts the copy back at every later one, and
+ * zeroes the bss every time.
+ *
  * Header fields are read byte by byte, big-endian, whatever the host order.
  */
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "os_port.h"
@@ -32,6 +40,8 @@ void OSReport(const char *msg, ...);
 
 static const fzgx_module *g_registry[MAX_MODULES];
 static int g_registered;
+
+static void *g_snapshot[MAX_MODULES]; /* parallel to g_registry: a module's data at its first link */
 
 static struct {
     const void *image;
@@ -58,6 +68,32 @@ static const fzgx_module *find_by_id(u32 id)
     for (int i = 0; i < g_registered; i++)
         if (g_registry[i]->id == id) return g_registry[i];
     return NULL;
+}
+
+static void reset_module_data(const fzgx_module *m, const char *who)
+{
+    unsigned char *bss = (unsigned char *)m->bss_begin;
+    if (bss && (unsigned char *)m->bss_end > bss) memset(bss, 0, (size_t)((unsigned char *)m->bss_end - bss));
+
+    const unsigned char *begin = (const unsigned char *)m->data_begin, *end = (const unsigned char *)m->data_end;
+    if (!begin || end <= begin) return;
+    size_t size = (size_t)(end - begin);
+    int i = 0;
+    while (i < g_registered && g_registry[i] != m) i++;
+    if (i == g_registered) return;
+    if (!g_snapshot[i]) {
+        g_snapshot[i] = malloc(size);
+        if (!g_snapshot[i]) {
+            OSReport("%s: no memory to keep module %u's initial data (%zu bytes)\n", who, m->id, size);
+            return;
+        }
+        memcpy(g_snapshot[i], begin, size);
+        OSReport("%s: module %u (%s): initial data of %zu bytes kept\n", who, m->id, m->name, size);
+    } else {
+        memcpy(m->data_begin, g_snapshot[i], size);
+        OSReport("%s: module %u (%s): variables back to their initial values (%zu bytes of data)\n", who, m->id,
+                 m->name, size);
+    }
 }
 
 static BOOL link_module(OSModuleInfo *newModule, void *bss, const char *who)
@@ -96,6 +132,7 @@ static BOOL link_module(OSModuleInfo *newModule, void *bss, const char *who)
     } else if (b && bss_size) {
         memset(bss, 0, bss_size);
     }
+    reset_module_data(m, who);
     g_linked[slot].image = newModule;
     g_linked[slot].module = m;
     return TRUE;

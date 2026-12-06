@@ -12,6 +12,9 @@ void fn_80015C1C(float *m, float t, float b, float l, float r, float n, float sc
 void C_MTXLightPerspective(float *m, float fov_y, float aspect, float scale_s, float scale_t, float trans_s,
                            float trans_t);
 
+/* The decomp's tan, which mtx.c calls (the host test stands in with libm's). */
+float fn_800885DC(float x) { return tanf(x); }
+
 static int g_fail;
 
 static void check(int line, const float m[3][4], const float want[3][4])

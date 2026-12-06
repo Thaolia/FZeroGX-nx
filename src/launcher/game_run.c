@@ -52,6 +52,11 @@ void fzgx_game_main(int argc, char **argv); /* the game's main, renamed when the
 #define MODULE(name)                                       \
     void fzgx_rel_##name##__prolog(void);                  \
     void fzgx_rel_##name##__epilog(void) __attribute__((weak));
+/* The variable ranges of a module retail relinks at each entry (the linker script game_archive.py
+ * writes defines the symbols). main_rel (id 1) and sample (id 18) are linked once. */
+#define RELINKED(name)                                                                      \
+    extern char fzgx_reldata_##name##_start[], fzgx_reldata_##name##_end[], fzgx_relbss_##name##_start[], \
+        fzgx_relbss_##name##_end[];
 MODULE(main_rel)
 MODULE(customize)
 MODULE(option)
@@ -68,14 +73,33 @@ MODULE(profile)
 MODULE(interview)
 MODULE(sample)
 #undef MODULE
+RELINKED(customize) RELINKED(option) RELINKED(movie) RELINKED(story) RELINKED(title) RELINKED(car_colchg)
+RELINKED(sel) RELINKED(movie_module) RELINKED(replay) RELINKED(pilotpoint) RELINKED(winning)
+RELINKED(profile) RELINKED(interview)
+#undef RELINKED
 
-#define ENTRY(id, name) {id, #name, fzgx_rel_##name##__prolog, fzgx_rel_##name##__epilog, NULL}
+#define ENTRY(id, name) {id, #name, fzgx_rel_##name##__prolog, fzgx_rel_##name##__epilog, NULL, NULL, NULL, NULL, NULL}
+#define RELINKED_ENTRY(id, name)                                                                  \
+    {id, #name, fzgx_rel_##name##__prolog, fzgx_rel_##name##__epilog, NULL, fzgx_reldata_##name##_start, \
+     fzgx_reldata_##name##_end, fzgx_relbss_##name##_start, fzgx_relbss_##name##_end}
 static const fzgx_module MODULES[] = {
-    ENTRY(1, main_rel),   ENTRY(3, customize),     ENTRY(4, option),    ENTRY(5, movie),
-    ENTRY(7, story),      ENTRY(8, title),         ENTRY(9, car_colchg), ENTRY(10, sel),
-    ENTRY(12, movie_module), ENTRY(13, replay),    ENTRY(14, pilotpoint), ENTRY(15, winning),
-    ENTRY(16, profile),   ENTRY(17, interview),    ENTRY(18, sample),
+    ENTRY(1, main_rel),
+    RELINKED_ENTRY(3, customize),
+    RELINKED_ENTRY(4, option),
+    RELINKED_ENTRY(5, movie),
+    RELINKED_ENTRY(7, story),
+    RELINKED_ENTRY(8, title),
+    RELINKED_ENTRY(9, car_colchg),
+    RELINKED_ENTRY(10, sel),
+    RELINKED_ENTRY(12, movie_module),
+    RELINKED_ENTRY(13, replay),
+    RELINKED_ENTRY(14, pilotpoint),
+    RELINKED_ENTRY(15, winning),
+    RELINKED_ENTRY(16, profile),
+    RELINKED_ENTRY(17, interview),
+    ENTRY(18, sample),
 };
+#undef RELINKED_ENTRY
 #undef ENTRY
 
 /* A 640x480 CMPR image of main.dol's .data that game_main.c draws (the decomp's

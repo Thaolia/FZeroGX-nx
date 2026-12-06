@@ -39,6 +39,11 @@ LDSCRIPT_SYMBOL = re.compile(r"^\s*(\w+)\s*=", re.M)
 # (`OWNER__fzgx_offset_HEX`), and the literal-pool primers and sinks it compiles into `.fzgxpool`.
 INTERIOR = re.compile(r"__fzgx_offset_[0-9A-Fa-f]+$")
 SPLIT_LINE = re.compile(r"^\s+(\.\w+)\s+start:0x([0-9A-Fa-f]+) end:0x([0-9A-Fa-f]+)")
+# libm entry points the game links from the decomp's own C, not from newlib: their results are the
+# retail ones (explicit fused operations, no compiler contraction), newlib's are the host's. newlib's
+# log10 and cos wrappers (ax/mix.c calls them) then run on these functions; pow and __kernel_sin stay
+# newlib's. Nothing the game reaches calls modf, so its object is not linked.
+LIBM_FROM_DECOMP = {"__ieee754_log10", "__ieee754_rem_pio2", "__kernel_cos", "__kernel_rem_pio2", "modf"}
 TOOLING = re.compile(r"fzgx|primer|(^|_)pool_")
 # A layout-scaffolding copy of a retail object: the retail label, and the offset into it if any.
 SCAFFOLD = re.compile(r"(?:^|_)(?:fzgx_obj_)?lbl_(\d+)_(bss|data|rodata|sdata|sbss|sdata2|sbss2)_([0-9A-F]+)"
@@ -197,7 +202,7 @@ def main() -> int:
         for src, _ in where:
             if name in port_defs:
                 port_clash[src].append(name)
-            elif name in libc:
+            elif name in libc and name not in LIBM_FROM_DECOMP:
                 libc_clash[src].append(name)
 
     # undefined references, attributed

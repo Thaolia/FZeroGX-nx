@@ -11,6 +11,10 @@
  */
 #include <math.h>
 
+/* The decomp's tan (dol/fn_800885B8.c: (f32)fn_800884C0, the SDK's tanf over its own libm C): retail's
+ * C_MTXLightPerspective calls it, and newlib's tanf rounds differently in the last bit. */
+float fn_800885DC(float x);
+
 typedef float (*fzgx_mtx_rows)[4];
 
 void PSMTXIdentity(void *m);
@@ -91,6 +95,6 @@ void fn_80015C1C(float *mtx, float t, float b, float l, float r, float n, float 
 void C_MTXLightPerspective(float *mtx, float fov_y, float aspect, float scale_s, float scale_t, float trans_s,
                            float trans_t)
 {
-    float cot = 1.0f / tanf(fov_y * 0.5f * (float)(M_PI / 180.0));
+    float cot = 1.0f / fn_800885DC(fov_y * 0.5f * (float)(M_PI / 180.0));
     set_rows((fzgx_mtx_rows)mtx, cot / aspect * scale_s, 0.0f, -trans_s, cot * scale_t, -trans_t);
 }

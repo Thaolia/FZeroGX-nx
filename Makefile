@@ -352,12 +352,18 @@ $(NX_DIR)/fzerogx.elf: $(NX_OBJ)
 # The game: every object link-game analysed, minus the sources the port or newlib replaces, as an
 # archive (only what the game's main and module entry points reach is linked).
 GAME_LIB := $(BUILD_DIR)/game/libfzgx_game.a
+# game_archive.py also writes a copy of libnx's linker script with each REL module's writable data in an
+# output section of its own, so OSLink can put the module's variables back at every entry. switch.specs
+# reads the script from $(DEVKITPRO)/libnx: the game links run with DEVKITPRO at the copy (nothing else
+# of the link reads that variable).
+GAME_LD_ENV := DEVKITPRO=$(BUILD_DIR)/game/dkp
 $(GAME_LIB): link-game src/tools/game_archive.py
-	python3 -I src/tools/game_archive.py --game $(BUILD_DIR)/game --prefix $(NX_PREFIX) --out $@
+	python3 -I src/tools/game_archive.py --game $(BUILD_DIR)/game --prefix $(NX_PREFIX) --out $@ \
+		--linker-script $(DEVKITPRO)/libnx/switch.ld
 
 # src/debug/tev_stages.c wraps fn_80073678 (the stage-count setter) to log a count above 8 with its caller.
 $(NX_DIR)/fzerogx_game.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(NX_DIR)/obj/debug/tev_stages.o $(GAME_LIB)
-	$(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_game.map) $(NX_OBJ) $(NX_GAME_OBJ) $(NX_DIR)/obj/debug/tev_stages.o \
+	$(GAME_LD_ENV) $(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_game.map) $(NX_OBJ) $(NX_GAME_OBJ) $(NX_DIR)/obj/debug/tev_stages.o \
 		-Wl,--wrap=fn_80073678 $(GAME_LIB) $(NX_LIBS) -o $@
 	@if $(NX_PREFIX)objdump -d $@ | grep -q cntvct_el0; then echo "error: cntvct_el0 traps on the console" >&2; exit 1; fi
 
@@ -482,7 +488,7 @@ $(NX_DIR)/trace_wrap.o: $(NX_DIR)/trace_wrap.S
 	$(NX_CC) $(NX_ARCH) -c $< -o $@
 
 $(NX_DIR)/fzerogx_trace.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB) $(NX_DIR)/trace_wrap.o
-	$(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_trace.map) $(NX_OBJ) $(NX_GAME_OBJ) $(NX_DIR)/trace_wrap.o \
+	$(GAME_LD_ENV) $(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_trace.map) $(NX_OBJ) $(NX_GAME_OBJ) $(NX_DIR)/trace_wrap.o \
 		$(foreach f,$(TRACE_FUNCS),-Wl,--wrap=$(f) -Wl,-u,$(f)) $(GAME_LIB) $(NX_LIBS) -o $@
 
 $(NX_DIR)/fzerogx_trace.nro: $(NX_DIR)/fzerogx_trace.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt \
@@ -498,7 +504,7 @@ HEAP_CHECK_FUNCS := fn_80008E34 fn_80008E5C fn_80008F60 fn_80008F88 fn_80008FB0 
                     fn_80009CAC fn_80009CD4 fzgx_platform_mmu_address
 HEAP_CHECK_TRACE := $(if $(strip $(TRACE_FUNCS)),$(NX_DIR)/trace_wrap.o)
 $(NX_DIR)/fzerogx_heapcheck.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB) $(NX_DIR)/obj/debug/heap_check.o $(HEAP_CHECK_TRACE)
-	$(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_heapcheck.map) $(NX_OBJ) $(NX_GAME_OBJ) \
+	$(GAME_LD_ENV) $(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_heapcheck.map) $(NX_OBJ) $(NX_GAME_OBJ) \
 		$(NX_DIR)/obj/debug/heap_check.o $(HEAP_CHECK_TRACE) \
 		$(foreach f,$(HEAP_CHECK_FUNCS) $(TRACE_FUNCS),-Wl,--wrap=$(f)) $(GAME_LIB) $(NX_LIBS) -o $@
 

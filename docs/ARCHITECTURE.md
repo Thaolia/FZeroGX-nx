@@ -179,6 +179,20 @@ port links every module into the executable.
 - `fzgx_platform_module_entry(image, which)` gives the prolog, epilog or unresolved function of a
   linked image. The game calls it outside MWCC through `FZGX_MODULE_ENTRY` (the decomp's
   `rel_module.h`, request M-008, fixed): the image's 32-bit fields cannot hold a 64-bit address.
+- Retail relinks every module but main_rel (1) and the boot stub `sample` (18) at each entry into its mode (the REL is read
+  again, `OSLink` zeroes its bss, `.data` comes back from the file), so a module's variables start from their initial values
+  each time. In the port they live in the executable and would keep the last visit's values (pilotpoint's fade and reward
+  counters, the option and customize screens' state, the interview's random seed). `game_archive.py` therefore writes a copy of
+  libnx's linker script (`dkp/libnx/switch.ld` under the game build directory; the game links run with `DEVKITPRO` pointing
+  there, which `switch.specs` reads, because an `INSERT` script is refused after libnx's full one) that gathers each relinked
+  module's `.data*` in one output section and its `.bss*`/`COMMON` in another, with `fzgx_reldata_<module>_start/_end` and
+  `fzgx_relbss_<module>_start/_end` around them (no variable is shared between modules: checked on the objects). `game_run.c`
+  puts the ranges in the registry (`fzgx_module.data_*`, `bss_*`). `OSLink` copies the `.data` range (about 1.7 MiB in all) at a
+  module's first link, and at each later link puts it back and zeroes the bss range; main_rel and `sample` have no range. The
+  module bss sections sit before libnx's own `.bss`, which only the loader's start-up code clears: they are zeroed by the
+  module's first `OSLink`, and no module code runs before it.
+  `tests/test_os_module.c` covers it. Not fixed by this, and a retail bug too: pilotpoint's `fn_14_80B4` then `fn_14_2AFC`
+  use a freed block.
 
 ## MMU windows (`src/platform/os/os_mmu.c`)
 
@@ -693,8 +707,9 @@ length), and the two light projections `C_MTXLightFrustum` (`fn_80015C1C`) and
 `C_MTXLightPerspective`. These build the texture matrices of projected textures: a view-space
 point maps to (s q, t q, q) with q = -z, so after the divide s and t span [0, 1] across the frustum;
 row 2 is (0, 0, -1, 0). The rest of the library the game uses (concatenation, inverse, look-at,
-vectors) lives in other decomp sources, which compile. `tests/test_mtx.c` checks the matrices
-against hand-worked values and projects frustum corners to the texture's corners.
+vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` takes the cotangent from the decomp's `fn_800885DC`
+(retail's tangent, built on its own libm C), not newlib's `tanf`, which rounds differently in the last bit. `tests/test_mtx.c`
+(with libm's tangent standing in) checks the matrices against hand-worked values and projects frustum corners to the texture's corners.
 
 ## Linking and starting the game (`src/tools/game_archive.py`, `src/launcher/game_run.c`)
 
@@ -1445,6 +1460,18 @@ against hand-worked values and projects frustum corners to the texture's corners
     of every disc file through the port's own key functions, the harness copied read-only) lists 10,112 TEV and 240 XF
     candidate keys; its `exact` tier (33 TEV, 42 XF not yet logged) is merged, giving 979 TEV and 287 XF (the 438 sixteen-stage
     keys of one transient build were dropped earlier). Story run on Ryujinx, 240 s, frame 3,000, no fault.
+  - At `99894478d` (r560-r600: exact libm and floating-point conversions, stale-object and libm audits, cluster extents):
+    abi-check 936, probe 3,896 of 3,898. The decomp's libm entry points `__ieee754_log10`, `__ieee754_rem_pio2`,
+    `__kernel_cos` (and `__kernel_rem_pio2`) are now exact (explicit fused operations, same results as retail), newlib's are
+    compiled with contraction: `link_game.py` no longer counts them, nor `modf`, as newlib's (`LIBM_FROM_DECOMP`: 39 symbols in 19
+    decomp sources left to newlib instead of 44 in 24), so the game archive keeps their objects and the link takes them before
+    libm.a (nothing the game reaches calls `modf`, so that one is not linked). newlib's `cos` and `log10` wrappers, which
+    `ax/mix.c` uses for its tables, now run on the decomp's `__ieee754_log10`, `__ieee754_rem_pio2` and `__kernel_cos`; `pow` and
+    `__kernel_sin` are still newlib's, so those tables are not retail-exact yet. `C_MTXLightPerspective` calls `fn_800885DC` (above), and the REL relink reset (above) is new. The decomp's
+    measurement of `-ffp-contract`: 979 functions where GCC's default fuses and retail does not (`off` 973, `fast` 649, `on` 755
+    against retail), the explicit macros stay needed under any setting, and the 320 `F-fuse` MED rows all close with `off`: still the
+    owner's decision. Story run on Ryujinx, 240 s, frame 2,850 with a capture every 30 frames, no fault; the log shows each module's
+    data kept at its first link (title, sel, story, movie, movie_module) and put back at the second link of story and sel.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

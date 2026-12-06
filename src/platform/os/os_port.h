@@ -72,6 +72,15 @@ typedef struct fzgx_module {
     fzgx_module_fn prolog;
     fzgx_module_fn epilog;
     fzgx_module_fn unresolved;
+    /* The module's variables in the executable (the linker script game_archive.py writes keeps them
+     * together), or NULL. Retail relinks every module but main_rel and the boot stub at each mode
+     * entry: OSLink zeroes the bss and the .data is read again from the REL file. OSLink copies the
+     * initialised data (data_begin..data_end) at the module's first link and puts it back at every
+     * later one, and zeroes bss_begin..bss_end at each link. */
+    void *data_begin;
+    void *data_end;
+    void *bss_begin;
+    void *bss_end;
 } fzgx_module;
 
 /* 0 on success; -1 for id 0, a full registry, or another module with the same id. */

@@ -17,9 +17,17 @@ static int prolog_calls, epilog_calls;
 static void prolog(void) { prolog_calls++; }
 static void epilog(void) { epilog_calls++; }
 
-static const fzgx_module TITLE = { 8, "title", prolog, epilog, NULL };
-static const fzgx_module TITLE_TWIN = { 8, "other", prolog, epilog, NULL };
-static const fzgx_module SAMPLE = { 18, "sample", prolog, NULL, NULL };
+static const fzgx_module TITLE = { 8, "title", prolog, epilog, NULL, NULL, NULL, NULL, NULL };
+static const fzgx_module TITLE_TWIN = { 8, "other", prolog, epilog, NULL, NULL, NULL, NULL, NULL };
+static const fzgx_module SAMPLE = { 18, "sample", prolog, NULL, NULL, NULL, NULL, NULL, NULL };
+
+/* A module's variables: a relinked module (id 9) gets them back at every link after the first; a
+ * module without a range (id 18, like retail's main_rel and boot stub) keeps what it has. */
+static unsigned char g_vars[24] = { 1, 2, 3, 4, 5 };
+static unsigned char g_zero[8];
+static const fzgx_module WITH_DATA = { 9, "car_colchg", prolog, NULL, NULL, g_vars, g_vars + sizeof g_vars,
+                                       g_zero, g_zero + sizeof g_zero };
+static const fzgx_module EMPTY_RANGE = { 10, "sel", prolog, NULL, NULL, g_vars, g_vars, g_zero, g_zero };
 
 static void put_be32(unsigned char *p, unsigned v)
 {
@@ -44,7 +52,7 @@ int main(void)
     CHECK(fzgx_os_register_module(&TITLE) == 0);       /* same entry again: fine */
     CHECK(fzgx_os_register_module(&TITLE_TWIN) == -1);  /* id taken */
     CHECK(fzgx_os_register_module(&SAMPLE) == 0);
-    static const fzgx_module NO_ID = { 0, "x", NULL, NULL, NULL };
+    static const fzgx_module NO_ID = { 0, "x", NULL, NULL, NULL, NULL, NULL, NULL, NULL };
     CHECK(fzgx_os_register_module(&NO_ID) == -1);
 
     _Alignas(32) unsigned char title[0x50], sample[0x50], unknown[0x50], bad[0x50];
@@ -86,6 +94,31 @@ int main(void)
     CHECK(title[3] == 8 && title[0x1F] == 3);            /* id and version still there */
     CHECK(fzgx_platform_module_entry(title, FZGX_MODULE_PROLOG) == prolog);
     (void)epilog_calls;
+
+    /* Relinking puts a module's data back as it was at its first link. */
+    _Alignas(32) unsigned char colchg[0x50], sel[0x50];
+    make_header(colchg, 9, 3, 0);
+    make_header(sel, 10, 3, 0);
+    CHECK(fzgx_os_register_module(&WITH_DATA) == 0);
+    CHECK(fzgx_os_register_module(&EMPTY_RANGE) == 0);
+    CHECK(OSLink((OSModuleInfo *)colchg, NULL));
+    CHECK(g_vars[0] == 1 && g_vars[4] == 5);             /* the first link keeps the initial values */
+    g_zero[3] = 9;                                       /* the bss is zeroed at every link */
+    g_vars[0] = 99;
+    g_vars[23] = 7;
+    CHECK(OSUnlink((OSModuleInfo *)colchg));
+    CHECK(OSLink((OSModuleInfo *)colchg, NULL));
+    CHECK(g_vars[0] == 1 && g_vars[4] == 5 && g_vars[23] == 0);
+    CHECK(g_zero[3] == 0);
+    CHECK(OSUnlink((OSModuleInfo *)colchg));
+    g_vars[1] = 55;
+    CHECK(OSLinkFixed((OSModuleInfo *)colchg, NULL));    /* OSLinkFixed restores it too */
+    CHECK(g_vars[1] == 2);
+    CHECK(OSLink((OSModuleInfo *)sel, NULL));            /* an empty range changes nothing */
+    CHECK(OSUnlink((OSModuleInfo *)sel));
+    g_vars[2] = 77;
+    CHECK(OSLink((OSModuleInfo *)sel, NULL));
+    CHECK(g_vars[2] == 77);
 
     if (failures) {
         fprintf(stderr, "test_os_module: %d failure(s)\n", failures);
