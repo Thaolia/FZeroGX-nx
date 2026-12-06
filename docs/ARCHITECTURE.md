@@ -461,7 +461,10 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   the render thread spent 8.8 of its 16.6 ms copying the frame's vertices (132 bytes each) and uniform blocks
   (3,840 bytes a state), about 15 MB, into CPU-uncached memory (1.7 GB/s) while the GPU needed 13.4 ms: the GPU
   was not the limit. Those two ranges now live in `fr_mem`, a CPU-cached block that is flushed
-  (`dkMemBlockFlushCpuCache`) before the GPU reads it; the line's `cache flush` figure is that cost.
+  (`dkMemBlockFlushCpuCache`) before the GPU reads it; the line's `cache flush` figure is that cost. The SD file `frame_uncached` puts `fr_mem` back in uncached memory
+  (no flush): an A/B switch for a GPU fault. A queue in error state (a GPU fault: `dkQueueAcquireImage` then aborts
+  with 2359-0001, `diagAbortWithResult`) is logged by `render` right after the flush or before the next frame,
+  with the last frame submitted.
 - Texture copies: the first copy to an address creates an RGBA8 image at the copy's size (halved
   when control bit 9 asks for it) in the texture pool, and a texture map whose address is a
   copy's destination samples that image before any decoded texture, whatever format it declares.

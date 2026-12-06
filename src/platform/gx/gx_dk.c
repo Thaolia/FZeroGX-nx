@@ -121,6 +121,8 @@ static struct {
     DkQueue queue;
     DkMemBlock image_mem, data_mem, code_mem, cmd_mem;
     DkMemBlock fr_mem;           /* per slot: the frame's vertices, then its uniform blocks; CPU-cached, flushed */
+    bool fr_cached;              /* fr_mem is CPU-cached (default); the SD file frame_uncached makes it uncached */
+    unsigned last_frame, last_draws; /* the last frame submitted, for a GPU error report */
     DkImage screen[SCREEN_IMAGES], efb, depth;
     DkSwapchain swapchain;
     DkShader vsh, fsh, zfsh, copy_vsh, copy_fsh, dbg_vsh, dbg_fsh, dbg_ubo_fsh, dbg_tex_fsh;
@@ -582,8 +584,13 @@ static int gpu_init(void)
      * 1.7 GB/s, 9 of the render thread's 17 ms. Cached memory takes the copy at memory speed; the written
      * range is then flushed (dkMemBlockFlushCpuCache) before the GPU reads it. */
     dkMemBlockMakerDefaults(&mm, g.device, align_up(SLOTS * (VTX_SIZE + UBO_SIZE), DK_MEMBLOCK_ALIGNMENT));
-    mm.flags = DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuCached;
+    FILE *unc = fopen("sdmc:/switch/fzerogx/frame_uncached", "rb");
+    g.fr_cached = unc == NULL;
+    if (unc) fclose(unc);
+    mm.flags = (g.fr_cached ? DkMemBlockFlags_CpuCached : DkMemBlockFlags_CpuUncached) | DkMemBlockFlags_GpuCached;
     g.fr_mem = dkMemBlockCreate(&mm);
+    logf_("gx_dk: frame vertices and uniforms in %s memory%s", g.fr_cached ? "CPU-cached" : "uncached",
+          g.fr_cached ? "" : " (SD file frame_uncached)");
 
     uint32_t spec_code = load_spec_pack(&g.tev_spec, "tev", FZGX_TEV_CFG_WORDS);
     spec_code += load_spec_pack(&g.xf_spec, "xf", FZGX_XF_KEY_WORDS);
@@ -1256,6 +1263,9 @@ static void render(const fzgx_frame *f, unsigned frame_no)
 {
     slot *s = &g.slots[frame_no % SLOTS];
     uint64_t t0 = armGetSystemTick();
+    if (dkQueueIsInErrorState(g.queue))
+        logf_("gx_dk: GPU queue already in error state before frame %u (last submitted: frame %u, %u draws)", frame_no,
+              g.last_frame, g.last_draws);
     wait_slot(s);
     uint64_t t1 = armGetSystemTick();
     perf_gpu(s);
@@ -1417,9 +1427,9 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     free(tex_handles);
     g.perf.t_loop += ns_since(tm);
     tm = armGetSystemTick();
-    if (vbytes) dkMemBlockFlushCpuCache(g.fr_mem, s->fr_off, (uint32_t)vbytes);
+    if (vbytes && g.fr_cached) dkMemBlockFlushCpuCache(g.fr_mem, s->fr_off, (uint32_t)vbytes);
     uint32_t ubytes = (uint32_t)(states * (XF_UBO_SIZE + TEV_UBO_SIZE) + copy_no * COPY_UBO_SIZE);
-    if (ubytes) dkMemBlockFlushCpuCache(g.fr_mem, ubo, ubytes);
+    if (ubytes && g.fr_cached) dkMemBlockFlushCpuCache(g.fr_mem, ubo, ubytes);
     g.perf.t_flush += ns_since(tm);
     tm = armGetSystemTick();
     dkCmdBufReportCounter(cmd, DkCounter_Timestamp, ts + 16);
@@ -1429,6 +1439,11 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     s->pending = true;
     if (screen >= 0) dkQueuePresentImage(g.queue, g.swapchain, screen);
     dkQueueFlush(g.queue);
+    if (dkQueueIsInErrorState(g.queue))
+        logf_("gx_dk: GPU queue in error state after submitting frame %u (%u draws, %zu vertices, %zu states, %u EFB copies, "
+              "previous frame %u with %u draws)", frame_no, draws, f->nv, f->ns, copy_no, g.last_frame, g.last_draws);
+    g.last_frame = frame_no;
+    g.last_draws = draws;
     g.perf.t_submit += ns_since(tm);
     s->timed = true;
     s->frame_no = frame_no;
