@@ -1,14 +1,21 @@
 /*
- * The game's render path. The game thread decodes the FIFO at its flush points (gx_misc.c's
- * GXFlush and GXDrawDone, and each retrace): the decoder's recorder fills a frame until a display
- * copy, then hands it to the deko3d thread through the frame queue and takes the next free one.
- * Waiting for a free frame goes through the OS layer's blocking hooks, so the game's other threads
- * run meanwhile, as they did while the console's main thread waited for the GPU.
+ * The game's render path. At its flush points (gx_misc.c's GXFlush, GXSetDrawSync, GXSetDrawDone
+ * and each retrace) the game thread copies the FIFO into a job; the decoder's recorder fills a
+ * frame until a display copy, then hands it to the deko3d thread through the frame queue and takes
+ * the next free one. The decoder runs on a thread of its own (core 2): the game builds frame N+1
+ * while frame N decodes, as it does on the console, whose GP runs behind the CPU (the game waits
+ * for the GP only through its draw-done marker, set at the start of its loop and waited for at the
+ * end). The SD file sync_decode returns to the first design, the game thread decoding at each flush
+ * (waiting for a free frame then goes through the OS layer's blocking hooks, so the game's other
+ * threads run meanwhile).
  */
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <switch.h>
 
 #include "gx_addr.h"
 #include "gx_dk.h"
@@ -25,6 +32,9 @@ static fzgx_gp g_gp;
 static fzgx_recorder g_rec;
 static bool g_running;
 static bool g_flushing;
+static bool g_async;     /* the decoder runs on its own thread (below) */
+static Thread g_dthread;
+static void decode_main(void *arg);
 static uint8_t *g_copy;
 static size_t g_copy_cap;
 static void (*g_log)(const char *fmt, ...);
@@ -111,6 +121,17 @@ int fzgx_gx_game_start(int wide, int efb_scale, void (*log)(const char *fmt, ...
      * stops at the first display list (the menu's models were the first to call one). */
     g_gp.resolve = fzgx_gx_addr_resolve;
     fzgx_recorder_init(&g_rec, &g_gp, fzgx_fq_acquire(&g_q), frame_done, NULL);
+    FILE *sync = fopen("sdmc:/switch/fzerogx/sync_decode", "rb");
+    if (sync) {
+        fclose(sync);
+        log("gx: decoding on the game thread (SD file sync_decode)");
+    } else if (R_FAILED(threadCreate(&g_dthread, decode_main, NULL, NULL, 0x100000, 0x2C, 2)) ||
+               R_FAILED(threadStart(&g_dthread))) {
+        log("gx: cannot start the decode thread, decoding on the game thread");
+    } else {
+        g_async = true;
+        log("gx: decoding on a thread of its own, core 2 (SD file sync_decode: back on the game thread)");
+    }
     g_running = true;
     return 0;
 }
@@ -149,9 +170,189 @@ static void log_decoder_error(const uint8_t *data, size_t used, size_t len)
     }
 }
 
-void fzgx_gx_game_flush(void)
+/* Runs the decoder on len bytes. Returns the bytes to drop from the stream: what it used, or all of
+ * them after an error (One bad command or display list costs the draws after it in this flush, not
+ * the game: the next flush starts at a command boundary. Stopping for good left the game waiting for
+ * a frame that never came (the story movie's display list, 2026-12-04)). */
+static size_t run_decoder(const uint8_t *data, size_t len)
 {
-    if (!g_running) return;
+    long long t0 = fzgx_platform_get_time_base();
+    uint64_t tr = fzgx_dp_begin();
+    size_t used = fzgx_gp_run(&g_gp, data, len);
+    fzgx_dp_end(FZGX_DP_RUN, tr);
+    __atomic_add_fetch(&g_dec_ticks, fzgx_platform_get_time_base() - t0, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_dec_calls, 1, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_dec_bytes, len, __ATOMIC_RELAXED);
+    if (g_gp.error) {
+        static unsigned errors;
+        if (++errors <= 8)
+            log_decoder_error(data, used, len);
+        else if (errors == 9)
+            g_log("gx: more decoder errors, not logged");
+        g_gp.error = 0;
+        g_gp.depth = 0;
+        return len;
+    }
+    return used;
+}
+
+/* --- the decode thread --- */
+
+enum { JOBS = 4 };
+typedef struct job {
+    uint8_t *buf;
+    size_t len, cap;
+    unsigned events;   /* FZGX_GX_EV_*: what gx_misc.c does once the bytes are decoded */
+    uint16_t token;
+    bool discard;      /* GXAbortFrame came after it was queued */
+} job;
+
+static job g_jobs[JOBS];
+static unsigned g_head, g_tail, g_count; /* the game thread fills g_head, the decoder empties g_tail */
+static bool g_busy, g_quit;
+static pthread_mutex_t g_jl = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_work = PTHREAD_COND_INITIALIZER, g_space = PTHREAD_COND_INITIALIZER,
+                      g_idle = PTHREAD_COND_INITIALIZER;
+/* The tail of a flush that ended inside a command, kept by the decoder for the next job. */
+static uint8_t *g_left;
+static size_t g_left_len, g_left_cap;
+
+static void process_job(job *j)
+{
+    if (j->discard) {
+        g_left_len = 0;
+    } else if (j->len) {
+        const uint8_t *data = j->buf;
+        size_t len = j->len;
+        if (g_left_len) {
+            if (g_left_len + len > g_left_cap) {
+                uint8_t *grown = realloc(g_left, g_left_len + len);
+                if (!grown) {
+                    g_log("gx: no memory to join %zu bytes to a partial command; dropped", len);
+                    g_left_len = 0;
+                    goto events;
+                }
+                g_left = grown;
+                g_left_cap = g_left_len + len;
+            }
+            memcpy(g_left + g_left_len, data, len);
+            data = g_left;
+            len += g_left_len;
+        }
+        size_t used = run_decoder(data, len);
+        size_t rest = len - used;
+        if (rest) {
+            if (data == g_left) {
+                memmove(g_left, g_left + used, rest);
+            } else {
+                if (rest > g_left_cap) {
+                    uint8_t *grown = realloc(g_left, rest);
+                    if (!grown) {
+                        g_log("gx: no memory to keep a partial command of %zu bytes; dropped", rest);
+                        rest = 0;
+                    } else {
+                        g_left = grown;
+                        g_left_cap = rest;
+                    }
+                }
+                if (rest) memcpy(g_left, data + used, rest);
+            }
+        }
+        g_left_len = rest;
+    }
+events:
+    if (j->events) fzgx_gx_misc_event(j->events, j->token);
+}
+
+static void decode_main(void *arg)
+{
+    (void)arg;
+    pthread_mutex_lock(&g_jl);
+    for (;;) {
+        while (!g_count && !g_quit) pthread_cond_wait(&g_work, &g_jl);
+        if (!g_count) break;
+        job *j = &g_jobs[g_tail];
+        g_busy = true;
+        pthread_mutex_unlock(&g_jl);
+        process_job(j);
+        pthread_mutex_lock(&g_jl);
+        g_tail = (g_tail + 1) % JOBS;
+        g_count--;
+        g_busy = false;
+        pthread_cond_broadcast(&g_space);
+        pthread_cond_broadcast(&g_idle);
+    }
+    pthread_mutex_unlock(&g_jl);
+}
+
+/* Waits until the decoder has run every job queued so far. Blocks through the OS layer, so the game's
+ * other threads run meanwhile. */
+static void drain(void)
+{
+    pthread_mutex_lock(&g_jl);
+    if (!g_count && !g_busy) {
+        pthread_mutex_unlock(&g_jl);
+        return;
+    }
+    pthread_mutex_unlock(&g_jl);
+    fzgx_os_block_begin();
+    pthread_mutex_lock(&g_jl);
+    while (g_count || g_busy) pthread_cond_wait(&g_idle, &g_jl);
+    pthread_mutex_unlock(&g_jl);
+    fzgx_os_block_end();
+}
+
+/* Hands the FIFO's bytes, and an event to run after them, to the decoder. Game threads only (they
+ * take turns, so the job at g_head is the caller's alone). */
+static void flush_async(unsigned events, uint16_t token)
+{
+    for (;;) {
+        pthread_mutex_lock(&g_jl);
+        if (g_count < JOBS) break;
+        pthread_mutex_unlock(&g_jl);
+        fzgx_os_block_begin();
+        pthread_mutex_lock(&g_jl);
+        while (g_count == JOBS) pthread_cond_wait(&g_space, &g_jl);
+        pthread_mutex_unlock(&g_jl);
+        fzgx_os_block_end();
+    }
+    pthread_mutex_unlock(&g_jl);
+    size_t len;
+    const uint8_t *fifo = fzgx_gx_fifo_data(&len);
+    if (!len && !events) return;
+    job *j = &g_jobs[g_head];
+    if (len > j->cap) {
+        uint8_t *grown = realloc(j->buf, len);
+        if (!grown) {
+            g_log("gx: no memory to decode %zu bytes; dropped", len);
+            fzgx_gx_fifo_consume(len);
+            len = 0;
+            if (!events) return;
+        } else {
+            j->buf = grown;
+            j->cap = len;
+        }
+    }
+    if (len) {
+        uint64_t tf = fzgx_dp_begin();
+        memcpy(j->buf, fifo, len);
+        fzgx_dp_end(FZGX_DP_FIFO_COPY, tf);
+        fzgx_gx_fifo_consume(len);
+    }
+    j->len = len;
+    j->events = events;
+    j->token = token;
+    j->discard = false;
+    pthread_mutex_lock(&g_jl);
+    g_head = (g_head + 1) % JOBS;
+    g_count++;
+    pthread_cond_signal(&g_work);
+    pthread_mutex_unlock(&g_jl);
+}
+
+/* The first design: the game thread decodes at the flush. */
+static void flush_sync(void)
+{
     /* Decoding can wait for a free frame, and the game's other threads run meanwhile: one may write
      * more commands (the FIFO may then move in memory) or flush again. So the decoder reads a copy
      * of what is there now, and a flush that starts during another one returns at once; commands
@@ -173,34 +374,43 @@ void fzgx_gx_game_flush(void)
     uint64_t tf = fzgx_dp_begin();
     memcpy(g_copy, fifo, len);
     fzgx_dp_end(FZGX_DP_FIFO_COPY, tf);
-    const uint8_t *data = g_copy;
     g_flushing = true;
-    long long t0 = fzgx_platform_get_time_base();
-    uint64_t tr = fzgx_dp_begin();
-    size_t used = fzgx_gp_run(&g_gp, data, len);
-    fzgx_dp_end(FZGX_DP_RUN, tr);
-    __atomic_add_fetch(&g_dec_ticks, fzgx_platform_get_time_base() - t0, __ATOMIC_RELAXED);
-    __atomic_add_fetch(&g_dec_calls, 1, __ATOMIC_RELAXED);
-    __atomic_add_fetch(&g_dec_bytes, len, __ATOMIC_RELAXED);
+    size_t used = run_decoder(g_copy, len);
     g_flushing = false;
+    /* After an error run_decoder gives all of it up: the next flush starts at a command boundary. */
     fzgx_gx_fifo_consume(used);
-    if (g_gp.error) {
-        static unsigned errors;
-        if (++errors <= 8)
-            log_decoder_error(data, used, len);
-        else if (errors == 9)
-            g_log("gx: more decoder errors, not logged");
-        /* One bad command or display list costs the draws after it in this flush, not the game: the
-         * next flush starts at a command boundary. Stopping for good left the game waiting for a
-         * frame that never came (the story movie's display list, 2026-12-04). */
-        fzgx_gx_fifo_consume(len - used);
-        g_gp.error = 0;
-        g_gp.depth = 0;
-    }
+}
+
+int fzgx_gx_game_async(void) { return g_async; }
+
+void fzgx_gx_game_flush(void)
+{
+    if (!g_running) return;
+    if (g_async)
+        flush_async(0, 0);
+    else
+        flush_sync();
+}
+
+void fzgx_gx_game_flush_event(unsigned events, unsigned short token)
+{
+    if (!g_running || !g_async) return;
+    flush_async(events, token);
+}
+
+void fzgx_gx_game_drain(void)
+{
+    if (g_running && g_async) drain();
 }
 
 void fzgx_gx_game_abort(void)
 {
+    if (g_async) {
+        /* What the decoder has not started is dropped with the FIFO's own bytes. */
+        pthread_mutex_lock(&g_jl);
+        for (unsigned i = g_busy ? 1 : 0; i < g_count; i++) g_jobs[(g_tail + i) % JOBS].discard = true;
+        pthread_mutex_unlock(&g_jl);
+    }
     size_t len;
     fzgx_gx_fifo_data(&len);
     fzgx_gx_fifo_consume(len);
@@ -209,6 +419,25 @@ void fzgx_gx_game_abort(void)
 void fzgx_gx_game_stop(void)
 {
     if (!g_running) return;
+    if (g_async) {
+        drain();
+        pthread_mutex_lock(&g_jl);
+        g_quit = true;
+        pthread_cond_signal(&g_work);
+        pthread_mutex_unlock(&g_jl);
+        threadWaitForExit(&g_dthread);
+        threadClose(&g_dthread);
+        g_async = false;
+        for (int i = 0; i < JOBS; i++) {
+            free(g_jobs[i].buf);
+            memset(&g_jobs[i], 0, sizeof g_jobs[i]);
+        }
+        free(g_left);
+        g_left = NULL;
+        g_left_len = g_left_cap = 0;
+        g_head = g_tail = g_count = 0;
+        g_quit = false;
+    }
     g_running = false;
     fzgx_dk_stop();
     fzgx_gp_free(&g_gp);

@@ -1,12 +1,17 @@
 /*
  * GX's flush, synchronisation and pixel-engine functions (the decomp's GXMisc.c, whose waits
  * sleep until the GPU raises the PE token and finish interrupts). The port has no such
- * interrupts: its "GPU" for these purposes is the decoder, which runs synchronously on the game
- * thread at each flush (gx_game.c). A draw-sync token or a draw-done marker is therefore reached
- * when the flush that follows it returns, and the interrupt handlers' work (the PE token
- * register, the callbacks, the done flag) is done right there. The deko3d thread may still be
- * drawing earlier frames: game memory a frame reads at draw time (textures) is not guaranteed
- * idle after GXDrawDone, which on the console it is.
+ * interrupts: its "GPU" for these purposes is the decoder (gx_game.c). With the decode thread
+ * (the default) a token or a draw-done marker goes into the job queue after the bytes before it
+ * and the decoder thread does the interrupt handlers' work (the PE token register, the draw-done
+ * callback) when it reaches it, as the GP does on the console: the game waits for it only where
+ * retail does (GXDrawDone, and its own spin on the done flag). A draw-sync callback is game code
+ * that expects an interrupt handler's context, so while one is set a token waits for the decoder
+ * and runs the handler on the game thread. With the SD file sync_decode the decoder runs
+ * synchronously on the game thread at each flush, and a token or marker is reached when the flush
+ * that follows it returns. The deko3d thread may still be drawing earlier frames: game memory a
+ * frame reads at draw time (textures) is not guaranteed idle after GXDrawDone, which on the
+ * console it is.
  *
  * The poke functions set up the CPU's direct access to the EFB and the peek functions read it;
  * the port's EFB lives on the GPU, so pokes change nothing and peeks read a cleared EFB (colour
@@ -106,14 +111,22 @@ void fn_80033EB0(void)
 }
 
 /* GXSetDrawSync: the token goes into the stream as on the console, and is reached once the
- * flush has decoded it. */
+ * decoder has decoded it. */
 void fn_8003401C(u16 token)
 {
     BOOL enabled = OSDisableInterrupts();
     bp_write(0x48000000u | token);
     bp_write(0x47000000u | token);
     g_token = token;
+    if (fzgx_gx_game_async() && !g_sync_cb) {
+        if (gx->dirtyState) fn_8003458C();
+        fzgx_gx_game_flush_event(FZGX_GX_EV_TOKEN, token);
+        OSRestoreInterrupts(enabled);
+        gx->bpSentNot = 0;
+        return;
+    }
     GXFlush();
+    fzgx_gx_game_drain();
     OSRestoreInterrupts(enabled);
     gx->bpSentNot = 0;
     GXTokenInterruptHandler(0x12, NULL);
@@ -124,6 +137,12 @@ void GXSetDrawDone(void)
     FZGX_TRACE_ONCE("GXSetDrawDone (first)");
     BOOL enabled = OSDisableInterrupts();
     bp_write(0x45000002u);
+    if (fzgx_gx_game_async()) {
+        if (gx->dirtyState) fn_8003458C();
+        fzgx_gx_game_flush_event(FZGX_GX_EV_DONE, 0);
+        OSRestoreInterrupts(enabled);
+        return;
+    }
     GXFlush();
     OSRestoreInterrupts(enabled);
     GXFinishInterruptHandler(0x13, NULL);
@@ -132,6 +151,7 @@ void GXSetDrawDone(void)
 void GXDrawDone(void)
 {
     GXSetDrawDone();
+    fzgx_gx_game_drain();
 }
 
 void GXPokeAlphaMode(u32 func, u32 threshold) { (void)func; (void)threshold; }
@@ -203,6 +223,19 @@ void GXFinishInterruptHandler(s16 interrupt, OSContext *context)
         BOOL enabled = OSDisableInterrupts();
         g_done_cb();
         OSRestoreInterrupts(enabled);
+    }
+}
+
+/* On the decode thread, after the bytes that precede the token or the marker. The done callback the game
+ * sets (avsystem.c) only stores a flag its loop spins on, so it runs here without the interrupt
+ * bracket, which belongs to the game's threads. */
+void fzgx_gx_misc_event(unsigned events, unsigned short token)
+{
+    if (events & FZGX_GX_EV_TOKEN) __peReg[PE_TOKEN] = token;
+    if (events & FZGX_GX_EV_DONE) {
+        GXDrawDoneCallback cb = g_done_cb;
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        if (cb) cb();
     }
 }
 

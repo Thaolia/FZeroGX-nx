@@ -1409,8 +1409,9 @@ static void trace_cmd(const fzgx_frame *f, size_t c, unsigned frame_no)
           t->format);
 }
 
-/* The frame's vertices are copied into GPU-visible memory by a helper thread on core 2 (the game's threads
- * run on core 0, the render thread on core 1; the audio thread on core 2 needs little): the copy is 15 MB
+/* The frame's vertices are copied into GPU-visible memory by a helper thread on core 0 (the game's threads
+ * run there, but the game thread no longer decodes; the render thread is on core 1, the GX decoder and the
+ * audio thread on core 2), at a priority above theirs so that a copy never waits for the game's loop: the copy is 15 MB
  * a frame in the 29-bot race and took 5 to 6 ms of the render thread's 13, which does the uniform blocks and
  * the texture lookups meanwhile. render() hands the copy over before them and waits for it before the cache
  * flush; a frame below COPY_THREAD_MIN bytes is copied inline. */
@@ -1452,7 +1453,7 @@ static void copier_start(void)
     pthread_mutex_init(&s_cp.lock, NULL);
     pthread_cond_init(&s_cp.wake, NULL);
     pthread_cond_init(&s_cp.done, NULL);
-    if (R_FAILED(threadCreate(&s_cp.th, copier_main, NULL, NULL, 0x10000, 0x2C, 2)) || R_FAILED(threadStart(&s_cp.th))) {
+    if (R_FAILED(threadCreate(&s_cp.th, copier_main, NULL, NULL, 0x10000, 0x2B, 0)) || R_FAILED(threadStart(&s_cp.th))) {
         logf_("gx_dk: cannot start the copy thread, the render thread copies the vertices itself");
         return;
     }

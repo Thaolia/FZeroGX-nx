@@ -8,9 +8,23 @@
 /* Starts the renderer and the decoder. log takes printf-style text (one line). 0 on success. */
 int fzgx_gx_game_start(int wide, int efb_scale, void (*log)(const char *fmt, ...) __attribute__((format(printf, 1, 2))));
 
-/* Decodes everything written to the FIFO so far: once it returns, every command before the call
- * is in a recorded frame (GXFlush, GXDrawDone, and each retrace call it). Game thread only. */
+/* Hands everything written to the FIFO so far to the decoder (GXFlush, GXSetDrawSync, GXSetDrawDone and each
+ * retrace call it). With the decode thread (the default) it returns once the bytes are copied; with the SD file
+ * sync_decode it returns once they are decoded. Game threads only. */
 void fzgx_gx_game_flush(void);
+
+/* 1 when the decoder runs on its own thread. */
+int fzgx_gx_game_async(void);
+/* Events the decode thread runs after the bytes that precede them (gx_misc.c's PE token and draw-done). */
+enum { FZGX_GX_EV_TOKEN = 1, FZGX_GX_EV_DONE = 2 };
+/* Like fzgx_gx_game_flush, with an event to run after the bytes; only with the decode thread (does nothing
+ * without). */
+void fzgx_gx_game_flush_event(unsigned events, unsigned short token);
+/* Waits until every byte handed over so far is decoded and its events have run (GXDrawDone); no-op without the
+ * decode thread. Game threads only. */
+void fzgx_gx_game_drain(void);
+/* Implemented by gx_misc.c, called on the decode thread. */
+void fzgx_gx_misc_event(unsigned events, unsigned short token);
 
 /* Drops what the FIFO holds and has not been decoded yet (GXAbortFrame). */
 void fzgx_gx_game_abort(void);

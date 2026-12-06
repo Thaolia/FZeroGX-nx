@@ -374,7 +374,7 @@ static void retrace(void)
                     len += snprintf(line + len, sizeof line - (size_t)len, " thread %d: %u waits, work %.1f ms avg / %.1f worst, wait %.1f avg;", i,
                                     th[i].calls, th[i].work_avg_ms, th[i].work_max_ms, th[i].wait_avg_ms);
             fzgx_log("%s audio: %u callbacks, %.2f ms avg / %.1f ms worst, game threads blocked by them %.1f ms; "
-                     "gx decode on the game thread: %u flushes, %.0f ms in 2 s (%.0f of them waiting for the renderer), %.0f KiB",
+                     "gx decode (own thread unless sync_decode): %u flushes, %.0f ms in 2 s (%.0f of them waiting for the renderer), %.0f KiB",
                      line, cbs, cb_avg, cb_max, irq_wait, decodes, dec_ms, dec_wait_ms, dec_kib);
             char prof[1100];
             if (fzgx_gx_game_take_profile(prof, sizeof prof)) fzgx_log("%s", prof);
