@@ -104,6 +104,8 @@ typedef struct perf_window {
     uint64_t start, last_present;
     unsigned frames, gpu_frames;
     uint64_t wait, wait_max, record, record_max, gpu, gpu_max, interval_max;
+    /* where the render thread's recording time goes (summed over the window's frames) */
+    uint64_t t_upload, t_textures, t_loop, t_acquire, t_display, t_copies, t_submit;
     uint64_t draws, vertices, copies;
 } perf_window;
 
@@ -191,6 +193,8 @@ static void wait_slot(slot *s)
 
 static double ms(uint64_t ns) { return (double)ns / 1e6; }
 
+static uint64_t ns_since(uint64_t ticks) { return armTicksToNs(armGetSystemTick() - ticks); }
+
 /* GPU time of the frame the slot last carried, from the two timestamps its command list wrote,
  * or UINT64_MAX. The timer counts at 614.4 MHz (ns = ticks * 625 / 384, Ryujinx's model of it;
  * a GPU time above the frame interval on the console would mean the rate is wrong). */
@@ -246,6 +250,10 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
           ms(p->record_max), p->gpu_frames ? ms(p->gpu / p->gpu_frames) : 0.0, ms(p->gpu_max), p->gpu_frames,
           ms(p->interval_max), (unsigned long long)(p->draws / n), (unsigned long long)(p->vertices / n),
           (unsigned long long)(p->copies / n));
+    logf_("gx_dk: render thread per frame: upload %.1f ms, textures %.1f, command loop %.1f (of which swapchain "
+          "acquire %.1f, display copy %.1f, EFB copies %.1f), submit+present+flush %.1f",
+          ms(p->t_upload / n), ms(p->t_textures / n), ms(p->t_loop / n), ms(p->t_acquire / n), ms(p->t_display / n),
+          ms(p->t_copies / n), ms(p->t_submit / n));
     uint64_t last = p->last_present;
     memset(p, 0, sizeof *p);
     p->start = armGetSystemTick();
@@ -1258,6 +1266,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
               copies);
         return;
     }
+    uint64_t tm = armGetSystemTick();
     memcpy(cpu + s->data_off, f->v, vbytes);
     uint32_t ubo = s->data_off + VTX_SIZE;
     const float hscale = g.wide ? 0.75f : 1.0f;
@@ -1268,6 +1277,9 @@ static void render(const fzgx_frame *f, unsigned frame_no)
         memcpy(cpu + ubo + i * (XF_UBO_SIZE + TEV_UBO_SIZE) + 827 * 4, &psize, 4);
         memcpy(cpu + ubo + i * (XF_UBO_SIZE + TEV_UBO_SIZE) + XF_UBO_SIZE, &f->s[i].tev, sizeof f->s[i].tev);
     }
+
+    g.perf.t_upload += ns_since(tm);
+    tm = armGetSystemTick();
 
     /* images for this frame's texture copies, then the textures it needs that are not resident */
     DkResHandle *tex_handles = calloc(states ? states : 1, 8 * sizeof(DkResHandle));
@@ -1290,6 +1302,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
          * reset need theirs (clearing the command buffer here left them empty for good). */
     }
     dkCmdBufBarrier(cmd, DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors);
+    g.perf.t_textures += ns_since(tm);
 
     /* the debug mode and the capture request are taken together, for the same frame */
     unsigned debug = g.debug;
@@ -1318,6 +1331,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     bool trace = g.trace_frame && frame_no >= g.trace_frame && (frame_no - g.trace_frame) % g.trace_step == 0 &&
                  (frame_no - g.trace_frame) / g.trace_step < g.trace_count && !g.ab_first;
     if (trace) logf_("trace %u: %zu commands, %zu states, %zu vertices", frame_no, f->nc, f->ns, f->nv);
+    tm = armGetSystemTick();
     for (size_t c = 0; c < f->nc; c++) {
         const fzgx_fr_cmd *k = &f->c[c];
         if (trace) trace_cmd(f, c, frame_no);
@@ -1359,25 +1373,35 @@ static void render(const fzgx_frame *f, unsigned frame_no)
             draws++;
         } else if (k->type == FZGX_FR_COPY) {
             if (k->copy.display) {
+                uint64_t ta = armGetSystemTick();
                 if (screen < 0) screen = dkQueueAcquireImage(g.queue, g.swapchain);
+                g.perf.t_acquire += ns_since(ta);
+                ta = armGetSystemTick();
                 display_copy(cmd, &k->copy, screen, capture);
+                g.perf.t_display += ns_since(ta);
                 bound = UINT32_MAX;
             } else {
                 uint32_t uoff = ubo + (uint32_t)(states * (XF_UBO_SIZE + TEV_UBO_SIZE)) + copy_no * COPY_UBO_SIZE;
+                uint64_t tc = armGetSystemTick();
                 texture_copy(cmd, &k->copy, cpu + uoff, gpu + uoff);
                 copy_no++;
                 bind_fixed(cmd, debug);
                 vbound = &g.vsh;
                 fbound = &g.fsh;
                 bound = UINT32_MAX;
+                g.perf.t_copies += ns_since(tc);
             }
             if (k->copy.clear) {
+                uint64_t tc = armGetSystemTick();
                 clear_efb(cmd, &k->copy);
                 bound = UINT32_MAX;
+                g.perf.t_copies += ns_since(tc);
             }
         }
     }
     free(tex_handles);
+    g.perf.t_loop += ns_since(tm);
+    tm = armGetSystemTick();
     dkCmdBufReportCounter(cmd, DkCounter_Timestamp, ts + 16);
     dkQueueSubmitCommands(g.queue, dkCmdBufFinishList(cmd));
     /* flush: the timestamps must leave the GPU's L2 before the CPU reads them */
@@ -1385,6 +1409,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     s->pending = true;
     if (screen >= 0) dkQueuePresentImage(g.queue, g.swapchain, screen);
     dkQueueFlush(g.queue);
+    g.perf.t_submit += ns_since(tm);
     s->timed = true;
     s->frame_no = frame_no;
     s->draws = draws;

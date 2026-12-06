@@ -491,7 +491,12 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   toutes les 2 s, le thread de rendu logue `gx_dk: perf:` (frames et fps, attente du slot, temps
   d'enregistrement CPU et temps GPU, moyenne/max, pire intervalle, draws, sommets et copies par
   frame), et `gx_dk: slow frame` pour une frame dont le temps GPU ou d'enregistrement dépasse
-  100 ms (20 lignes, puis une sur 50).
+  100 ms (20 lignes, puis une sur 50). « Enregistrement » est du temps mur et inclut l'acquisition de
+  l'image de la chaîne d'échange, qui bloque sur l'affichage : la ligne suivante, `gx_dk: render thread per
+  frame:`, le ventile (envoi des sommets et uniformes dans le bloc non mis en cache, résolution des
+  textures, boucle de commandes avec acquisition, copie d'affichage et copies EFB, soumission+présentation+flush).
+  Le temps `gx decode` du fil de jeu, dans la ligne `vi:`, inclut l'attente d'une frame libre (`N of them waiting
+  for the renderer`) : seul le reste est du décodage.
 - Copies vers texture : la première copie vers une adresse crée dans le pool de textures une
   image RGBA8 à la taille de la copie (divisée par deux si le bit 9 du contrôle le demande), et
   une texture map dont l'adresse est la destination d'une copie échantillonne cette image avant

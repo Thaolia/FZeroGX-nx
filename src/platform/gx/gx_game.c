@@ -33,9 +33,12 @@ static void (*g_log)(const char *fmt, ...);
 static long long g_dec_ticks;
 static unsigned g_dec_calls;
 static size_t g_dec_bytes;
+static long long g_dec_wait_ticks; /* of the decode time, spent waiting for the renderer to free a frame */
 
-void fzgx_gx_game_take_stats(double *decode_ms, unsigned *calls, double *kbytes)
+void fzgx_gx_game_take_stats(double *decode_ms, unsigned *calls, double *kbytes, double *wait_ms)
 {
+    long long waited = __atomic_exchange_n(&g_dec_wait_ticks, 0, __ATOMIC_RELAXED);
+    *wait_ms = (double)waited * 1000.0 / (double)FZGX_TIME_BASE_HZ;
     long long ticks = __atomic_exchange_n(&g_dec_ticks, 0, __ATOMIC_RELAXED);
     unsigned n = __atomic_exchange_n(&g_dec_calls, 0, __ATOMIC_RELAXED);
     size_t bytes = __atomic_exchange_n(&g_dec_bytes, 0, __ATOMIC_RELAXED);
@@ -47,8 +50,11 @@ void fzgx_gx_game_take_stats(double *decode_ms, unsigned *calls, double *kbytes)
 static fzgx_frame *frame_done(void *user, fzgx_frame *finished)
 {
     (void)user;
+    long long t0 = fzgx_platform_get_time_base();
     fzgx_fq_submit(&g_q, finished);
-    return fzgx_fq_acquire(&g_q);
+    fzgx_frame *next = fzgx_fq_acquire(&g_q);
+    __atomic_add_fetch(&g_dec_wait_ticks, fzgx_platform_get_time_base() - t0, __ATOMIC_RELAXED);
+    return next;
 }
 
 int fzgx_gx_game_start(int wide, int efb_scale, void (*log)(const char *fmt, ...))

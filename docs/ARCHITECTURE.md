@@ -452,7 +452,12 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   read once the slot's fence has signalled; 614.4 MHz ticks). At most every 2 s the render thread
   logs `gx_dk: perf:` (frames and fps, slot wait, CPU recording time and GPU time, avg/max, worst
   interval, draws, vertices and copies per frame), and `gx_dk: slow frame` for a frame whose GPU or
-  recording time passes 100 ms (20 lines, then one in 50).
+  recording time passes 100 ms (20 lines, then one in 50). "Recording" is wall time and includes the
+  swapchain acquire, which blocks on the display: the next line, `gx_dk: render thread per frame:`, splits it
+  (upload of vertices and uniforms to the uncached block, texture resolution, the command loop with its
+  swapchain acquire, display copy and EFB copies, submit+present+flush). The game thread's `gx decode` time in
+  the `vi:` line includes the wait for a free frame (`N of them waiting for the renderer`): only the rest is
+  decoding.
 - Texture copies: the first copy to an address creates an RGBA8 image at the copy's size (halved
   when control bit 9 asks for it) in the texture pool, and a texture map whose address is a
   copy's destination samples that image before any decoded texture, whatever format it declares.
