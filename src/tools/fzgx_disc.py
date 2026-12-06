@@ -4,6 +4,8 @@
   info       <image>          print the disc header (game ID, region, sizes)
   extract    <image> <out>    write out/sys/* and out/files/** (ISO/GCM directly, RVZ/WIA/GCZ
                               through DolphinTool, which must be installed separately)
+  pack       <dir> <image>    build an ISO from a folder written by extract (the files keep the
+                              offsets the disc's FST gives them), for testing the port's image reader
   convert-le <out>            run the registered per-format converters into out/le/ and write
                               out/le/manifest.json and out/le/files.txt; files no converter
                               claims stay big-endian and the port swaps them at load time
@@ -302,6 +304,50 @@ def cmd_extract(args) -> int:
     return 0
 
 
+def cmd_pack(args) -> int:
+    src: Path = args.dir
+    image: Path = args.image
+    if image.exists() and not args.force:
+        raise DiscError(f"{image} exists (use --force to overwrite)")
+    sysdir, files = src / "sys", src / "files"
+    parts = {n: (sysdir / n).read_bytes() if (sysdir / n).is_file() else None
+             for n in ("boot.bin", "bi2.bin", "apploader.img", "main.dol", "fst.bin")}
+    missing = [n for n, v in parts.items() if v is None]
+    if missing:
+        raise DiscError(f"{sysdir} lacks {', '.join(missing)}: is {src} a folder written by extract?")
+    hdr = parse_header(parts["boot.bin"])
+    if len(parts["boot.bin"]) != BOOT_SIZE or len(parts["bi2.bin"]) != BI2_SIZE:
+        raise DiscError("boot.bin or bi2.bin has the wrong size")
+    if hdr.fst_size != len(parts["fst.bin"]):
+        raise DiscError(f"fst.bin is {len(parts['fst.bin'])} bytes, the header says {hdr.fst_size}")
+    entries = parse_fst(parts["fst.bin"], GC_DISC_SIZE)
+    root = files.resolve()
+    with open(image, "wb") as out:
+        def put(offset: int, data: bytes) -> None:
+            out.seek(offset)
+            out.write(data)
+        put(0, parts["boot.bin"])
+        put(BI2_OFFSET, parts["bi2.bin"])
+        put(APPLOADER_OFFSET, parts["apploader.img"])
+        put(hdr.dol_offset, parts["main.dol"])
+        put(hdr.fst_offset, parts["fst.bin"])
+        end = max([hdr.fst_offset + hdr.fst_size, hdr.dol_offset + len(parts["main.dol"]),
+                   APPLOADER_OFFSET + len(parts["apploader.img"])] + [e.offset + e.size for e in entries])
+        for e in entries:
+            path = (files / e.path).resolve()
+            if root not in path.parents or not path.is_file():
+                raise DiscError(f"{e.path!r}: not a file under {files}")
+            if path.stat().st_size != e.size:
+                raise DiscError(f"{e.path!r}: {path.stat().st_size} bytes, the FST says {e.size}")
+            out.seek(e.offset)
+            with open(path, "rb") as f:
+                shutil.copyfileobj(f, out, 1 << 20)
+        size = GC_DISC_SIZE if args.full_size else (end + 0x7FF) & ~0x7FF
+        out.truncate(size)   # the gaps stay zero, as unused disc space reads on the console
+    print(f"{hdr.game_id} ({hdr.region}): {len(entries)} files packed into {image} ({size} bytes)")
+    return 0
+
+
 # --- little-endian conversion -------------------------------------------------------------
 # A converter takes the big-endian bytes of one file and returns the little-endian bytes the
 # port's loader expects. Register one per asset format as the platform layer learns it
@@ -358,6 +404,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--any-game", action="store_true", help="accept a disc other than F-Zero GX")
     p.add_argument("--work", type=Path, default=None, help="where to put a decompressed RVZ (default: system temp)")
     p.set_defaults(fn=cmd_extract)
+    p = sub.add_parser("pack")
+    p.add_argument("dir", type=Path)
+    p.add_argument("image", type=Path)
+    p.add_argument("--force", action="store_true", help="overwrite an existing image")
+    p.add_argument("--full-size", action="store_true", help="pad to the 1,459,978,240 bytes of a full disc")
+    p.set_defaults(fn=cmd_pack)
     p = sub.add_parser("convert-le")
     p.add_argument("out", type=Path)
     p.set_defaults(fn=cmd_convert_le)

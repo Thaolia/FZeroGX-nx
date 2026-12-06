@@ -71,6 +71,35 @@ static void test_config(const char *dir)
     }
     CHECK(!strcmp(fzgx_skip_name(FZGX_SKIP_THIRD), "third") && !strcmp(fzgx_skip_name(99), "off"));
 
+    /* Debug options: off by default, "once" is used up by the launch, "always" stays. */
+    for (int i = 0; i < FZGX_DBG_COUNT; i++) EQ(d.debug[i], FZGX_DBG_OFF);
+    EQ(fzgx_config_parse(&d, "debug_trace_boot = once\ndebug_gpu_profile = always\ndebug_sync_decode = off\n"), 0);
+    EQ(d.debug[FZGX_DBG_TRACE_BOOT], FZGX_DBG_ONCE);
+    EQ(d.debug[FZGX_DBG_GPU_PROFILE], FZGX_DBG_ALWAYS);
+    EQ(fzgx_config_parse(&d, "debug_trace_boot = sometimes\ndebug_nothing = once\ndebug_ = once\n"), 3);
+    EQ(d.debug[FZGX_DBG_TRACE_BOOT], FZGX_DBG_ONCE);
+    fzgx_config saved = d;
+    unsigned mask = fzgx_config_debug_take(&d);
+    EQ(mask, (1u << FZGX_DBG_TRACE_BOOT) | (1u << FZGX_DBG_GPU_PROFILE));
+    EQ(d.debug[FZGX_DBG_TRACE_BOOT], FZGX_DBG_OFF);
+    EQ(d.debug[FZGX_DBG_GPU_PROFILE], FZGX_DBG_ALWAYS);
+    EQ(fzgx_config_debug_take(&d), 1u << FZGX_DBG_GPU_PROFILE);      /* the once option is gone from the next launch */
+    CHECK(!strcmp(fzgx_dbg_name(FZGX_DBG_CAPTURE_FRAMES), "capture_frames"));
+    EQ(fzgx_dbg_id_from("sync_decode"), FZGX_DBG_SYNC_DECODE);
+    EQ(fzgx_dbg_id_from("nothing"), -1);
+    EQ(fzgx_dbg_mode_from("always"), FZGX_DBG_ALWAYS);
+    EQ(fzgx_dbg_mode_from("1"), -1);
+    fzgx_dbg_set_run(1u << FZGX_DBG_FRAME_UNCACHED);
+    CHECK(fzgx_dbg_on(FZGX_DBG_FRAME_UNCACHED) && !fzgx_dbg_on(FZGX_DBG_SYNC_DECODE) && !fzgx_dbg_on(99));
+    fzgx_dbg_set_run(0);
+    char sbuf[1024];
+    CHECK(fzgx_config_format(&saved, sbuf, sizeof sbuf) > 0);
+    CHECK(strstr(sbuf, "debug_trace_boot = once\n") && strstr(sbuf, "debug_gpu_profile = always\n"));
+    fzgx_config back;
+    fzgx_config_defaults(&back);
+    EQ(fzgx_config_parse(&back, sbuf), 0);
+    CHECK(!memcmp(back.debug, saved.debug, sizeof back.debug));
+
     char buf[1024];
     CHECK(fzgx_config_format(&c, buf, sizeof buf) > 0);
     fzgx_config e;

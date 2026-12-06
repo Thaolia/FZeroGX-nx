@@ -99,6 +99,34 @@ class DiscTests(unittest.TestCase):
         self.assertEqual(disc.main(["extract", str(image), str(out)]), 1)
         self.assertEqual(disc.main(["extract", str(image), str(out), "--force"]), 0)
 
+    def test_pack_round_trip(self):
+        tree = {"a.bin": b"A" * 10, "sub": {"b.bin": b"B" * 3000, "deeper": {"c": b"C"}}, "z": b""}
+        original = self.write(build_disc(tree))
+        first = self.dir / "first"
+        self.assertEqual(disc.main(["extract", str(original), str(first)]), 0)
+        packed = self.dir / "packed.iso"
+        self.assertEqual(disc.main(["pack", str(first), str(packed)]), 0)
+        self.assertEqual(disc.main(["pack", str(first), str(packed)]), 1)      # refuses to overwrite
+        self.assertEqual(disc.main(["pack", str(first), str(packed), "--force"]), 0)
+        self.assertEqual(disc.main(["info", str(packed)]), 0)
+        second = self.dir / "second"
+        self.assertEqual(disc.main(["extract", str(packed), str(second)]), 0)
+        for rel in ("sys/boot.bin", "sys/bi2.bin", "sys/apploader.img", "sys/main.dol", "sys/fst.bin",
+                    "files/a.bin", "files/sub/b.bin", "files/sub/deeper/c", "files/z"):
+            self.assertEqual((first / rel).read_bytes(), (second / rel).read_bytes(), rel)
+        # The files sit where the original FST puts them: the images agree on every byte they both fill.
+        a, b = original.read_bytes(), packed.read_bytes()
+        n = min(len(a), len(b))
+        self.assertEqual(a[:n], b[:n])
+
+    def test_pack_rejects_a_folder_that_is_not_an_extraction(self):
+        (self.dir / "x").mkdir()
+        self.assertEqual(disc.main(["pack", str(self.dir / "x"), str(self.dir / "o.iso")]), 1)
+        first = self.dir / "first"
+        self.assertEqual(disc.main(["extract", str(self.write(build_disc({"a": b"A"}))), str(first)]), 0)
+        (first / "files/a").write_bytes(b"AA")                                   # size no longer the FST's
+        self.assertEqual(disc.main(["pack", str(first), str(self.dir / "o.iso")]), 1)
+
     def test_convert_le_without_converters(self):
         image = self.write(build_disc({"a": b"xy"}))
         out = self.dir / "out"

@@ -26,6 +26,7 @@
 #include "card_port.h"
 #include "dvd_fs.h"
 #include "dvd_port.h"
+#include "fzgx_debug.h"
 #include "fzgx_platform.h"
 #include "gx_addr.h"
 #include "gx_dk.h"
@@ -109,7 +110,6 @@ extern unsigned char lbl_80095EC0[0x8C000];
 extern unsigned int __OSTVMode; /* vi.c: the TV format fzgx_vi_init chose */
 #define DOL_IMAGE_ADDR 0x80095EC0u
 #define BUILT_GAME_ID "GFZE01"
-#define TRACE_PATH "sdmc:/switch/fzerogx/trace_boot"
 #define CAPTURE_PATH "sdmc:/switch/fzerogx/capture_frames"
 #define CAPTURE_DIR "sdmc:/switch/fzerogx/captures"
 #define DRAW_TRACE_PATH "sdmc:/switch/fzerogx/trace_draws"
@@ -145,6 +145,19 @@ static void log_card_call(const char *call, int result)
     if (++g_card_logs <= CARD_LOG_MAX) fzgx_log("card: %s -> %d", call, result);
 }
 
+/* Every file the game opens, by its path on the disc: which course, model or sound a screen loads. The count is
+ * bounded; auto_input's script steps that wait for a file go through the same hook. */
+#define FILE_LOG_MAX 2000
+static unsigned g_file_logs;
+static bool g_script_on_open;
+
+static void on_file_open(const char *path)
+{
+    if (++g_file_logs <= FILE_LOG_MAX) fzgx_log("dvd: open %s", path);
+    else if (g_file_logs == FILE_LOG_MAX + 1) fzgx_log("dvd: %u files opened, the rest is not logged", FILE_LOG_MAX);
+    if (g_script_on_open) fzgx_pad_script_file_opened(path);
+}
+
 /* auto_input holds a button script for port 1 (format in pad_script.h): test runs reach a menu
  * by themselves. */
 static void start_auto_input(void)
@@ -168,7 +181,7 @@ static void start_auto_input(void)
         return;
     }
     fzgx_pad_script_start(steps, n);
-    fzgx_dvd_set_open_hook(fzgx_pad_script_file_opened);
+    g_script_on_open = true;
     fzgx_dvd_set_read_hook(fzgx_gx_game_flush);
     fzgx_log("game: auto_input present: %d steps on port 1", n);
 }
@@ -176,16 +189,19 @@ static void start_auto_input(void)
 static void start_captures(void)
 {
     FILE *f = fopen(CAPTURE_PATH, "r");
-    if (!f) return;
+    if (!f && !fzgx_dbg_on(FZGX_DBG_CAPTURE_FRAMES)) return;
     unsigned every = 0;
     char mode[8] = "";
-    if (fscanf(f, "%u %7s", &every, mode) < 1 || every == 0) every = 30;
-    fclose(f);
+    if (f) {
+        if (fscanf(f, "%u %7s", &every, mode) < 1) every = 0;
+        fclose(f);
+    }
+    if (every == 0) every = 30;
     mkdir(CAPTURE_DIR, 0777);
     int ab = strcmp(mode, "ab") == 0 ? 1 : strcmp(mode, "aa") == 0 ? 2 : 0;
     fzgx_dk_capture_ab(ab);
     fzgx_dk_capture_every(every, CAPTURE_DIR);
-    fzgx_log("game: capture_frames present: one frame in %u to %s (320x180)%s", every, CAPTURE_DIR,
+    fzgx_log("game: frame captures on: one frame in %u to %s (320x180)%s", every, CAPTURE_DIR,
              ab == 1 ? ", each drawn with the ubershader too" : ab == 2 ? ", each drawn twice with the ubershader" : "");
 }
 
@@ -416,12 +432,10 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_os_set_exit(on_panic, on_reset);
     fzgx_os_thread_init();
     g_main = pthread_self();
-    FILE *trace = fopen(TRACE_PATH, "rb");
-    if (trace) {
-        fclose(trace);
-        fzgx_os_set_trace(1);
-        fzgx_log("game: %s present: boot trace on", TRACE_PATH);
-    }
+    fzgx_dbg_set_run(launch->debug);
+    for (int i = 0; i < FZGX_DBG_COUNT; i++)
+        if (fzgx_dbg_on(i)) fzgx_log("game: debug option %s on (%s)", fzgx_dbg_name(i), launch->debug >> i & 1u ? "launcher" : "SD file");
+    if (fzgx_dbg_on(FZGX_DBG_TRACE_BOOT)) fzgx_os_set_trace(1);
 
     if (fzgx_dvd_mount(d->path) != 0) {
         fzgx_log("game: cannot mount %s", d->path);
@@ -463,6 +477,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_clock_start(launch->overclock);
     fzgx_dk_set_show_fps(launch->show_fps);
     fzgx_vi_set_retrace_hook(retrace);
+    fzgx_dvd_set_open_hook(on_file_open);
     fzgx_vi_set_skip_callback(fzgx_gx_game_set_skip);
     start_captures();
     start_draw_trace();

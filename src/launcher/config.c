@@ -18,6 +18,16 @@ void fzgx_config_defaults(fzgx_config *c)
     c->frame_skip = FZGX_SKIP_OFF;
 }
 
+unsigned fzgx_config_debug_take(fzgx_config *c)
+{
+    unsigned mask = 0;
+    for (int i = 0; i < FZGX_DBG_COUNT; i++) {
+        if (c->debug[i] != FZGX_DBG_OFF) mask |= 1u << i;
+        if (c->debug[i] == FZGX_DBG_ONCE) c->debug[i] = FZGX_DBG_OFF;
+    }
+    return mask;
+}
+
 const char *fzgx_skip_name(int mode)
 {
     static const char *const names[FZGX_SKIP_COUNT] = { "off", "auto", "half", "third" };
@@ -94,6 +104,12 @@ static int apply(fzgx_config *c, const char *key, const char *val)
         c->overclock = n;
         return 1;
     }
+    if (!strncmp(key, "debug_", 6)) {
+        int id = fzgx_dbg_id_from(key + 6), mode = fzgx_dbg_mode_from(val);
+        if (id < 0 || mode < 0) return 0;
+        c->debug[id] = mode;
+        return 1;
+    }
     if (!strcmp(key, "frame_skip")) {
         int i = 0;
         while (i < FZGX_SKIP_COUNT && strcmp(val, fzgx_skip_name(i))) i++;
@@ -148,6 +164,10 @@ int fzgx_config_format(const fzgx_config *c, char *buf, size_t size)
                      c->disc, c->aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9", c->refresh_hz,
                      c->memcard_blocks, c->efb_scale, c->show_fps, c->audio, c->overclock,
                      fzgx_skip_name(c->frame_skip));
+    for (int i = 0; n >= 0 && (size_t)n < size && i < FZGX_DBG_COUNT; i++) {
+        int k = snprintf(buf + n, size - (size_t)n, "debug_%s = %s\n", fzgx_dbg_name(i), fzgx_dbg_mode_name(c->debug[i]));
+        n = k < 0 ? -1 : n + k;
+    }
     return (n < 0 || (size_t)n >= size) ? -1 : n;
 }
 
@@ -168,7 +188,7 @@ int fzgx_config_load(fzgx_config *c, const char *path)
 
 int fzgx_config_save(const fzgx_config *c, const char *path)
 {
-    char buf[FZGX_PATH_MAX + 256];
+    char buf[FZGX_PATH_MAX + 512];
     int n = fzgx_config_format(c, buf, sizeof buf);
     if (n < 0) return -1;
     FILE *f = fopen(path, "wb");

@@ -4,6 +4,8 @@
 
 #include <stddef.h>
 
+#include "fzgx_debug.h"
+
 #define FZGX_PATH_MAX 512
 
 typedef enum { FZGX_ASPECT_16_9 = 0, FZGX_ASPECT_4_3 = 1 } fzgx_aspect;
@@ -22,6 +24,7 @@ typedef struct fzgx_config {
     int audio;                 /* 1 (default): sound, 0: no audio thread at all (the game runs silent) */
     int overclock;             /* 0 (default): the system's clocks; 1: CPU 1785 MHz, GPU 768 MHz while the game runs */
     int frame_skip;            /* FZGX_SKIP_*: off (default), auto (when behind), half (1 frame of 2), third (1 of 3) */
+    int debug[FZGX_DBG_COUNT]; /* fzgx_dbg_mode of each debug option (config keys debug_<name>): off, once or always */
 } fzgx_config;
 
 void fzgx_config_defaults(fzgx_config *c);
@@ -33,6 +36,10 @@ int fzgx_config_format(const fzgx_config *c, char *buf, size_t size);
 
 int fzgx_config_load(fzgx_config *c, const char *path);   /* 0 ok, 1 missing (defaults), -1 error */
 int fzgx_config_save(const fzgx_config *c, const char *path);
+
+/* The debug options on for the run about to start (bit n = option n: those set to once or always) and the config
+ * with the once ones put back to off, which is what the launcher saves before the run: once is used up by the launch. */
+unsigned fzgx_config_debug_take(fzgx_config *c);
 
 /* The config text of a frame skip mode ("off", "auto", "half", "third"); "off" for a value out of range. */
 const char *fzgx_skip_name(int mode);

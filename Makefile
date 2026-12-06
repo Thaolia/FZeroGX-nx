@@ -57,10 +57,10 @@ $(BUILD_DIR)/tools/gci_import: src/tools/gci_import.c src/platform/card/gcmc.c s
 	$(HOST_CC) -std=c99 -O2 -Wall -Wextra -Isrc/platform/card src/tools/gci_import.c src/platform/card/gcmc.c -o $@
 
 $(BUILD_DIR)/tests/test_launcher: src/launcher/config.c src/launcher/discscan.c src/launcher/config.h \
-                                  src/launcher/discscan.h tests/test_launcher.c
+                                  src/launcher/discscan.h src/compat/fzgx_debug.c src/compat/fzgx_debug.h tests/test_launcher.c
 	@mkdir -p $(@D)
-	$(HOST_CC) $(HOST_CFLAGS) -D_DEFAULT_SOURCE -Isrc/launcher src/launcher/config.c src/launcher/discscan.c \
-		tests/test_launcher.c -o $@
+	$(HOST_CC) $(HOST_CFLAGS) -D_DEFAULT_SOURCE -Isrc/launcher -Isrc/compat src/launcher/config.c src/launcher/discscan.c \
+		src/compat/fzgx_debug.c tests/test_launcher.c -o $@
 
 $(BUILD_DIR)/tests/test_card_api: src/platform/card/gcmc.c src/platform/card/card_api.c \
                                   src/platform/card/gcmc.h src/platform/card/card_port.h tests/test_card_api.c
@@ -311,7 +311,7 @@ else
 NX_LIBS   := -ldeko3d -lnx -lm
 endif
 NX_SRC    := $(filter-out src/launcher/game_run.c,$(wildcard src/launcher/*.c)) src/platform/card/gcmc.c src/platform/card/card_api.c \
-             src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/os/os_thread.c \
+             src/compat/fzgx_platform.c src/compat/fzgx_debug.c src/platform/os/os_core.c src/platform/os/os_thread.c \
              src/platform/os/os_module.c src/platform/os/os_mmu.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
              src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
              src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c src/platform/gx/gx_dk.c \

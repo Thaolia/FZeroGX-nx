@@ -10,6 +10,7 @@
 
 #include "config.h"
 #include "discscan.h"
+#include "fzgx_debug.h"
 #include "gcmc.h"
 #include "launch.h"
 #include "log.h"
@@ -25,7 +26,11 @@
 #define GC_TICKS_PER_SEC 40500000ull  /* GameCube OS timer: bus clock / 4 */
 #define SECS_1970_TO_2000 946684800ull
 
-enum { ROW_DISC, ROW_ASPECT, ROW_REFRESH, ROW_CARD_SIZE, ROW_CLOCKS, ROW_FRAME_SKIP, ROW_START, ROW_COUNT };
+enum { ROW_DISC, ROW_ASPECT, ROW_REFRESH, ROW_CARD_SIZE, ROW_CLOCKS, ROW_FRAME_SKIP, ROW_DEBUG, ROW_START, ROW_COUNT };
+/* The debug view: one row per option with a state of its own (fzgx_debug.h), then the settings that only
+ * matter when looking for a fault, then the way back. */
+enum { DROW_FPS = FZGX_DBG_COUNT, DROW_AUDIO, DROW_EFB, DROW_BACK, DROW_COUNT };
+enum { VIEW_MAIN, VIEW_DEBUG };
 
 static const int CARD_SIZES[] = { 59, 123, 251, 507, 1019, 2043 };
 #define CARD_SIZE_COUNT ((int)(sizeof CARD_SIZES / sizeof CARD_SIZES[0]))
@@ -36,6 +41,8 @@ typedef struct menu {
     int ndiscs;
     int disc;
     int row;
+    int view;           /* VIEW_* */
+    int drow;           /* the selected row of the debug view */
     char card_path[FZGX_PATH_MAX];
     int card_state;     /* 1 present and valid, 0 missing, <0 GCMC_E_* */
     int card_blocks, card_free;
@@ -91,15 +98,16 @@ static void draw(const menu *m)
     printf(CONSOLE_ESC(2;3H) CONSOLE_WHITE "FZeroGX-nx" CONSOLE_RESET "  native port launcher");
     printf(CONSOLE_ESC(3;3H) "Up/Down: select   Left/Right: change   A: confirm   +: quit");
 
-    const char *labels[ROW_COUNT] = { "Disc", "Aspect", "Refresh", "New card size", "Clocks", "Frame skip", "Start" };
+    const char *labels[ROW_COUNT] = { "Disc", "Aspect", "Refresh", "New card size", "Clocks", "Frame skip", "Debug options", "Start" };
     char value[ROW_COUNT][200];
     if (m->ndiscs == 0) {
         snprintf(value[ROW_DISC], sizeof value[0], "none found in " ROOT);
     } else {
         const fzgx_disc *d = &m->discs[m->disc];
-        snprintf(value[ROW_DISC], sizeof value[0], "%s %s rev %u  (%s%s)  %d/%d", d->game_id,
+        const char *slash = strrchr(d->path, '/');
+        snprintf(value[ROW_DISC], sizeof value[0], "%s %s rev %u  (%s %s%s)  %d/%d", d->game_id,
                  fzgx_region(d->game_id), d->revision, d->kind == FZGX_DISC_FOLDER ? "folder" : "image",
-                 d->has_le ? ", LE data" : "", m->disc + 1, m->ndiscs);
+                 slash ? slash + 1 : d->path, d->has_le ? ", LE data" : "", m->disc + 1, m->ndiscs);
     }
     snprintf(value[ROW_ASPECT], sizeof value[0], "%s", m->cfg.aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9");
     if (m->ndiscs && is_pal(&m->discs[m->disc]))
@@ -115,6 +123,9 @@ static void draw(const menu *m)
         "half (draws 1 frame of 2: 30 images/s)",
         "third (draws 1 frame of 3: 20 images/s)" };
     snprintf(value[ROW_FRAME_SKIP], sizeof value[0], "%s", SKIP_TEXT[m->cfg.frame_skip]);
+    int dbg_on = 0;
+    for (int i = 0; i < FZGX_DBG_COUNT; i++) dbg_on += m->cfg.debug[i] != FZGX_DBG_OFF;
+    snprintf(value[ROW_DEBUG], sizeof value[0], "press A to open (%d on)", dbg_on);
     snprintf(value[ROW_START], sizeof value[0], "%s", m->ndiscs ? "press A" : "no disc");
 
     for (int i = 0; i < ROW_COUNT; i++) {
@@ -124,15 +135,60 @@ static void draw(const menu *m)
         printf(CONSOLE_RESET "  %s", value[i]);
     }
 
-    printf(CONSOLE_ESC(20;3H) "Memory card A: ");
+    printf(CONSOLE_ESC(23;3H) "Memory card A: ");
     if (!m->card_path[0]) printf("-");
     else if (m->card_state == 1) printf("%s  %d blocks, %d free", m->card_path, m->card_blocks, m->card_free);
     else if (m->card_state == 0) printf("%s  missing, created at start", m->card_path);
     else printf(CONSOLE_RED "%s  unreadable (error %d), not touched" CONSOLE_RESET, m->card_path, m->card_state);
 
-    printf(CONSOLE_ESC(22;3H) "Discs: " ROOT "/disc/<ID>/ (fzgx_disc.py extract) or *.iso / *.gcm");
-    if (m->message[0]) printf(CONSOLE_ESC(25;3H) CONSOLE_YELLOW "%s" CONSOLE_RESET, m->message);
+    printf(CONSOLE_ESC(25;3H) "Discs: " ROOT "/disc/<ID>/ (fzgx_disc.py extract) or *.iso / *.gcm");
+    if (m->message[0]) printf(CONSOLE_ESC(28;3H) CONSOLE_YELLOW "%s" CONSOLE_RESET, m->message);
     fzgx_ui_present();
+}
+
+static const char *debug_value(const menu *m, int row, char *buf, size_t size)
+{
+    if (row < FZGX_DBG_COUNT) {
+        static const char *const TEXT[FZGX_DBG_MODES] = { "off", "next run only", "always" };
+        return TEXT[m->cfg.debug[row]];
+    }
+    switch (row) {
+    case DROW_FPS: return m->cfg.show_fps ? "on" : "off";
+    case DROW_AUDIO: return m->cfg.audio ? "on" : "off (the game runs silent)";
+    case DROW_EFB:
+        snprintf(buf, size, "%d (%s)", m->cfg.efb_scale, m->cfg.efb_scale == 2 ? "full size" : "a quarter of the pixels");
+        return buf;
+    default: return "";
+    }
+}
+
+static void draw_debug(const menu *m)
+{
+    printf(CONSOLE_ESC(2J) CONSOLE_ESC(0m));
+    printf(CONSOLE_ESC(2;3H) CONSOLE_WHITE "FZeroGX-nx" CONSOLE_RESET "  debug options");
+    printf(CONSOLE_ESC(3;3H) "Up/Down: select   Left/Right or A: change   B: back   +: quit");
+    for (int i = 0; i < DROW_COUNT; i++) {
+        char buf[64];
+        const char *label = i < FZGX_DBG_COUNT ? fzgx_dbg_label(i) : i == DROW_FPS ? "FPS counter (top right)" :
+                            i == DROW_AUDIO ? "Audio" : i == DROW_EFB ? "EFB scale" : "Back";
+        printf(CONSOLE_ESC(%d;3H), 5 + i + (i >= FZGX_DBG_COUNT));
+        if (i == m->drow) printf(CONSOLE_ESC(7m));
+        printf(" %-46s ", label);
+        printf(CONSOLE_RESET "  %s", debug_value(m, i, buf, sizeof buf));
+    }
+    printf(CONSOLE_ESC(19;3H) "next run only: used by the next Start, then back to off.  always: kept in config.ini.");
+    printf(CONSOLE_ESC(20;3H) "The same options can be forced from the SD (a file of that name in " ROOT ").");
+    fzgx_ui_present();
+}
+
+static void change_debug(menu *m, int dir)
+{
+    int r = m->drow;
+    if (r < FZGX_DBG_COUNT) m->cfg.debug[r] = (m->cfg.debug[r] + dir + FZGX_DBG_MODES) % FZGX_DBG_MODES;
+    else if (r == DROW_FPS) m->cfg.show_fps = !m->cfg.show_fps;
+    else if (r == DROW_AUDIO) m->cfg.audio = !m->cfg.audio;
+    else if (r == DROW_EFB) m->cfg.efb_scale = m->cfg.efb_scale == 2 ? 1 : 2;
+    else if (r == DROW_BACK) m->view = VIEW_MAIN;
 }
 
 static void change(menu *m, int dir)
@@ -163,6 +219,8 @@ static void change(menu *m, int dir)
     case ROW_FRAME_SKIP:
         m->cfg.frame_skip = (m->cfg.frame_skip + dir + FZGX_SKIP_COUNT) % FZGX_SKIP_COUNT;
         break;
+    case ROW_DEBUG:        /* opened with A only (the main loop) */
+        break;
     default:
         break;
     }
@@ -189,8 +247,12 @@ static int start(menu *m)
     }
     card_refresh(m);
 
+    /* The options set to "next run only" are used by this launch: the saved config has them off again. */
+    fzgx_config before = m->cfg;
     fzgx_launch l;
     memset(&l, 0, sizeof l);
+    l.debug = fzgx_config_debug_take(&m->cfg);
+    if (l.debug && fzgx_config_save(&m->cfg, CONFIG_PATH) != 0) fzgx_log("config: cannot write " CONFIG_PATH);
     l.disc = *d;
     l.aspect = m->cfg.aspect;
     l.refresh_hz = is_pal(d) ? m->cfg.refresh_hz : 60;
@@ -200,9 +262,9 @@ static int start(menu *m)
     l.audio = m->cfg.audio;
     l.overclock = m->cfg.overclock;
     l.frame_skip = m->cfg.frame_skip;
-    fzgx_log("launch: %s (%s), %s, %d Hz, EFB scale %d, clocks %s, frame skip %s, card %s", d->game_id, d->path,
+    fzgx_log("launch: %s (%s), %s, %d Hz, EFB scale %d, clocks %s, frame skip %s, debug mask 0x%x, card %s", d->game_id, d->path,
              l.aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9", l.refresh_hz, l.efb_scale,
-             l.overclock ? "boost" : "system default", fzgx_skip_name(l.frame_skip), l.memcard_a);
+             l.overclock ? "boost" : "system default", fzgx_skip_name(l.frame_skip), l.debug, l.memcard_a);
 
     fzgx_ui_close();
     int rc = fzgx_game_run(&l);
@@ -210,7 +272,11 @@ static int start(menu *m)
     /* A game that ran leaves its threads and memory behind: the launcher quits after it. */
     if (rc >= 0) g_game_ran = true;
     fzgx_ui_open();
-    if (rc < 0) snprintf(m->message, sizeof m->message, "The game could not start (%d). This build has no game code yet.", rc);
+    if (rc < 0) {
+        m->cfg = before;   /* nothing ran: the "next run only" options are still to be used */
+        if (l.debug && fzgx_config_save(&m->cfg, CONFIG_PATH) != 0) fzgx_log("config: cannot write " CONFIG_PATH);
+        snprintf(m->message, sizeof m->message, "The game could not start (%d). This build has no game code yet.", rc);
+    }
     return 1;
 }
 
@@ -313,18 +379,28 @@ int main(int argc, char **argv)
         padUpdate(&pad);
         u64 down = padGetButtonsDown(&pad);
         if (down & HidNpadButton_Plus) break;
-        if (down & (HidNpadButton_AnyUp)) { m.row = (m.row + ROW_COUNT - 1) % ROW_COUNT; dirty = true; }
-        if (down & (HidNpadButton_AnyDown)) { m.row = (m.row + 1) % ROW_COUNT; dirty = true; }
-        if (down & (HidNpadButton_AnyLeft)) { change(&m, -1); dirty = true; }
-        if (down & (HidNpadButton_AnyRight)) { change(&m, 1); dirty = true; }
-        if (down & HidNpadButton_A) {
-            m.message[0] = 0;
-            if (m.row == ROW_START) start(&m);
-            else change(&m, 1);
-            dirty = true;
+        if (m.view == VIEW_DEBUG) {
+            if (down & (HidNpadButton_AnyUp)) { m.drow = (m.drow + DROW_COUNT - 1) % DROW_COUNT; dirty = true; }
+            if (down & (HidNpadButton_AnyDown)) { m.drow = (m.drow + 1) % DROW_COUNT; dirty = true; }
+            if (down & (HidNpadButton_AnyLeft)) { change_debug(&m, -1); dirty = true; }
+            if (down & (HidNpadButton_AnyRight | HidNpadButton_A)) { change_debug(&m, 1); dirty = true; }
+            if (down & HidNpadButton_B) { m.view = VIEW_MAIN; dirty = true; }
+        } else {
+            if (down & (HidNpadButton_AnyUp)) { m.row = (m.row + ROW_COUNT - 1) % ROW_COUNT; dirty = true; }
+            if (down & (HidNpadButton_AnyDown)) { m.row = (m.row + 1) % ROW_COUNT; dirty = true; }
+            if (down & (HidNpadButton_AnyLeft)) { change(&m, -1); dirty = true; }
+            if (down & (HidNpadButton_AnyRight)) { change(&m, 1); dirty = true; }
+            if (down & HidNpadButton_A) {
+                m.message[0] = 0;
+                if (m.row == ROW_START) start(&m);
+                else if (m.row == ROW_DEBUG) { m.view = VIEW_DEBUG; m.drow = 0; }
+                else change(&m, 1);
+                dirty = true;
+            }
         }
         if (dirty) {
-            draw(&m);
+            if (m.view == VIEW_DEBUG) draw_debug(&m);
+            else draw(&m);
             dirty = false;
         } else {
             svcSleepThread(16000000LL);

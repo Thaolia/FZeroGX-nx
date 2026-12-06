@@ -16,6 +16,7 @@
 #include <deko3d.h>
 #include <switch.h>
 
+#include "fzgx_debug.h"
 #include "gx_addr.h"
 #include "gx_gp.h"
 #include "gx_texture.h"
@@ -91,7 +92,7 @@ typedef struct spec_set {
     unsigned logged;
 } spec_set;
 
-/* GPU profile (SD file gpu_profile): a timestamp every few draws, and what each group of draws did, so a
+/* GPU profile (debug option gpu_profile): a timestamp every few draws, and what each group of draws did, so a
  * least-squares fit over a perf window tells what the GPU time of a frame is made of. */
 #define PROF_GROUPS 96
 #define PROF_REGS 6 /* 1 per group, draws, 1000 vertices, shader switches, texture-set changes, EFB copies */
@@ -141,9 +142,9 @@ static struct {
     DkQueue queue;
     DkMemBlock image_mem, data_mem, code_mem, cmd_mem;
     DkMemBlock fr_mem;           /* per slot: the frame's vertices, then its uniform blocks; CPU-cached, flushed */
-    bool prof;                   /* SD file gpu_profile: timestamps between groups of draws */
+    bool prof;                   /* debug option gpu_profile: timestamps between groups of draws */
     uint32_t prof_off;           /* the groups' timestamps in data_mem */
-    bool fr_cached;              /* fr_mem is CPU-cached (default); the SD file frame_uncached makes it uncached */
+    bool fr_cached;              /* fr_mem is CPU-cached (default); the debug option frame_uncached makes it uncached */
     unsigned last_frame, last_draws; /* the last frame submitted, for a GPU error report */
     DkImage screen[SCREEN_IMAGES], efb, depth;
     DkSwapchain swapchain;
@@ -685,9 +686,7 @@ static int gpu_init(void)
     g.ts_off = g.readback_off + SCREEN_W * SCREEN_H * 4;
     g.prof_off = g.ts_off + SLOTS * 32;
     uint32_t data_size = align_up(g.prof_off + SLOTS * (PROF_GROUPS + 1) * 16, DK_MEMBLOCK_ALIGNMENT);
-    FILE *pf = fopen("sdmc:/switch/fzerogx/gpu_profile", "rb");
-    g.prof = pf != NULL;
-    if (pf) fclose(pf);
+    g.prof = fzgx_dbg_on(FZGX_DBG_GPU_PROFILE) != 0;
     dkMemBlockMakerDefaults(&mm, g.device, data_size);
     mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
     g.data_mem = dkMemBlockCreate(&mm);
@@ -695,18 +694,16 @@ static int gpu_init(void)
      * 1.7 GB/s, 9 of the render thread's 17 ms. Cached memory takes the copy at memory speed; the written
      * range is then flushed (dkMemBlockFlushCpuCache) before the GPU reads it. */
     dkMemBlockMakerDefaults(&mm, g.device, align_up(SLOTS * (VTX_SIZE + UBO_SIZE), DK_MEMBLOCK_ALIGNMENT));
-    FILE *unc = fopen("sdmc:/switch/fzerogx/frame_uncached", "rb");
-    g.fr_cached = unc == NULL;
-    if (unc) fclose(unc);
+    g.fr_cached = !fzgx_dbg_on(FZGX_DBG_FRAME_UNCACHED);
     mm.flags = (g.fr_cached ? DkMemBlockFlags_CpuCached : DkMemBlockFlags_CpuUncached) | DkMemBlockFlags_GpuCached;
     g.fr_mem = dkMemBlockCreate(&mm);
     if (g.prof) {
         fzgx_dp_enable();
-        logf_("gx_dk: GPU profile on (SD file gpu_profile): timestamps between groups of draws slow the GPU a little; "
+        logf_("gx_dk: GPU profile on (debug option gpu_profile): timestamps between groups of draws slow the GPU a little; "
               "the game thread's decode is timed too (%.0f ns a timer pair)", fzgx_dp_stats.pair_ticks * 1e9 / fzgx_dp_hz());
     }
     logf_("gx_dk: frame vertices and uniforms in %s memory%s", g.fr_cached ? "CPU-cached" : "uncached",
-          g.fr_cached ? "" : " (SD file frame_uncached)");
+          g.fr_cached ? "" : " (debug option frame_uncached)");
 
     uint32_t spec_code = load_spec_pack(&g.tev_spec, "tev", FZGX_TEV_CFG_WORDS);
     spec_code += load_spec_pack(&g.xf_spec, "xf", FZGX_XF_KEY_WORDS);

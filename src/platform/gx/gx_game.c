@@ -5,7 +5,7 @@
  * the next free one. The decoder runs on a thread of its own (core 2): the game builds frame N+1
  * while frame N decodes, as it does on the console, whose GP runs behind the CPU (the game waits
  * for the GP only through its draw-done marker, set at the start of its loop and waited for at the
- * end). The SD file sync_decode returns to the first design, the game thread decoding at each flush
+ * end). The debug option sync_decode returns to the first design, the game thread decoding at each flush
  * (waiting for a free frame then goes through the OS layer's blocking hooks, so the game's other
  * threads run meanwhile).
  */
@@ -17,6 +17,7 @@
 
 #include <switch.h>
 
+#include "fzgx_debug.h"
 #include "gx_addr.h"
 #include "gx_dk.h"
 #include "gx_fifo.h"
@@ -122,16 +123,14 @@ int fzgx_gx_game_start(int wide, int efb_scale, void (*log)(const char *fmt, ...
      * stops at the first display list (the menu's models were the first to call one). */
     g_gp.resolve = fzgx_gx_addr_resolve;
     fzgx_recorder_init(&g_rec, &g_gp, fzgx_fq_acquire(&g_q), frame_done, NULL);
-    FILE *sync = fopen("sdmc:/switch/fzerogx/sync_decode", "rb");
-    if (sync) {
-        fclose(sync);
-        log("gx: decoding on the game thread (SD file sync_decode)");
+    if (fzgx_dbg_on(FZGX_DBG_SYNC_DECODE)) {
+        log("gx: decoding on the game thread (debug option sync_decode)");
     } else if (R_FAILED(threadCreate(&g_dthread, decode_main, NULL, NULL, 0x100000, 0x2C, 2)) ||
                R_FAILED(threadStart(&g_dthread))) {
         log("gx: cannot start the decode thread, decoding on the game thread");
     } else {
         g_async = true;
-        log("gx: decoding on a thread of its own, core 2 (SD file sync_decode: back on the game thread)");
+        log("gx: decoding on a thread of its own, core 2 (debug option sync_decode: back on the game thread)");
     }
     g_running = true;
     return 0;

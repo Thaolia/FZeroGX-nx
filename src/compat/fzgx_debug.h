@@ -1,0 +1,35 @@
+/* Debug options of the port: what a run can switch on to find a fault (traces, captures, profiles) and the
+ * launcher's "Debug options" view that sets them. Each option is off, on for the next run only, or on
+ * for every run; a run asks fzgx_dbg_on, which also honours the SD file of the same name in
+ * sdmc:/switch/fzerogx/ (how the options were switched on before the launcher had a view for them, and
+ * how scripted runs still do it). */
+#ifndef FZGX_DEBUG_H
+#define FZGX_DEBUG_H
+
+typedef enum { FZGX_DBG_OFF = 0, FZGX_DBG_ONCE = 1, FZGX_DBG_ALWAYS = 2, FZGX_DBG_MODES } fzgx_dbg_mode;
+
+/* The options with a state of their own (the order is the view's). */
+typedef enum {
+    FZGX_DBG_TRACE_BOOT,      /* boot_trace: OS, DVD and CARD calls in the log */
+    FZGX_DBG_CAPTURE_FRAMES,  /* one rendered frame in 30 written to captures/ (the SD file may set another interval) */
+    FZGX_DBG_GPU_PROFILE,     /* GPU timestamps and the decode profile in the log */
+    FZGX_DBG_SYNC_DECODE,     /* decode the GX FIFO on the game thread instead of its own thread */
+    FZGX_DBG_FRAME_UNCACHED,  /* the frame's vertices in uncached GPU memory (the old behaviour) */
+    FZGX_DBG_COUNT
+} fzgx_dbg_id;
+
+/* File name (also the config.ini key, as "debug_<name>") and the text the launcher shows. */
+const char *fzgx_dbg_name(int id);
+const char *fzgx_dbg_label(int id);
+const char *fzgx_dbg_mode_name(int mode);   /* "off", "once", "always" */
+/* The mode named by text, -1 if it is none of the three. */
+int fzgx_dbg_mode_from(const char *text);
+/* The option named by its file name, -1 if there is none. */
+int fzgx_dbg_id_from(const char *name);
+
+/* The options (bit n = option n) the launcher switched on for this run. */
+void fzgx_dbg_set_run(unsigned mask);
+/* 1 if the launcher switched the option on for this run or its SD file exists. */
+int fzgx_dbg_on(int id);
+
+#endif

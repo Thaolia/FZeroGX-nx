@@ -64,6 +64,11 @@ Les images RVZ, WIA et GCZ demandent `DolphinTool` de Dolphin (dans le `PATH`, o
 `FZGX_DOLPHINTOOL=/chemin`). Copier le résultat dans `sdmc:/switch/fzerogx/disc/GFZE01/`. Disques
 pris en charge : GFZE01 (référence), GFZP01, GFZJ01.
 
+Une image `.iso` ou `.gcm` peut aussi être posée directement dans `sdmc:/switch/fzerogx/` : la ligne Disc du lanceur
+liste les dossiers et les images, et la ligne Debug options contient les interrupteurs pour traquer une faute (off, au
+prochain lancement seulement, ou toujours). `fzgx_disc.py pack <dossier> <image.iso>` reconstruit une image depuis un dossier
+extrait.
+
 ### Sauvegardes
 
 Les sauvegardes sont une image de carte mémoire Dolphin, `sdmc:/switch/fzerogx/MemoryCardA.USA.raw`
