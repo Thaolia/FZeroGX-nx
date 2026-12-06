@@ -1430,6 +1430,21 @@ against hand-worked values and projects frustum corners to the texture's corners
     pad button views of the title and memory card menus, the garage halves, the MSL file mode): abi-check 942, probe
     3,896 of 3,898, link analysis unchanged, no new key (1,347 / 243). On Ryujinx the story run draws the race for 330 s
     (frame 6,000) with no fault. `SIBios.c` is not in the game archive, so `__SITransfer` never runs on the host.
+  - At `035186203` (r450-r550: exact floating point, TU repairs, the material hook record offset): abi-check 936 (5 `benign` rows
+    and one `unparsed` row fewer), probe 3,896 of 3,898, link analysis unchanged. The decomp now has explicit Gekko operations
+    (`include/fzgx_ppcfp.h`: `fzgx_fmadds` and the other fused forms as `fmaf`, `fzgx_frsqrte`, the 32-entry estimate, and the
+    f64 helpers `FZGX_FRSQRTE` and `FZGX_DNMSUB`); under MWCC they give back the original expressions. The port's `__frsqrte`
+    (`src/compat/mwcc_frsqrte.c`, in the game link and in `test_compat`) now calls `fzgx_frsqrte` instead of returning the exact
+    1/sqrt: the table is Dolphin's measured `frsqrte_expected` (GPL-2.0-or-later), the one piece of Dolphin the owner admitted
+    here (CLAUDE.md), kept in the decomp's header and only called from the port. The decomp's measurement with the helpers in
+    place: `-ffp-contract=off` is the setting that makes 1,012 of 1,188 floating-point functions exact (fast 741, on 886) and
+    the 170 or so functions where retail fuses go through the explicit helpers, so it is the port's exact setting; the port
+    still compiles with GCC's default, a decision for the owner. Three scenery hooks (`fn_1_103B00`, `fn_1_E87FC`,
+    `fn_1_FBFE4`) named the hook record's `state` at 0xC and read or wrote the high half of two pointers (0x18 on the host):
+    fixed with `AV_HOOK_STATE_OFS`. Shader keys: the decomp's `shaderkeys.py` (display lists and constant-argument GX calls
+    of every disc file through the port's own key functions, the harness copied read-only) lists 10,112 TEV and 240 XF
+    candidate keys; its `exact` tier (33 TEV, 42 XF not yet logged) is merged, giving 979 TEV and 287 XF (the 438 sixteen-stage
+    keys of one transient build were dropped earlier). Story run on Ryujinx, 240 s, frame 3,000, no fault.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

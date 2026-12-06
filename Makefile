@@ -69,10 +69,10 @@ $(BUILD_DIR)/tests/test_card_api: src/platform/card/gcmc.c src/platform/card/car
 		src/platform/card/gcmc.c src/platform/card/card_api.c tests/test_card_api.c -o $@
 
 $(BUILD_DIR)/tests/test_compat: src/compat/mwcc_intrinsics.h src/compat/fzgx_platform.h \
-                                src/compat/fzgx_platform.c tests/test_compat.c
+                                src/compat/fzgx_platform.c src/compat/mwcc_frsqrte.c tests/test_compat.c $(SDK_ADDR)
 	@mkdir -p $(@D)
-	$(HOST_CC) $(HOST_GNU_CFLAGS) -Isrc/compat src/compat/fzgx_platform.c tests/test_compat.c \
-		-lm -lpthread -o $@
+	$(HOST_CC) $(HOST_GNU_CFLAGS) -Isrc/compat $(DECOMP_INC) src/compat/fzgx_platform.c src/compat/mwcc_frsqrte.c \
+		tests/test_compat.c -lm -lpthread -o $@
 
 # Platform code is tested as game code is built: compat header force-included, decomp headers.
 $(BUILD_DIR)/tests/test_os: src/platform/os/os_core.c src/platform/os/os_port.h src/compat/fzgx_platform.c \
@@ -318,7 +318,7 @@ NX_SRC    := $(filter-out src/launcher/game_run.c,$(wildcard src/launcher/*.c)) 
              src/platform/ax/mix.c src/platform/ax/axfx.c src/platform/ax/ax_out.c src/platform/mtx/mtx.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_SRC))
 # What the game-nro link adds: the code that calls into the game or into the decomp's GX library.
-NX_GAME_SRC := src/launcher/game_run.c src/platform/os/os_sdk.c src/compat/mwcc_runtime.c \
+NX_GAME_SRC := src/launcher/game_run.c src/platform/os/os_sdk.c src/compat/mwcc_runtime.c src/compat/mwcc_frsqrte.c \
                src/platform/gx/gx_api.c src/platform/gx/gx_misc.c src/platform/gx/gx_game.c
 NX_GAME_OBJ := $(patsubst src/%.c,$(NX_DIR)/obj/%.o,$(NX_GAME_SRC))
 $(NX_OBJ) $(NX_GAME_OBJ): | $(SDK_ADDR)

@@ -1606,6 +1606,23 @@ valeurs calculées à la main et projette les coins du frustum sur les coins de 
     de fichier MSL) : abi-check 942, probe 3 896 sur 3 898, analyse de lien inchangée, aucune nouvelle clé (1 347 / 243).
     Sur Ryujinx le run histoire dessine la course pendant 330 s (frame 6 000) sans faute. `SIBios.c` n'est pas dans
     l'archive du jeu, donc `__SITransfer` ne s'exécute jamais sur l'hôte.
+  - À `035186203` (r450-r550 : flottants exacts, réparations de TU, offset du record des hooks matériau) : abi-check 936
+    (5 lignes `benign` et une ligne `unparsed` de moins), probe 3 896 sur 3 898, analyse de lien inchangée. La décomp a
+    maintenant des opérations Gekko explicites (`include/fzgx_ppcfp.h` : `fzgx_fmadds` et les autres formes fusionnées en
+    `fmaf`, `fzgx_frsqrte`, l'estimation à 32 entrées, et les aides f64 `FZGX_FRSQRTE` et `FZGX_DNMSUB`) ; sous MWCC elles
+    redonnent les expressions d'origine. Le `__frsqrte` du port (`src/compat/mwcc_frsqrte.c`, dans l'édition de liens du jeu
+    et dans `test_compat`) appelle maintenant `fzgx_frsqrte` au lieu de rendre le 1/sqrt exact : la table est le
+    `frsqrte_expected` mesuré de Dolphin (GPL-2.0-or-later), le seul morceau de Dolphin que le propriétaire a admis ici
+    (CLAUDE.md), gardé dans l'en-tête de la décomp et seulement appelé depuis le port. La mesure de la décomp avec les aides en
+    place : `-ffp-contract=off` rend 1 012 des 1 188 fonctions flottantes exactes (fast 741, on 886) et les 170 environ de
+    fonctions où retail fusionne passe par les aides explicites, donc c'est le réglage exact du port ; le port compile
+    toujours avec le défaut de GCC, décision du propriétaire. Trois hooks de décor (`fn_1_103B00`, `fn_1_E87FC`,
+    `fn_1_FBFE4`) nommaient `state` du record des hooks à 0xC et lisaient ou écrivaient la moitié haute de deux pointeurs
+    (0x18 sur l'hôte) : corrigés avec `AV_HOOK_STATE_OFS`. Clés de shader : le `shaderkeys.py` de la décomp (listes d'affichage
+    et appels GX à arguments constants de chaque fichier du disque, passés par les fonctions de clé du port, le harnais copié en
+    lecture seule) liste 10 112 clés TEV et 240 XF candidates ; son palier `exact` (33 TEV, 42 XF pas encore loguées) est
+    fusionné, ce qui donne 979 TEV et 287 XF (les 438 clés à seize étages d'un build transitoire ont été retirées avant).
+    Run histoire sur Ryujinx, 240 s, frame 3 000, sans faute.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

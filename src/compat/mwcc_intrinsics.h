@@ -24,14 +24,8 @@ FZGX_INTRINSIC int __abs(int x) { return x < 0 ? -x : x; }
 /* fmadds: a*b + c with a single rounding, to single precision. */
 FZGX_INTRINSIC float __fmadds(float a, float b, float c) { return __builtin_fmaf(a, b, c); }
 
-/* frsqrte is a 1/sqrt estimate (5 bits on Gekko) that callers refine with Newton steps; the
- * exact value is a valid estimate and converges at once. 0 gives +inf with the sign of the
- * zero, a negative number NaN, as on hardware. */
-FZGX_INTRINSIC double __frsqrte(double x)
-{
-    if (x == 0.0) return __builtin_copysign(__builtin_inf(), x);
-    return 1.0 / __builtin_sqrt(x);
-}
+/* frsqrte: Gekko's 1/sqrt estimate, defined in mwcc_frsqrte.c from the decomp's fzgx_frsqrte. */
+double __frsqrte(double x);
 
 /* cntlzw: leading zeros of a 32-bit word, 32 for 0. */
 FZGX_INTRINSIC int __cntlzw(unsigned int x) { return x ? __builtin_clz(x) : 32; }

@@ -82,10 +82,14 @@ static void test_arith(void)
     /* Fused: a*b+c with one rounding differs from the two-step result here. */
     float a = 1.0f + 0x1p-12f, c = -(1.0f + 0x1p-11f);
     CHECK(__fmadds(a, a, c) == 0x1p-24f);
-    CHECK(fabs(__frsqrte(4.0) - 0.5) < 1e-15);
+    /* Gekko's estimate (the decomp's fzgx_frsqrte): a table of 32 entries, not the exact 1/sqrt. */
+    for (double x = 1e-6; x < 1e9; x *= 1.37) CHECK(fabs(__frsqrte(x) * sqrt(x) - 1.0) < 0.04);
+    CHECK(__frsqrte(4.0) != 0.5 && fabs(__frsqrte(4.0) - 0.5) < 0.02);
     CHECK(isinf(__frsqrte(0.0)) && __frsqrte(0.0) > 0);
     CHECK(isinf(__frsqrte(-0.0)) && __frsqrte(-0.0) < 0);
     CHECK(isnan(__frsqrte(-1.0)));
+    CHECK(__frsqrte(INFINITY) == 0.0);
+    CHECK(isnan(__frsqrte(-INFINITY)));
 }
 
 static void test_memory(void)
