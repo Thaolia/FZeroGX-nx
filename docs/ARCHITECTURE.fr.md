@@ -1759,6 +1759,22 @@ les coins du frustum sur les coins de la texture.
     comme ce que le cliché `.data` et la remise à zéro du bss du port doivent couvrir, pas comme des défauts. Les objets COMMON
     exigent que la plage bss du module les collecte : le script du port le fait (`.bss .bss.* COMMON` sur les membres d'archive
     de chaque module, `game_archive.py`).
+  - À `40e18c3d2` (intégration r610 : triage tumatch à OPEN 0, découpe de TU de customize, correctifs hôte, clés d'audit
+    stables) : probe 3 898 sur 3 900 (deux fichiers de plus, `emb_memcard_b.c` et `emblem_b.c` : `units.json` change, la
+    liste de sources du probe suit), abi-check 935 (une ligne `data` de moins), 4 554 objets MWCC identiques, 16 hachages de
+    porte sur 16 pour GFZE01 et GFZP01. Les correctifs hôte que le port reçoit : `toolkit_b.c` `fn_3_23A1C` lisait les deux
+    demi-mots s16 de chaque mot de pool dans l'ordre natif (les lignes de texte de customize sortaient 0x18, 0x17, 0x1F, 0x19
+    au lieu de 0x17, 0x18, 0x19, 0x1F), maintenant par `FZGX_BE32_STORE` / `FZGX_BE16S_LOAD` ; le pool de nœuds de `ord_tbl.c`
+    faisait les 0x18000 octets de retail pour des nœuds plus gros sur l'hôte (`ObjPutNode` 0x78 vers 0xA0, `OrdTblCtxNode` 12
+    vers 24), donc il tenait la moitié aux trois quarts des nœuds et tous les appelants sautent leur dessin en silence quand
+    il est plein : il fait 0x30000 maintenant, et `OSReport` dit `ord_tbl: node pool full ...` au premier refus puis tous les
+    1024. La décomp désignait ce pool comme suspect de la route brouillée de la course Histoire. Run Histoire sur Ryujinx (170
+    s, frame 4 050 avec une capture toutes les 30 frames, aucune faute, Config.json restauré) : aucune ligne
+    `ord_tbl: node pool full` dans le log (`OSReport` y arrive : les lignes `OSCheckHeap` y sont) et la route est toujours
+    brouillée sur les captures, donc le pool n'est pas la cause sur ce run ; ensuite, comme le dit la décomp, le cache de
+    draws coupé et `trace_draws` sur un draw de la route. Clés de shader : le run n'en a ajouté aucune (992 TEV, 306 XF). Audit
+    côté décomp en attente de correctif : `sel_b.c` `fn_10_12E34` écrit la texture de bruit IA8 de l'écran de sélection en
+    u16 natifs (intensité et alpha échangées).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

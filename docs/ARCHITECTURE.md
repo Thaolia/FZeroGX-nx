@@ -1565,6 +1565,20 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     triaged at that head; about 30 minutes cold, outside `auditall`): read it as what the port's `.data` snapshot and bss reset
     have to cover, not as defects. COMMON objects need the module's bss range to collect them: the port's script does
     (`.bss .bss.* COMMON` over each module's archive members, `game_archive.py`).
+  - At `40e18c3d2` (r610 integration: tumatch triage to OPEN 0, customize TU split, host fixes, stable audit keys): probe
+    3,898 of 3,900 (two more files, `emb_memcard_b.c` and `emblem_b.c`: `units.json` changed, the probe's source list follows
+    it), abi-check 935 (one `data` row fewer), 4,554 MWCC objects identical, 16 of 16 gate hashes on GFZE01 and GFZP01. Host
+    fixes the port gets for free: `toolkit_b.c` `fn_3_23A1C` read the two s16 halves of each pool word in native order (the
+    customize text lines came out 0x18, 0x17, 0x1F, 0x19 instead of 0x17, 0x18, 0x19, 0x1F), now through
+    `FZGX_BE32_STORE` / `FZGX_BE16S_LOAD`; `ord_tbl.c`'s node pool was the retail 0x18000 bytes for nodes that are bigger on
+    the host (`ObjPutNode` 0x78 to 0xA0, `OrdTblCtxNode` 12 to 24), so it held half to three quarters of the nodes and every
+    caller skips its drawing in silence when it is full: it is 0x30000 now, and `OSReport` says `ord_tbl: node pool full ...`
+    at the first refusal and every 1024th after. The decomp named that pool a suspect for the garbled road of the story race.
+    Story run on Ryujinx (170 s, frame 4,050 with a capture every 30 frames, no fault, Config.json restored): no
+    `ord_tbl: node pool full` line in the log (`OSReport` reaches it: the `OSCheckHeap` lines are there) and the road is
+    still garbled in the captures, so the pool is not the cause on this run; next, as the decomp says, the draw cache off and
+    `trace_draws` on a road draw. Shader keys: the run added none (992 TEV, 306 XF). Decomp-side audit pending a fix: `sel_b.c`
+    `fn_10_12E34` writes the selection screen's IA8 noise texture as native u16 (intensity and alpha swapped).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
