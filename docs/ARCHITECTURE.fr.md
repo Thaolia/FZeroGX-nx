@@ -1655,6 +1655,19 @@ les coins du frustum sur les coins de la texture.
     `off` : toujours la décision du propriétaire. Run histoire sur Ryujinx, 240 s, frame 2 850 avec une capture toutes les 30
     frames, sans faute ; le journal montre les données de chaque module gardées à son premier lien (title, sel, story, movie,
     movie_module) et remises en place au deuxième lien de story et de sel.
+  - À `01793b53c` (r610 : remises à zéro des pragmas à la fin de chaque unité collapsée, épinglages flottants, helpers larges
+    fusionnés dans `fzgx_ppcfp.h`, vue du hook) : abi-check 936 (inchangé), probe 3 896 sur 3 898. Les 24 lignes
+    `#pragma ... reset` de la décomp (`fp_contract`, `opt_common_subs`, `opt_lifetimes`, `opt_propagation`,
+    `opt_unroll_loops`) terminent le pragma de chaque bloc avant le bloc suivant d'une unité collapsée : ses objets MWCC sont
+    inchangés (4 554 identiques, 16 hachages de la barrière sur 16), seul le côté portable change. `fn_1_11C08_follow` de
+    `live_camera` est maintenant exacte dans les trois modes de contraction. `mdlload.c` nomme le mot du
+    hook à +8 (`void *unk_8`, vérifié contre `AV_HOOK_STATE_OFS`) et `replay_mode.c` utilise `GameTaskHooks`. Le contrôle
+    d'édition de liens de la décomp ne liste plus comme non définies les bornes que le script de liaison du port définit autour
+    des données et du bss de chaque module REL (`fzgx_reldata_*`, `fzgx_relbss_*`) : elles viennent de `game_archive.py`, que son
+    rejeu du lien n'utilise pas. Rien à changer côté port. Run histoire sur Ryujinx, 240 s, frame 3 689 avec une capture toutes
+    les 30 frames, sans faute ; les lignes de relien des modules sont les mêmes qu'à `99894478d` (remise à zéro de story à
+    115 s et 138 s, de sel à 122 s) et la course de l'histoire montre toujours la route brouillée. Clés shader : le run en a
+    ajouté 7 TEV et 12 XF (986 TEV, 299 XF fusionnées).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

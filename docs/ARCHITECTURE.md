@@ -1472,6 +1472,17 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     against retail), the explicit macros stay needed under any setting, and the 320 `F-fuse` MED rows all close with `off`: still the
     owner's decision. Story run on Ryujinx, 240 s, frame 2,850 with a capture every 30 frames, no fault; the log shows each module's
     data kept at its first link (title, sel, story, movie, movie_module) and put back at the second link of story and sel.
+  - At `01793b53c` (r610: pragma resets at the end of each collapsed unit, floating-point pins, wide helpers merged into
+    `fzgx_ppcfp.h`, hook view): abi-check 936 (unchanged), probe 3,896 of 3,898. The decomp's 24 `#pragma ... reset` lines
+    (`fp_contract`, `opt_common_subs`, `opt_lifetimes`, `opt_propagation`, `opt_unroll_loops`) end each block's pragma before the
+    next block of a collapsed unit: its MWCC objects are unchanged (4,554 identical, 16 of 16 gate hashes), only the portable
+    side changes. `live_camera` `fn_1_11C08_follow` is now exact in all three contraction modes. `mdlload.c` names the hook
+    record's word at +8 (`void *unk_8`, checked against `AV_HOOK_STATE_OFS`) and `replay_mode.c` uses `GameTaskHooks`. The
+    decomp's link check no longer lists the bounds the port's own linker script defines around each REL module's data and bss
+    (`fzgx_reldata_*`, `fzgx_relbss_*`) as undefined: they come from `game_archive.py`, which its replay of the link does not use.
+    Nothing to change in the port. Story run on Ryujinx, 240 s, frame 3,689 with a capture every 30 frames, no fault; the
+    module relink log lines are the same as at `99894478d` (story reset at 115 s and 138 s, sel at 122 s) and the story race still
+    shows the garbled road. Shader keys: the run added 7 TEV and 12 XF (986 TEV, 299 XF merged).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
