@@ -6,6 +6,7 @@
  */
 #include "gx_dk.h"
 
+#include <pthread.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -120,7 +121,7 @@ typedef struct perf_window {
     unsigned frames, gpu_frames;
     uint64_t wait, wait_max, record, record_max, gpu, gpu_max, interval_max;
     /* where the render thread's recording time goes (summed over the window's frames) */
-    uint64_t t_upload, t_flush, t_textures, t_loop, t_acquire, t_display, t_copies, t_submit;
+    uint64_t t_upload, t_upwait, t_flush, t_textures, t_loop, t_acquire, t_display, t_copies, t_submit;
     uint64_t draws, vertices, copies;
     /* texture lookups of the frames: calls, slots compared, contents hashed (and their bytes) */
     uint64_t tex_calls, tex_probes, tex_hashes, tex_hash_bytes;
@@ -356,9 +357,9 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
           ms(p->record_max), p->gpu_frames ? ms(p->gpu / p->gpu_frames) : 0.0, ms(p->gpu_max), p->gpu_frames,
           ms(p->interval_max), (unsigned long long)(p->draws / n), (unsigned long long)(p->vertices / n),
           (unsigned long long)(p->copies / n));
-    logf_("gx_dk: render thread per frame: upload %.1f ms + cache flush %.1f, textures %.1f, command loop %.1f (of which swapchain "
+    logf_("gx_dk: render thread per frame: upload %.1f ms (+ %.1f waiting for the copy thread) + cache flush %.1f, textures %.1f, command loop %.1f (of which swapchain "
           "acquire %.1f, display copy %.1f, EFB copies %.1f), submit+present+flush %.1f",
-          ms(p->t_upload / n), ms(p->t_flush / n), ms(p->t_textures / n), ms(p->t_loop / n), ms(p->t_acquire / n), ms(p->t_display / n),
+          ms(p->t_upload / n), ms(p->t_upwait / n), ms(p->t_flush / n), ms(p->t_textures / n), ms(p->t_loop / n), ms(p->t_acquire / n), ms(p->t_display / n),
           ms(p->t_copies / n), ms(p->t_submit / n));
     logf_("gx_dk: texture lookups per frame: %llu calls, %llu slots compared, %llu contents hashed (%llu KB)",
           (unsigned long long)(p->tex_calls / n), (unsigned long long)(p->tex_probes / n),
@@ -1408,6 +1409,89 @@ static void trace_cmd(const fzgx_frame *f, size_t c, unsigned frame_no)
           t->format);
 }
 
+/* The frame's vertices are copied into GPU-visible memory by a helper thread on core 2 (the game's threads
+ * run on core 0, the render thread on core 1; the audio thread on core 2 needs little): the copy is 15 MB
+ * a frame in the 29-bot race and took 5 to 6 ms of the render thread's 13, which does the uniform blocks and
+ * the texture lookups meanwhile. render() hands the copy over before them and waits for it before the cache
+ * flush; a frame below COPY_THREAD_MIN bytes is copied inline. */
+#define COPY_THREAD_MIN (512u << 10)
+
+typedef struct copier {
+    pthread_mutex_t lock;
+    pthread_cond_t wake, done;
+    Thread th;
+    bool started, quit, pending;
+    void *dst;
+    const void *src;
+    size_t n;
+} copier;
+static copier s_cp;
+
+static void copier_main(void *arg)
+{
+    (void)arg;
+    pthread_mutex_lock(&s_cp.lock);
+    for (;;) {
+        while (!s_cp.pending && !s_cp.quit) pthread_cond_wait(&s_cp.wake, &s_cp.lock);
+        if (s_cp.quit) break;
+        void *dst = s_cp.dst;
+        const void *src = s_cp.src;
+        size_t n = s_cp.n;
+        pthread_mutex_unlock(&s_cp.lock);
+        memcpy(dst, src, n);
+        pthread_mutex_lock(&s_cp.lock);
+        s_cp.pending = false;
+        pthread_cond_signal(&s_cp.done);
+    }
+    pthread_mutex_unlock(&s_cp.lock);
+}
+
+static void copier_start(void)
+{
+    memset(&s_cp, 0, sizeof s_cp);
+    pthread_mutex_init(&s_cp.lock, NULL);
+    pthread_cond_init(&s_cp.wake, NULL);
+    pthread_cond_init(&s_cp.done, NULL);
+    if (R_FAILED(threadCreate(&s_cp.th, copier_main, NULL, NULL, 0x10000, 0x2C, 2)) || R_FAILED(threadStart(&s_cp.th))) {
+        logf_("gx_dk: cannot start the copy thread, the render thread copies the vertices itself");
+        return;
+    }
+    s_cp.started = true;
+}
+
+static void copier_stop(void)
+{
+    if (!s_cp.started) return;
+    pthread_mutex_lock(&s_cp.lock);
+    s_cp.quit = true;
+    pthread_cond_signal(&s_cp.wake);
+    pthread_mutex_unlock(&s_cp.lock);
+    threadWaitForExit(&s_cp.th);
+    threadClose(&s_cp.th);
+    s_cp.started = false;
+}
+
+/* false: no helper, the caller copies. A job is outstanding until copier_wait returns. */
+static bool copier_submit(void *dst, const void *src, size_t n)
+{
+    if (!s_cp.started) return false;
+    pthread_mutex_lock(&s_cp.lock);
+    s_cp.dst = dst;
+    s_cp.src = src;
+    s_cp.n = n;
+    s_cp.pending = true;
+    pthread_cond_signal(&s_cp.wake);
+    pthread_mutex_unlock(&s_cp.lock);
+    return true;
+}
+
+static void copier_wait(void)
+{
+    pthread_mutex_lock(&s_cp.lock);
+    while (s_cp.pending) pthread_cond_wait(&s_cp.done, &s_cp.lock);
+    pthread_mutex_unlock(&s_cp.lock);
+}
+
 static void render(const fzgx_frame *f, unsigned frame_no)
 {
     slot *s = &g.slots[frame_no % SLOTS];
@@ -1441,7 +1525,8 @@ static void render(const fzgx_frame *f, unsigned frame_no)
         return;
     }
     uint64_t tm = armGetSystemTick();
-    memcpy(fcpu + s->fr_off, f->v, vbytes);
+    const bool helper = vbytes >= COPY_THREAD_MIN && copier_submit(fcpu + s->fr_off, f->v, vbytes);
+    if (!helper) memcpy(fcpu + s->fr_off, f->v, vbytes);
     uint32_t ubo = s->fr_off + VTX_SIZE;
     const float hscale = g.wide ? 0.75f : 1.0f;
     for (size_t i = 0; i < states; i++) {
@@ -1457,7 +1542,10 @@ static void render(const fzgx_frame *f, unsigned frame_no)
 
     /* images for this frame's texture copies, then the textures it needs that are not resident */
     DkResHandle *tex_handles = calloc(states ? states : 1, 8 * sizeof(DkResHandle));
-    if (!tex_handles) return;
+    if (!tex_handles) {
+        if (helper) copier_wait();
+        return;
+    }
     for (int pass = 0;; pass++) {
         unsigned resets = g.tex_resets + g.copy_resets;
         for (size_t c = 0; c < f->nc; c++) {
@@ -1602,6 +1690,11 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     }
     s->ngrp = prof ? ngrp : 0;
     g.perf.t_loop += ns_since(tm);
+    if (helper) {
+        tm = armGetSystemTick();
+        copier_wait();
+        g.perf.t_upwait += ns_since(tm);
+    }
     tm = armGetSystemTick();
     if (vbytes && g.fr_cached) dkMemBlockFlushCpuCache(g.fr_mem, s->fr_off, (uint32_t)vbytes);
     uint32_t ubytes = (uint32_t)(states * (XF_UBO_SIZE + TEV_UBO_SIZE) + copy_no * COPY_UBO_SIZE);
@@ -1697,10 +1790,12 @@ int fzgx_dk_start(const fzgx_dk_config *cfg)
         make_sampler(&smp, (uint8_t)key);
         dkSamplerDescriptorInitialize((DkSamplerDescriptor *)(samplers + (MAX_TEX + key) * sizeof(DkSamplerDescriptor)), &smp);
     }
+    copier_start();
     /* core 1: the game's threads run on core 0 */
     if (R_FAILED(threadCreate(&g.thread, thread_main, NULL, NULL, 0x40000, 0x2C, 1)) ||
         R_FAILED(threadStart(&g.thread))) {
         logf_("gx_dk: cannot start the render thread");
+        copier_stop();
         gpu_fini();
         return -1;
     }
@@ -1714,6 +1809,7 @@ void fzgx_dk_stop(void)
     fzgx_fq_close(g.cfg.queue);
     threadWaitForExit(&g.thread);
     threadClose(&g.thread);
+    copier_stop();
     g.running = false;
 }
 

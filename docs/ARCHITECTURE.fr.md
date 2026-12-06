@@ -568,6 +568,14 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   des deux façons et s'arrête à la première différence. Sur le PC (13 000 draws de quatre sommets) le format est passé de
   3,3 à 0,8 ms et le décodage des sommets de 7,9 à 4,1 ; sur Ryujinx les mêmes seaux de 10,2 à 2,4 et de 74 à 33. Le
   chiffre console n'est pas encore mesuré.
+  Le temps propre du thread de rendu dans cette course (`upload 6.1 ms + cache flush 0.8, textures 2.3, command loop
+  3.5`) était surtout la copie des sommets de la frame (15 Mo) et des blocs d'uniformes dans la mémoire visible du GPU.
+  Un thread de copie sur le cœur 2 (`copier_*` dans `gx_dk.c` ; les threads du jeu sont sur le cœur 0, le thread de
+  rendu sur le cœur 1, le thread audio du cœur 2 demande peu) copie maintenant les sommets d'une frame de 512 Ko ou
+  plus pendant que le thread de rendu copie les blocs d'uniformes et résout les textures ; il n'attend la copie qu'avant
+  le vidage du cache. La ligne `render thread per frame` donne `upload X ms (+ Y waiting for the copy thread)` : Y
+  proche de 0 veut dire que la copie est cachée. Sur Ryujinx (200 s, aucune faute, captures inchangées) le chiffre n'est
+  pas représentatif de la console ; le chiffre console n'est pas encore mesuré.
 - Copies vers texture : la première copie vers une adresse crée dans le pool de textures une
   image RGBA8 à la taille de la copie (divisée par deux si le bit 9 du contrôle le demande), et
   une texture map dont l'adresse est la destination d'une copie échantillonne cette image avant

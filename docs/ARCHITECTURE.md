@@ -518,6 +518,13 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   as the reference, and the host tests are built with `FZGX_GP_VERIFY`, which decodes every vertex both ways and stops on
   a difference. On the PC (13,000 draws of four vertices) the format went from 3.3 to 0.8 ms and the vertex decode from
   7.9 to 4.1; on Ryujinx the same buckets from 10.2 to 2.4 and 74 to 33. The console figure is not measured yet.
+  The render thread's own time in that race (`upload 6.1 ms + cache flush 0.8, textures 2.3, command loop 3.5`) was
+  mostly the copy of the frame's vertices (15 MB) and uniform blocks into GPU-visible memory. A copy thread on core 2
+  (`copier_*` in `gx_dk.c`; the game's threads are on core 0, the render thread on core 1, the audio thread on core 2
+  needs little) now copies the vertices of a frame of 512 KB or more while the render thread copies the uniform blocks
+  and resolves the textures; it waits for the copy only before the cache flush. The `render thread per frame` line
+  shows `upload X ms (+ Y waiting for the copy thread)`: Y near 0 means the copy is hidden. On Ryujinx (200 s, no
+  fault, captures unchanged) the figure is not representative of the console; the console figure is not measured yet.
 - Texture copies: the first copy to an address creates an RGBA8 image at the copy's size (halved
   when control bit 9 asks for it) in the texture pool, and a texture map whose address is a
   copy's destination samples that image before any decoded texture, whatever format it declares.
