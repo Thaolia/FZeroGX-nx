@@ -527,6 +527,21 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   textures et copies EFB (`gx_dk: GPU profile …` : coefficient en µs × nombre par frame = ms par frame, et R2). Il
   dit de quoi le temps GPU d'une frame est fait ; les horodatages ralentissent un peu le GPU : run de diagnostic
   seulement.
+  Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
+  0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
+  GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS
+  stables) le GPU a besoin de 16,3 ms, juste sous les 16,6 ms d'un rafraîchissement, alors que le thread de rendu enregistre
+  pendant 22,3 ms (envoi 7,6 + vidage 0,8, textures 9,1, boucle de commandes 4,7) et que le thread du jeu travaille 23 à
+  24 ms, dont environ 20,5 ms de décodage GX (1 230 ms en 2 s) : en boost la course est limitée par les deux threads CPU,
+  puis par le GPU. Un second palier à 30 FPS (1 483 draws, 102 000 sommets, 2 copies EFB, scène non identifiée) est limité
+  par le GPU : 27,5 ms de GPU pour 20,5 ms d'enregistrement. Les 9,1 ms de résolution des textures venaient de
+  `texture_handle`, qui parcourait tous les emplacements résidents (1 046 à ce moment) pour chaque map de chaque état ;
+  les emplacements se trouvent maintenant par un hachage des champs qu'ils doivent égaler (adresse, taille, format,
+  palette, échantillonneur), l'ordre des emplacements et donc le choix de l'emplacement étant inchangés, et la ligne du
+  thread de rendu est suivie de `gx_dk: texture lookups per frame:` (appels, emplacements comparés, contenus hachés et
+  leurs octets). Sur Ryujinx (les scènes de l'histoire, 500 draws) la phase textures est passée de 27 ms à 4 ms avec
+  environ un emplacement comparé par appel et les mêmes images ; le chiffre console n'est pas encore mesuré. L'envoi
+  (7,6 ms : environ 15 Mo de sommets et de blocs d'uniformes par frame) et le décodage GX sont les deux coûts suivants.
 - Copies vers texture : la première copie vers une adresse crée dans le pool de textures une
   image RGBA8 à la taille de la copie (divisée par deux si le bit 9 du contrôle le demande), et
   une texture map dont l'adresse est la destination d'une copie échantillonne cette image avant

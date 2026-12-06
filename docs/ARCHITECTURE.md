@@ -483,6 +483,19 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   1 per group, draws, 1000 vertices, shader switches, texture-set changes and EFB copies (`gx_dk: GPU profile …`:
   coefficient in µs × count a frame = ms a frame, and R2). It says what a frame's GPU time is made of; the
   timestamps slow the GPU a little, so use it for a diagnostic run only.
+  First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
+  negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
+  29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the
+  16.6 ms of a refresh, while the render thread records for 22.3 ms (upload 7.6 + flush 0.8, textures 9.1, command loop
+  4.7) and the game thread works 23 to 24 ms, of which about 20.5 ms is GX decoding (1,230 ms in 2 s): in boost the race is
+  limited by the two CPU threads, then by the GPU. A second 30 FPS plateau (1,483 draws, 102,000 vertices, 2 EFB copies, a
+  scene not identified) is GPU-bound: GPU 27.5 ms for 20.5 ms of recording. The 9.1 ms of texture resolution came from
+  `texture_handle` scanning every resident slot (1,046 at the time) for every map of every state; the slots are now
+  found through a hash of the fields they must match (address, size, format, palette, sampler), with the slot order and
+  so the choice of slot unchanged, and the render thread line is followed by `gx_dk: texture lookups per frame:` (calls, slots
+  compared, contents hashed and their bytes). On Ryujinx (the story scenes, 500 draws) the texture phase went from 27 ms
+  to 4 ms with about one slot compared a call and the same images; the console figure is not measured yet. The upload
+  (7.6 ms: about 15 MB of vertices and uniform blocks a frame) and the GX decoding are the next two costs.
 - Texture copies: the first copy to an address creates an RGBA8 image at the copy's size (halved
   when control bit 9 asks for it) in the texture pool, and a texture map whose address is a
   copy's destination samples that image before any decoded texture, whatever format it declares.

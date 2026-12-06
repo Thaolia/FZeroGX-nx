@@ -65,7 +65,10 @@ typedef struct tex_entry {
     uint8_t sampler_key;
     unsigned frame;              /* last frame that drew it */
     uint8_t efb_copy;            /* an image the EFB is copied into (texture copy), not a decode */
+    uint16_t next;               /* next decoded slot with the same lookup bucket (0: end), in slot order */
 } tex_entry;
+
+#define TEX_BUCKETS 2048         /* lookup buckets of the decoded textures: a power of two */
 
 /* A pack of specialised shaders (src/tools/tev_spec.py): a 16-byte header, then entries sorted by
  * hash, each a 64-bit hash, the offset and size of its DKSH and `words` key words. */
@@ -118,6 +121,8 @@ typedef struct perf_window {
     /* where the render thread's recording time goes (summed over the window's frames) */
     uint64_t t_upload, t_flush, t_textures, t_loop, t_acquire, t_display, t_copies, t_submit;
     uint64_t draws, vertices, copies;
+    /* texture lookups of the frames: calls, slots compared, contents hashed (and their bytes) */
+    uint64_t tex_calls, tex_probes, tex_hashes, tex_hash_bytes;
     double pa[PROF_REGS][PROF_REGS], pb[PROF_REGS], psum, psq;   /* normal equations of the GPU profile */
     double pt[PROF_REGS];                                         /* summed regressors: for per-frame shares */
     unsigned pn;
@@ -157,6 +162,7 @@ static struct {
     uint32_t vtx_used, ubo_used, stage_used;
     DkImage tex_img[MAX_TEX];
     tex_entry tex[MAX_TEX];
+    uint16_t tex_bucket[TEX_BUCKETS]; /* first decoded slot of each lookup bucket (0: none) */
     unsigned ntex;
     uint32_t tex_epoch;          /* bumped by a frame that invalidated the texture cache */
     char capture_path[256];
@@ -353,6 +359,9 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
           "acquire %.1f, display copy %.1f, EFB copies %.1f), submit+present+flush %.1f",
           ms(p->t_upload / n), ms(p->t_flush / n), ms(p->t_textures / n), ms(p->t_loop / n), ms(p->t_acquire / n), ms(p->t_display / n),
           ms(p->t_copies / n), ms(p->t_submit / n));
+    logf_("gx_dk: texture lookups per frame: %llu calls, %llu slots compared, %llu contents hashed (%llu KB)",
+          (unsigned long long)(p->tex_calls / n), (unsigned long long)(p->tex_probes / n),
+          (unsigned long long)(p->tex_hashes / n), (unsigned long long)(p->tex_hash_bytes / n >> 10));
     prof_report(p->gpu_frames);
     uint64_t last = p->last_present;
     memset(p, 0, sizeof *p);
@@ -810,6 +819,7 @@ static void reset_textures(void)
         logf_("gx_dk: decoded textures reset (%u slots, %u KB of pool in use; reset %u)", g.ntex - 1,
               g.tex_pool_used >> 10, g.tex_resets);
     g.ntex = 1;
+    memset(g.tex_bucket, 0, sizeof g.tex_bucket);
     g.tex_pool_used = 0;
 }
 
@@ -865,6 +875,29 @@ static const uint8_t *resolve_readable(uint32_t address, size_t size)
     return p;
 }
 
+
+/* Lookup bucket of a decoded texture: the fields a slot must match to be reused. A slot is added at
+ * the end of its bucket's list when it is created, so a lookup meets the slots in the order the
+ * scan of every slot did (the first one whose contents still match wins). */
+static unsigned tex_bucket_of(const fzgx_fr_texture *t, uint8_t key)
+{
+    uint64_t h = ((uint64_t)t->address << 32 | t->tlut_address) * 0x9E3779B97F4A7C15ull;
+    h ^= ((uint64_t)t->width << 40 | (uint64_t)t->height << 24 | (uint64_t)t->format << 16 |
+          (uint64_t)t->tlut_format << 8 | key) * 0xC2B2AE3D27D4EB4Full;
+    return (unsigned)((h ^ h >> 29) * 0xFF51AFD7ED558CCDull >> 40) & (TEX_BUCKETS - 1);
+}
+
+static void tex_index_add(unsigned id, unsigned bucket)
+{
+    g.tex[id].next = 0;
+    if (!g.tex_bucket[bucket]) {
+        g.tex_bucket[bucket] = (uint16_t)id;
+        return;
+    }
+    unsigned i = g.tex_bucket[bucket];
+    while (g.tex[i].next) i = g.tex[i].next;
+    g.tex[i].next = (uint16_t)id;
+}
 /* Texture handle of a recorded texture map, decoding and uploading it on first use; descriptor 0
  * (white) when its memory cannot be resolved or decoded. A decoded texture has its own sampler
  * at its descriptor id; an EFB copy's image is shared by every map that reads it, each through
@@ -883,8 +916,11 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
     const uint8_t *src = NULL, *tlut = NULL;
     int resolved = 0;
     unsigned stale = 0; /* a slot of the same shape whose source changed: re-uploaded in place */
-    for (unsigned i = 1; i < g.ntex; i++) {
+    const unsigned bucket = tex_bucket_of(t, key);
+    g.perf.tex_calls++;
+    for (unsigned i = g.tex_bucket[bucket]; i; i = g.tex[i].next) {
         tex_entry *e = &g.tex[i];
+        g.perf.tex_probes++;
         if (e->efb_copy || e->address != t->address || e->width != t->width || e->height != t->height ||
             e->format != t->format || e->tlut_address != t->tlut_address || e->tlut_format != t->tlut_format ||
             e->sampler_key != key)
@@ -895,6 +931,8 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
                 tlut = indexed ? resolve_readable(t->tlut_address, tlut_size) : NULL;
                 resolved = 1;
             }
+            g.perf.tex_hashes++;
+            g.perf.tex_hash_bytes += size + (tlut ? tlut_size : 0);
             if (!src || content_hash(src, size, tlut, tlut_size) != e->hash) {
                 /* animated or rewritten texels: reuse the slot unless this frame already drew it */
                 if (!stale && e->frame != g.cur_frame) stale = i;
@@ -931,6 +969,8 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
         }
         if (rc == 0) {
             tex_entry *e = &g.tex[id];
+            g.perf.tex_hashes++;
+            g.perf.tex_hash_bytes += size + (tlut ? tlut_size : 0);
             e->hash = content_hash(src, size, tlut, tlut_size);
             e->epoch = g.tex_epoch;
             e->address = t->address;
@@ -942,7 +982,10 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
             e->sampler_key = key;
             e->efb_copy = 0;
             e->frame = g.cur_frame;
-            if (id == g.ntex) g.ntex++;
+            if (id == g.ntex) {
+                tex_index_add(id, bucket);
+                g.ntex++;
+            }
         } else {
             id = 0;
         }
@@ -1635,6 +1678,7 @@ int fzgx_dk_start(const fzgx_dk_config *cfg)
     s->pending = true;
     wait_slot(s);
     g.ntex = 1;
+    memset(g.tex_bucket, 0, sizeof g.tex_bucket);
     /* descriptors EFB_DESC and DEPTH_DESC: the EFB's colour and depth for the copy pass
      * (texelFetch: the sampler is unused; the depth image is not compressed, so it is read as is) */
     DkSampler nearest;
