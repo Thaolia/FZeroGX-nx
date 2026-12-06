@@ -91,7 +91,8 @@ typedef struct slot {
     DkFence fence;
     bool pending;
     bool timed;                  /* the submitted frame carries GPU timestamps (gpu_time) */
-    uint32_t data_off;           /* this slot's ring in data_mem */
+    uint32_t data_off;           /* this slot's staging ring in data_mem */
+    uint32_t fr_off;             /* this slot's vertices and uniform blocks in fr_mem */
     unsigned frame_no;
     unsigned draws;              /* of that frame, for the slow-frame line */
     size_t vertices, copies;
@@ -105,7 +106,7 @@ typedef struct perf_window {
     unsigned frames, gpu_frames;
     uint64_t wait, wait_max, record, record_max, gpu, gpu_max, interval_max;
     /* where the render thread's recording time goes (summed over the window's frames) */
-    uint64_t t_upload, t_textures, t_loop, t_acquire, t_display, t_copies, t_submit;
+    uint64_t t_upload, t_flush, t_textures, t_loop, t_acquire, t_display, t_copies, t_submit;
     uint64_t draws, vertices, copies;
 } perf_window;
 
@@ -119,6 +120,7 @@ static struct {
     DkDevice device;
     DkQueue queue;
     DkMemBlock image_mem, data_mem, code_mem, cmd_mem;
+    DkMemBlock fr_mem;           /* per slot: the frame's vertices, then its uniform blocks; CPU-cached, flushed */
     DkImage screen[SCREEN_IMAGES], efb, depth;
     DkSwapchain swapchain;
     DkShader vsh, fsh, zfsh, copy_vsh, copy_fsh, dbg_vsh, dbg_fsh, dbg_ubo_fsh, dbg_tex_fsh;
@@ -250,9 +252,9 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
           ms(p->record_max), p->gpu_frames ? ms(p->gpu / p->gpu_frames) : 0.0, ms(p->gpu_max), p->gpu_frames,
           ms(p->interval_max), (unsigned long long)(p->draws / n), (unsigned long long)(p->vertices / n),
           (unsigned long long)(p->copies / n));
-    logf_("gx_dk: render thread per frame: upload %.1f ms, textures %.1f, command loop %.1f (of which swapchain "
+    logf_("gx_dk: render thread per frame: upload %.1f ms + cache flush %.1f, textures %.1f, command loop %.1f (of which swapchain "
           "acquire %.1f, display copy %.1f, EFB copies %.1f), submit+present+flush %.1f",
-          ms(p->t_upload / n), ms(p->t_textures / n), ms(p->t_loop / n), ms(p->t_acquire / n), ms(p->t_display / n),
+          ms(p->t_upload / n), ms(p->t_flush / n), ms(p->t_textures / n), ms(p->t_loop / n), ms(p->t_acquire / n), ms(p->t_display / n),
           ms(p->t_copies / n), ms(p->t_submit / n));
     uint64_t last = p->last_present;
     memset(p, 0, sizeof *p);
@@ -278,6 +280,10 @@ void fzgx_dk_mem_stats(fzgx_dk_mem *m)
             m->blocks++;
             *bytes[i] = dkMemBlockGetSize(blocks[i]);
         }
+    if (g.fr_mem) {
+        m->blocks++;
+        m->data_bytes += dkMemBlockGetSize(g.fr_mem);
+    }
 }
 
 /* --- set-up --- */
@@ -562,7 +568,7 @@ static int gpu_init(void)
     dkSwapchainSetSwapInterval(g.swapchain, 1);
 
     /* data: per slot vertices, uniforms and staging; then descriptors and the readback buffer */
-    uint32_t per_slot = VTX_SIZE + UBO_SIZE + STAGE_SIZE;
+    uint32_t per_slot = STAGE_SIZE;
     g.desc_off = SLOTS * per_slot;
     uint32_t desc_size = align_up(MAX_TEX * sizeof(DkImageDescriptor) +
                                       (MAX_TEX + SAMPLER_KEYS) * sizeof(DkSamplerDescriptor), 0x1000);
@@ -572,6 +578,12 @@ static int gpu_init(void)
     dkMemBlockMakerDefaults(&mm, g.device, data_size);
     mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
     g.data_mem = dkMemBlockCreate(&mm);
+    /* The frame's vertices and uniform blocks (about 15 MB in a race) were copied into uncached memory at
+     * 1.7 GB/s, 9 of the render thread's 17 ms. Cached memory takes the copy at memory speed; the written
+     * range is then flushed (dkMemBlockFlushCpuCache) before the GPU reads it. */
+    dkMemBlockMakerDefaults(&mm, g.device, align_up(SLOTS * (VTX_SIZE + UBO_SIZE), DK_MEMBLOCK_ALIGNMENT));
+    mm.flags = DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuCached;
+    g.fr_mem = dkMemBlockCreate(&mm);
 
     uint32_t spec_code = load_spec_pack(&g.tev_spec, "tev", FZGX_TEV_CFG_WORDS);
     spec_code += load_spec_pack(&g.xf_spec, "xf", FZGX_XF_KEY_WORDS);
@@ -601,6 +613,7 @@ static int gpu_init(void)
         g.slots[i].cmd = dkCmdBufCreate(&cm);
         dkCmdBufAddMemory(g.slots[i].cmd, g.cmd_mem, (uint32_t)i * CMD_SIZE, CMD_SIZE);
         g.slots[i].data_off = (uint32_t)i * per_slot;
+        g.slots[i].fr_off = (uint32_t)i * (VTX_SIZE + UBO_SIZE);
         g.slots[i].pending = false;
     }
     logf_("gx_dk: device up, EFB %ux%u, %u MB of images, %u MB of data", EFB_W, EFB_H, img_size >> 20,
@@ -619,6 +632,7 @@ static void gpu_fini(void)
     dkMemBlockDestroy(g.code_mem);
     free_spec_pack(&g.tev_spec);
     free_spec_pack(&g.xf_spec);
+    dkMemBlockDestroy(g.fr_mem);
     dkMemBlockDestroy(g.data_mem);
     dkMemBlockDestroy(g.image_mem);
     dkDeviceDestroy(g.device);
@@ -665,7 +679,7 @@ static int upload(DkCmdBuf cmd, slot *s, unsigned id, const uint8_t *rgba, unsig
         g.reuse_barrier = 1;
     }
 
-    uint32_t stage = s->data_off + VTX_SIZE + UBO_SIZE + g.stage_used;
+    uint32_t stage = s->data_off + g.stage_used;
     memcpy((uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + stage, rgba, bytes);
     g.stage_used = align_up(g.stage_used + bytes, 256);
     DkImageView view;
@@ -1251,8 +1265,9 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     g.cur_frame = frame_no;
     g.reuse_barrier = 0;
     if (f->tex_invalidated) g.tex_epoch++;
-    uint8_t *cpu = dkMemBlockGetCpuAddr(g.data_mem);
     DkGpuAddr gpu = dkMemBlockGetGpuAddr(g.data_mem);
+    uint8_t *fcpu = dkMemBlockGetCpuAddr(g.fr_mem);
+    DkGpuAddr fgpu = dkMemBlockGetGpuAddr(g.fr_mem);
     DkGpuAddr ts = gpu + g.ts_off + (DkGpuAddr)(s - g.slots) * 32;
     dkCmdBufReportCounter(cmd, DkCounter_Timestamp, ts);
 
@@ -1267,15 +1282,15 @@ static void render(const fzgx_frame *f, unsigned frame_no)
         return;
     }
     uint64_t tm = armGetSystemTick();
-    memcpy(cpu + s->data_off, f->v, vbytes);
-    uint32_t ubo = s->data_off + VTX_SIZE;
+    memcpy(fcpu + s->fr_off, f->v, vbytes);
+    uint32_t ubo = s->fr_off + VTX_SIZE;
     const float hscale = g.wide ? 0.75f : 1.0f;
     for (size_t i = 0; i < states; i++) {
-        memcpy(cpu + ubo + i * (XF_UBO_SIZE + TEV_UBO_SIZE), &f->s[i].xf, sizeof f->s[i].xf);
-        memcpy(cpu + ubo + i * (XF_UBO_SIZE + TEV_UBO_SIZE) + 826 * 4, &hscale, 4);
+        memcpy(fcpu + ubo + i * (XF_UBO_SIZE + TEV_UBO_SIZE), &f->s[i].xf, sizeof f->s[i].xf);
+        memcpy(fcpu + ubo + i * (XF_UBO_SIZE + TEV_UBO_SIZE) + 826 * 4, &hscale, 4);
         const float psize = fzgx_dk_point_pixels(&f->s[i].raster);
-        memcpy(cpu + ubo + i * (XF_UBO_SIZE + TEV_UBO_SIZE) + 827 * 4, &psize, 4);
-        memcpy(cpu + ubo + i * (XF_UBO_SIZE + TEV_UBO_SIZE) + XF_UBO_SIZE, &f->s[i].tev, sizeof f->s[i].tev);
+        memcpy(fcpu + ubo + i * (XF_UBO_SIZE + TEV_UBO_SIZE) + 827 * 4, &psize, 4);
+        memcpy(fcpu + ubo + i * (XF_UBO_SIZE + TEV_UBO_SIZE) + XF_UBO_SIZE, &f->s[i].tev, sizeof f->s[i].tev);
     }
 
     g.perf.t_upload += ns_since(tm);
@@ -1321,7 +1336,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     g.logged_debug = debug;
     bind_fixed(cmd, debug);
     bind_efb(cmd);
-    dkCmdBufBindVtxBuffer(cmd, 0, gpu + s->data_off, (uint32_t)vbytes ? (uint32_t)vbytes : 4);
+    dkCmdBufBindVtxBuffer(cmd, 0, fgpu + s->fr_off, (uint32_t)vbytes ? (uint32_t)vbytes : 4);
     uint32_t bound = UINT32_MAX;
     const DkShader *vbound = &g.vsh, *fbound = &g.fsh;
     uint32_t copy_no = 0;
@@ -1350,7 +1365,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                     vbound = vsh;
                     fbound = fsh;
                 }
-                DkGpuAddr u = gpu + ubo + bound * (XF_UBO_SIZE + TEV_UBO_SIZE);
+                DkGpuAddr u = fgpu + ubo + bound * (XF_UBO_SIZE + TEV_UBO_SIZE);
                 dkCmdBufBindUniformBuffer(cmd, DkStage_Vertex, 0, u, XF_UBO_SIZE);
                 dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 0, u + XF_UBO_SIZE, TEV_UBO_SIZE);
                 if (debug & FZGX_DK_DEBUG_UBO) dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 1, u, XF_UBO_SIZE);
@@ -1383,7 +1398,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
             } else {
                 uint32_t uoff = ubo + (uint32_t)(states * (XF_UBO_SIZE + TEV_UBO_SIZE)) + copy_no * COPY_UBO_SIZE;
                 uint64_t tc = armGetSystemTick();
-                texture_copy(cmd, &k->copy, cpu + uoff, gpu + uoff);
+                texture_copy(cmd, &k->copy, fcpu + uoff, fgpu + uoff);
                 copy_no++;
                 bind_fixed(cmd, debug);
                 vbound = &g.vsh;
@@ -1401,6 +1416,11 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     }
     free(tex_handles);
     g.perf.t_loop += ns_since(tm);
+    tm = armGetSystemTick();
+    if (vbytes) dkMemBlockFlushCpuCache(g.fr_mem, s->fr_off, (uint32_t)vbytes);
+    uint32_t ubytes = (uint32_t)(states * (XF_UBO_SIZE + TEV_UBO_SIZE) + copy_no * COPY_UBO_SIZE);
+    if (ubytes) dkMemBlockFlushCpuCache(g.fr_mem, ubo, ubytes);
+    g.perf.t_flush += ns_since(tm);
     tm = armGetSystemTick();
     dkCmdBufReportCounter(cmd, DkCounter_Timestamp, ts + 16);
     dkQueueSubmitCommands(g.queue, dkCmdBufFinishList(cmd));

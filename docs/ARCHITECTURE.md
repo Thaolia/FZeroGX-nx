@@ -454,10 +454,14 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   interval, draws, vertices and copies per frame), and `gx_dk: slow frame` for a frame whose GPU or
   recording time passes 100 ms (20 lines, then one in 50). "Recording" is wall time and includes the
   swapchain acquire, which blocks on the display: the next line, `gx_dk: render thread per frame:`, splits it
-  (upload of vertices and uniforms to the uncached block, texture resolution, the command loop with its
+  (upload of vertices and uniforms, then the flush of their CPU cache, texture resolution, the command loop with its
   swapchain acquire, display copy and EFB copies, submit+present+flush). The game thread's `gx decode` time in
   the `vi:` line includes the wait for a free frame (`N of them waiting for the renderer`): only the rest is
-  decoding.
+  decoding. On the console (2026-12-06, boosted clocks, steady 30 FPS race frame: 853 draws, 89,000 vertices)
+  the render thread spent 8.8 of its 16.6 ms copying the frame's vertices (132 bytes each) and uniform blocks
+  (3,840 bytes a state), about 15 MB, into CPU-uncached memory (1.7 GB/s) while the GPU needed 13.4 ms: the GPU
+  was not the limit. Those two ranges now live in `fr_mem`, a CPU-cached block that is flushed
+  (`dkMemBlockFlushCpuCache`) before the GPU reads it; the line's `cache flush` figure is that cost.
 - Texture copies: the first copy to an address creates an RGBA8 image at the copy's size (halved
   when control bit 9 asks for it) in the texture pool, and a texture map whose address is a
   copy's destination samples that image before any decoded texture, whatever format it declares.
