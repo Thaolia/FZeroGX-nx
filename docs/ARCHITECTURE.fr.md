@@ -503,6 +503,10 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   alors que le GPU n'avait besoin que de 13,4 ms : le GPU n'était pas la limite. Ces deux plages sont maintenant
   dans `fr_mem`, un bloc mis en cache côté CPU, vidé (`dkMemBlockFlushCpuCache`) avant que le GPU ne le lise ; le
   chiffre `cache flush` de la ligne en est le coût.
+  Le fichier SD `frame_uncached` remet `fr_mem` en mémoire non cachée (sans vidage) : un interrupteur A/B pour une
+  faute GPU. Une file en état d'erreur (faute GPU : `dkQueueAcquireImage` abandonne ensuite avec 2359-0001,
+  `diagAbortWithResult`) est journalisée par `render` juste après le vidage ou avant la frame suivante, avec la
+  dernière frame soumise.
 - Copies vers texture : la première copie vers une adresse crée dans le pool de textures une
   image RGBA8 à la taille de la copie (divisée par deux si le bit 9 du contrôle le demande), et
   une texture map dont l'adresse est la destination d'une copie échantillonne cette image avant
