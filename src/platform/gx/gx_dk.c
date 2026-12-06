@@ -1349,6 +1349,83 @@ static float word_f(uint32_t w)
     return v;
 }
 
+/* A texture a traced draw reads, decoded as the renderer does and written beside the captures as
+ * tex_<address>_f<format>_<w>x<h>.ppm (alpha is dropped; I4/I8/IA formats show their intensity), once per image. */
+static void trace_dump_texture(const fzgx_fr_texture *t)
+{
+    static uint32_t seen[64];
+    static unsigned nseen;
+    if (!g.capture_dir[0] || t->tlut_entries || t->width > 1024 || t->height > 1024) return;
+    for (unsigned i = 0; i < nseen; i++)
+        if (seen[i] == t->address) return;
+    if (nseen < 64) seen[nseen++] = t->address;
+    size_t size = fzgx_tex_size(t->format, t->width, t->height);
+    const uint8_t *src = size ? resolve_readable(t->address, size) : NULL;
+    uint8_t *rgba = src ? malloc((size_t)t->width * t->height * 4) : NULL;
+    if (!rgba) return;
+    if (fzgx_tex_decode(rgba, src, t->format, t->width, t->height, NULL, 0) == 0) {
+        char path[260];
+        snprintf(path, sizeof path, "%s/tex_%08x_f%u_%ux%u.ppm", g.capture_dir, (unsigned)t->address, t->format, t->width,
+                 t->height);
+        FILE *f = fopen(path, "wb");
+        if (f) {
+            fprintf(f, "P6\n%u %u\n255\n", t->width, t->height);
+            for (size_t i = 0; i < (size_t)t->width * t->height; i++) fwrite(rgba + i * 4, 1, 3, f);
+            fclose(f);
+        }
+    }
+    free(rgba);
+}
+
+/* A large draw's second line: what decides how its pixels come out, for finding a rendering fault from a log. The
+ * texture maps it reads (format, size, wrap), the TEV stage count with each stage's colour and alpha combiner and
+ * order words, the texture generators' XF words, and the first vertices as the decoder packed them (position,
+ * colour 0, texture coordinate 0). */
+#define TRACE_DETAIL_MIN 200u
+
+static void trace_detail(const fzgx_frame *f, const fzgx_fr_cmd *k, const fzgx_fr_state *st, unsigned frame_no,
+                         size_t c)
+{
+    const uint32_t *cfg = st->tev.cfg, *w = st->xf.w;
+    unsigned ntev = ((cfg[0] >> 10) & 15u) + 1, ntexgen = cfg[0] & 15u, ncolors = (cfg[0] >> 4) & 31u;
+    char buf[640];
+    int n = snprintf(buf, sizeof buf, "tevs%u texgens%u colors%u maps0x%x", ntev, ntexgen, ncolors, (unsigned)st->tex_used);
+    for (unsigned m = 0; m < 8 && n < (int)sizeof buf - 60; m++) {
+        if (!(st->tex_used >> m & 1u)) continue;
+        const fzgx_fr_texture *t = &st->tex[m];
+        trace_dump_texture(t);
+        n += snprintf(buf + n, sizeof buf - (size_t)n, " map%u=f%u,%ux%u,w%u%u,mip%u@%08x", m, t->format, t->width, t->height,
+                      t->wrap_s, t->wrap_t, t->min_filter, (unsigned)t->address);
+    }
+    logf_("trace %u: %zu detail %s", frame_no, c, buf);
+    logf_("trace %u: %zu   regs prev %d,%d,%d,%d c0 %d,%d,%d,%d c1 %d,%d,%d,%d c2 %d,%d,%d,%d konst %d,%d,%d,%d / %d,%d,%d,%d", frame_no, c,
+          st->tev.reg[0][0], st->tev.reg[0][1], st->tev.reg[0][2], st->tev.reg[0][3], st->tev.reg[1][0], st->tev.reg[1][1],
+          st->tev.reg[1][2], st->tev.reg[1][3], st->tev.reg[2][0], st->tev.reg[2][1], st->tev.reg[2][2], st->tev.reg[2][3],
+          st->tev.reg[3][0], st->tev.reg[3][1], st->tev.reg[3][2], st->tev.reg[3][3], st->tev.konst[0][0],
+          st->tev.konst[0][1], st->tev.konst[0][2], st->tev.konst[0][3], st->tev.konst[1][0], st->tev.konst[1][1],
+          st->tev.konst[1][2], st->tev.konst[1][3]);
+    for (unsigned i = 0; i < ntev && i < 16; i++)
+        logf_("trace %u: %zu   tev%u color %06x alpha %06x order %03x", frame_no, c, i, (unsigned)(cfg[1 + i] & 0xFFFFFFu),
+              (unsigned)(cfg[17 + i] & 0xFFFFFFu), (unsigned)((cfg[33 + i / 2] >> (i & 1u ? 12 : 0)) & 0xFFFu));
+    for (unsigned i = 0; i < ntexgen && i < 8; i++) {
+        const fzgx_xf_vertex *v0 = &f->v[k->first];
+        unsigned mi = i < 3 ? v0->idx[0] >> (8 * (i + 1)) : i < 7 ? v0->idx[1] >> (8 * (i - 3)) : v0->idx[2];
+        mi &= 255u;
+        const uint32_t *row = &w[mi * 4];
+        logf_("trace %u: %zu   texgen%u matrix %u rows %g %g %g %g / %g %g %g %g / %g %g %g %g", frame_no, c, i, mi,
+              word_f(row[0]), word_f(row[1]), word_f(row[2]), word_f(row[3]), word_f(row[4]), word_f(row[5]),
+              word_f(row[6]), word_f(row[7]), word_f(row[8]), word_f(row[9]), word_f(row[10]), word_f(row[11]));
+    }
+    for (unsigned i = 0; i < ntexgen && i < 8; i++) logf_("trace %u: %zu   texgen%u xf %06x dual %06x", frame_no, c, i, (unsigned)(w[736 + 0x40 + i] & 0xFFFFFFu), (unsigned)(w[736 + 0x50 + i] & 0xFFFFFFu));
+    for (unsigned i = 0; i < 4 && k->first + i < f->nv && i < k->count; i++) {
+        const fzgx_xf_vertex *v = &f->v[k->first + i];
+        logf_("trace %u: %zu   v%u pos %g %g %g clr %02x%02x%02x%02x uv0 %g %g uv1 %g %g uv2 %g %g mtx idx %08x %08x %08x", frame_no, c, i, v->pos[0], v->pos[1],
+              v->pos[2], v->clr[0][0], v->clr[0][1], v->clr[0][2], v->clr[0][3], v->tex[0][0], v->tex[0][1],
+              v->tex[1][0], v->tex[1][1], v->tex[2][0], v->tex[2][1], (unsigned)v->idx[0], (unsigned)v->idx[1],
+              (unsigned)v->idx[2]);
+    }
+}
+
 /* One line per command of a traced frame: a draw's raster state, TEV key, first texture, and
  * where its first vertex lands (NDC x, y and window depth, from the XF words on the CPU). */
 static void trace_cmd(const fzgx_frame *f, size_t c, unsigned frame_no)
@@ -1404,6 +1481,7 @@ static void trace_cmd(const fzgx_frame *f, size_t c, unsigned frame_no)
           r->vp_x, r->vp_y, r->vp_w, r->vp_h, r->sc_x, r->sc_y, r->sc_w, r->sc_h, ndc_x, ndc_y, z,
           (unsigned long long)fzgx_tev_spec_hash(key), st->tex_used, (unsigned)t->address, t->width, t->height,
           t->format);
+    if (k->type == FZGX_FR_DRAW && k->count >= TRACE_DETAIL_MIN) trace_detail(f, k, st, frame_no, c);
 }
 
 /* The frame's vertices are copied into GPU-visible memory by a helper thread on core 0 (the game's threads
