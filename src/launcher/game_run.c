@@ -108,6 +108,9 @@ static void start_draw_trace(void)
         fzgx_log("game: trace_draws present: every command of %u frame(s) from frame %u, %u apart, logged", count, frame, step);
     }
     fclose(f);
+    /* One shot: a forgotten file made every 50th frame of every later run cost 0.5 to 3.5 s of logging
+     * (a stale "1300 30 50" on the console's SD froze the ship selection and the race countdown). */
+    if (remove(DRAW_TRACE_PATH) == 0) fzgx_log("game: trace_draws removed: it applies to this run only");
 }
 
 #define CARD_LOG_MAX 300
