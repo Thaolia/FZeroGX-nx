@@ -497,6 +497,12 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   textures, boucle de commandes avec acquisition, copie d'affichage et copies EFB, soumission+présentation+flush).
   Le temps `gx decode` du fil de jeu, dans la ligne `vi:`, inclut l'attente d'une frame libre (`N of them waiting
   for the renderer`) : seul le reste est du décodage.
+  Sur la console (2026-12-06, horloges boostées, frame de course stable à 30 FPS : 853 draws, 89 000 sommets), le
+  thread de rendu passait 8,8 de ses 16,6 ms à copier les sommets de la frame (132 octets chacun) et les blocs
+  d'uniformes (3 840 octets par état), environ 15 Mo, dans de la mémoire non mise en cache côté CPU (1,7 Go/s),
+  alors que le GPU n'avait besoin que de 13,4 ms : le GPU n'était pas la limite. Ces deux plages sont maintenant
+  dans `fr_mem`, un bloc mis en cache côté CPU, vidé (`dkMemBlockFlushCpuCache`) avant que le GPU ne le lise ; le
+  chiffre `cache flush` de la ligne en est le coût.
 - Copies vers texture : la première copie vers une adresse crée dans le pool de textures une
   image RGBA8 à la taille de la copie (divisée par deux si le bit 9 du contrôle le demande), et
   une texture map dont l'adresse est la destination d'une copie échantillonne cette image avant
