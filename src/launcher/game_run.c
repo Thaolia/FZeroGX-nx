@@ -352,11 +352,11 @@ static void log_memory(void)
     fzgx_fr_cache_stats(&cache, &cached);
     fzgx_log("mem: process %.0f MiB of %.0f MiB, malloc in use %.1f MiB (arena %.1f, mmap'd %.1f); game arena %.1f of %u MiB used;%s "
              "gpu %u blocks, images %.0f / data %.0f / code %.0f / cmd %.0f MiB; textures %u in %.1f of %.0f MiB "
-             "(%u resets), EFB copies %u in %.1f of %.0f MiB (%u resets); draw cache %u draws, %.1f MiB",
+             "(%u resets), EFB copies %u in %.1f of %.0f MiB (%u resets); draw cache %u draws, %.1f MiB; GX address failures %u",
              MIB(mi.uordblks + mi.hblkhd), MIB(total), MIB(mi.uordblks), MIB(mi.arena), MIB(mi.hblkhd), arena_used,
              ARENA_SIZE >> 20, heaps, gm.blocks, MIB(gm.image_bytes), MIB(gm.data_bytes), MIB(gm.code_bytes),
              MIB(gm.cmd_bytes), gm.textures, MIB(gm.tex_pool_used), MIB(gm.tex_pool_size), gm.tex_resets, gm.copies,
-             MIB(gm.copy_pool_used), MIB(gm.copy_pool_size), gm.copy_resets, cached, MIB(cache));
+             MIB(gm.copy_pool_used), MIB(gm.copy_pool_size), gm.copy_resets, cached, MIB(cache), fzgx_gx_addr_failures());
 }
 
 /* At each retrace, on the game thread, after the game's own callbacks. */
