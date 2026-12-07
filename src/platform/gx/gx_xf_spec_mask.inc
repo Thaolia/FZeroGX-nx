@@ -4,6 +4,10 @@
  * projection, material and ambient colours, lights, the 16:9 scale, the point size) stays data the
  * shader reads from the uniform block. Shared by gx_xf.c (fzgx_xf_spec_key) and
  * src/tools/tev_spec.py, which reads the pairs in order.
+ *
+ * A word with a partial mask (the counts, the dual transform controls, VCD low) is read by the shader only in the masked
+ * bits: a specialised shader gets just those bits, as a constant, so the code of what is off folds away. A read of
+ * other bits of such a word in gx_xf_core.inc would get zeros there: widen the mask first.
  */
     {745u, 0x00000003u}, /* XF 0x1009 */
     {750u, 0xFFFFFFFFu}, /* XF 0x100E */

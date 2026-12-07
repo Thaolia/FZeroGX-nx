@@ -547,7 +547,14 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   bytes (registers unchanged, median 13). On Ryujinx the A/B capture pairs (ubershader first, then the specialised shader,
   `capture_frames` `20 ab`) show the same differences as the previous pack in the race frames (about 1,000 pixels of 57,600 in
   frames 400 to 640, 3 to 11 later; the frames that differ widely are screen transitions, where the two passes see different
-  frames), so the folded shaders draw what the others drew; the console's GPU time is not measured yet.
+  frames), so the folded shaders draw what the others drew (a few tens of pixels differ more than before at frames 660 to 700, 42 to 47
+  against 3 to 6 of 57,600, which float rounding of the fog maths in the differently folded code explains; the ubershader and
+  the specialised shaders already differed by about 1,000 pixels there). The XF vertex shaders had the same flaw: a register
+  kept in part (the colour and texgen counts, the dual transform controls, VCD low's colour bits) was merged with the uniform
+  and its off options stayed compiled in. A specialised XF shader now gets such a register's masked bits as a pure constant
+  (`gx_xf_spec_mask.inc` says the shader reads only those bits): code of twelve sample shaders 1,344 to 1,024, 3,200 to 1,856, 12,416 to 10,944
+  bytes and so on (20 to 45 % less), the pack of 322 shaders from 2.2 to 1.6 MB, median code 4,096 bytes. The console's GPU time
+  is not measured yet.
   First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
   negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
   29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the

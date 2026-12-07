@@ -141,7 +141,8 @@ class Source(unittest.TestCase):
         src = tev_spec.shader_source(xf_key(ncol=1, ntex=2, lights=8), XF)
         self.assertIn("#define XF_W(i) xf_spec(i)", src)
         self.assertIn("    if (i == 750) return int(%du);" % 0x80000003, src)
-        self.assertIn("    if (i == 745) return int((xf_word(745) & %du) | 1u);" % 0xFFFFFFFC, src)
+        self.assertIn("    if (i == 745) return int(1u);", src)   # a partial word: its masked bits as a constant
+        self.assertNotIn("xf_word(745)", src)
         self.assertIn("#define XF_RUN_CHANNELS(n) xf_channel(0);\n", src)
         self.assertIn("#define XF_RUN_TEXGENS(n) xf_texgen(0); xf_texgen(1);\n", src)
         self.assertIn("xf_light_rgb(cc, 7);", src)

@@ -598,7 +598,15 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   médiane 13). Sur Ryujinx les paires de captures A/B (ubershader d'abord, puis le shader spécialisé, `capture_frames` `20 ab`)
   montrent les mêmes écarts que le pack précédent dans les frames de course (environ 1 000 pixels sur 57 600 aux frames 400 à
   640, 3 à 11 ensuite ; les frames qui diffèrent largement sont des transitions d'écran, où les deux passes voient des frames
-  différentes), donc les shaders repliés dessinent ce que dessinaient les autres ; le temps GPU de la console n'est pas encore mesuré.
+  différentes), donc les shaders repliés dessinent ce que dessinaient les autres (quelques dizaines de pixels de plus qu'avant
+  diffèrent aux frames 660 à 700, 42 à 47 contre 3 à 6 sur 57 600, ce qu'explique l'arrondi flottant du brouillard dans un code
+  replié autrement ; l'ubershader et les shaders spécialisés différaient déjà d'environ 1 000 pixels là). Les vertex shaders XF
+  avaient le même défaut : un registre gardé en partie (les nombres de couleurs et de texgens, les contrôles de transformation
+  double, les bits de couleur de VCD low) était fusionné avec l'uniform et ses options coupées restaient compilées. Un shader XF
+  spécialisé reçoit maintenant les bits masqués d'un tel registre comme constante pure (`gx_xf_spec_mask.inc` dit que le shader
+  ne lit que ces bits) : code de douze shaders échantillons 1 344 à 1 024, 3 200 à 1 856, 12 416 à 10 944 octets et ainsi de suite
+  (20 à 45 % de moins), le pack de 322 shaders de 2,2 à 1,6 Mo, médiane du code 4 096 octets. Le temps GPU de la console n'est pas
+  encore mesuré.
   Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
   0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
   GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS

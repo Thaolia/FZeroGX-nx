@@ -200,6 +200,11 @@ def shader_source(key, kind):
         # fzgx_tev_pack keeps 24 bits of every structural TEV word: a 24-bit mask makes it constant
         if m in (0xFFFFFFFF, 0x00FFFFFF):
             out.append("    if (i == %d) return int(%du);" % (w, key[k]))
+        elif kind.name == "xf":
+            # the shader reads such a register only in the masked bits (counts, dual transform controls, the vertex colour
+            # bits of VCD low): a pure constant lets the compiler fold the code of what is off, which the merge with the
+            # uniform below does not (it cannot see through the mask)
+            out.append("    if (i == %d) return int(%du);" % (w, key[k] & m))
         else:
             out.append("    if (i == %d) return int((%s(%d) & %du) | %du);" % (w, kind.word_fn, w, ~m & 0xFFFFFFFF, key[k] & m))
     out.append("    return int(%s(i));" % kind.word_fn)
