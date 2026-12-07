@@ -922,26 +922,6 @@ static void reset_textures(void)
     g.tex_pool_used = 0;
 }
 
-/* Content hash of a texture's source bytes and palette: after the game invalidates the texture
- * cache, memory at a cached address may hold another image. */
-static uint64_t content_hash(const uint8_t *src, size_t size, const uint8_t *tlut, size_t tlut_size)
-{
-    uint64_t h = 0x9E3779B97F4A7C15ull ^ size;
-    const uint8_t *parts[2] = {src, tlut};
-    size_t sizes[2] = {size, tlut ? tlut_size : 0};
-    for (int p = 0; p < 2; p++) {
-        size_t i = 0;
-        for (; i + 8 <= sizes[p]; i += 8) {
-            uint64_t w;
-            memcpy(&w, parts[p] + i, 8);
-            h = (h ^ (w * 0xFF51AFD7ED558CCDull)) * 0xC4CEB9FE1A85EC53ull;
-            h ^= h >> 29;
-        }
-        for (; i < sizes[p]; i++) h = (h ^ parts[p][i]) * 0x100000001B3ull;
-    }
-    return h;
-}
-
 /* The address map hands out ranges that may reach past the memory the game really has (a texture
  * object caught half written declares a size the heap does not hold): reading one faults, and
  * Horizon has no handler to recover. Only bytes the kernel reports as mapped and readable are
@@ -1040,7 +1020,7 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
             const uint8_t *seen_tlut = indexed ? resolve_readable(t->tlut_address, tlut_size) : NULL;
             g.perf.tex_hashes++;
             g.perf.tex_hash_bytes += e->src_bytes + (seen_tlut ? tlut_size : 0);
-            if (!seen || content_hash(seen, e->src_bytes, seen_tlut, tlut_size) != e->hash) {
+            if (!seen || fzgx_tex_hash(seen, e->src_bytes, seen_tlut, tlut_size) != e->hash) {
                 /* animated or rewritten texels: reuse the slot unless this frame already drew it */
                 if (!stale && e->frame != g.cur_frame) stale = i;
                 else e->address = 0; /* never matched again */
@@ -1133,7 +1113,7 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
     tex_entry *e = &g.tex[id];
     g.perf.tex_hashes++;
     g.perf.tex_hash_bytes += src_bytes + (tlut ? tlut_size : 0);
-    e->hash = content_hash(src, src_bytes, tlut, tlut_size);
+    e->hash = fzgx_tex_hash(src, src_bytes, tlut, tlut_size);
     e->src_bytes = (uint32_t)src_bytes;
     e->epoch = g.tex_epoch;
     e->address = t->address;

@@ -494,7 +494,12 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   les octets source ont changé depuis son décodage (texels animés ou réécrits à la même adresse, taille
   et format) est décodée de nouveau dans son propre slot et sa propre image, derrière une barrière
   complète par frame, sauf si la frame l'a déjà dessinée : sinon l'écran SELECT MACHINE prenait un
-  nouveau slot à chaque frame et remplissait les 1535 slots en ~600 frames (3 min sur Ryujinx). Un
+  nouveau slot à chaque frame et remplissait les 1535 slots en ~600 frames (3 min sur Ryujinx). Le jeu invalide le cache de
+  textures à chaque frame, donc chaque texture résidente qu'une frame utilise est revérifiée en hachant ses octets source
+  (toute la chaîne de mips et la palette) : sur la console environ 336 contenus et 2,5 Mo par frame, 3 à 4 ms du thread de
+  rendu. Le hachage (`fzgx_tex_hash`) fait tourner quatre chaînes indépendantes (2,7 fois la vitesse de la chaîne unique
+  qu'il remplace sur un hôte x86, 3,7 contre 1,4 Go/s ; pas mesuré sur la console) et lit toujours chaque octet, donc un
+  texel modifié est toujours vu. Un
   reset au milieu d'une frame garde les uploads déjà enregistrés (le GPU les exécute dans l'ordre) ;
   vider le command buffer à cet endroit laissait vides les textures résolues après le reset. Une
   copie d'affichage blitte le rectangle EFB copié vers l'écran et présente ; son clear efface le

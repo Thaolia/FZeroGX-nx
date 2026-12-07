@@ -455,7 +455,11 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   decoded (animated or rewritten texels at the same address, size and format) is decoded again into
   its own slot and image, behind one full barrier per frame, unless the frame already drew it: the
   SELECT MACHINE screen otherwise took a new slot every frame and filled the 1535 slots in ~600 frames
-  (3 min on Ryujinx). A reset in the middle of a frame keeps the uploads already recorded (the GPU
+  (3 min on Ryujinx). The game invalidates the texture cache every frame, so every resident texture a frame uses is
+  checked again by hashing its source bytes (the whole mip chain and the palette): on the console about 336 contents and
+  2.5 MB a frame, 3 to 4 ms of the render thread. The hash (`fzgx_tex_hash`) runs four independent chains (2.7 times the
+  speed of the single chain it replaced on a x86 host, 3.7 against 1.4 GB/s; not measured on the console) and still reads
+  every byte, so a changed texel is always seen. A reset in the middle of a frame keeps the uploads already recorded (the GPU
   runs them in order); clearing the command buffer there left the textures resolved after the reset
   empty. A display copy blits the copied EFB rectangle to the screen and presents; its clear clears the
   EFB rectangle. Texture and palette addresses are the console's; `resolve` turns them into host bytes,

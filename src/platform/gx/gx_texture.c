@@ -269,3 +269,45 @@ int fzgx_tex_pack(uint8_t *out, const uint8_t *src, unsigned format, unsigned ki
     if (kind == FZGX_NT_R8 || kind == FZGX_NT_RG8) return pack_intensity(out, src, format, width, height);
     return -1;
 }
+
+#define HASH_K1 0xFF51AFD7ED558CCDull
+#define HASH_K2 0xC4CEB9FE1A85EC53ull
+
+static uint64_t hash_step(uint64_t h, uint64_t w)
+{
+    h = (h ^ w) * HASH_K1;
+    return h ^ (h >> 29);
+}
+
+static uint64_t hash_part(uint64_t seed, const uint8_t *p, size_t n)
+{
+    uint64_t h0 = seed, h1 = seed ^ HASH_K2, h2 = seed ^ (HASH_K2 << 1), h3 = seed ^ (HASH_K1 << 1);
+    size_t i = 0;
+    for (; i + 32 <= n; i += 32) {
+        uint64_t w[4];
+        memcpy(w, p + i, 32);
+        h0 = hash_step(h0, w[0]);
+        h1 = hash_step(h1, w[1]);
+        h2 = hash_step(h2, w[2]);
+        h3 = hash_step(h3, w[3]);
+    }
+    for (; i + 8 <= n; i += 8) {
+        uint64_t w;
+        memcpy(&w, p + i, 8);
+        h0 = hash_step(h0, w);
+    }
+    for (; i < n; i++) h0 = (h0 ^ p[i]) * 0x100000001B3ull;
+    /* the chains meet here: each lane goes through the multiplier before the next joins */
+    uint64_t h = h0;
+    h = hash_step(h * HASH_K2, h1);
+    h = hash_step(h * HASH_K2, h2);
+    h = hash_step(h * HASH_K2, h3);
+    return h;
+}
+
+uint64_t fzgx_tex_hash(const uint8_t *src, size_t size, const uint8_t *tlut, size_t tlut_size)
+{
+    uint64_t h = hash_part(0x9E3779B97F4A7C15ull ^ size, src, size);
+    if (tlut && tlut_size) h = hash_part(h ^ tlut_size, tlut, tlut_size);
+    return h;
+}

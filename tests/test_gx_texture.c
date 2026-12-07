@@ -310,6 +310,43 @@ static void test_native(void)
     CHECK(blocks[4] == 0x02); /* the pair reversed: texel 0's index in the low bits */
 }
 
+/* The cache's content hash: every byte of the image and of the palette counts, wherever it is (the 32-byte blocks, the
+ * 8-byte words after them, the loose bytes at the end), and so do the sizes. */
+static void test_hash(void)
+{
+    enum { N = 1003 }; /* 31 blocks of 32 bytes, 1 word, 3 loose bytes */
+    uint8_t img[N], pal[40];
+    for (size_t i = 0; i < N; i++) img[i] = (uint8_t)rnd(256);
+    for (size_t i = 0; i < sizeof pal; i++) pal[i] = (uint8_t)rnd(256);
+    uint64_t h = fzgx_tex_hash(img, N, pal, sizeof pal);
+    CHECK(h == fzgx_tex_hash(img, N, pal, sizeof pal));
+    for (size_t i = 0; i < N; i++)
+        for (unsigned b = 0; b < 8; b++) {
+            img[i] ^= (uint8_t)(1u << b);
+            CHECK(fzgx_tex_hash(img, N, pal, sizeof pal) != h);
+            img[i] ^= (uint8_t)(1u << b);
+        }
+    for (size_t i = 0; i < sizeof pal; i++) {
+        pal[i] ^= 0x10;
+        CHECK(fzgx_tex_hash(img, N, pal, sizeof pal) != h);
+        pal[i] ^= 0x10;
+    }
+    /* swapping two equal-sized blocks of the image changes it too (the chains are not a plain sum) */
+    uint8_t tmp[32];
+    memcpy(tmp, img, 32); memcpy(img, img + 32, 32); memcpy(img + 32, tmp, 32);
+    CHECK(fzgx_tex_hash(img, N, pal, sizeof pal) != h);
+    memcpy(tmp, img, 32); memcpy(img, img + 32, 32); memcpy(img + 32, tmp, 32);
+    CHECK(fzgx_tex_hash(img, N, pal, sizeof pal) == h);
+    /* sizes, and a missing palette against a zero-length or ignored one */
+    CHECK(fzgx_tex_hash(img, N - 1, pal, sizeof pal) != h);
+    CHECK(fzgx_tex_hash(img, N, pal, sizeof pal - 1) != h);
+    CHECK(fzgx_tex_hash(img, N, NULL, 0) != h);
+    CHECK(fzgx_tex_hash(img, N, NULL, 99) == fzgx_tex_hash(img, N, NULL, 0));
+    uint8_t zeros[64] = { 0 };
+    CHECK(fzgx_tex_hash(zeros, 32, NULL, 0) != fzgx_tex_hash(zeros, 64, NULL, 0));
+    CHECK(fzgx_tex_hash(zeros, 0, NULL, 0) != fzgx_tex_hash(zeros, 1, NULL, 0));
+}
+
 int main(void)
 {
     CHECK(fzgx_tex_size(FZGX_TF_I4, 8, 8) == 32);
@@ -332,6 +369,7 @@ int main(void)
         }
     test_cmpr();
     test_native();
+    test_hash();
     if (failures) {
         fprintf(stderr, "test_gx_texture: %d failure(s)\n", failures);
         return 1;

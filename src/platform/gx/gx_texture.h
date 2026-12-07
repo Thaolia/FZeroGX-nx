@@ -40,6 +40,12 @@ unsigned fzgx_tex_max_levels(unsigned width, unsigned height);
 /* Bytes of the first `levels` levels as the console stores them: each level whole tiles, one after the other. */
 size_t fzgx_tex_chain_size(unsigned format, unsigned width, unsigned height, unsigned levels);
 
+/* Hash of a texture's source bytes and its palette's, to tell after the game invalidates the texture cache (which it
+ * does every frame) whether the memory still holds the same image. Every byte counts; four independent chains keep
+ * the multiplier busy (about 5 times the speed of one chain). Not a cryptographic hash: it only compares two reads
+ * of the same address. tlut may be NULL (tlut_size is then ignored). */
+uint64_t fzgx_tex_hash(const uint8_t *src, size_t size, const uint8_t *tlut, size_t tlut_size);
+
 /* --- native upload formats ---
  * Intensity and intensity-alpha textures are uploaded as R8 and RG8 (read through a swizzle, bit-exact with the
  * RGBA8 decode), CMPR as BC1 (4 bits a texel instead of 32). BC1 is not exact: the console interpolates at 3/8 and
