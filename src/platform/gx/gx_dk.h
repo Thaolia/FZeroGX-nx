@@ -56,10 +56,11 @@ void fzgx_dk_cull_override(int mode);
  * the draws to 1/divisor of the EFB's width (same vertices, draws and shader switches, a fraction of the pixels), and
  * each perf line says which it was. 0 or 1: off. */
 void fzgx_dk_scissor_experiment(unsigned divisor);
-/* Diagnostic, to find where the GPU time that does not follow the pixel count goes: the perf windows cycle through three
+/* Diagnostic, to find where the GPU time that does not follow the pixel count goes: the perf windows cycle through four
  * kinds of frame, each named in its perf line: as the game drew it; every triangle draw cut to one triangle (the draws,
  * state changes and shader switches stay, the vertices and pixels go); every draw with a constant-colour fragment shader
- * (no TEV, no texture fetch, the vertex shaders stay). */
+ * (no TEV, no texture fetch, the vertex shaders stay); one triangle a draw with one fixed shader pair for every draw (the
+ * draws and state changes stay, the shader switches go too). */
 void fzgx_dk_cost_experiment(void);
 
 /* Frames per second, in the top right corner of the screen (1) or not (0), from the next frame on. */

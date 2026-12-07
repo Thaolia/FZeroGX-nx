@@ -194,7 +194,7 @@ static struct {
     volatile unsigned scissor_div;         /* fzgx_dk_scissor_experiment: 0 off */
     volatile int scissor_on;               /* the current perf window draws only 1/scissor_div of the width */
     volatile bool cost_exp;                /* fzgx_dk_cost_experiment */
-    volatile unsigned cost_phase;          /* the current perf window: 0 as drawn, 1 one triangle a draw, 2 constant fragment shader */
+    volatile unsigned cost_phase;          /* the current perf window: 0 as drawn, 1 one triangle a draw, 2 constant fragment shader, 3 one triangle a draw and one fixed shader pair */
     volatile int filter_on, filter_only;   /* fzgx_dk_draw_filter */
     volatile unsigned long long filter_hash;
     volatile unsigned trace_frame; /* fzgx_dk_trace_frames: first frame whose commands are all logged, 0 off */
@@ -377,8 +377,8 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
     if (g.scissor_div > 1)
         snprintf(mark, sizeof mark, g.scissor_on ? " [scissor: 1/%u of the width]" : " [scissor: off]", g.scissor_div);
     if (g.cost_exp) {
-        static const char *const kind[3] = {"as drawn", "one triangle a draw", "constant fragment shader"};
-        snprintf(mark + strlen(mark), sizeof mark - strlen(mark), " [cost: %s, %llu shader binds a frame]", kind[g.cost_phase % 3],
+        static const char *const kind[4] = {"as drawn", "one triangle a draw", "constant fragment shader", "one triangle and one shader pair"};
+        snprintf(mark + strlen(mark), sizeof mark - strlen(mark), " [cost: %s, %llu shader binds a frame]", kind[g.cost_phase % 4],
                  (unsigned long long)(p->shader_binds / n));
     }
     logf_("gx_dk: perf: %u frames in %.2f s (%.1f fps), slot wait %.1f/%.1f ms, recording %.1f/%.1f ms, "
@@ -418,7 +418,7 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
     prof_report(p->gpu_frames);
     uint64_t last = p->last_present;
     if (g.scissor_div > 1) g.scissor_on = !g.scissor_on;
-    if (g.cost_exp) g.cost_phase = (g.cost_phase + 1) % 3;
+    if (g.cost_exp) g.cost_phase = (g.cost_phase + 1) % 4;
     memset(p, 0, sizeof *p);
     p->start = armGetSystemTick();
     p->last_present = last;
@@ -1965,7 +1965,8 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 bool loaded = false;
                 const DkShader *vsh = xf_shader(&st->xf, &loaded);
                 const DkShader *fsh = tev_shader(&st->tev, &loaded);
-                if (cost_phase == 2) fsh = &g.dbg_fsh;
+                if (cost_phase == 2 || cost_phase == 3) fsh = &g.dbg_fsh;
+                if (cost_phase == 3) vsh = &g.dbg_vsh;
                 /* new code in code_mem: drop whatever the GPU's shader caches hold of that range */
                 if (loaded) dkCmdBufBarrier(cmd, DkBarrier_None, DkInvalidateFlags_Shader);
                 if (vsh != vbound || fsh != fbound) {
@@ -2004,7 +2005,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 prim = DkPrimitive_Points; /* the vertex shader writes gl_PointSize (XF word 827) */
             }
             if (hide && k->type == FZGX_FR_DRAW) continue;
-            dkCmdBufDrawIndexed(cmd, prim, cost_phase == 1 && k->type == FZGX_FR_DRAW && k->count > 3 ? 3 : k->count, 1, k->first, 0, 0);
+            dkCmdBufDrawIndexed(cmd, prim, (cost_phase == 1 || cost_phase == 3) && k->type == FZGX_FR_DRAW && k->count > 3 ? 3 : k->count, 1, k->first, 0, 0);
             last_draw = k;
             draws++;
             if (prof && ngrp < PROF_GROUPS) {
