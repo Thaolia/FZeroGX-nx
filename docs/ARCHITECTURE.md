@@ -1662,6 +1662,12 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     strong duplicate (31 retail objects stored more than once, 32 before). Story run on Ryujinx with the heapcheck build (200 s,
     frame 5,700, courses st02, st14 and st45, no fault, `Config.json` restored): the road overlay is unchanged. Shader
     keys: one TEV key added (995 TEV, 306 XF).
+  - At `4de44cdf8` (round r660: `fn_1_4502C` and `fn_1_451D4` moved from `motasglist_b.c` to `load.c`, `LoadRun` under the generator's
+    `head` key, `spline_b.c` hoisted; 16 of 16 on USA and PAL, 4,430 MWCC objects): probe 3,883 of 3,885 (one file fewer, the same two
+    failing), abi-check 907 (unchanged), link analysis without a strong duplicate (31 retail objects stored more than once). Story run
+    on Ryujinx with the heapcheck build (200 s, frame 6,600, courses st02, st15 and st45, no fault, `Config.json` restored). Shader
+    keys: none added (1,002 TEV, 310 XF). The decomp's new audit finds `lbl_17_data_63190` declared `u8[0xA40]` in `interview.h` while the
+    host object is 5,248 bytes (41 sets of 16 pointers): undefined behaviour with no known fault, a later decomp lot.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

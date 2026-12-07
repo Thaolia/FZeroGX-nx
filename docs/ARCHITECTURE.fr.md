@@ -1867,6 +1867,13 @@ les coins du frustum sur les coins de la texture.
     analyse de liens sans doublon fort (31 objets retail stockés plusieurs fois, 32 avant). Run d'histoire sur Ryujinx avec
     le build heapcheck (200 s, frame 5 700, courses st02, st14 et st45, sans faute, `Config.json` restauré) : le calque de la
     route est inchangé. Clés de shader : une clé TEV ajoutée (995 TEV, 306 XF).
+  - À `4de44cdf8` (tour r660 : `fn_1_4502C` et `fn_1_451D4` de `motasglist_b.c` vers `load.c`, `LoadRun` sous la clé `head` du
+    générateur, `spline_b.c` hoisté ; 16 sur 16 en USA et PAL, 4 430 objets MWCC) : probe 3 883 sur 3 885 (un fichier de moins, les
+    deux mêmes en échec), abi-check 907 (inchangé), analyse de liens sans doublon fort (31 objets retail stockés plusieurs fois). Run
+    d'histoire sur Ryujinx avec le build heapcheck (200 s, frame 6 600, courses st02, st15 et st45, sans faute, `Config.json`
+    restauré). Clés de shader : aucune ajoutée (1 002 TEV, 310 XF). Le nouvel audit de la décomp trouve `lbl_17_data_63190` déclaré
+    `u8[0xA40]` dans `interview.h` alors que l'objet hôte fait 5 248 octets (41 jeux de 16 pointeurs) : comportement indéfini sans
+    faute connue, un lot ultérieur de la décomp.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
