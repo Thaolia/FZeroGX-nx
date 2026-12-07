@@ -1557,7 +1557,7 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     1.3 ms of the decode thread's frame and it spared 0.9 (vertex decode 4.7 ms without it, 4.1 with; pack 1.6 and 1.3), so a frame took 12.9 ms of decode
     with it and 12.0 without (the thread busy 1,318 against 1,248 ms in 2 s, the frames not drawn 12 % against 10 %). The lookups are now held off
     (`dc_adapt`) when, after a frame with a filled cache, fewer than a quarter of the vertices offered to it hit, and tried again after 30 frames for
-    two frames (a cache needs one to fill): a menu that draws the same big models every frame keeps them on. 467 new TEV keys and 5 XF keys came from the same log (1,317 / 231).
+    two frames (a cache needs one to fill): a menu that draws the same big models every frame keeps them on. Console run of `570bb72` (st14, every debug option off, 52 race windows): the decode thread busy 1,242 ms in 2 s (1,318 with the cache always on, 1,248 with it off), 8.6 % of the frames not drawn (12 % and 10 %), 54.5 fps drawn over 50 perf windows; st17 gives 1,243 ms, 7.1 % and 54.6 fps, so the policy gets the cost of the cache back without a menu setting. 467 new TEV keys and 5 XF keys came from the same log (1,317 / 231).
   - At `84c9b081b` (r380-r410: the bitfield order of the camera view and the air brake sound, the emblem slices, `LineEntry`,
     the short arrays, three more audits): abi-check 942, probe 3,896 of 3,898, link analysis unchanged, no new key
     (1,347 / 243 with the console log of the draw cache). On Ryujinx the story run draws the race for 330 s (frame 4,500)
