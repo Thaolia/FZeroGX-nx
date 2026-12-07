@@ -142,7 +142,9 @@ static void start_draw_trace(void)
  * draws with that TEV hash, or all the others, to see what a surface is made of; or "cull none" / "cull swap": face
  * culling off, or front and back swapped, for every draw; or "scissor N" (2 to 64): every other perf window draws
  * only 1/N of the width, so a GPU time that falls with it is fill-rate bound and one that does not is bound by the
- * draws and shader switches. Used up by the run, like trace_draws. */
+ * draws and shader switches; or "ab noblend" / "ab nozwrite" / "ab nocolor": every other perf window runs with blending,
+ * depth writes or colour writes off for every draw (the image is wrong on purpose), so the GPU time that falls is what
+ * that part of the ROP work costs. Used up by the run, like trace_draws. */
 static void start_draw_filter(void)
 {
     FILE *f = fopen(DRAW_FILTER_PATH, "r");
@@ -157,6 +159,10 @@ static void start_draw_filter(void)
     } else if (!strcmp(mode, "cost")) {
         fzgx_dk_cost_experiment();
         fzgx_log("game: draw_filter present: the perf windows cycle through the game's frames, one triangle a draw, a constant fragment shader, one triangle with one shader pair and one with two tiny shaders swapped");
+    } else if (!strcmp(mode, "ab") && fscanf(f, "%7s", arg) == 1 &&
+               (!strcmp(arg, "noblend") || !strcmp(arg, "nozwrite") || !strcmp(arg, "nocolor"))) {
+        fzgx_dk_ab_experiment(!strcmp(arg, "noblend") ? 1 : !strcmp(arg, "nozwrite") ? 2 : 3);
+        fzgx_log("game: draw_filter present: every other perf window runs with %s", !strcmp(arg, "noblend") ? "blending off" : !strcmp(arg, "nozwrite") ? "depth writes off" : "colour writes off");
     } else if (!strcmp(mode, "scissor") && fscanf(f, "%u", &divisor) == 1 && divisor >= 2 && divisor <= 64) {
         fzgx_dk_scissor_experiment(divisor);
         fzgx_log("game: draw_filter present: every other perf window draws 1/%u of the width", divisor);

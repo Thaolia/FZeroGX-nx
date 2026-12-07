@@ -60,6 +60,9 @@ void fzgx_dk_cull_override(int mode);
  * the draws to 1/divisor of the EFB's width (same vertices, draws and shader switches, a fraction of the pixels), and
  * each perf line says which it was. 0 or 1: off. */
 void fzgx_dk_scissor_experiment(unsigned divisor);
+/* Every other perf window runs with part of the raster state removed from every draw (the image is wrong on purpose):
+ * 1 blending off, 2 depth writes off, 3 colour writes off. The GPU time that falls says what that part of the ROP work costs. */
+void fzgx_dk_ab_experiment(int mode);
 /* Diagnostic, to find where the GPU time that does not follow the pixel count goes: the perf windows cycle through five
  * kinds of frame, each named in its perf line: as the game drew it; every triangle draw cut to one triangle (the draws,
  * state changes and shader switches stay, the vertices and pixels go); every draw with a constant-colour fragment shader

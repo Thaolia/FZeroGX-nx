@@ -213,6 +213,8 @@ static struct {
     volatile int cull_override;            /* fzgx_dk_cull_override */
     volatile unsigned scissor_div;         /* fzgx_dk_scissor_experiment: 0 off */
     volatile int scissor_on;               /* the current perf window draws only 1/scissor_div of the width */
+    volatile int ab_mode;                  /* fzgx_dk_ab_experiment: 0 off, 1 blending off, 2 depth writes off, 3 colour writes off */
+    volatile int ab_on;                    /* the current perf window runs with that part of the raster state removed */
     volatile bool cost_exp;                /* fzgx_dk_cost_experiment */
     volatile unsigned cost_phase;          /* the current perf window: 0 as drawn, 1 one triangle a draw, 2 constant fragment shader, 3 one triangle a draw and one fixed shader pair, 4 one triangle a draw and two tiny shaders swapped whenever the game's pair changes */
     volatile int filter_on, filter_only;   /* fzgx_dk_draw_filter */
@@ -493,6 +495,10 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
     char mark[200] = "";
     if (g.scissor_div > 1)
         snprintf(mark, sizeof mark, g.scissor_on ? " [scissor: 1/%u of the width]" : " [scissor: off]", g.scissor_div);
+    if (g.ab_mode) {
+        static const char *const what[4] = {"", "blending", "depth writes", "colour writes"};
+        snprintf(mark + strlen(mark), sizeof mark - strlen(mark), " [%s %s]", what[g.ab_mode & 3], g.ab_on ? "off" : "as the game set it");
+    }
     if (g.cost_exp) {
         static const char *const kind[5] = {"as drawn", "one triangle a draw", "constant fragment shader", "one triangle and one shader pair",
                                             "one triangle and two tiny shaders"};
@@ -536,6 +542,7 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
     prof_report(p->gpu_frames);
     uint64_t last = p->last_present;
     if (g.scissor_div > 1) g.scissor_on = !g.scissor_on;
+    if (g.ab_mode) g.ab_on = !g.ab_on;
     if (g.cost_exp) g.cost_phase = (g.cost_phase + 1) % 5;
     memset(p, 0, sizeof *p);
     p->start = armGetSystemTick();
@@ -1381,18 +1388,18 @@ static void bind_raster(DkCmdBuf cmd, const fzgx_fr_raster *r)
     DkDepthStencilState ds;
     dkDepthStencilStateDefaults(&ds);
     ds.depthTestEnable = r->z_test;
-    ds.depthWriteEnable = r->z_test && r->z_write;
+    ds.depthWriteEnable = r->z_test && r->z_write && !(g.ab_on && g.ab_mode == 2);
     ds.depthCompareOp = (DkCompareOp)(r->z_func + 1);
     dkCmdBufBindDepthStencilState(cmd, &ds);
 
     DkColorState cs;
     dkColorStateDefaults(&cs);
-    cs.blendEnableMask = r->blend || r->subtract ? 1 : 0;
+    cs.blendEnableMask = (r->blend || r->subtract) && !(g.ab_on && g.ab_mode == 1) ? 1 : 0;
     cs.logicOp = (!r->blend && r->logic) ? (DkLogicOp)r->logic_op : DkLogicOp_Copy;
     dkCmdBufBindColorState(cmd, &cs);
     DkColorWriteState cw;
     dkColorWriteStateDefaults(&cw);
-    dkColorWriteStateSetMask(&cw, 0, (r->color_write ? DkColorMask_R | DkColorMask_G | DkColorMask_B : 0) |
+    dkColorWriteStateSetMask(&cw, 0, g.ab_on && g.ab_mode == 3 ? 0 : (r->color_write ? DkColorMask_R | DkColorMask_G | DkColorMask_B : 0) |
                                      (r->alpha_write ? DkColorMask_A : 0));
     dkCmdBufBindColorWriteState(cmd, &cw);
     DkBlendState bs;
@@ -2360,6 +2367,12 @@ void fzgx_dk_capture_ab(int on) { g.capture_ab = on; }
 void fzgx_dk_set_show_fps(int on) { s_show_fps = on; }
 
 void fzgx_dk_cull_override(int mode) { g.cull_override = mode; }
+
+void fzgx_dk_ab_experiment(int mode)
+{
+    g.ab_mode = mode;
+    g.ab_on = 0;
+}
 
 void fzgx_dk_scissor_experiment(unsigned divisor)
 {
