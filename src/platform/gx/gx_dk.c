@@ -157,7 +157,7 @@ static struct {
     unsigned last_frame, last_draws; /* the last frame submitted, for a GPU error report */
     DkImage screen[SCREEN_IMAGES], efb, depth;
     DkSwapchain swapchain;
-    DkShader vsh, fsh, zfsh, copy_vsh, copy_fsh, dbg_vsh, dbg_fsh, dbg_ubo_fsh, dbg_tex_fsh;
+    DkShader vsh, fsh, zfsh, copy_vsh, copy_fsh, dbg_vsh, dbg_vsh2, dbg_fsh, dbg_ubo_fsh, dbg_tex_fsh;   /* dbg_vsh2: a second copy of dbg_vsh, for the cost experiment */
     volatile unsigned debug;     /* FZGX_DK_DEBUG_* */
     volatile int wide;
     int scale;                   /* EFB_SCALE */
@@ -194,7 +194,7 @@ static struct {
     volatile unsigned scissor_div;         /* fzgx_dk_scissor_experiment: 0 off */
     volatile int scissor_on;               /* the current perf window draws only 1/scissor_div of the width */
     volatile bool cost_exp;                /* fzgx_dk_cost_experiment */
-    volatile unsigned cost_phase;          /* the current perf window: 0 as drawn, 1 one triangle a draw, 2 constant fragment shader, 3 one triangle a draw and one fixed shader pair */
+    volatile unsigned cost_phase;          /* the current perf window: 0 as drawn, 1 one triangle a draw, 2 constant fragment shader, 3 one triangle a draw and one fixed shader pair, 4 one triangle a draw and two tiny shaders swapped whenever the game's pair changes */
     volatile int filter_on, filter_only;   /* fzgx_dk_draw_filter */
     volatile unsigned long long filter_hash;
     volatile unsigned trace_frame; /* fzgx_dk_trace_frames: first frame whose commands are all logged, 0 off */
@@ -377,8 +377,9 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
     if (g.scissor_div > 1)
         snprintf(mark, sizeof mark, g.scissor_on ? " [scissor: 1/%u of the width]" : " [scissor: off]", g.scissor_div);
     if (g.cost_exp) {
-        static const char *const kind[4] = {"as drawn", "one triangle a draw", "constant fragment shader", "one triangle and one shader pair"};
-        snprintf(mark + strlen(mark), sizeof mark - strlen(mark), " [cost: %s, %llu shader binds a frame]", kind[g.cost_phase % 4],
+        static const char *const kind[5] = {"as drawn", "one triangle a draw", "constant fragment shader", "one triangle and one shader pair",
+                                            "one triangle and two tiny shaders"};
+        snprintf(mark + strlen(mark), sizeof mark - strlen(mark), " [cost: %s, %llu shader binds a frame]", kind[g.cost_phase % 5],
                  (unsigned long long)(p->shader_binds / n));
     }
     logf_("gx_dk: perf: %u frames in %.2f s (%.1f fps), slot wait %.1f/%.1f ms, recording %.1f/%.1f ms, "
@@ -418,7 +419,7 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
     prof_report(p->gpu_frames);
     uint64_t last = p->last_present;
     if (g.scissor_div > 1) g.scissor_on = !g.scissor_on;
-    if (g.cost_exp) g.cost_phase = (g.cost_phase + 1) % 4;
+    if (g.cost_exp) g.cost_phase = (g.cost_phase + 1) % 5;
     memset(p, 0, sizeof *p);
     p->start = armGetSystemTick();
     p->last_present = last;
@@ -815,6 +816,7 @@ static int gpu_init(void)
         load_shader(&g.copy_vsh, "romfs:/shaders/copy_vsh.dksh", &code_off) ||
         load_shader(&g.copy_fsh, "romfs:/shaders/copy_fsh.dksh", &code_off) ||
         load_shader(&g.dbg_vsh, "romfs:/shaders/dbg_vsh.dksh", &code_off) ||
+        load_shader(&g.dbg_vsh2, "romfs:/shaders/dbg_vsh.dksh", &code_off) ||
         load_shader(&g.dbg_fsh, "romfs:/shaders/dbg_fsh.dksh", &code_off) ||
         load_shader(&g.dbg_ubo_fsh, "romfs:/shaders/dbg_ubo_fsh.dksh", &code_off) ||
         load_shader(&g.dbg_tex_fsh, "romfs:/shaders/dbg_tex_fsh.dksh", &code_off))
@@ -1933,6 +1935,8 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     if (prof) dkCmdBufReportCounter(cmd, DkCounter_Timestamp, gpu + prof_base);
     tm = armGetSystemTick();
     const unsigned cost_phase = g.cost_exp ? g.cost_phase : 0;   /* fzgx_dk_cost_experiment: this frame's kind */
+    const DkShader *real_v = NULL, *real_f = NULL;   /* the game's last pair, in kind 4 */
+    bool swap_tiny = false;
     const fzgx_fr_cmd *last_draw = NULL;   /* the previous drawn command, for the state_stats counts */
     bool hide = false;   /* the bound state's draws are hidden by the diagnostic draw filter */
     for (size_t c = 0; c < f->nc; c++) {
@@ -1967,6 +1971,15 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 const DkShader *fsh = tev_shader(&st->tev, &loaded);
                 if (cost_phase == 2 || cost_phase == 3) fsh = &g.dbg_fsh;
                 if (cost_phase == 3) vsh = &g.dbg_vsh;
+                if (cost_phase == 4) {
+                    if (vsh != real_v || fsh != real_f) {
+                        real_v = vsh;
+                        real_f = fsh;
+                        swap_tiny = !swap_tiny;
+                    }
+                    vsh = swap_tiny ? &g.dbg_vsh2 : &g.dbg_vsh;
+                    fsh = &g.dbg_fsh;
+                }
                 /* new code in code_mem: drop whatever the GPU's shader caches hold of that range */
                 if (loaded) dkCmdBufBarrier(cmd, DkBarrier_None, DkInvalidateFlags_Shader);
                 if (vsh != vbound || fsh != fbound) {
@@ -2005,7 +2018,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 prim = DkPrimitive_Points; /* the vertex shader writes gl_PointSize (XF word 827) */
             }
             if (hide && k->type == FZGX_FR_DRAW) continue;
-            dkCmdBufDrawIndexed(cmd, prim, (cost_phase == 1 || cost_phase == 3) && k->type == FZGX_FR_DRAW && k->count > 3 ? 3 : k->count, 1, k->first, 0, 0);
+            dkCmdBufDrawIndexed(cmd, prim, (cost_phase == 1 || cost_phase == 3 || cost_phase == 4) && k->type == FZGX_FR_DRAW && k->count > 3 ? 3 : k->count, 1, k->first, 0, 0);
             last_draw = k;
             draws++;
             if (prof && ngrp < PROF_GROUPS) {
