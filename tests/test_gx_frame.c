@@ -371,6 +371,41 @@ static void test_draw_cache(fzgx_gp *gp, fzgx_recorder *rec)
     CHECK(f->v[n].clr[0][0] == 10);
 }
 
+/* The cache's lookups are held off when fewer than a quarter of the vertices offered to it hit, after a frame with a
+ * filled cache, and tried again 30 frames later. */
+static void test_cache_adapt(fzgx_gp *gp, fzgx_recorder *rec)
+{
+    vertex_format();
+    run(gp);
+    CHECK(!gp->cache_hold_off);
+    for (unsigned frame = 0; frame < 2; frame++) {
+        fzgx_frame_reset(rec->frame);
+        for (unsigned i = 0; i < 160; i++) prim(FZGX_GP_TRIANGLES, 15, (uint8_t)(i * 2 + frame));   /* 2,400 vertices, every draw new */
+        bp(0x52, 1u << 14);
+        run(gp);
+        CHECK(gp->cache_hold_off == (frame == 1));   /* a first frame cannot say: the cache was empty */
+    }
+    for (unsigned i = 0; i < 29; i++) {
+        prim(FZGX_GP_TRIANGLES, 3, 1);
+        bp(0x52, 1u << 14);
+        run(gp);
+        CHECK(gp->cache_hold_off);
+    }
+    prim(FZGX_GP_TRIANGLES, 3, 1);
+    bp(0x52, 1u << 14);
+    run(gp);
+    CHECK(!gp->cache_hold_off);                     /* the probe: lookups on again */
+    /* the same draws every frame hit the cache: they stay on */
+    for (unsigned frame = 0; frame < 4; frame++) {
+        for (unsigned i = 0; i < 160; i++) prim(FZGX_GP_TRIANGLES, 15, (uint8_t)(i * 2));
+        bp(0x52, 1u << 14);
+        run(gp);
+    }
+    CHECK(!gp->cache_hold_off);
+    gp->cache_hold_off = 0;
+    g_done_calls = 0;                               /* the later tests count the frames they end */
+}
+
 /* Every primitive type and count: the indexed output, read back vertex by vertex, is the triangle, line or point
  * list the primitive stands for, for a decoded draw and for a draw served by the cache. The reference lists are
  * written out here from the primitives' definitions (GX: a strip's odd triangles swap their first two vertices to
@@ -485,6 +520,7 @@ int main(void)
     test_draws(&gp, &rec);
     test_indexed_equivalence(&gp, &rec);
     test_xf_blocks(&gp, &rec);
+    test_cache_adapt(&gp, &rec);
     test_textures(&gp, &rec);
     test_copies(&gp, &rec);
     test_draw_cache(&gp, &rec);

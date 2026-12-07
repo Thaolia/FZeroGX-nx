@@ -124,6 +124,9 @@ struct fzgx_recorder {
     uint8_t xf_last_psize;
     uint32_t state_serial;        /* gp->state_serial when scratch was built */
     int dc_pending;               /* the draw being decoded is to be cached (a miss of on_draw_cached) */
+    uint32_t dc_offered_v, dc_hit_v; /* vertices of the draws offered to the cache this frame, and of those it served */
+    unsigned dc_on_frames;        /* frames the lookups have been on, up to 2 (a cache needs a frame to fill) */
+    unsigned dc_hold_frames;      /* frames since the lookups were held off */
     uint64_t dc_hash;
     uint32_t dc_ctx[8];
     const uint8_t *dc_src, *dc_gathered;

@@ -273,6 +273,31 @@ void fzgx_fr_cache_stats(size_t *bytes, unsigned *entries)
 }
 
 /* Called when a frame ends: drops what neither this frame nor the one before it used. */
+/* The cache's lookups cost the decode thread about 1.3 ms a frame on a race frame (gather, hash, lookup, the copy of a
+ * hit, the insert of a miss) and spared 0.5 when 5 % of the draws hit it (console, 2026-12-07: 12.9 ms of decode a frame
+ * with the cache, 12.0 without). So the lookups are held off when, after a frame with a filled cache, fewer than a
+ * quarter of the vertices offered to it hit, and tried again after DC_HOLD_FRAMES: a frame with the same big models
+ * each time (a menu) keeps them on. A cache that is off holds no entry for long (the sweep drops them), so the probe
+ * lasts two frames. */
+enum { DC_ADAPT_MIN_VERTICES = 2000, DC_HOLD_FRAMES = 30 };
+
+static void dc_adapt(fzgx_recorder *r)
+{
+    if (r->gp->cache_hold_off) {
+        if (++r->dc_hold_frames >= DC_HOLD_FRAMES) {
+            r->gp->cache_hold_off = 0;
+            r->dc_on_frames = 0;
+        }
+    } else {
+        if (r->dc_on_frames < 2) r->dc_on_frames++;
+        if (r->dc_on_frames >= 2 && r->dc_offered_v >= DC_ADAPT_MIN_VERTICES && r->dc_hit_v * 4 < r->dc_offered_v) {
+            r->gp->cache_hold_off = 1;
+            r->dc_hold_frames = 0;
+        }
+    }
+    r->dc_offered_v = r->dc_hit_v = 0;
+}
+
 static void dc_advance(void)
 {
     uint64_t t0 = fzgx_dp_begin();
@@ -393,6 +418,7 @@ static int on_draw_cached(void *user, fzgx_gp *gp, unsigned prim, unsigned vat, 
     fzgx_frame *f = r->frame;
     r->dc_pending = 0;
     if (!f || count < DC_MIN_VERTICES) return 0;
+    r->dc_offered_v += count;
     uint32_t ctx[8];
     uint64_t tl = fzgx_dp_begin();
     dc_context(gp, prim, vat, ctx);
@@ -410,6 +436,7 @@ static int on_draw_cached(void *user, fzgx_gp *gp, unsigned prim, unsigned vat, 
         return 0;
     }
     e->gen = dc_gen;
+    r->dc_hit_v += count;
     if (begin_draw(r, f, e->nverts, e->n) != 0) return 1;
     uint64_t th = fzgx_dp_begin();
     const uint32_t base = (uint32_t)f->nv;
@@ -538,6 +565,7 @@ static void on_copy(fzgx_recorder *r, uint32_t control)
     if (bits(control, 14, 1) && r->frame_done) {
         fzgx_dp_stats.frames += fzgx_dp_stats.on;
         dc_advance();
+        dc_adapt(r);
         r->frame = r->frame_done(r->user, f);
         if (r->frame) fzgx_frame_reset(r->frame);
     }

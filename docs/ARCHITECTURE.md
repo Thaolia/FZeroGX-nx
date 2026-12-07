@@ -1552,7 +1552,12 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     by its vertex bytes and the registers that shape its vertices (`gx_frame.c`, "decoded draw cache"); a hit copies
     the packed vertices and skips the byte-swap, conversion, triangulation and packing; entries unused for two frames
     are dropped. `make bench-gx-decode`: 20 ms down to about 9 ms for a race-like frame (the static models of a race
-    are the same display lists every frame). 467 new TEV keys and 5 XF keys came from the same log (1,317 / 231).
+    are the same display lists every frame). On the console's st14 the cache turned out not to pay (`draw_cache_ab`, `9c55543`, 22 windows
+    on and 20 off, with the decode profile): 5 % of the draws hit it (294 of 6,009 a frame), its lookups, gathers, hit copies, inserts and sweep cost
+    1.3 ms of the decode thread's frame and it spared 0.9 (vertex decode 4.7 ms without it, 4.1 with; pack 1.6 and 1.3), so a frame took 12.9 ms of decode
+    with it and 12.0 without (the thread busy 1,318 against 1,248 ms in 2 s, the frames not drawn 12 % against 10 %). The lookups are now held off
+    (`dc_adapt`) when, after a frame with a filled cache, fewer than a quarter of the vertices offered to it hit, and tried again after 30 frames for
+    two frames (a cache needs one to fill): a menu that draws the same big models every frame keeps them on. 467 new TEV keys and 5 XF keys came from the same log (1,317 / 231).
   - At `84c9b081b` (r380-r410: the bitfield order of the camera view and the air brake sound, the emblem slices, `LineEntry`,
     the short arrays, three more audits): abi-check 942, probe 3,896 of 3,898, link analysis unchanged, no new key
     (1,347 / 243 with the console log of the draw cache). On Ryujinx the story run draws the race for 330 s (frame 4,500)
