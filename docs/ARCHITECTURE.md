@@ -1652,6 +1652,10 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     defines for the reader interface (35 ADX/SJ/AX rows, `unproven`, known noise of that subsystem). Story run on Ryujinx
     with the heapcheck build (240 s, frame 7,200, courses st13 and st45, no fault, `Config.json` restored): menu, chapter
     select and race reached as before; the road overlay is unchanged. Shader keys: none added (994 TEV, 306 XF).
+  - At `506c4d874` (`mwsfdcre.c` declares `fn_12_3AA58` as `u32 (MwsPlayer *)`, as `mwsfdsvr.c` defines it, and the MWCC table
+    casts it as the host one does; no MWCC byte changed): probe 3,897 of 3,899, abi-check 931 (the `arg_count` row gone), no
+    strong duplicate. Story run on Ryujinx with the heapcheck build (200 s, frame 6,000, courses st16 and st45, no fault,
+    `Config.json` restored): as before, the road overlay unchanged. Shader keys: none added (994 TEV, 306 XF).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

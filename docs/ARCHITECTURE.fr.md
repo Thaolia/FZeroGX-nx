@@ -1857,6 +1857,11 @@ les coins du frustum sur les coins de la texture.
     ADX/SJ/AX, `unproven`, bruit connu de ce sous-système). Run d'histoire sur Ryujinx avec le build heapcheck (240 s, frame
     7 200, courses st13 et st45, sans faute, `Config.json` restauré) : menu, choix du chapitre et course atteints comme avant ;
     le calque de la route est inchangé. Clés de shader : aucune ajoutée (994 TEV, 306 XF).
+  - À `506c4d874` (`mwsfdcre.c` déclare `fn_12_3AA58` en `u32 (MwsPlayer *)`, comme `mwsfdsvr.c` la définit, et la table MWCC
+    la caste comme le fait l'hôte ; aucun octet MWCC changé) : probe 3 897 sur 3 899, abi-check 931 (la ligne `arg_count`
+    disparue), aucun doublon fort. Run d'histoire sur Ryujinx avec le build heapcheck (200 s, frame 6 000, courses st16 et
+    st45, sans faute, `Config.json` restauré) : comme avant, le calque de la route inchangé. Clés de shader : aucune ajoutée
+    (994 TEV, 306 XF).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
