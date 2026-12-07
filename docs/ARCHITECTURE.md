@@ -553,8 +553,10 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   kept in part (the colour and texgen counts, the dual transform controls, VCD low's colour bits) was merged with the uniform
   and its off options stayed compiled in. A specialised XF shader now gets such a register's masked bits as a pure constant
   (`gx_xf_spec_mask.inc` says the shader reads only those bits): code of twelve sample shaders 1,344 to 1,024, 3,200 to 1,856, 12,416 to 10,944
-  bytes and so on (20 to 45 % less), the pack of 322 shaders from 2.2 to 1.6 MB, median code 4,096 bytes. The console's GPU time
-  is not measured yet.
+  bytes and so on (20 to 45 % less), the pack of 322 shaders from 2.2 to 1.6 MB, median code 4,096 bytes. Console run of `37f9660`
+  (Big Blue: Drift Highway, st14, 59 race windows, every debug option off, system clocks, EFB scale 1, 4:3 stretch): the GPU
+  needs 8.8 ms a frame (13.9 before, 62 k vertices, 885 draws), 59.1 fps drawn (56.4), 2.1 % of the frames not drawn (5.3 %), the
+  decode thread busy 1,034 ms in 2 s (1,084): a 37 % cut of the GPU time from smaller shaders alone, with nothing else changed.
   First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
   negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
   29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the

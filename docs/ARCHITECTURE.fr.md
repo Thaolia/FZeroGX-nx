@@ -605,8 +605,11 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   double, les bits de couleur de VCD low) était fusionné avec l'uniform et ses options coupées restaient compilées. Un shader XF
   spécialisé reçoit maintenant les bits masqués d'un tel registre comme constante pure (`gx_xf_spec_mask.inc` dit que le shader
   ne lit que ces bits) : code de douze shaders échantillons 1 344 à 1 024, 3 200 à 1 856, 12 416 à 10 944 octets et ainsi de suite
-  (20 à 45 % de moins), le pack de 322 shaders de 2,2 à 1,6 Mo, médiane du code 4 096 octets. Le temps GPU de la console n'est pas
-  encore mesuré.
+  (20 à 45 % de moins), le pack de 322 shaders de 2,2 à 1,6 Mo, médiane du code 4 096 octets. Run console de `37f9660`
+  (Big Blue: Drift Highway, st14, 59 fenêtres de course, toutes les options debug coupées, horloges système, EFB à l'échelle 1,
+  4:3 stretch) : le GPU demande 8,8 ms par frame (13,9 avant, 62 k sommets, 885 draws), 59,1 fps dessinés (56,4), 2,1 % des frames
+  non dessinées (5,3 %), le thread de décodage occupé 1 034 ms sur 2 s (1 084) : 37 % de moins de temps GPU par la seule taille
+  des shaders, sans rien changer d'autre.
   Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
   0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
   GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS
