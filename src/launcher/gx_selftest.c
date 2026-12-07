@@ -35,6 +35,12 @@
  *   - bottom right (x 400-600, y 446-478): a Z8 depth copy (half size, PE pixel format Z24) of the
  *     strip around the z-texturing quads (x 360-610, y 0-40), drawn back as I8: the red quad's
  *     depth (half the range, high byte 127 or 128) grey, the cleared depth around it white.
+ *   - left column (x 6-38, y 290-385): a 32x32 I8 mip chain of five levels, level l all grey 20 + 50 l, drawn
+ *     16, 8, 4, 2 and 1 pixels wide (the EFB is at scale 2, so those read levels 0 to 4: greys 20, 70, 120,
+ *     170 and 220), below it a 16x16 CMPR texture (nearest, uploaded as BC1): tile 0 four solid blocks (red,
+ *     green, blue, white), tile 1 red to blue and tile 2 red to green gradient blocks, tile 3 solid yellow; and an 8x8 CMPR
+ *     texture whose blocks use the transparent entry (kept RGBA8: the last column of each block is the purple
+ *     midpoint, not BC1's black).
  * In 16:9 (one capture) everything orthographic is stretched to the whole width while the
  * perspective square keeps its width.
  */
@@ -55,11 +61,17 @@
 #define ZTEX_ADDR 0x00380000u
 #define COPY_I8_ADDR 0x00400000u
 #define COPY_Z8_ADDR 0x00480000u
+#define MIP_ADDR 0x00500000u
+#define CMPR_ADDR 0x00580000u
+#define CMPR_T_ADDR 0x00600000u
 #define FRAMES 90
 
 static uint8_t g_checker[32 * 32 * 2] __attribute__((aligned(32)));
 static uint8_t g_ind[8 * 8] __attribute__((aligned(32)));
 static uint8_t g_ztex[8 * 8] __attribute__((aligned(32)));
+static uint8_t g_mip[1408] __attribute__((aligned(32)));   /* I8 32x32, 16x16, 8x8, 4x4, 2x2: 1024 + 256 + 64 + 32 + 32 */
+static uint8_t g_cmpr[128] __attribute__((aligned(32)));   /* CMPR 16x16: four tiles of four 8-byte blocks */
+static uint8_t g_cmpr_t[32] __attribute__((aligned(32)));  /* CMPR 8x8: one tile */
 static fzgx_fq g_q;
 static fzgx_frame g_frames[2];
 
@@ -69,6 +81,9 @@ static const uint8_t *resolve(void *user, uint32_t address, uint32_t size)
     if (address == TEX_ADDR && size <= sizeof g_checker) return g_checker;
     if (address == IND_ADDR && size <= sizeof g_ind) return g_ind;
     if (address == ZTEX_ADDR && size <= sizeof g_ztex) return g_ztex;
+    if (address == MIP_ADDR && size <= sizeof g_mip) return g_mip;
+    if (address == CMPR_ADDR && size <= sizeof g_cmpr) return g_cmpr;
+    if (address == CMPR_T_ADDR && size <= sizeof g_cmpr_t) return g_cmpr_t;
     return NULL;
 }
 
@@ -287,6 +302,15 @@ static void setup(void)
     bp(0x8B, 7u | 7u << 10 | 1u << 20);
     bp(0x97, ZTEX_ADDR >> 5);
 
+    /* texture map 6: the mip chain, I8 32x32, clamp, trilinear (linear, linear between levels), max LOD 4 */
+    bp(0xA2, 6u << 5);
+    bp(0xA6, 4u * 16u << 8);
+    bp(0xAA, 31u | 31u << 10 | 1u << 20);
+    bp(0xB6, MIP_ADDR >> 5);
+
+    /* texture map 7: CMPR, clamp, nearest; scene() binds the 16x16 and the 8x8 one in turn */
+    bp(0xA3, 0);
+
     /* indirect matrix 0: S offset = 0.5 x 2^1 x S (exponent 1, stored 18: 2, 0, 1 in the three
      * registers); indirect stage 0 reads map 2 at texture coordinate 0, unscaled */
     bp(0x06, 512u | 2u << 22);
@@ -479,6 +503,32 @@ static void scene(int dump)
     vtx(600, 478, 0xFFFFFFFFu, 1, 1);
     vtx(400, 478, 0xFFFFFFFFu, 0, 1);
 
+    /* the mip chain at 16, 8, 4, 2 and 1 pixels wide, then the CMPR texture at 32 */
+    static const struct { float y, size; } MIPS[] = {{290, 16}, {312, 8}, {326, 4}, {336, 2}, {344, 1}};
+    tev_map(ZERO, TEXC, RASC, ZERO, AZERO, AZERO, AZERO, ARAS, 1, 6);
+    for (size_t i = 0; i < sizeof MIPS / sizeof MIPS[0]; i++) {
+        begin(0x80, 4);
+        vtx(8, MIPS[i].y, 0xFFFFFFFFu, 0, 0);
+        vtx(8 + MIPS[i].size, MIPS[i].y, 0xFFFFFFFFu, 1, 0);
+        vtx(8 + MIPS[i].size, MIPS[i].y + MIPS[i].size, 0xFFFFFFFFu, 1, 1);
+        vtx(8, MIPS[i].y + MIPS[i].size, 0xFFFFFFFFu, 0, 1);
+    }
+    tev_map(ZERO, TEXC, RASC, ZERO, AZERO, AZERO, AZERO, ARAS, 1, 7);
+    bp(0xAB, 15u | 15u << 10 | 0xEu << 20);
+    bp(0xB7, CMPR_ADDR >> 5);
+    begin(0x80, 4);
+    vtx(6, 352, 0xFFFFFFFFu, 0, 0);
+    vtx(38, 352, 0xFFFFFFFFu, 1, 0);
+    vtx(38, 384, 0xFFFFFFFFu, 1, 1);
+    vtx(6, 384, 0xFFFFFFFFu, 0, 1);
+    bp(0xAB, 7u | 7u << 10 | 0xEu << 20);
+    bp(0xB7, CMPR_T_ADDR >> 5);
+    begin(0x80, 4);
+    vtx(6, 392, 0xFFFFFFFFu, 0, 0);
+    vtx(38, 392, 0xFFFFFFFFu, 1, 0);
+    vtx(38, 424, 0xFFFFFFFFu, 1, 1);
+    vtx(6, 424, 0xFFFFFFFFu, 0, 1);
+
     if (dump) {
         bp(0x41, opaque);
         tev(ZERO, ZERO, ZERO, RASC, AZERO, AZERO, AZERO, ARAS, 0);
@@ -520,6 +570,34 @@ static void make_checker(void)
     }
 }
 
+/* One 4x4 CMPR block: colours c0 and c1 (big-endian), then four index rows (texel 0 in the top two bits). */
+static void cmpr_block(uint8_t *b, uint16_t c0, uint16_t c1, uint8_t row)
+{
+    b[0] = (uint8_t)(c0 >> 8); b[1] = (uint8_t)c0; b[2] = (uint8_t)(c1 >> 8); b[3] = (uint8_t)c1;
+    memset(b + 4, row, 4);
+}
+
+static void make_textures(void)
+{
+    static const uint8_t level_grey[5] = {20, 70, 120, 170, 220};
+    static const size_t level_bytes[5] = {1024, 256, 64, 32, 32};
+    size_t o = 0;
+    for (unsigned l = 0; l < 5; l++) {
+        memset(g_mip + o, level_grey[l], level_bytes[l]);
+        o += level_bytes[l];
+    }
+    /* tile 0 (top left): solid red, green, blue, white; tile 1: red to blue, tile 2: red to green gradients (index 0, 1, 2, 3);
+     * tile 3: solid yellow. The 8x8 texture: the same gradient with c0 <= c1, so index 3 is transparent */
+    static const uint16_t solid[4] = {0xF800, 0x07E0, 0x001F, 0xFFFF};
+    for (unsigned b = 0; b < 4; b++) {
+        cmpr_block(g_cmpr + 8 * b, solid[b], 0x0001, 0x00);
+        cmpr_block(g_cmpr + 32 + 8 * b, 0xF800, 0x001F, 0x1B);
+        cmpr_block(g_cmpr + 64 + 8 * b, 0xF800, 0x07E0, 0x1B);
+        cmpr_block(g_cmpr_t + 8 * b, 0x001F, 0xF800, 0x1B);
+        cmpr_block(g_cmpr + 96 + 8 * b, 0xFFE0, 0x0001, 0x00);
+    }
+}
+
 /* Frames captured, and the diagnostic shaders used for each (see fzgx_dk_debug). */
 static const struct {
     unsigned frame, debug, wide;
@@ -539,6 +617,7 @@ static const struct {
 int fzgx_gx_selftest(const char *capture_path)
 {
     make_checker();
+    make_textures();
     fzgx_fq_init(&g_q, g_frames, 2);
     fzgx_dk_config cfg = {&g_q, resolve, NULL, fzgx_log, 0, 2};
     if (fzgx_dk_start(&cfg) != 0) {

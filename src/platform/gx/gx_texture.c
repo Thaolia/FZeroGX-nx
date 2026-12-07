@@ -140,3 +140,132 @@ int fzgx_tex_decode(uint8_t *out, const uint8_t *src, unsigned format, unsigned 
     }
     return 0;
 }
+
+unsigned fzgx_tex_dim(unsigned v, unsigned level)
+{
+    v = level < 16 ? v >> level : 0;
+    return v ? v : 1;
+}
+
+unsigned fzgx_tex_max_levels(unsigned width, unsigned height)
+{
+    unsigned big = width > height ? width : height, n = 1;
+    while (big >>= 1) n++;
+    return n;
+}
+
+size_t fzgx_tex_chain_size(unsigned format, unsigned width, unsigned height, unsigned levels)
+{
+    size_t total = 0;
+    for (unsigned l = 0; l < levels; l++) {
+        size_t n = fzgx_tex_size(format, fzgx_tex_dim(width, l), fzgx_tex_dim(height, l));
+        if (!n) return 0;
+        total += n;
+    }
+    return total;
+}
+
+unsigned fzgx_tex_native_kind(unsigned format)
+{
+    switch (format) {
+    case FZGX_TF_CMPR: return FZGX_NT_BC1;
+    case FZGX_TF_I4: case FZGX_TF_I8: return FZGX_NT_R8;
+    case FZGX_TF_IA4: case FZGX_TF_IA8: return FZGX_NT_RG8;
+    default: return FZGX_NT_RGBA8;
+    }
+}
+
+size_t fzgx_tex_native_size(unsigned kind, unsigned width, unsigned height)
+{
+    switch (kind) {
+    case FZGX_NT_BC1: return (size_t)((width + 3) / 4) * ((height + 3) / 4) * 8;
+    case FZGX_NT_R8: return (size_t)width * height;
+    case FZGX_NT_RG8: return (size_t)width * height * 2;
+    default: return (size_t)width * height * 4;
+    }
+}
+
+unsigned fzgx_tex_native_levels(unsigned kind, unsigned width, unsigned height, unsigned levels)
+{
+    if (kind != FZGX_NT_BC1) return levels;
+    unsigned n = 0;
+    for (; n < levels; n++) {
+        unsigned w = fzgx_tex_dim(width, n), h = fzgx_tex_dim(height, n);
+        if (w % 4 || h % 4) break;
+    }
+    return n;
+}
+
+/* The console's index byte holds its first texel in the top two bits, BC1's in the bottom two. */
+static uint8_t reverse_pairs(uint8_t v)
+{
+    return (uint8_t)((v << 6) | ((v & 0x0C) << 2) | ((v & 0x30) >> 2) | (v >> 6));
+}
+
+static int pack_bc1(uint8_t *out, const uint8_t *src, unsigned width, unsigned height)
+{
+    unsigned cols = (width + 7) / 8, rows = (height + 7) / 8, bw = (width + 3) / 4, bh = (height + 3) / 4;
+    for (unsigned ty = 0; ty < rows; ty++) {
+        for (unsigned tx = 0; tx < cols; tx++) {
+            const uint8_t *t = src + ((size_t)ty * cols + tx) * 32;
+            for (unsigned s = 0; s < 4; s++) { /* sub-blocks: top-left, top-right, bottom-left, bottom-right */
+                unsigned bx = tx * 2 + (s & 1), by = ty * 2 + (s >> 1);
+                if (bx >= bw || by >= bh) continue;
+                const uint8_t *b = t + 8 * s;
+                uint16_t c0 = be16(b), c1 = be16(b + 2);
+                uint8_t *o = out + ((size_t)by * bw + bx) * 8;
+                o[0] = (uint8_t)c0; o[1] = (uint8_t)(c0 >> 8);
+                o[2] = (uint8_t)c1; o[3] = (uint8_t)(c1 >> 8);
+                for (unsigned y = 0; y < 4; y++) {
+                    uint8_t row = b[4 + y];
+                    if (c0 <= c1) { /* three colours and a transparent entry (index 3) */
+                        for (unsigned x = 0; x < 4; x++)
+                            if (((row >> (6 - 2 * x)) & 3) == 3) return -1;
+                    }
+                    o[4 + y] = reverse_pairs(row);
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+static int pack_intensity(uint8_t *out, const uint8_t *src, unsigned format, unsigned width, unsigned height)
+{
+    unsigned tw, th, bpp;
+    if (tile_dims(format, &tw, &th, &bpp) != 0) return -1;
+    size_t tile_bytes = (size_t)tw * th * bpp / 8;
+    unsigned cols = (width + tw - 1) / tw, rows = (height + th - 1) / th;
+    unsigned stride = (format == FZGX_TF_I4 || format == FZGX_TF_I8) ? 1 : 2;
+    for (unsigned ty = 0; ty < rows; ty++) {
+        for (unsigned tx = 0; tx < cols; tx++) {
+            const uint8_t *t = src + ((size_t)ty * cols + tx) * tile_bytes;
+            for (unsigned y = 0; y < th; y++) {
+                for (unsigned x = 0; x < tw; x++) {
+                    unsigned px = tx * tw + x, py = ty * th + y, i = y * tw + x;
+                    if (px >= width || py >= height) continue;
+                    uint8_t *o = out + ((size_t)py * width + px) * stride;
+                    switch (format) {
+                    case FZGX_TF_I4: o[0] = x4((t[i / 2] >> ((i & 1) ? 0 : 4)) & 0xF); break;
+                    case FZGX_TF_I8: o[0] = t[i]; break;
+                    case FZGX_TF_IA4: o[0] = x4(t[i] & 0xF); o[1] = x4(t[i] >> 4); break;
+                    default: { /* IA8: alpha in the high byte */
+                        uint16_t v = be16(t + 2 * i);
+                        o[0] = (uint8_t)v; o[1] = (uint8_t)(v >> 8);
+                        break;
+                    }
+                    }
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+int fzgx_tex_pack(uint8_t *out, const uint8_t *src, unsigned format, unsigned kind, unsigned width, unsigned height)
+{
+    if (kind != fzgx_tex_native_kind(format)) return -1;
+    if (kind == FZGX_NT_BC1) return pack_bc1(out, src, width, height);
+    if (kind == FZGX_NT_R8 || kind == FZGX_NT_RG8) return pack_intensity(out, src, format, width, height);
+    return -1;
+}

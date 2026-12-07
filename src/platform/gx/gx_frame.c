@@ -100,6 +100,7 @@ static void texture_from(const fzgx_recorder *r, unsigned n, fzgx_fr_texture *t)
 {
     const uint32_t *bp = r->gp->bp;
     uint32_t mode0 = bp[tex_reg(0x80, n)];
+    uint32_t mode1 = bp[tex_reg(0x84, n)];
     uint32_t image0 = bp[tex_reg(0x88, n)];
     uint32_t image3 = bp[tex_reg(0x94, n)];
     uint32_t tlut = bp[tex_reg(0x98, n)];
@@ -112,6 +113,21 @@ static void texture_from(const fzgx_recorder *r, unsigned n, fzgx_fr_texture *t)
     t->wrap_t = (uint8_t)bits(mode0, 2, 2);
     t->mag_linear = (uint8_t)bits(mode0, 4, 1);
     t->min_filter = (uint8_t)bits(mode0, 5, 3);
+    /* the chain in memory is as long as the max LOD says; a min filter without a mip mode (0 and 4, 3 and 7 are
+     * reserved) reads the base level only */
+    unsigned mip_mode = t->min_filter & 3u;
+    t->levels = 1;
+    if (mip_mode == 1 || mip_mode == 2) {
+        unsigned chain = 1, big = t->width > t->height ? t->width : t->height;
+        while (big >>= 1) chain++;
+        unsigned want = bits(mode1, 8, 8) / 16 + 1;
+        t->levels = (uint8_t)(want < chain ? want : chain);
+        if (t->levels > 1) {
+            t->min_lod = (uint8_t)bits(mode1, 0, 8);
+            t->max_lod = (uint8_t)bits(mode1, 8, 8);
+            t->lod_bias = (int8_t)bits(mode0, 9, 8);
+        }
+    }
     unsigned tmem = bits(tlut, 0, 10);
     t->tlut_format = (uint8_t)bits(tlut, 10, 2);
     t->tlut_address = r->tlut_src[tmem];

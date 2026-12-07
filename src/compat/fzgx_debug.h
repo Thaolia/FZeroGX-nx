@@ -16,6 +16,9 @@ typedef enum {
     FZGX_DBG_SYNC_DECODE,     /* decode the GX FIFO on the game thread instead of its own thread */
     FZGX_DBG_FRAME_UNCACHED,  /* the frame's vertices in uncached GPU memory (the old behaviour) */
     FZGX_DBG_NO_DRAW_CACHE,   /* every draw decoded afresh: the decoded draw cache is not used (an A/B switch for a rendering fault) */
+    FZGX_DBG_NO_NATIVE_TEX,   /* every texture uploaded as RGBA8, none as BC1, R8 or RG8 (an A/B switch for a texture fault) */
+    FZGX_DBG_NO_MIPS,         /* only the base level of every texture uploaded and sampled (the behaviour before mip maps) */
+    FZGX_DBG_NO_BACKLOG_SKIP, /* Frame skip auto reacts to lateness only, not to the decode queue backing up (the earlier policy) */
     FZGX_DBG_COUNT
 } fzgx_dbg_id;
 

@@ -393,6 +393,13 @@ int fzgx_gx_game_async(void) { return g_async; }
 
 void fzgx_gx_game_set_skip(int skip) { g_skip = skip != 0; }
 
+/* Jobs waiting for the decoder at which the pipeline counts as backed up: the decoder is behind by more than a frame
+ * (a frame is a few flushes), waiting for a free frame while the render thread waits for the GPU, or just slow, and the
+ * game thread is about to block at its next flush (the queue holds JOBS). One fewer than that is a lag of a moment. */
+#define BACKLOG_JOBS 3
+
+int fzgx_gx_game_backlog(void) { return __atomic_load_n(&g_count, __ATOMIC_RELAXED) >= BACKLOG_JOBS; }
+
 void fzgx_gx_game_flush(void)
 {
     if (!g_running) return;

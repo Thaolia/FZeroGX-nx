@@ -52,6 +52,10 @@ void fzgx_dk_trace_frames(unsigned frame, unsigned count, unsigned step);
 void fzgx_dk_draw_filter(int only, int on, unsigned long long hash);
 /* Diagnostic: every draw's face culling is replaced (1 none, 2 the two single-face modes swapped); 0 as the game set it. */
 void fzgx_dk_cull_override(int mode);
+/* Diagnostic, to tell a fill-rate limit from a front-end one: with divisor above 1, every other perf window clips
+ * the draws to 1/divisor of the EFB's width (same vertices, draws and shader switches, a fraction of the pixels), and
+ * each perf line says which it was. 0 or 1: off. */
+void fzgx_dk_scissor_experiment(unsigned divisor);
 
 /* Frames per second, in the top right corner of the screen (1) or not (0), from the next frame on. */
 void fzgx_dk_set_show_fps(int on);
@@ -70,6 +74,8 @@ unsigned fzgx_dk_frames(void);
  * frame old). Pools are the texture and EFB-copy parts of the images block. */
 typedef struct fzgx_dk_mem {
     uint32_t tex_pool_used, tex_pool_size, copy_pool_used, copy_pool_size;
+    unsigned tex_kind[4];          /* textures uploaded since start as RGBA8, BC1, R8, RG8 (FZGX_NT_*) */
+    unsigned tex_mipped, tex_bc1_kept; /* ... with more than one level; CMPR kept RGBA8 for its transparent entry */
     unsigned textures, copies, tex_resets, copy_resets;
     unsigned blocks;                 /* live DkMemBlocks */
     uint64_t image_bytes, data_bytes, code_bytes, cmd_bytes;

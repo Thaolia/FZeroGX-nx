@@ -42,6 +42,9 @@ typedef struct fzgx_fr_texture {
     uint8_t format, tlut_format;
     uint8_t wrap_s, wrap_t;  /* 0 clamp, 1 repeat, 2 mirror */
     uint8_t mag_linear, min_filter; /* min_filter: GX 0-5 (near, near-mip-near, ...) */
+    uint8_t levels;          /* mip levels the map reads: 1 unless the min filter uses mips (then the max LOD says, within the chain) */
+    uint8_t min_lod, max_lod; /* in 1/16 of a level, 0 when levels is 1 */
+    int8_t lod_bias;         /* in 1/32 of a level, 0 when levels is 1 */
 } fzgx_fr_texture;
 
 typedef struct fzgx_fr_state {

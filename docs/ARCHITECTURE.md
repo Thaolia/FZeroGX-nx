@@ -542,6 +542,28 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   to core 0, at a priority above the game's threads, since the game thread no longer decodes. The `vi:` line's
   `gx decode` figures now count the decode thread's busy time. On Ryujinx (200 s, no fault, captures unchanged, the race
   starts and the timer runs) the figures are not representative of the console; the console figure is not measured yet.
+- Native texture formats and mip maps (`gx_texture.c`, `texture_handle` and `upload` in `gx_dk.c`; measured on the console
+  and Ryujinx 2026-12-07 at decomp a2b798a98): a decoded texture is no longer always RGBA8. CMPR is repacked as BC1 (its
+  blocks reordered, the index bytes reversed pairwise, 4 bits a texel instead of 32), I4 and I8 as R8 and IA4 and IA8 as
+  RG8, each read through a view swizzle (R, R, R, R or R, R, R, G) so the shader sees the four channels the RGBA8 decode
+  gave: R8 and RG8 are bit-exact with it (host test against the decoder), BC1 is not. The console interpolates CMPR at
+  3/8 and 5/8 where BC1 uses 1/3 and 2/3, so a block's two middle colours differ by up to 1/24 of its contrast (11 levels
+  at most in the self-test's red to blue gradient; solid blocks are identical), and its transparent entry keeps the
+  midpoint colour where BC1's is black: a texture with a block that uses that entry (c0 <= c1 and an index 3) is uploaded
+  RGBA8 whole (the `CMPR kept RGBA8` count: 56 of 903 CMPR textures in a Ryujinx race run). RGB565, RGB5A3, RGBA8 and the
+  palette formats stay RGBA8. At the last `mem:` line of each run (not at the same point of the race) the pool held 1,178 textures in 20.0 MiB where
+  the RGBA8 path held 793 in 42.8 MiB, and the last console log 1,159 in 65 MiB (its pool was reset once later). Mip maps: the map's min filter
+  (GX 1, 2, 5 and 6 use mips) and its max LOD give the chain's length (`levels`, with the min LOD and the LOD bias
+  recorded in `fzgx_fr_texture`), every level is decoded and copied (`mipLevelOffset` of the copy's view) and the sampler
+  carries GX's mip filter, LOD clamps and bias; 91 % of the textures traced in detail draws asked for mips and none had
+  them before. The layout of a chain gets `DkImageFlags_CustomTileSize` with the smallest block height level 0 fits in
+  (the switch-homebrew rule on mip chains); BC1 holds only the levels whose sides are multiples of 4; a chain whose memory
+  is not all readable, or that does not fit the frame's staging memory, is uploaded as its base level. The self-test
+  checks it (below). At EFB scale 2 Ryujinx picks levels one lower than the GL formula for a quad's size (a 32-texel
+  chain on quads 16, 8, 4, 2 and 1 EFB pixels wide read levels 0, 0, 1, 2 and 3, not 0, 1, 2, 3 and 4); no LOD bias is
+  added for the EFB scale. The console has not run it. The debug options `no_native_tex` (every texture RGBA8) and
+  `no_mips` (the base level only) switch each half off for an A/B run; the `mem:` line counts the uploads by format and
+  the first 24 are logged (`gx_dk: texture 0x… format F WxH -> KIND, n of m levels`).
 - Frame skipping (launcher row "Frame skip", `config.ini` `frame_skip`: `off` default, `auto`, `half`, `third`): the game's
   own work is cheap (3 ms of the main thread's 14 in the last console log); what a frame costs is decoding its draws
   (6 to 9 ms), recording them, the render thread and the GPU, and below 60 fps the game's ticks slow down with them
@@ -554,7 +576,15 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   own (one tick per 60 Hz boundary) instead of sleeping to the boundary after a late frame, so a skipped frame, which is
   short, pays back the frame that ran long; the other two waiting threads keep sleeping to the clock, which still gives
   every thread the same `VIGetRetraceCount`. `auto` skips the next frame when the main thread arrived more than a quarter
-  of a retrace behind its schedule, at most two in a row (20 images a second at the least); `half` draws 1 frame of 2,
+  of a retrace behind its schedule, at most two in a row (20 images a second at the least), and also while the decode thread's queue is backed up (3
+  of its 4 jobs waiting: the render thread is waiting for the GPU, or the decoder is slow, and the game thread is about to
+  block at its next flush), at most six in a row; the debug option `no_backlog_skip` keeps lateness alone. A drawn frame
+  costs what the GPU needs, however late the main thread is, so this keeps the game's 60 ticks a second at fewer drawn
+  images instead of slowing it down; on Ryujinx (200 s, the same script, not the console's figures) the lateness-only
+  policy skipped 26 % of 4,545 ticks (22.7 ticks a second, 16.8 images), the backlog threshold of 2 jobs 62 % of 7,527
+  (37.6 ticks a second, 14.3 images) and the threshold of 3 that stayed 56 % of 6,788 (33.9 ticks a second, 15.1 images). Whether the
+  console skips too often in a light scene is for its logs to say (compare with `no_backlog_skip`); `half` draws 1 frame
+  of 2,
   `third` 1 of 3, both with the same schedule. More than 4 retraces behind (a load, a stall), the schedule starts over.
   The flag travels with the job of the decode thread (`job.skip`), set from the retrace hook after the frame's last
   flush. The `vi:` line gains `frames not drawn: N of M` when a mode is on. Off, nothing changes (the clock path is the
@@ -618,7 +648,10 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   (128 where a quad wrote half the depth range, 255 for the cleared depth), a fogged
   quad, a line strip, points, a square under a perspective projection, the checkerboard shifted
   by an indirect stage in bands, a quad whose depth comes from a z texture in front of another,
-  the checkerboard shifted by one square by a bump texgen with NBT vertices)
+  the checkerboard shifted by one square by a bump texgen with NBT vertices, a 32x32 I8 mip chain of five grey levels
+  drawn at five sizes to read levels 0 to 4 (greys 20, 70, 120, 170, 220), a 16x16 CMPR texture of solid and gradient
+  blocks (uploaded as BC1) and an 8x8 one with the transparent entry (kept RGBA8); run with `no_native_tex` and `no_mips`
+  and compared with `compare -metric AE`, only the mip quads and the BC1 gradient columns differ)
   for 90 frames and writes
   captures to `gx_selftest*.ppm`: the normal frame, the same frame in 16:9 and
   frames with diagnostic shaders (`fzgx_dk_debug`: texture alone, constant red, position from the
@@ -1633,17 +1666,18 @@ Everything lives under `sdmc:/switch/fzerogx/`:
 | `disc/<GAMEID>/` | disc extracted by `fzgx_disc.py` (`sys/boot.bin` identifies it); `*.iso`/`*.gcm` next to `config.ini` are found too |
 | `config.ini` | `disc`, `aspect` (`16:9` default, `4:3`), `refresh` (`60` default, `50` for a PAL disc only), `memcard_blocks` (size of a card the launcher creates: 59 … 2043, default 251), `efb_scale` (`2` default, `1`: the EFB at the console's resolution, a quarter of the pixels), `show_fps` (`1` default: "NN FPS" in the top right corner, drawn on the screen image after the EFB blit, over the last 0.5 s of presented frames; `0` hides it), `audio` (`1` default, `0`: no audio thread and no audout, the game runs silent: the AX frame callback never runs, the race still starts on Ryujinx; for telling a sound cost from other limits), `debug_<name>` (`off` default, `once`, `always`: the launcher's Debug options view, see Debug options below), `frame_skip` (`off` default; `auto`, `half`, `third`: the launcher's "Frame skip" row, see Frame skipping above), `overclock` (`0` default: the system's clocks; `1`, the launcher's "Clocks" row: CPU 1785 MHz and GPU 768 MHz while the game runs, through clkrst, `nx_clock.c`; the rates are logged at start whatever the value (`clock: system: cpu …`), checked and set again every 10 s with the `mem:` line, and put back when the game returns; Ryujinx reports 0 MHz and does not implement `GetPossibleClockRates`, so only the console tells) |
 | `MemoryCardA.<USA\|EUR\|JAP>.raw` | the save card, created formatted at start if missing; an unreadable card is reported and never overwritten |
-| `fzerogx.log` | the log (also sent to `svcOutputDebugString`); its first line gives the commit and link time from `romfs:/build.txt`, the second `image at <address>` (the relocated start of the executable: with it every address of a console log resolves against the ELF of that build); `pad: port 1 buttons A -> B` lines (400 at most) show the buttons the game gets from the controller, and `card: <call> -> <result>` lines (300 at most, every CARD call that finishes) tell what the game was answered when it judges a save corrupted, and `OSCreateThread: host thread failed (N): entry …, game stack …, host stack …, priority …` names a thread the host refused (12 = `ENOMEM`), and `vi: N retraces in 2 s; thread 0: K waits, work A ms avg / W worst, wait X avg; thread 1: …; audio: N callbacks, A ms avg / W ms worst, game threads blocked by them B ms; gx decode (its own thread unless the SD file sync_decode): F flushes, D ms in 2 s, K KiB` (300 at most; D is the part of thread 0's work spent decoding the GX FIFO, the rest is the game's own code) splits, per thread that waits for retraces (three of them: the main game thread is thread 0), the time between its own work and the vsync wait: work above 16.7 ms is why a game locked at 30 fps misses every second retrace; the audio part gives the audio frame callback's cost (it runs with game threads held out of `OSDisableInterrupts`) and the time they waited for it; the render thread's `gx_dk: perf` lines tell whether the GPU is the limit. Every 10 s, a line `mem: process P MiB of T MiB, malloc in use ... game arena A of 32 MiB used; heap N F of S MiB free; gpu B blocks, images/data/code/cmd MiB; textures N in U of 96 MiB (R resets), EFB copies N in U of 64 MiB (R resets); draw cache N draws, M MiB` (the process figure is `mallinfo` and includes the deko3d blocks, which come from the same heap; heaps are the game's own, read with its `OSCheckHeap`). |
+| `fzerogx.log` | the log (also sent to `svcOutputDebugString`); its first line gives the commit and link time from `romfs:/build.txt`, the second `image at <address>` (the relocated start of the executable: with it every address of a console log resolves against the ELF of that build); `pad: port 1 buttons A -> B` lines (400 at most) show the buttons the game gets from the controller, and `card: <call> -> <result>` lines (300 at most, every CARD call that finishes) tell what the game was answered when it judges a save corrupted, and `OSCreateThread: host thread failed (N): entry …, game stack …, host stack …, priority …` names a thread the host refused (12 = `ENOMEM`), and `vi: N retraces in 2 s; thread 0: K waits, work A ms avg / W worst, wait X avg; thread 1: …; audio: N callbacks, A ms avg / W ms worst, game threads blocked by them B ms; gx decode (its own thread unless the SD file sync_decode): F flushes, D ms in 2 s, K KiB` (300 at most; D is the part of thread 0's work spent decoding the GX FIFO, the rest is the game's own code) splits, per thread that waits for retraces (three of them: the main game thread is thread 0), the time between its own work and the vsync wait: work above 16.7 ms is why a game locked at 30 fps misses every second retrace; the audio part gives the audio frame callback's cost (it runs with game threads held out of `OSDisableInterrupts`) and the time they waited for it; the render thread's `gx_dk: perf` lines tell whether the GPU is the limit. Every 10 s, a line `mem: process P MiB of T MiB, malloc in use ... game arena A of 32 MiB used; heap N F of S MiB free; gpu B blocks, images/data/code/cmd MiB; textures N in U of 96 MiB (R resets; uploaded since start: A RGBA8, B BC1, C R8, D RG8, E with mip maps, F CMPR kept RGBA8), EFB copies N in U of 64 MiB (R resets); draw cache N draws, M MiB` (the process figure is `mallinfo` and includes the deko3d blocks, which come from the same heap; heaps are the game's own, read with its `OSCheckHeap`). |
 | `skip_menu` | if present, the launcher starts the configured disc at once (scripted Ryujinx runs) |
 | `gx_selftest` | if present, the launcher runs the GX self-test first; captures go to `gx_selftest*.ppm` |
 | `trace_boot` | if present, the game's boot trace is on: the first call of each SDK entry point of the OS, DVD and VI layers, each arena change and each file opened, as `trace:` lines |
 | `trace_draws` | a rendered frame number, optionally followed by a count and a step (`1300 30 50`: 30 frames, 50 apart): every command of those frames is logged (`trace N:` lines: state, projection, viewport, scissor, TEV key, textures; a draw of 200 vertices or more adds a `detail` block: the texture maps it reads with format, size, wrap and address, the TEV registers, each TEV stage's combiner words, the texgens with their matrix rows, and its first four vertices; each such texture is also written as `captures/tex_<address>_f<format>_<w>x<h>.ppm`); the game deletes the file once read, it applies to one run (a stale `1300 30 50` on the console made every 50th frame cost 0.5 to 3.5 s of logging) |
-| `draw_filter` | `skip <hash>` or `only <hash>` (hex, the `tev` field of a `trace N:` line): the run hides the triangle draws with that TEV hash, or all the others, to see what a surface is made of; `cull none` / `cull swap` switch face culling off, or swap front and back, for every draw; used up by the run like `trace_draws` |
+| `draw_filter` | `skip <hash>` or `only <hash>` (hex, the `tev` field of a `trace N:` line): the run hides the triangle draws with that TEV hash, or all the others, to see what a surface is made of; `cull none` / `cull swap` switch face culling off, or swap front and back, for every draw; `scissor N` (2 to 64) makes every other 2 s perf window draw only 1/N of the EFB's width (the `gx_dk: perf` line says `[scissor: 1/N of the width]` or `[scissor: off]`): the same vertices, draws and shader switches and a fraction of the pixels, so a GPU time that falls with it is fill-rate bound and one that stays is bound by the draws and shader switches; used up by the run like `trace_draws` |
 | `auto_input` | a button script for port 1 (`pad_script.h`): `@<text>` waits until the game opens a disc file whose path contains the text, `<frames> <BUTTON[+BUTTON]> [held [every]]` waits that many presented frames then holds the buttons for `held` frames (6 by default); with `every`, it presses them for the first min(6, every / 2) frames of each `every` frames instead (`240 A 1800 50`: A every 50 frames for 30 s). The log shows `game: auto_input step N at frame F`. `assets/auto_input.example` goes from the title screen to SELECT MACHINE and leaves the rest to the player (the real controller keeps working all the time); `assets/auto_input_race.example` goes on to the race for scripted test runs (its `@init/race.gma` step is the "race loaded" marker) |
 
 - Debug options: the launcher's "Debug options" row (A opens a view, B returns) lists `trace_boot`, `capture_frames`,
-  `gpu_profile`, `sync_decode`, `frame_uncached` and `no_draw_cache` (every draw decoded afresh, an A/B switch for a
-  rendering fault), each `off`, `once` ("next run only") or `always`, then the FPS counter,
+  `gpu_profile`, `sync_decode`, `frame_uncached`, `no_draw_cache` (every draw decoded afresh, an A/B switch for a
+  rendering fault), `no_native_tex`, `no_mips` and `no_backlog_skip` (A/B switches for the texture formats, the mip maps and the
+  backlog trigger of the auto frame skip), each `off`, `once` ("next run only") or `always`, then the FPS counter,
   audio and EFB scale, which are plain settings. They are the config keys `debug_<name>`. At Start the launcher hands the
   options set to `once` or `always` to the game (`fzgx_launch.debug`, `fzgx_dbg_set_run`) and saves the config with the
   `once` ones back to `off`; a game that does not start gives them back. The game asks `fzgx_dbg_on(id)`

@@ -18,6 +18,10 @@ void fzgx_gx_game_flush(void);
  * hook, once the frame that ended there is flushed; game threads only. */
 void fzgx_gx_game_set_skip(int skip);
 
+/* 1 when the decode thread's queue is backing up (its frames wait for the render thread, which waits for the GPU): the
+ * game thread's next flushes would block. Always 0 without the decode thread. The VI layer's auto frame skip reads it. */
+int fzgx_gx_game_backlog(void);
+
 /* 1 when the decoder runs on its own thread. */
 int fzgx_gx_game_async(void);
 /* Events the decode thread runs after the bytes that precede them (gx_misc.c's PE token and draw-done). */

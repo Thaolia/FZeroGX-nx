@@ -67,6 +67,10 @@ typedef struct tex_entry {
     uint16_t width, height;
     uint8_t format, tlut_format;
     uint8_t sampler_key;
+    uint8_t kind;                /* FZGX_NT_*: the format of the image */
+    uint8_t levels;              /* mip levels the image holds: fewer than asked when BC1 or the readable memory cuts them */
+    uint32_t lod_key;            /* what the sampler was built from besides the key: lod_key_of */
+    uint32_t src_bytes;          /* source bytes the hash covers: the chain's, or its base level's if the rest was unreadable */
     unsigned frame;              /* last frame that drew it */
     uint8_t efb_copy;            /* an image the EFB is copied into (texture copy), not a decode */
     uint16_t next;               /* next decoded slot with the same lookup bucket (0: end), in slot order */
@@ -168,6 +172,12 @@ static struct {
     tex_entry tex[MAX_TEX];
     uint16_t tex_bucket[TEX_BUCKETS]; /* first decoded slot of each lookup bucket (0: none) */
     unsigned ntex;
+    int no_native, no_mips;      /* debug options no_native_tex, no_mips */
+    uint8_t *tex_scratch;        /* the levels of the texture being decoded, in upload layout (render thread only) */
+    size_t tex_scratch_cap;
+    unsigned tex_kind[4];        /* textures uploaded as each FZGX_NT_* since start */
+    unsigned tex_logged;         /* uploads logged so far (the first few) */
+    unsigned tex_mipped, tex_bc1_kept; /* textures uploaded with more than one level; CMPR kept RGBA8 for a transparent entry */
     uint32_t tex_epoch;          /* bumped by a frame that invalidated the texture cache */
     char capture_path[256];
     char capture_dir[200];       /* periodic captures (fzgx_dk_capture_every), 0 when off */
@@ -177,6 +187,8 @@ static struct {
     bool force_uber;             /* this pass draws every state with the ubershader */
     bool ab_first;               /* this pass is the first of an A/B capture (frame_N_uber.ppm) */
     volatile int cull_override;            /* fzgx_dk_cull_override */
+    volatile unsigned scissor_div;         /* fzgx_dk_scissor_experiment: 0 off */
+    volatile int scissor_on;               /* the current perf window draws only 1/scissor_div of the width */
     volatile int filter_on, filter_only;   /* fzgx_dk_draw_filter */
     volatile unsigned long long filter_hash;
     volatile unsigned trace_frame; /* fzgx_dk_trace_frames: first frame whose commands are all logged, 0 off */
@@ -355,13 +367,16 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
     uint64_t span = armTicksToNs(armGetSystemTick() - p->start);
     if (span < PERF_PERIOD_NS) return;
     unsigned n = p->frames;
+    char mark[64] = "";
+    if (g.scissor_div > 1)
+        snprintf(mark, sizeof mark, g.scissor_on ? " [scissor: 1/%u of the width]" : " [scissor: off]", g.scissor_div);
     logf_("gx_dk: perf: %u frames in %.2f s (%.1f fps), slot wait %.1f/%.1f ms, recording %.1f/%.1f ms, "
           "GPU %.1f/%.1f ms over %u, worst interval %.1f ms; per frame %llu draws, %llu vertices, %llu copies "
-          "(avg/max)",
+          "(avg/max)%s",
           n, (double)span / 1e9, n * 1e9 / (double)span, ms(p->wait / n), ms(p->wait_max), ms(p->record / n),
           ms(p->record_max), p->gpu_frames ? ms(p->gpu / p->gpu_frames) : 0.0, ms(p->gpu_max), p->gpu_frames,
           ms(p->interval_max), (unsigned long long)(p->draws / n), (unsigned long long)(p->vertices / n),
-          (unsigned long long)(p->copies / n));
+          (unsigned long long)(p->copies / n), mark);
     logf_("gx_dk: render thread per frame: upload %.1f ms (+ %.1f waiting for the copy thread) + cache flush %.1f, textures %.1f, command loop %.1f (of which swapchain "
           "acquire %.1f, display copy %.1f, EFB copies %.1f), submit+present+flush %.1f",
           ms(p->t_upload / n), ms(p->t_upwait / n), ms(p->t_flush / n), ms(p->t_textures / n), ms(p->t_loop / n), ms(p->t_acquire / n), ms(p->t_display / n),
@@ -371,6 +386,7 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
           (unsigned long long)(p->tex_hashes / n), (unsigned long long)(p->tex_hash_bytes / n >> 10));
     prof_report(p->gpu_frames);
     uint64_t last = p->last_present;
+    if (g.scissor_div > 1) g.scissor_on = !g.scissor_on;
     memset(p, 0, sizeof *p);
     p->start = armGetSystemTick();
     p->last_present = last;
@@ -386,6 +402,9 @@ void fzgx_dk_mem_stats(fzgx_dk_mem *m)
     m->textures = g.ntex > 1 ? g.ntex - 1 : 0;
     m->copies = g.ncopy;
     m->tex_resets = g.tex_resets;
+    memcpy(m->tex_kind, g.tex_kind, sizeof m->tex_kind);
+    m->tex_mipped = g.tex_mipped;
+    m->tex_bc1_kept = g.tex_bc1_kept;
     m->copy_resets = g.copy_resets;
     DkMemBlock blocks[4] = { g.image_mem, g.data_mem, g.code_mem, g.cmd_mem };
     uint64_t *bytes[4] = { &m->image_bytes, &m->data_bytes, &m->code_bytes, &m->cmd_bytes };
@@ -416,6 +435,37 @@ static void image_layout(DkImageLayout *l, uint32_t w, uint32_t h, DkImageFormat
 static uint32_t layout_bytes(const DkImageLayout *l)
 {
     return (uint32_t)align_up((uint32_t)dkImageLayoutGetSize(l), dkImageLayoutGetAlignment(l));
+}
+
+static DkImageFormat tex_format(unsigned kind)
+{
+    switch (kind) {
+    case FZGX_NT_BC1: return DkImageFormat_RGBA_BC1;
+    case FZGX_NT_R8: return DkImageFormat_R8_Unorm;
+    case FZGX_NT_RG8: return DkImageFormat_RG8_Unorm;
+    default: return DkImageFormat_RGBA8_Unorm;
+    }
+}
+
+/* Layout of a decoded texture of `levels` mip levels. A chain gets the smallest block height level 0 fits in
+ * (rows of 8 per GOB): deko3d's own pick is larger, its level offsets then shrink the block for level 0 while a copy
+ * into level 0 keeps it, level 0 spills into level 1 and small mips show half an image (switch-homebrew rules). */
+static void tex_layout(DkImageLayout *l, uint32_t w, uint32_t h, unsigned kind, unsigned levels)
+{
+    DkImageLayoutMaker m;
+    dkImageLayoutMakerDefaults(&m, g.device);
+    m.format = tex_format(kind);
+    m.dimensions[0] = w;
+    m.dimensions[1] = h;
+    m.mipLevels = levels;
+    if (levels > 1) {
+        uint32_t rows = kind == FZGX_NT_BC1 ? (h + 3) / 4 : h;
+        unsigned gobs_log2 = 0;
+        while (gobs_log2 < 5 && (8u << gobs_log2) < rows) gobs_log2++;
+        m.flags = DkImageFlags_CustomTileSize;
+        m.tileSize = (DkTileSize)gobs_log2;
+    }
+    dkImageLayoutInitialize(l, &m);
 }
 
 /* Copies a DKSH module's code into code_mem at *code_off and initialises the shader from its
@@ -628,11 +678,17 @@ static const DkShader *xf_shader(const fzgx_xf_uniforms *u, bool *loaded)
     return spec_shader(&g.xf_spec, key, fzgx_xf_spec_hash(key), &g.vsh, loaded);
 }
 
-static void write_descriptor(unsigned id, const DkImage *img, const DkSampler *smp)
+/* The image's descriptor and sampler. R8 and RG8 images hold what RGBA8 held in four channels: the view reads them
+ * back as intensity in red, green and blue (and alpha: the same intensity for R8, the second channel for RG8). */
+static void write_descriptor(unsigned id, const DkImage *img, const DkSampler *smp, unsigned kind)
 {
     uint8_t *base = (uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + g.desc_off;
     DkImageView view;
     dkImageViewDefaults(&view, img);
+    if (kind == FZGX_NT_R8 || kind == FZGX_NT_RG8) {
+        view.swizzle[0] = view.swizzle[1] = view.swizzle[2] = DkImageSwizzle_Red;
+        view.swizzle[3] = kind == FZGX_NT_R8 ? DkImageSwizzle_Red : DkImageSwizzle_Green;
+    }
     dkImageDescriptorInitialize((DkImageDescriptor *)(base + id * sizeof(DkImageDescriptor)), &view, false, false);
     dkSamplerDescriptorInitialize((DkSamplerDescriptor *)(base + MAX_TEX * sizeof(DkImageDescriptor) +
                                                          id * sizeof(DkSamplerDescriptor)), smp);
@@ -699,6 +755,10 @@ static int gpu_init(void)
      * range is then flushed (dkMemBlockFlushCpuCache) before the GPU reads it. */
     dkMemBlockMakerDefaults(&mm, g.device, align_up(SLOTS * (VTX_SIZE + UBO_SIZE), DK_MEMBLOCK_ALIGNMENT));
     g.fr_cached = !fzgx_dbg_on(FZGX_DBG_FRAME_UNCACHED);
+    g.no_native = fzgx_dbg_on(FZGX_DBG_NO_NATIVE_TEX);
+    g.no_mips = fzgx_dbg_on(FZGX_DBG_NO_MIPS);
+    if (g.no_native) logf_("gx_dk: every texture uploaded as RGBA8 (debug option no_native_tex)");
+    if (g.no_mips) logf_("gx_dk: textures without mip maps (debug option no_mips)");
     mm.flags = (g.fr_cached ? DkMemBlockFlags_CpuCached : DkMemBlockFlags_CpuUncached) | DkMemBlockFlags_GpuCached;
     g.fr_mem = dkMemBlockCreate(&mm);
     if (g.prof) {
@@ -751,6 +811,9 @@ static void gpu_fini(void)
     dkQueueWaitIdle(g.queue);
     for (int i = 0; i < SLOTS; i++) dkCmdBufDestroy(g.slots[i].cmd);
     dkQueueDestroy(g.queue);
+    free(g.tex_scratch);
+    g.tex_scratch = NULL;
+    g.tex_scratch_cap = 0;
     dkSwapchainDestroy(g.swapchain);
     dkMemBlockDestroy(g.cmd_mem);
     dkMemBlockDestroy(g.code_mem);
@@ -764,9 +827,18 @@ static void gpu_fini(void)
 
 /* --- textures --- */
 
+/* Bits 0-5: wrap s, wrap t, magnification, minification linear; bits 6-7: the mip filter (0 none, 1 nearest, 2 linear),
+ * 0 for a map that reads one level. Copies and the EFB read through the first 64 keys only (SAMPLER_KEYS). */
 static uint8_t sampler_key(const fzgx_fr_texture *t)
 {
-    return (uint8_t)(t->wrap_s | t->wrap_t << 2 | t->mag_linear << 4 | (t->min_filter >= 4) << 5);
+    unsigned mip = t->levels > 1 ? t->min_filter & 3u : 0;
+    return (uint8_t)(t->wrap_s | t->wrap_t << 2 | t->mag_linear << 4 | (t->min_filter >= 4) << 5 | mip << 6);
+}
+
+/* The LOD settings of a map besides the key: the levels it asked for, its LOD clamps and bias. */
+static uint32_t lod_key_of(const fzgx_fr_texture *t)
+{
+    return (uint32_t)t->levels | (uint32_t)t->min_lod << 8 | (uint32_t)t->max_lod << 16 | (uint32_t)(uint8_t)t->lod_bias << 24;
 }
 
 static void make_sampler(DkSampler *s, uint8_t key)
@@ -781,22 +853,36 @@ static void make_sampler(DkSampler *s, uint8_t key)
     s->mipFilter = DkMipFilter_None;
 }
 
-/* Puts width x height RGBA8 texels into image id, recorded into cmd; reuse: id already holds an
- * image of that size, overwritten in place. */
-static int upload(DkCmdBuf cmd, slot *s, unsigned id, const uint8_t *rgba, unsigned w, unsigned h, uint8_t key,
-                  int reuse)
+/* The sampler of a decoded texture whose image holds `levels` levels: GX's mip filter, LOD clamps (1/16 of a level)
+ * and LOD bias (1/32), the clamp's top kept within the levels the image has. */
+static void make_tex_sampler(DkSampler *s, uint8_t key, uint32_t lod, unsigned levels)
 {
-    uint32_t bytes = w * h * 4;
-    if (g.stage_used + bytes > STAGE_SIZE) return -1;
+    make_sampler(s, key & 0x3Fu);
+    unsigned mip = key >> 6;
+    if (levels < 2 || !mip) return;
+    s->mipFilter = mip == 1 ? DkMipFilter_Nearest : DkMipFilter_Linear;
+    s->lodClampMin = (float)((lod >> 8) & 0xFFu) / 16.0f;
+    float top = (float)((lod >> 16) & 0xFFu) / 16.0f, last = (float)(levels - 1);
+    s->lodClampMax = top < last ? top : last;
+    s->lodBias = (float)(int8_t)(lod >> 24) / 32.0f;
+}
+
+/* Puts a texture's levels into image id, recorded into cmd. blob holds the levels in the image's format, level l at
+ * off[l] (256-aligned), blob_bytes in all. reuse: id already holds an image of this kind, size and level count,
+ * overwritten in place. */
+static int upload(DkCmdBuf cmd, slot *s, unsigned id, const uint8_t *blob, const uint32_t *off, uint32_t blob_bytes,
+                  unsigned kind, unsigned levels, unsigned w, unsigned h, uint8_t key, uint32_t lod, int reuse)
+{
+    if (g.stage_used + blob_bytes > STAGE_SIZE) return -1;
     if (!reuse) {
         DkImageLayout l;
-        image_layout(&l, w, h, DkImageFormat_RGBA8_Unorm, 0);
+        tex_layout(&l, w, h, kind, levels);
         uint32_t align = dkImageLayoutGetAlignment(&l);
-        uint32_t off = align_up(g.tex_pool_used, align);
+        uint32_t o = align_up(g.tex_pool_used, align);
         uint32_t size = layout_bytes(&l);
-        if (off + size > TEX_POOL_SIZE) return -2;
-        dkImageInitialize(&g.tex_img[id], &l, g.image_mem, g.tex_pool_off + off);
-        g.tex_pool_used = off + size;
+        if (o + size > TEX_POOL_SIZE) return -2;
+        dkImageInitialize(&g.tex_img[id], &l, g.image_mem, g.tex_pool_off + o);
+        g.tex_pool_used = o + size;
     } else if (!g.reuse_barrier) {
         /* frames still in flight may sample the old texels */
         dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
@@ -804,16 +890,22 @@ static int upload(DkCmdBuf cmd, slot *s, unsigned id, const uint8_t *rgba, unsig
     }
 
     uint32_t stage = s->data_off + g.stage_used;
-    memcpy((uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + stage, rgba, bytes);
-    g.stage_used = align_up(g.stage_used + bytes, 256);
-    DkImageView view;
-    dkImageViewDefaults(&view, &g.tex_img[id]);
-    DkCopyBuf src = {dkMemBlockGetGpuAddr(g.data_mem) + stage, 0, 0};
-    DkImageRect rect = {0, 0, 0, w, h, 1};
-    dkCmdBufCopyBufferToImage(cmd, &src, &view, &rect, 0);
+    memcpy((uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + stage, blob, blob_bytes);
+    g.stage_used = align_up(g.stage_used + blob_bytes, 256);
+    for (unsigned lv = 0; lv < levels; lv++) {
+        DkImageView view;
+        dkImageViewDefaults(&view, &g.tex_img[id]);
+        if (levels > 1) {
+            view.mipLevelOffset = (uint8_t)lv;
+            view.mipLevelCount = 1;
+        }
+        DkCopyBuf src = {dkMemBlockGetGpuAddr(g.data_mem) + stage + off[lv], 0, 0};
+        DkImageRect rect = {0, 0, 0, fzgx_tex_dim(w, lv), fzgx_tex_dim(h, lv), 1};
+        dkCmdBufCopyBufferToImage(cmd, &src, &view, &rect, 0);
+    }
     DkSampler smp;
-    make_sampler(&smp, key);
-    write_descriptor(id, &g.tex_img[id], &smp);
+    make_tex_sampler(&smp, key, lod, levels);
+    write_descriptor(id, &g.tex_img[id], &smp, kind);
     return 0;
 }
 
@@ -909,19 +1001,30 @@ static void tex_index_add(unsigned id, unsigned bucket)
  * (white) when its memory cannot be resolved or decoded. A decoded texture has its own sampler
  * at its descriptor id; an EFB copy's image is shared by every map that reads it, each through
  * the sampler of its own wrap and filter (descriptors MAX_TEX + key). A cached decode from before
- * the last invalidation is used again only if its source bytes still hash the same. */
+ * the last invalidation is used again only if its source bytes still hash the same.
+ *
+ * A texture is uploaded in the narrowest format that holds it (R8, RG8, BC1; see gx_texture.h), with the mip chain
+ * its max LOD names (the base level alone when the chain's memory is not all readable, or when it will not fit
+ * the frame's staging memory). */
 static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *t)
 {
-    uint8_t key = sampler_key(t);
+    fzgx_fr_texture flat;
+    if (g.no_mips && t->levels > 1) {
+        flat = *t;
+        flat.levels = 1;
+        flat.min_lod = flat.max_lod = 0;
+        flat.lod_bias = 0;
+        t = &flat;
+    }
+    const uint8_t key = sampler_key(t);
+    const uint32_t lod = lod_key_of(t);
     /* memory the game copied the EFB into: the copy's image, whatever format the map reads */
     for (unsigned i = COPY_BASE; i < COPY_BASE + g.ncopy; i++)
-        if (g.tex[i].address == t->address) return dkMakeTextureHandle(i, MAX_TEX + key);
+        if (g.tex[i].address == t->address) return dkMakeTextureHandle(i, MAX_TEX + (key & 0x3Fu));
     const DkResHandle white = dkMakeTextureHandle(0, 0);
-    size_t size = fzgx_tex_size(t->format, t->width, t->height);
-    size_t tlut_size = (size_t)t->tlut_entries * 2u;
-    int indexed = t->format == FZGX_TF_C4 || t->format == FZGX_TF_C8 || t->format == FZGX_TF_C14X2;
-    const uint8_t *src = NULL, *tlut = NULL;
-    int resolved = 0;
+    const size_t chain = fzgx_tex_chain_size(t->format, t->width, t->height, t->levels);
+    const size_t tlut_size = (size_t)t->tlut_entries * 2u;
+    const int indexed = t->format == FZGX_TF_C4 || t->format == FZGX_TF_C8 || t->format == FZGX_TF_C14X2;
     unsigned stale = 0; /* a slot of the same shape whose source changed: re-uploaded in place */
     const unsigned bucket = tex_bucket_of(t, key);
     g.perf.tex_calls++;
@@ -930,17 +1033,14 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
         g.perf.tex_probes++;
         if (e->efb_copy || e->address != t->address || e->width != t->width || e->height != t->height ||
             e->format != t->format || e->tlut_address != t->tlut_address || e->tlut_format != t->tlut_format ||
-            e->sampler_key != key)
+            e->sampler_key != key || e->lod_key != lod)
             continue;
         if (e->epoch != g.tex_epoch) {
-            if (!resolved) {
-                src = resolve_readable(t->address, size);
-                tlut = indexed ? resolve_readable(t->tlut_address, tlut_size) : NULL;
-                resolved = 1;
-            }
+            const uint8_t *seen = resolve_readable(t->address, e->src_bytes);
+            const uint8_t *seen_tlut = indexed ? resolve_readable(t->tlut_address, tlut_size) : NULL;
             g.perf.tex_hashes++;
-            g.perf.tex_hash_bytes += size + (tlut ? tlut_size : 0);
-            if (!src || content_hash(src, size, tlut, tlut_size) != e->hash) {
+            g.perf.tex_hash_bytes += e->src_bytes + (seen_tlut ? tlut_size : 0);
+            if (!seen || content_hash(seen, e->src_bytes, seen_tlut, tlut_size) != e->hash) {
                 /* animated or rewritten texels: reuse the slot unless this frame already drew it */
                 if (!stale && e->frame != g.cur_frame) stale = i;
                 else e->address = 0; /* never matched again */
@@ -951,53 +1051,115 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
         e->frame = g.cur_frame;
         return dkMakeTextureHandle(i, i);
     }
-    if (!resolved) {
-        src = resolve_readable(t->address, size);
-        tlut = indexed ? resolve_readable(t->tlut_address, tlut_size) : NULL;
+
+    unsigned levels = t->levels;
+    size_t src_bytes = chain;
+    const uint8_t *src = chain ? resolve_readable(t->address, chain) : NULL;
+    if (!src && levels > 1) { /* the chain reaches past readable memory: the base level alone */
+        levels = 1;
+        src_bytes = fzgx_tex_size(t->format, t->width, t->height);
+        src = resolve_readable(t->address, src_bytes);
     }
+    const uint8_t *tlut = indexed ? resolve_readable(t->tlut_address, tlut_size) : NULL;
     if (!src) return white;
-    uint8_t *rgba = malloc((size_t)t->width * t->height * 4);
-    if (!rgba) return white;
-    unsigned id = 0;
-    if (fzgx_tex_decode(rgba, src, t->format, t->width, t->height, tlut, t->tlut_format) == 0) {
-        int rc;
-        if (stale) {
-            id = stale;
-            rc = upload(cmd, s, id, rgba, t->width, t->height, key, 1);
-        } else {
-            if (g.ntex == COPY_BASE) reset_textures();
-            id = g.ntex;
-            rc = upload(cmd, s, id, rgba, t->width, t->height, key, 0);
-            if (rc == -2 && g.ntex > 1) { /* pool full before the descriptors */
-                reset_textures();
-                id = g.ntex;
-                rc = upload(cmd, s, id, rgba, t->width, t->height, key, 0);
+
+    /* where each level starts in the source, and the levels in the format the texture is uploaded in: BC1 can fail
+     * on a transparent entry, and the whole texture is then decoded again as RGBA8 */
+    size_t src_off[FZGX_TEX_MAX_LEVELS];
+    for (unsigned l = 0, o = 0; l < levels; l++) {
+        src_off[l] = o;
+        o += (unsigned)fzgx_tex_size(t->format, fzgx_tex_dim(t->width, l), fzgx_tex_dim(t->height, l));
+    }
+    unsigned kind = g.no_native ? FZGX_NT_RGBA8 : fzgx_tex_native_kind(t->format);
+    unsigned nl;
+    uint32_t off[FZGX_TEX_MAX_LEVELS], bytes;
+    for (;;) {
+        nl = fzgx_tex_native_levels(kind, t->width, t->height, levels);
+        if (!nl) {
+            kind = FZGX_NT_RGBA8;
+            continue;
+        }
+        bytes = 0;
+        for (unsigned l = 0; l < nl; l++) {
+            off[l] = bytes;
+            bytes = align_up(bytes + (uint32_t)fzgx_tex_native_size(kind, fzgx_tex_dim(t->width, l), fzgx_tex_dim(t->height, l)), 256);
+        }
+        if (bytes > g.tex_scratch_cap) {
+            uint8_t *grown = realloc(g.tex_scratch, bytes);
+            if (!grown) return white;
+            g.tex_scratch = grown;
+            g.tex_scratch_cap = bytes;
+        }
+        int retry = 0;
+        for (unsigned l = 0; l < nl && !retry; l++) {
+            unsigned lw = fzgx_tex_dim(t->width, l), lh = fzgx_tex_dim(t->height, l);
+            if (kind == FZGX_NT_RGBA8) {
+                if (fzgx_tex_decode(g.tex_scratch + off[l], src + src_off[l], t->format, lw, lh, tlut, t->tlut_format) != 0)
+                    return white;
+            } else if (fzgx_tex_pack(g.tex_scratch + off[l], src + src_off[l], t->format, kind, lw, lh) != 0) {
+                g.tex_bc1_kept += kind == FZGX_NT_BC1;
+                kind = FZGX_NT_RGBA8;
+                retry = 1;
             }
         }
-        if (rc == 0) {
-            tex_entry *e = &g.tex[id];
-            g.perf.tex_hashes++;
-            g.perf.tex_hash_bytes += size + (tlut ? tlut_size : 0);
-            e->hash = content_hash(src, size, tlut, tlut_size);
-            e->epoch = g.tex_epoch;
-            e->address = t->address;
-            e->tlut_address = t->tlut_address;
-            e->width = t->width;
-            e->height = t->height;
-            e->format = t->format;
-            e->tlut_format = t->tlut_format;
-            e->sampler_key = key;
-            e->efb_copy = 0;
-            e->frame = g.cur_frame;
-            if (id == g.ntex) {
-                tex_index_add(id, bucket);
-                g.ntex++;
-            }
-        } else {
-            id = 0;
+        if (!retry) break;
+    }
+    if (nl > 1 && g.stage_used + bytes > STAGE_SIZE) { /* the chain does not fit this frame's staging memory */
+        nl = 1;
+        bytes = align_up((uint32_t)fzgx_tex_native_size(kind, t->width, t->height), 256);
+    }
+    if (stale && (g.tex[stale].kind != kind || g.tex[stale].levels != nl)) {
+        g.tex[stale].address = 0; /* its image has another shape: a new slot takes the texture */
+        stale = 0;
+    }
+
+    unsigned id = 0;
+    int rc;
+    if (stale) {
+        id = stale;
+        rc = upload(cmd, s, id, g.tex_scratch, off, bytes, kind, nl, t->width, t->height, key, lod, 1);
+    } else {
+        if (g.ntex == COPY_BASE) reset_textures();
+        id = g.ntex;
+        rc = upload(cmd, s, id, g.tex_scratch, off, bytes, kind, nl, t->width, t->height, key, lod, 0);
+        if (rc == -2 && g.ntex > 1) { /* pool full before the descriptors */
+            reset_textures();
+            id = g.ntex;
+            rc = upload(cmd, s, id, g.tex_scratch, off, bytes, kind, nl, t->width, t->height, key, lod, 0);
         }
     }
-    free(rgba);
+    if (rc != 0) return dkMakeTextureHandle(0, 0);
+
+    tex_entry *e = &g.tex[id];
+    g.perf.tex_hashes++;
+    g.perf.tex_hash_bytes += src_bytes + (tlut ? tlut_size : 0);
+    e->hash = content_hash(src, src_bytes, tlut, tlut_size);
+    e->src_bytes = (uint32_t)src_bytes;
+    e->epoch = g.tex_epoch;
+    e->address = t->address;
+    e->tlut_address = t->tlut_address;
+    e->width = t->width;
+    e->height = t->height;
+    e->format = t->format;
+    e->tlut_format = t->tlut_format;
+    e->sampler_key = key;
+    e->kind = (uint8_t)kind;
+    e->levels = (uint8_t)nl;
+    e->lod_key = lod;
+    e->efb_copy = 0;
+    e->frame = g.cur_frame;
+    g.tex_kind[kind]++;
+    g.tex_mipped += nl > 1;
+    if (g.tex_logged < 24) { /* the first uploads, to see which format and chain a texture got */
+        static const char *const NAMES[4] = {"RGBA8", "BC1", "R8", "RG8"};
+        logf_("gx_dk: texture 0x%08x format %u %ux%u -> %s, %u of %u levels", t->address, t->format, t->width,
+              t->height, NAMES[kind], nl, t->levels);
+        g.tex_logged++;
+    }
+    if (id == g.ntex) {
+        tex_index_add(id, bucket);
+        g.ntex++;
+    }
     return dkMakeTextureHandle(id, id);
 }
 
@@ -1035,7 +1197,7 @@ static unsigned copy_target(uint32_t dest, unsigned w, unsigned h)
     g.copy_pool_used = off + size;
     DkSampler smp;
     make_sampler(&smp, 0); /* not used: maps read a copy through the sampler of their own key */
-    write_descriptor(id, &g.tex_img[id], &smp);
+    write_descriptor(id, &g.tex_img[id], &smp, FZGX_NT_RGBA8);
     tex_entry *e = &g.tex[id];
     memset(e, 0, sizeof *e);
     e->address = dest;
@@ -1118,6 +1280,7 @@ static void bind_raster(DkCmdBuf cmd, const fzgx_fr_raster *r)
     dkCmdBufSetViewports(cmd, 0, &vp, 1);
     DkScissor sc = {(uint32_t)r->sc_x * EFB_SCALE, (uint32_t)r->sc_y * EFB_SCALE, (uint32_t)r->sc_w * EFB_SCALE,
                     (uint32_t)r->sc_h * EFB_SCALE};
+    if (g.scissor_div > 1 && g.scissor_on) sc.width /= g.scissor_div;
     dkCmdBufSetScissors(cmd, 0, &sc, 1);
 }
 
@@ -1933,7 +2096,8 @@ int fzgx_dk_start(const fzgx_dk_config *cfg)
     static const uint8_t white[4] = {255, 255, 255, 255};
     slot *s = &g.slots[0];
     dkCmdBufClear(s->cmd);
-    if (upload(s->cmd, s, 0, white, 1, 1, 0, 0) != 0) return -1;
+    static const uint32_t white_off[1] = {0};
+    if (upload(s->cmd, s, 0, white, white_off, sizeof white, FZGX_NT_RGBA8, 1, 1, 1, 0, 0, 0) != 0) return -1;
     dkQueueSubmitCommands(g.queue, dkCmdBufFinishList(s->cmd));
     dkQueueSignalFence(g.queue, &s->fence, false);
     dkQueueFlush(g.queue);
@@ -1945,8 +2109,8 @@ int fzgx_dk_start(const fzgx_dk_config *cfg)
      * (texelFetch: the sampler is unused; the depth image is not compressed, so it is read as is) */
     DkSampler nearest;
     make_sampler(&nearest, 0);
-    write_descriptor(EFB_DESC, &g.efb, &nearest);
-    write_descriptor(DEPTH_DESC, &g.depth, &nearest);
+    write_descriptor(EFB_DESC, &g.efb, &nearest, FZGX_NT_RGBA8);
+    write_descriptor(DEPTH_DESC, &g.depth, &nearest, FZGX_NT_RGBA8);
     /* descriptors MAX_TEX + key: the samplers maps read EFB copies through */
     uint8_t *samplers = (uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + g.desc_off + MAX_TEX * sizeof(DkImageDescriptor);
     for (unsigned key = 0; key < SAMPLER_KEYS; key++) {
@@ -1987,6 +2151,12 @@ void fzgx_dk_capture_ab(int on) { g.capture_ab = on; }
 void fzgx_dk_set_show_fps(int on) { s_show_fps = on; }
 
 void fzgx_dk_cull_override(int mode) { g.cull_override = mode; }
+
+void fzgx_dk_scissor_experiment(unsigned divisor)
+{
+    g.scissor_div = divisor;
+    g.scissor_on = 0;
+}
 
 void fzgx_dk_draw_filter(int only, int on, unsigned long long hash)
 {

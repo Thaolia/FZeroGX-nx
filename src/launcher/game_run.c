@@ -140,17 +140,23 @@ static void start_draw_trace(void)
 
 /* draw_filter holds "skip <hash>" or "only <hash>" (hex, the `tev` field of a trace line): the run hides the triangle
  * draws with that TEV hash, or all the others, to see what a surface is made of; or "cull none" / "cull swap": face
- * culling off, or front and back swapped, for every draw. Used up by the run, like trace_draws. */
+ * culling off, or front and back swapped, for every draw; or "scissor N" (2 to 64): every other perf window draws
+ * only 1/N of the width, so a GPU time that falls with it is fill-rate bound and one that does not is bound by the
+ * draws and shader switches. Used up by the run, like trace_draws. */
 static void start_draw_filter(void)
 {
     FILE *f = fopen(DRAW_FILTER_PATH, "r");
     if (!f) return;
     char mode[8] = "", arg[8] = "";
     unsigned long long hash = 0;
+    unsigned divisor = 0;
     if (fscanf(f, "%7s", mode) == 1 && !strcmp(mode, "cull") && fscanf(f, "%7s", arg) == 1 &&
         (!strcmp(arg, "none") || !strcmp(arg, "swap"))) {
         fzgx_dk_cull_override(arg[0] == 'n' ? 1 : 2);
         fzgx_log("game: draw_filter present: face culling %s", arg[0] == 'n' ? "off for every draw" : "swapped (front and back)");
+    } else if (!strcmp(mode, "scissor") && fscanf(f, "%u", &divisor) == 1 && divisor >= 2 && divisor <= 64) {
+        fzgx_dk_scissor_experiment(divisor);
+        fzgx_log("game: draw_filter present: every other perf window draws 1/%u of the width", divisor);
     } else if (fscanf(f, "%llx", &hash) == 1 && (!strcmp(mode, "skip") || !strcmp(mode, "only"))) {
         fzgx_dk_draw_filter(mode[0] == 'o', 1, hash);
         fzgx_log("game: draw_filter present: %s the triangle draws with TEV hash %016llx", mode, hash);
@@ -374,10 +380,12 @@ static void log_memory(void)
     fzgx_fr_cache_stats(&cache, &cached);
     fzgx_log("mem: process %.0f MiB of %.0f MiB, malloc in use %.1f MiB (arena %.1f, mmap'd %.1f); game arena %.1f of %u MiB used;%s "
              "gpu %u blocks, images %.0f / data %.0f / code %.0f / cmd %.0f MiB; textures %u in %.1f of %.0f MiB "
-             "(%u resets), EFB copies %u in %.1f of %.0f MiB (%u resets); draw cache %u draws, %.1f MiB; GX address failures %u",
+             "(%u resets; uploaded since start: %u RGBA8, %u BC1, %u R8, %u RG8, %u with mip maps, %u CMPR kept RGBA8), "
+             "EFB copies %u in %.1f of %.0f MiB (%u resets); draw cache %u draws, %.1f MiB; GX address failures %u",
              MIB(mi.uordblks + mi.hblkhd), MIB(total), MIB(mi.uordblks), MIB(mi.arena), MIB(mi.hblkhd), arena_used,
              ARENA_SIZE >> 20, heaps, gm.blocks, MIB(gm.image_bytes), MIB(gm.data_bytes), MIB(gm.code_bytes),
-             MIB(gm.cmd_bytes), gm.textures, MIB(gm.tex_pool_used), MIB(gm.tex_pool_size), gm.tex_resets, gm.copies,
+             MIB(gm.cmd_bytes), gm.textures, MIB(gm.tex_pool_used), MIB(gm.tex_pool_size), gm.tex_resets,
+             gm.tex_kind[0], gm.tex_kind[1], gm.tex_kind[2], gm.tex_kind[3], gm.tex_mipped, gm.tex_bc1_kept, gm.copies,
              MIB(gm.copy_pool_used), MIB(gm.copy_pool_size), gm.copy_resets, cached, MIB(cache), fzgx_gx_addr_failures());
 }
 
@@ -501,6 +509,8 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_vi_set_retrace_hook(retrace);
     fzgx_dvd_set_open_hook(on_file_open);
     fzgx_vi_set_skip_callback(fzgx_gx_game_set_skip);
+    if (fzgx_dbg_on(FZGX_DBG_NO_BACKLOG_SKIP)) fzgx_log("game: frame skip auto reacts to lateness only (debug option no_backlog_skip)");
+    else fzgx_vi_set_backlog_callback(fzgx_gx_game_backlog);
     start_captures();
     start_draw_trace();
     start_draw_filter();
@@ -520,6 +530,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_log("game: left main (%d)", g_exit_code);
 
     fzgx_vi_set_skip_callback(NULL);
+    fzgx_vi_set_backlog_callback(NULL);
     fzgx_vi_set_retrace_hook(NULL);
     fzgx_dvd_set_open_hook(NULL);
     fzgx_dvd_set_read_hook(NULL);

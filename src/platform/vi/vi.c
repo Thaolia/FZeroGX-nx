@@ -61,12 +61,14 @@ static void (*g_hook)(void);
 
 /* Frame skipping: the main game thread's schedule and the decision for the frame that starts. */
 #define SKIP_MAX_LAG 4   /* retraces behind after which the schedule is given up (a load, a stall) */
-#define AUTO_MAX_RUN 2   /* auto: at most this many frames skipped in a row */
+#define AUTO_MAX_RUN 2   /* auto: at most this many frames skipped in a row for lateness */
+#define AUTO_MAX_RUN_BACKLOG 6 /* ... and for a backed-up pipeline: a GPU that needs 100 ms a frame draws one tick in 6 */
 static int g_skip_mode;
 static long long g_sched;            /* time base of the main thread's current tick; 0: not started */
 static unsigned g_skip_run;          /* frames skipped in a row up to now */
 static unsigned g_skip_total, g_tick_total;
 static void (*g_skip_cb)(int skip);
+static int (*g_backlog_cb)(void);
 
 void fzgx_vi_init(bool pal_disc, int refresh_hz)
 {
@@ -85,6 +87,7 @@ void fzgx_vi_set_frame_skip(int mode)
 }
 
 void fzgx_vi_set_skip_callback(void (*cb)(int skip)) { g_skip_cb = cb; }
+void fzgx_vi_set_backlog_callback(int (*cb)(void)) { g_backlog_cb = cb; }
 
 unsigned fzgx_vi_take_skipped(unsigned *ticks)
 {
@@ -95,12 +98,17 @@ unsigned fzgx_vi_take_skipped(unsigned *ticks)
 
 /* Whether the frame that starts after a wait is skipped, from how far behind its schedule the main
  * thread arrived (lag, time base ticks, 0 when ahead). Auto skips when more than a quarter of a
- * retrace behind, and never more than AUTO_MAX_RUN in a row; half and third skip 1 of 2 and 2 of 3. */
+ * retrace behind, and never more than AUTO_MAX_RUN in a row, or while the renderer's pipeline is backed up (the game
+ * thread would block at its next flush, and a drawn frame costs what the GPU needs, however late the main thread is),
+ * and never more than AUTO_MAX_RUN_BACKLOG in a row; half and third skip 1 of 2 and 2 of 3. */
 static bool decide_skip(long long lag)
 {
     bool skip = false;
     switch (g_skip_mode) {
-    case FZGX_VI_SKIP_AUTO: skip = lag > g_period / 4 && g_skip_run < AUTO_MAX_RUN; break;
+    case FZGX_VI_SKIP_AUTO:
+        skip = lag > g_period / 4 && g_skip_run < AUTO_MAX_RUN;
+        if (!skip && g_skip_run < AUTO_MAX_RUN_BACKLOG && g_backlog_cb && g_backlog_cb()) skip = true;
+        break;
     case FZGX_VI_SKIP_HALF: skip = g_skip_run < 1; break;
     case FZGX_VI_SKIP_THIRD: skip = g_skip_run < 2; break;
     default: break;

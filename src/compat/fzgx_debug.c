@@ -12,6 +12,9 @@ static const struct { const char *name, *label; } DEFS[FZGX_DBG_COUNT] = {
     { "sync_decode", "Decode on the game thread (no decode thread)" },
     { "frame_uncached", "Uncached memory for the frame's vertices" },
     { "no_draw_cache", "Decode every draw afresh (no draw cache)" },
+    { "no_native_tex", "Textures as RGBA8 only (no BC1, R8, RG8)" },
+    { "no_mips", "Textures without mip maps" },
+    { "no_backlog_skip", "Frame skip auto: lateness only" },
 };
 
 static const char *const MODES[FZGX_DBG_MODES] = { "off", "once", "always" };

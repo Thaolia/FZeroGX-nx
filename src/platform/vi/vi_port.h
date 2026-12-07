@@ -21,6 +21,9 @@ void fzgx_vi_set_frame_skip(int mode);
 /* Called on the main game thread after each of its retrace waits, once the port's retrace hook has run, with
  * whether the frame that starts is skipped. */
 void fzgx_vi_set_skip_callback(void (*cb)(int skip));
+/* Auto frame skip also skips while the renderer's pipeline is backed up: cb returns non-zero then (it is polled once
+ * a tick on the main game thread), and up to 6 frames in a row are skipped for it, where lateness alone allows 2. */
+void fzgx_vi_set_backlog_callback(int (*cb)(void));
 /* Frames skipped out of the main thread's ticks since the last call (both restart from zero). */
 unsigned fzgx_vi_take_skipped(unsigned *ticks);
 

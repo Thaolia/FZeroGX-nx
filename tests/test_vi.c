@@ -71,6 +71,8 @@ static void test_pacing(bool pal, int hz, double period)
 
 static int g_seen[16], g_nseen;
 static void skip_cb(int skip) { if (g_nseen < 16) g_seen[g_nseen++] = skip; }
+static int g_backlog;
+static int backlog_cb(void) { return g_backlog; }
 
 /* Frame skipping: the main thread (the first to wait) keeps a schedule, so a late frame is not followed by a
  * sleep to the boundary after it, and the port is told which frames are not drawn. */
@@ -123,6 +125,24 @@ static void test_frame_skip(void)
     double t2 = secs();
     VIWaitForRetrace();
     CHECK(secs() - t2 > 0.008);
+
+    /* A backed-up pipeline skips on time too, up to 6 in a row, then one frame is drawn; a short backlog hurts nothing. */
+    fzgx_vi_set_backlog_callback(backlog_cb);
+    fzgx_vi_set_frame_skip(FZGX_VI_SKIP_AUTO);
+    g_backlog = 1;
+    g_nseen = 0;
+    for (int i = 0; i < 8; i++) VIWaitForRetrace();
+    static const int backed[] = { 1, 1, 1, 1, 1, 1, 0, 1 };
+    EQ(g_nseen, 8);
+    for (int i = 0; i < 8 && i < g_nseen; i++) EQ(g_seen[i], backed[i]);
+    g_backlog = 0;
+    g_nseen = 0;
+    for (int i = 0; i < 4; i++) VIWaitForRetrace();
+    for (int i = 0; i < g_nseen; i++) EQ(g_seen[i], 0);
+    fzgx_vi_set_backlog_callback(NULL);
+    g_nseen = 0;
+    for (int i = 0; i < 3; i++) VIWaitForRetrace();    /* no callback: on time, nothing skipped */
+    for (int i = 0; i < g_nseen; i++) EQ(g_seen[i], 0);
 
     fzgx_vi_set_frame_skip(FZGX_VI_SKIP_OFF);
     fzgx_vi_set_skip_callback(NULL);

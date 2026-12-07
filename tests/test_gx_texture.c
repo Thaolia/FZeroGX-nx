@@ -167,6 +167,149 @@ static void test_cmpr(void)
     CHECK(small[0] == 255 && small[4 * 3] == 255);
 }
 
+static uint16_t be16_at(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
+
+static void rgb565_to_rgb(unsigned v, uint8_t *rgb)
+{
+    rgb[0] = widen(v >> 11, 5);
+    rgb[1] = widen((v >> 5) & 0x3F, 6);
+    rgb[2] = widen(v & 0x1F, 5);
+}
+
+/* Reference BC1 decoder (width and height multiples of 4): what the GPU computes from the packed blocks. */
+static void bc1_decode(uint8_t *out, const uint8_t *blocks, unsigned width, unsigned height)
+{
+    unsigned bw = width / 4;
+    for (unsigned by = 0; by < height / 4; by++)
+        for (unsigned bx = 0; bx < bw; bx++) {
+            const uint8_t *o = blocks + ((size_t)by * bw + bx) * 8;
+            unsigned c0 = o[0] | o[1] << 8, c1 = o[2] | o[3] << 8;
+            uint8_t pal[4][4];
+            rgb565_to_rgb(c0, pal[0]);
+            rgb565_to_rgb(c1, pal[1]);
+            pal[0][3] = pal[1][3] = 255;
+            for (int i = 0; i < 3; i++) {
+                if (c0 > c1) {
+                    pal[2][i] = (uint8_t)((2 * pal[0][i] + pal[1][i]) / 3);
+                    pal[3][i] = (uint8_t)((pal[0][i] + 2 * pal[1][i]) / 3);
+                } else {
+                    pal[2][i] = (uint8_t)((pal[0][i] + pal[1][i]) / 2);
+                    pal[3][i] = 0;
+                }
+            }
+            pal[2][3] = 255;
+            pal[3][3] = c0 > c1 ? 255 : 0;
+            for (unsigned y = 0; y < 4; y++)
+                for (unsigned x = 0; x < 4; x++)
+                    memcpy(out + 4 * ((size_t)(by * 4 + y) * width + bx * 4 + x), pal[(o[4 + y] >> (2 * x)) & 3], 4);
+        }
+}
+
+/* Makes every sub-block of a random CMPR image use four colours (opaque) or three, without the transparent index. */
+static void shape_cmpr(uint8_t *src, size_t bytes, int opaque)
+{
+    for (size_t b = 0; b + 8 <= bytes; b += 8) {
+        uint8_t *p = src + b;
+        uint16_t c0 = be16_at(p), c1 = be16_at(p + 2);
+        if (opaque ? c0 <= c1 : c0 > c1) { uint16_t t = c0; c0 = c1; c1 = t; }
+        if (opaque && c0 == c1) { if (c0) c1 = (uint16_t)(c0 - 1); else c0 = 1; }
+        p[0] = (uint8_t)(c0 >> 8); p[1] = (uint8_t)c0; p[2] = (uint8_t)(c1 >> 8); p[3] = (uint8_t)c1;
+        if (!opaque)
+            for (int y = 0; y < 4; y++)
+                for (int x = 0; x < 4; x++)
+                    if (((p[4 + y] >> (2 * x)) & 3) == 3) p[4 + y] &= (uint8_t)~(1u << (2 * x));
+    }
+}
+
+static void test_native_cmpr(unsigned w, unsigned h)
+{
+    size_t bytes = fzgx_tex_size(FZGX_TF_CMPR, w, h);
+    uint8_t *src = malloc(bytes), *ref = malloc((size_t)w * h * 4), *bc = malloc((size_t)w * h * 4);
+    uint8_t *blocks = malloc(fzgx_tex_native_size(FZGX_NT_BC1, w, h));
+    for (int opaque = 0; opaque < 2; opaque++) {
+        for (size_t i = 0; i < bytes; i++) src[i] = (uint8_t)rnd(256);
+        shape_cmpr(src, bytes, opaque);
+        CHECK(fzgx_tex_decode(ref, src, FZGX_TF_CMPR, w, h, NULL, 0) == 0);
+        CHECK(fzgx_tex_pack(blocks, src, FZGX_TF_CMPR, FZGX_NT_BC1, w, h) == 0);
+        bc1_decode(bc, blocks, w, h);
+        for (size_t i = 0; i < (size_t)w * h * 4; i++) {
+            int d = (int)ref[i] - (int)bc[i];
+            if (d < 0) d = -d;
+            /* four colours: the 3/8 - 5/8 against 1/3 - 2/3 weights; three colours: the same midpoint */
+            CHECK(d <= (opaque ? 12 : 0));
+        }
+    }
+    free(src); free(ref); free(bc); free(blocks);
+}
+
+static void test_native(void)
+{
+    CHECK(fzgx_tex_dim(64, 0) == 64 && fzgx_tex_dim(64, 3) == 8 && fzgx_tex_dim(64, 9) == 1 && fzgx_tex_dim(5, 1) == 2);
+    CHECK(fzgx_tex_max_levels(1, 1) == 1 && fzgx_tex_max_levels(64, 8) == 7 && fzgx_tex_max_levels(24, 24) == 5);
+    /* I4: 16x16 is 4 tiles, 8x8 one, 4x4 one (a part tile) */
+    CHECK(fzgx_tex_chain_size(FZGX_TF_I4, 16, 16, 3) == 128 + 32 + 32);
+    CHECK(fzgx_tex_chain_size(FZGX_TF_I4, 16, 16, 1) == fzgx_tex_size(FZGX_TF_I4, 16, 16));
+    CHECK(fzgx_tex_chain_size(7, 16, 16, 2) == 0);
+
+    CHECK(fzgx_tex_native_kind(FZGX_TF_CMPR) == FZGX_NT_BC1 && fzgx_tex_native_kind(FZGX_TF_I8) == FZGX_NT_R8);
+    CHECK(fzgx_tex_native_kind(FZGX_TF_I4) == FZGX_NT_R8 && fzgx_tex_native_kind(FZGX_TF_IA4) == FZGX_NT_RG8);
+    CHECK(fzgx_tex_native_kind(FZGX_TF_IA8) == FZGX_NT_RG8 && fzgx_tex_native_kind(FZGX_TF_RGB565) == FZGX_NT_RGBA8);
+    CHECK(fzgx_tex_native_kind(FZGX_TF_C8) == FZGX_NT_RGBA8);
+    CHECK(fzgx_tex_native_size(FZGX_NT_BC1, 16, 8) == 64 && fzgx_tex_native_size(FZGX_NT_BC1, 4, 4) == 8);
+    CHECK(fzgx_tex_native_size(FZGX_NT_R8, 5, 3) == 15 && fzgx_tex_native_size(FZGX_NT_RG8, 5, 3) == 30);
+    CHECK(fzgx_tex_native_size(FZGX_NT_RGBA8, 5, 3) == 60);
+    /* BC1 holds the levels whose sides are multiples of 4; the others hold every level */
+    CHECK(fzgx_tex_native_levels(FZGX_NT_BC1, 16, 16, 5) == 3);
+    CHECK(fzgx_tex_native_levels(FZGX_NT_BC1, 64, 8, 7) == 2);
+    CHECK(fzgx_tex_native_levels(FZGX_NT_BC1, 24, 24, 5) == 2);
+    CHECK(fzgx_tex_native_levels(FZGX_NT_BC1, 6, 8, 2) == 0);
+    CHECK(fzgx_tex_native_levels(FZGX_NT_BC1, 16, 16, 2) == 2);
+    CHECK(fzgx_tex_native_levels(FZGX_NT_R8, 16, 16, 5) == 5);
+
+    /* R8 and RG8 hold exactly what the RGBA8 decode gives */
+    const unsigned formats[] = { FZGX_TF_I4, FZGX_TF_I8, FZGX_TF_IA4, FZGX_TF_IA8 };
+    const unsigned sizes[][2] = { { 8, 8 }, { 16, 4 }, { 10, 6 }, { 1, 1 }, { 64, 32 }, { 3, 9 } };
+    for (size_t f = 0; f < 4; f++)
+        for (size_t s = 0; s < sizeof sizes / sizeof sizes[0]; s++) {
+            unsigned fmt = formats[f], w = sizes[s][0], h = sizes[s][1], kind = fzgx_tex_native_kind(fmt);
+            size_t bytes = fzgx_tex_size(fmt, w, h);
+            uint8_t *src = malloc(bytes), *ref = malloc((size_t)w * h * 4);
+            uint8_t *nat = malloc(fzgx_tex_native_size(kind, w, h));
+            for (size_t i = 0; i < bytes; i++) src[i] = (uint8_t)rnd(256);
+            CHECK(fzgx_tex_decode(ref, src, fmt, w, h, NULL, 0) == 0);
+            CHECK(fzgx_tex_pack(nat, src, fmt, kind, w, h) == 0);
+            for (size_t i = 0; i < (size_t)w * h; i++) {
+                const uint8_t *px = ref + 4 * i;
+                if (kind == FZGX_NT_R8) { /* swizzle R, R, R, R */
+                    CHECK(nat[i] == px[0] && px[0] == px[1] && px[1] == px[2] && px[2] == px[3]);
+                } else { /* swizzle R, R, R, G */
+                    CHECK(nat[2 * i] == px[0] && px[0] == px[1] && px[1] == px[2] && nat[2 * i + 1] == px[3]);
+                }
+            }
+            free(src); free(ref); free(nat);
+        }
+
+    /* a kind that does not suit the format */
+    uint8_t buf[64] = { 0 };
+    CHECK(fzgx_tex_pack(buf, buf, FZGX_TF_I8, FZGX_NT_BC1, 8, 4) == -1);
+    CHECK(fzgx_tex_pack(buf, buf, FZGX_TF_RGB565, FZGX_NT_RGBA8, 4, 4) == -1);
+
+    test_native_cmpr(4, 4);
+    test_native_cmpr(8, 8);
+    test_native_cmpr(16, 8);
+    test_native_cmpr(32, 32);
+
+    /* a block that uses the transparent entry stays RGBA8: the caller falls back */
+    uint8_t cmpr[32] = { 0 };
+    cmpr[0] = 0x00; cmpr[1] = 0x10; cmpr[2] = 0x00; cmpr[3] = 0x20; /* c0 <= c1 */
+    cmpr[4] = 0xC0;                                                  /* texel (0, 0) uses index 3 */
+    uint8_t blocks[8];
+    CHECK(fzgx_tex_pack(blocks, cmpr, FZGX_TF_CMPR, FZGX_NT_BC1, 8, 8) == -1);
+    cmpr[4] = 0x80;                                                  /* index 2: the midpoint, fine */
+    CHECK(fzgx_tex_pack(blocks, cmpr, FZGX_TF_CMPR, FZGX_NT_BC1, 4, 4) == 0);
+    CHECK(blocks[4] == 0x02); /* the pair reversed: texel 0's index in the low bits */
+}
+
 int main(void)
 {
     CHECK(fzgx_tex_size(FZGX_TF_I4, 8, 8) == 32);
@@ -188,6 +331,7 @@ int main(void)
             test_indexed(indexed[f], tl, 5, 3);
         }
     test_cmpr();
+    test_native();
     if (failures) {
         fprintf(stderr, "test_gx_texture: %d failure(s)\n", failures);
         return 1;
