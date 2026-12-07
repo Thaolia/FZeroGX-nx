@@ -587,6 +587,20 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   indexés, trois runs de chaque build) décodage + empaquetage passent de 6,2 à 3,9 ms par frame (décodage 3,7-4,0 à
   2,6-2,9, empaquetage 2,1-2,5 à 1,1-1,3) ; les 7 images du selftest sur Ryujinx sont identiques et le run histoire dessine
   la course pendant 150 s (frame 3 600) sans faute. Run console de `ce31fda` (st14, toutes les options debug coupées, 37 fenêtres de course, sans profil) : le thread de décodage occupé 1 182 ms sur 2 s contre 1 242 avant (`570bb72`), 6,3 % des frames non dessinées contre 8,6 %, 56,8 fps dessinés contre 54,5 ; la st09, non mesurée avant, donne 1 316 ms, 15,6 % et 49,7 fps. 2 nouvelles clés TEV et 7 XF viennent du même log (1 007 / 317).
+  Construction d'état (`state build` 1,9 ms et `state compare+copy` 1,3 ms par frame du thread de décodage sur st14, pour
+  environ 1 100 constructions) : un micro-banc PC des morceaux met une construction entière à environ 230 ns (le pack TEV
+  40-65, le raster 15, les textures 7 chacune, le pack du bloc XF 70-85 pour ses 3 312 octets, la comparaison et la copie
+  de l'état 25-35, celles du bloc XF 50-60), donc ce sont le nombre de constructions et la taille du bloc XF qui comptent.
+  Deux changements : `gx_gp.c` ne fait avancer `state_serial` (et `xf_serial`) que lorsqu'une écriture change la valeur
+  d'un registre, si bien qu'un jeu qui remet le même mode de mélange, le même étage TEV ou la même matrice avant chaque
+  draw ne fait plus construire un état au recorder (les callbacks voient toujours chaque écriture BP) ; et le recorder met
+  son bloc XF à jour à partir des mots écrits depuis son dernier pack (`xf_dirty_lo/hi` dans le décodeur,
+  `fzgx_xf_pack_range`, que `fzgx_xf_pack` appelle aussi maintenant) au lieu d'effacer et de copier les 828 mots
+  (les builds `FZGX_GP_VERIFY` comparent le résultat à un pack complet à chaque pack, `test_pack_range` avec des écritures
+  aléatoires). Sur le banc PC (une matrice à chaque draw) la frame passe d'environ 26 à 17 ms et la construction d'état de
+  7,0 à 4,5 ms. La ligne de profil donne maintenant aussi les états créés par frame (les autres constructions égalaient
+  l'état précédent), les écritures BP qui ne changent rien, et les mots XF écrits et ceux qui sont inchangés. Le chiffre
+  console n'est pas encore mesuré.
   Le temps propre du thread de rendu dans cette course (`upload 6.1 ms + cache flush 0.8, textures 2.3, command loop
   3.5`) était surtout la copie des sommets de la frame (15 Mo) et des blocs d'uniformes dans la mémoire visible du GPU.
   Un thread de copie sur le cœur 2 (`copier_*` dans `gx_dk.c` ; les threads du jeu sont sur le cœur 0, le thread de

@@ -534,6 +534,18 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   On the PC (13,000 draws of four indexed vertices, three runs of each build) vertex decode + pack went from 6.2 to 3.9 ms a
   frame (decode 3.7-4.0 to 2.6-2.9, pack 2.1-2.5 to 1.1-1.3); the 7 self-test images on Ryujinx are identical and the story
   run draws the race for 150 s (frame 3,600) with no fault. Console run of `ce31fda` (st14, every debug option off, 37 race windows, no profile): the decode thread busy 1,182 ms in 2 s against 1,242 before (`570bb72`), 6.3 % of the frames not drawn against 8.6 %, 56.8 fps drawn against 54.5; st09, not measured before, gives 1,316 ms, 15.6 % and 49.7 fps. 2 new TEV keys and 7 XF keys came from the same log (1,007 / 317).
+  State build (the decode thread's `state build` 1.9 ms and `state compare+copy` 1.3 ms a frame on st14, for about 1,100
+  builds): a PC microbenchmark of the parts puts the whole of one build at about 230 ns (the TEV pack 40-65, the raster 15,
+  the textures 7 each, the XF block pack 70-85 for its 3,312 bytes, the state's compare and copy 25-35, the XF block's 50-60),
+  so it is the number of builds and the size of the XF block that count. Two changes: `gx_gp.c` bumps `state_serial` (and
+  `xf_serial`) only when a write changes a register's value, so a game that sets the same blend mode, TEV stage or matrix
+  before each draw no longer makes the recorder build a state for it (the callbacks still see every BP write); and the
+  recorder updates its XF block from the words written since its last pack (`xf_dirty_lo/hi` in the decoder,
+  `fzgx_xf_pack_range`, which `fzgx_xf_pack` now calls too) instead of clearing and copying all 828 words
+  (`FZGX_GP_VERIFY` builds compare the result with a full pack on every pack, `test_pack_range` with random writes). On the PC
+  bench (a matrix at every draw) the frame went from about 26 to 17 ms and state build from 7.0 to 4.5 ms. The profile line
+  now also gives the state records a frame that were new (the other builds equalled the previous state), the BP writes that
+  changed nothing, and the XF words written and the unchanged ones. The console figure is not measured yet.
   The render thread's own time in that race (`upload 6.1 ms + cache flush 0.8, textures 2.3, command loop 3.5`) was
   mostly the copy of the frame's vertices (15 MB) and uniform blocks into GPU-visible memory. A copy thread on core 2
   (`copier_*` in `gx_dk.c`; the game's threads are on core 0, the render thread on core 1, the audio thread on core 2
