@@ -540,7 +540,19 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   `DkCounter_VertexShaderInvocations`, compteurs cumulatifs de 32 bits), et les régresseurs sont les draws, 1000 exécutions
   de vertex shader, 1 M d'exécutions de fragment shader, les changements de shader, de jeu de textures et les copies EFB ;
   le « x N » de chaque terme de la ligne de log est son compte par frame, donc les exécutions de fragment par frame disent
-  combien de pixels la frame ombre (l'EFB à l'échelle 1 en compte 0,34 M). Pas encore lancé sur la console.
+  combien de pixels la frame ombre (l'EFB à l'échelle 1 en compte 0,34 M). Run console de `a110fd5` (2026-12-07, horloges système :
+  GPU 307 MHz, EFB à l'échelle 1, 4:3 stretch, R2 0,76 à 0,90) : à Green Plant: Intersection (st10, 39 fenêtres de course) le GPU
+  dépense 12,3 ms par frame, dont 1,3 M d'exécutions de fragment shader coûtent 10,1 ms (environ 8 ns chacune : 82 %) et 30 000
+  exécutions de vertex shader 2,4 ms (20 %) ; les draws eux-mêmes (700 par frame), les changements de shader et les copies EFB
+  sortent à environ zéro, les changements de jeu de textures à 2,2 ms. À Mobius Ring (st11, 8 fenêtres) 2,5 M de fragments coûtent
+  12,3 ms sur 15,3 (environ 5 ns chacun). La frame ombre 3,8 à 7 fois les pixels de l'EFB : le GPU est limité par les fragments
+  (le recouvrement et le coût de chacun), pas par les sommets, les draws ou les changements d'état. Une frame sur 300
+  (`PROF_SAMPLE_EVERY`) est maintenant profilée draw par draw au lieu de l'être par groupes : une frontière après chaque draw
+  (horloge du GPU, exécutions de fragment shader, échantillons passés par le test de profondeur), et le log donne les totaux de
+  cette frame (fragments ombrés et passés, ceux avec test de profondeur coupé, avec mélange et sans écriture de profondeur) et les
+  12 configurations TEV (hash des mots TEV de l'état, z test/écriture, mélange, cull) qui ombrent le plus de fragments
+  (`gx_dk: draw profile frame N`). Sur Ryujinx le compteur de fragments lit 0 et celui des échantillons passés fonctionne. Pas
+  encore lancé sur la console.
   Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
   0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
   GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS

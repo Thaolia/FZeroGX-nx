@@ -107,6 +107,18 @@ typedef struct prof_group {
     uint32_t draws, vertices, shader_sw, tex_chg, efb;
 } prof_group;
 
+/* One frame in PROF_SAMPLE_EVERY is profiled draw by draw instead (PROF_DRAWS draws at most): a boundary after each draw, with the
+ * GPU's clock, its fragment shader runs and its samples passed (the fragments that survived the depth test), and what each draw
+ * was, so the log can say which shaders and states shade the most fragments. */
+#define PROF_DRAWS 1536
+#define PROF_SAMPLE_EVERY 300
+#define PROF_SAMPLE_AT 150
+typedef struct prof_draw {
+    uint32_t tev;        /* hash of the state's TEV configuration words */
+    uint32_t indices;
+    uint8_t z_test, z_write, blend, cull;
+} prof_draw;
+
 typedef struct slot {
     DkCmdBuf cmd;
     DkFence fence;
@@ -119,6 +131,8 @@ typedef struct slot {
     size_t vertices, copies;
     uint64_t record_ns;
     prof_group grp[PROF_GROUPS];
+    prof_draw pdraw[PROF_DRAWS];
+    unsigned npd;                /* draws of the submitted frame profiled one by one; its npd + 1 boundaries are at pd_off */
     unsigned ngrp;               /* groups of the submitted frame; its ngrp + 1 timestamps are in data_mem */
 } slot;
 
@@ -157,6 +171,7 @@ static struct {
     bool prof;                   /* debug option gpu_profile: timestamps between groups of draws */
     bool stats;                  /* debug option state_stats: counts of the state changes between draws */
     uint32_t prof_off;           /* the groups' timestamps in data_mem */
+    uint32_t pd_off;             /* the draw-by-draw boundaries of each slot */
     bool fr_cached;              /* fr_mem is CPU-cached (default); the debug option frame_uncached makes it uncached */
     unsigned last_frame, last_draws; /* the last frame submitted, for a GPU error report */
     DkImage screen[SCREEN_IMAGES], efb, depth;
@@ -271,10 +286,94 @@ static void prof_mark(DkCmdBuf cmd, DkGpuAddr addr)
     dkCmdBufReportCounter(cmd, DkCounter_VertexShaderInvocations, addr + 32);
 }
 
+/* A boundary of the draw-by-draw profile: the GPU's clock, fragment shader runs and samples passed. */
+static void prof_mark_draw(DkCmdBuf cmd, DkGpuAddr addr)
+{
+    dkCmdBufReportCounter(cmd, DkCounter_Timestamp, addr);
+    dkCmdBufReportCounter(cmd, DkCounter_FragmentShaderInvocations, addr + 16);
+    dkCmdBufReportCounter(cmd, DkCounter_SamplesPassed, addr + 32);
+}
+
+typedef struct prof_agg {
+    uint32_t tev;
+    uint8_t z_test, z_write, blend, cull;
+    uint32_t draws;
+    uint64_t indices, frag, pass;
+    double us;
+} prof_agg;
+
+static int prof_agg_key_cmp(const void *a, const void *b)
+{
+    const prof_agg *x = a, *y = b;
+    if (x->tev != y->tev) return x->tev < y->tev ? -1 : 1;
+    uint32_t kx = x->z_test | x->z_write << 1 | x->blend << 2 | x->cull << 3, ky = y->z_test | y->z_write << 1 | y->blend << 2 | y->cull << 3;
+    return kx < ky ? -1 : kx > ky;
+}
+
+static int prof_agg_frag_cmp(const void *a, const void *b)
+{
+    const prof_agg *x = a, *y = b;
+    return x->frag < y->frag ? 1 : x->frag > y->frag ? -1 : 0;
+}
+
+/* Logs what the draw-by-draw frame shaded: totals by state, then the TEV configurations with the most fragments. */
+static void prof_draws_report(slot *s)
+{
+    if (!s->npd) return;
+    const uint64_t *r = (const uint64_t *)((const uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + g.pd_off +
+                                           (size_t)(s - g.slots) * (PROF_DRAWS + 1) * PROF_STRIDE);
+    const unsigned w = PROF_STRIDE / 8;
+    static prof_agg all[PROF_DRAWS];
+    unsigned n = 0;
+    uint64_t frag_total = 0, pass_total = 0, zoff = 0, blend = 0, nowrite = 0;
+    double us_total = 0;
+    for (unsigned i = 0; i < s->npd; i++) {
+        uint64_t t0 = r[w * i + 1], t1 = r[w * (i + 1) + 1];
+        uint32_t frag = (uint32_t)r[w * (i + 1) + 2] - (uint32_t)r[w * i + 2];
+        uint32_t pass = (uint32_t)r[w * (i + 1) + 4] - (uint32_t)r[w * i + 4];
+        double us = t1 >= t0 ? (double)((t1 - t0) * 625 / 384) / 1000.0 : 0.0;
+        const prof_draw *d = &s->pdraw[i];
+        all[n] = (prof_agg){d->tev, d->z_test, d->z_write, d->blend, d->cull, 1, d->indices, frag, pass, us};
+        n++;
+        frag_total += frag;
+        pass_total += pass;
+        us_total += us;
+        if (!d->z_test) zoff += frag;
+        if (d->blend) blend += frag;
+        if (!d->z_write) nowrite += frag;
+    }
+    logf_("gx_dk: draw profile frame %u: %u draws, %.2f M fragments shaded, %.2f M passed the depth test, %.1f ms summed; "
+          "fragments with the depth test off %.2f M, with blending %.2f M, without depth write %.2f M",
+          s->frame_no, n, frag_total / 1e6, pass_total / 1e6, us_total / 1000.0, zoff / 1e6, blend / 1e6, nowrite / 1e6);
+    qsort(all, n, sizeof all[0], prof_agg_key_cmp);
+    unsigned m = 0;
+    for (unsigned i = 0; i < n; i++) {
+        if (m && !prof_agg_key_cmp(&all[m - 1], &all[i])) {
+            all[m - 1].draws++;
+            all[m - 1].indices += all[i].indices;
+            all[m - 1].frag += all[i].frag;
+            all[m - 1].pass += all[i].pass;
+            all[m - 1].us += all[i].us;
+        } else {
+            all[m++] = all[i];
+        }
+    }
+    qsort(all, m, sizeof all[0], prof_agg_frag_cmp);
+    for (unsigned i = 0; i < m && i < 12; i++) {
+        const prof_agg *a = &all[i];
+        logf_("gx_dk: draw profile frame %u: #%u tev %08x z%u/%u blend %u cull %u: %u draws, %llu indices, %.0f k fragments (%.0f k passed), %.0f us",
+              s->frame_no, i + 1, a->tev, a->z_test, a->z_write, a->blend, a->cull, a->draws, (unsigned long long)a->indices,
+              a->frag / 1e3, a->pass / 1e3, a->us);
+    }
+    s->npd = 0;
+}
+
 /* Adds the groups of the slot's last frame to the window's normal equations. */
 static void prof_harvest(slot *s)
 {
-    if (!g.prof || !s->ngrp) return;
+    if (!g.prof) return;
+    prof_draws_report(s);
+    if (!s->ngrp) return;
     const uint64_t *r = (const uint64_t *)((const uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + g.prof_off +
                                            (size_t)(s - g.slots) * (PROF_GROUPS + 1) * PROF_STRIDE);
     perf_window *p = &g.perf;
@@ -794,7 +893,8 @@ static int gpu_init(void)
     g.readback_off = g.desc_off + desc_size;
     g.ts_off = g.readback_off + SCREEN_W * SCREEN_H * 4;
     g.prof_off = g.ts_off + SLOTS * 32;
-    uint32_t data_size = align_up(g.prof_off + SLOTS * (PROF_GROUPS + 1) * PROF_STRIDE, DK_MEMBLOCK_ALIGNMENT);
+    g.pd_off = g.prof_off + SLOTS * (PROF_GROUPS + 1) * PROF_STRIDE;
+    uint32_t data_size = align_up(g.pd_off + SLOTS * (PROF_DRAWS + 1) * PROF_STRIDE, DK_MEMBLOCK_ALIGNMENT);
     g.prof = fzgx_dbg_on(FZGX_DBG_GPU_PROFILE) != 0;
     g.stats = fzgx_dbg_on(FZGX_DBG_STATE_STATS) != 0;
     dkMemBlockMakerDefaults(&mm, g.device, data_size);
@@ -1961,13 +2061,18 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                  (frame_no - g.trace_frame) / g.trace_step < g.trace_count && !g.ab_first;
     if (trace) logf_("trace %u: %zu commands, %zu states, %zu vertices, %zu indices", frame_no, f->nc, f->ns, f->nv, f->ni);
     const bool prof = g.prof;
+    const bool dsample = prof && frame_no % PROF_SAMPLE_EVERY == PROF_SAMPLE_AT;   /* this frame is profiled draw by draw */
+    const bool gprof = prof && !dsample;
+    const uint32_t pd_base = g.pd_off + (uint32_t)(s - g.slots) * (PROF_DRAWS + 1) * PROF_STRIDE;
+    s->npd = 0;
     const uint32_t prof_base = g.prof_off + (uint32_t)(s - g.slots) * (PROF_GROUPS + 1) * PROF_STRIDE;
     const unsigned grp_size = prof ? (unsigned)((f->nc + PROF_GROUPS - 3) / (PROF_GROUPS - 2)) < 16 ? 16 : (unsigned)((f->nc + PROF_GROUPS - 3) / (PROF_GROUPS - 2)) : 0;
     unsigned ngrp = 0, in_grp = 0;
     prof_group cur = {0};
     DkResHandle prev_th[8];
     memset(prev_th, 0, sizeof prev_th);
-    if (prof) prof_mark(cmd, gpu + prof_base);
+    if (gprof) prof_mark(cmd, gpu + prof_base);
+    if (dsample) prof_mark_draw(cmd, gpu + pd_base);
     tm = armGetSystemTick();
     const unsigned cost_phase = g.cost_exp ? g.cost_phase : 0;   /* fzgx_dk_cost_experiment: this frame's kind */
     const DkShader *real_v = NULL, *real_f = NULL;   /* the game's last pair, in kind 4 */
@@ -2061,7 +2166,15 @@ static void render(const fzgx_frame *f, unsigned frame_no)
             dkCmdBufDrawIndexed(cmd, prim, (cost_phase == 1 || cost_phase == 3 || cost_phase == 4) && k->type == FZGX_FR_DRAW && k->count > 3 ? 3 : k->count, 1, k->first, 0, 0);
             last_draw = k;
             draws++;
-            if (prof && ngrp < PROF_GROUPS) {
+            if (dsample && s->npd < PROF_DRAWS) {
+                const fzgx_fr_state *ds = &f->s[k->state];
+                uint32_t h = 2166136261u;
+                for (unsigned i = 0; i < FZGX_TEV_CFG_WORDS; i++) h = (h ^ ds->tev.cfg[i]) * 16777619u;
+                s->pdraw[s->npd] = (prof_draw){h, k->count, ds->raster.z_test, ds->raster.z_write, ds->raster.blend, ds->raster.cull};
+                s->npd++;
+                prof_mark_draw(cmd, gpu + pd_base + s->npd * PROF_STRIDE);
+            }
+            if (gprof && ngrp < PROF_GROUPS) {
                 cur.draws++;
                 cur.vertices += k->count;
                 if (++in_grp >= grp_size) {
@@ -2102,7 +2215,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     }
     free(tex_handles);
     free(vsh_of_blk);
-    if (prof && ngrp < PROF_GROUPS && (in_grp || cur.efb)) {
+    if (gprof && ngrp < PROF_GROUPS && (in_grp || cur.efb)) {
         s->grp[ngrp++] = cur;
         prof_mark(cmd, gpu + prof_base + ngrp * PROF_STRIDE);
     }

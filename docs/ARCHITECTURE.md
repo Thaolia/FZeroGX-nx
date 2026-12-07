@@ -494,7 +494,17 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   runs (`DkCounter_FragmentShaderInvocations` and `DkCounter_VertexShaderInvocations`, cumulative 32-bit counters), and the
   regressors are the draws, 1000 vertex shader runs, 1M fragment shader runs, shader switches, texture-set changes and EFB
   copies; the "x N" of each term in the log line is its count a frame, so the fragment runs a frame say how many pixels the
-  frame shades (the EFB at scale 1 holds 0.34 M). Not run on the console yet.
+  frame shades (the EFB at scale 1 holds 0.34 M). Console run of `a110fd5` (2026-12-07, system clocks: GPU 307 MHz, EFB scale 1,
+  4:3 stretch, R2 0.76 to 0.90): in Green Plant: Intersection (st10, 39 race windows) the GPU spends 12.3 ms a frame, of which
+  1.3 M fragment shader runs cost 10.1 ms (about 8 ns each: 82 %) and 30,000 vertex shader runs 2.4 ms (20 %); the draws
+  themselves (700 a frame), the shader switches and the EFB copies come out at about zero, the texture-set changes at 2.2 ms.
+  In Mobius Ring (st11, 8 windows) 2.5 M fragments cost 12.3 ms of 15.3 (about 5 ns each). The frame shades 3.8 to 7 times the
+  EFB's pixels, so the GPU is limited by fragments (overdraw and the cost of each), not by vertices, draws or state changes.
+  One frame in 300 (`PROF_SAMPLE_EVERY`) is now profiled draw by draw instead of in groups: a boundary after each draw
+  (GPU clock, fragment shader runs, samples passed by the depth test), and the log gives that frame's totals (fragments shaded
+  and passed, those with the depth test off, with blending and without depth write) and the 12 TEV configurations (hash of
+  the state's TEV words, z test/write, blend, cull) that shade the most fragments (`gx_dk: draw profile frame N`). On Ryujinx
+  the fragment counter reads 0 and the samples-passed counter works. Not run on the console yet.
   First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
   negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
   29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the
