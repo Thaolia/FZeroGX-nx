@@ -176,6 +176,24 @@ static void test_draws(fzgx_gp *gp, fzgx_recorder *rec)
 
 /* The XF words of the states: one block for each run of alike states, a new one after an XF write that changes a word or
  * a point size that differs, none after a write of the same value. */
+/* TEV word 94 names the texgens whose q the fragment shader divides by: a 3x4 (STQ) texgen or one that is not a plain geometry
+ * texgen; a 2x4 geometry texgen writes q = 1. */
+static void test_projective_flags(fzgx_gp *gp, fzgx_recorder *rec)
+{
+    fzgx_frame *f = rec->frame;
+    fzgx_frame_reset(f);
+    const uint32_t regs[3] = { 0, 1u << 1, 2u << 4 };   /* texgens 0 to 2: 2x4 geometry, STQ, another type */
+    for (unsigned i = 0; i < 3; i++) {
+        float v;
+        memcpy(&v, &regs[i], sizeof v);
+        xf(0x1040 + i, 1, &v);
+    }
+    prim(FZGX_GP_TRIANGLES, 3, 1);
+    run(gp);
+    CHECK(f->ns >= 1 && f->s[f->ns - 1].tev.cfg[94] == 0x6u);
+    fzgx_frame_reset(f);
+}
+
 static void test_xf_blocks(fzgx_gp *gp, fzgx_recorder *rec)
 {
     fzgx_frame *f = rec->frame;
@@ -519,6 +537,7 @@ int main(void)
     test_raster(&gp);
     test_draws(&gp, &rec);
     test_indexed_equivalence(&gp, &rec);
+    test_projective_flags(&gp, &rec);
     test_xf_blocks(&gp, &rec);
     test_cache_adapt(&gp, &rec);
     test_textures(&gp, &rec);

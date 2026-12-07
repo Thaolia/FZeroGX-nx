@@ -140,6 +140,12 @@ static void state_from(fzgx_recorder *r, fzgx_fr_state *s)
     const fzgx_gp *gp = r->gp;
     memset(s, 0, sizeof *s);
     fzgx_tev_pack(&s->tev, gp->bp, &r->regs);
+    /* The texgens whose q the fragment shader must divide by (tev_main.glsl: tev_st): the vertex shader writes q = 1 for a 2x4
+     * geometry texgen (xf_texgen), and the divide is 12 instructions of each texture read. */
+    for (unsigned i = 0; i < 8; i++) {
+        uint32_t tg = gp->xf[0x1040 + i];
+        if (bits(tg, 1, 1) != 0 || bits(tg, 4, 7) != 0) s->tev.cfg[94] |= 1u << i;
+    }
     fzgx_fr_raster_from(gp, &s->raster);
     unsigned stages = bits(gp->bp[0x00], 10, 4) + 1;
     for (unsigned st = 0; st < stages; st++) {

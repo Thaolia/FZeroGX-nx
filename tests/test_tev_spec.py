@@ -42,6 +42,7 @@ class Masks(unittest.TestCase):
         m = dict(TEV.fields)
         self.assertEqual(TEV.words, 96)
         self.assertEqual((m[0], m[49], m[50], m[1]), (0x00073C00, 0x00FF0000, 0, 0x00FFFFFF))
+        self.assertEqual((m[93], m[94], m[95]), (0xF, 0xFF, 0))   # word 94: the texgens with a q to divide by
 
     def test_xf(self):
         self.assertEqual(XF.words, 26)

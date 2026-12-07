@@ -28,9 +28,13 @@ vec4 tev_sample(int map, vec2 st, vec2 dx, vec2 dy)
     return textureGrad(u_tex[7], st, dx, dy);
 }
 
+// S and T over q. The vertex shader writes q = 1 for a 2x4 geometry texgen, and the divide is 12 instructions of every
+// texture read: word 94 of the TEV configuration says (bit = the coordinate) which texgens can have another q, and it is part
+// of the specialisation key, so a shader that reads only plain texgens has no divide at all.
 vec2 tev_st(int coord)
 {
     vec3 stq = tev_coord(coord);
+    if (((uint(TEV_STRUCT(94)) >> uint(coord)) & 1u) == 0u) return stq.xy;
     return stq.xy / (stq.z != 0.0 ? stq.z : 1.0);
 }
 

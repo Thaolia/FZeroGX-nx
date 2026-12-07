@@ -557,6 +557,19 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   (Big Blue: Drift Highway, st14, 59 race windows, every debug option off, system clocks, EFB scale 1, 4:3 stretch): the GPU
   needs 8.8 ms a frame (13.9 before, 62 k vertices, 885 draws), 59.1 fps drawn (56.4), 2.1 % of the frames not drawn (5.3 %), the
   decode thread busy 1,034 ms in 2 s (1,084): a 37 % cut of the GPU time from smaller shaders alone, with nothing else changed.
+  What a stage costs now (code of the pack, median bytes: one stage 1,792, two 2,816, three 3,840, four 4,608, five 5,248;
+  fog adds about 500): about 1,000 bytes, 90 instructions, a stage, and about 170 instructions a shader whatever its stages.
+  Taking pieces out of sample shaders (uam, raw code bytes): the divide of S and T by q (`tev_st`, 12 instructions) is the
+  largest single piece, 128 bytes a texture read (384 of a three-stage shader's 3,000); the 8-bit rounding of the texture
+  sample 0 to 128 bytes; the rounding of the rasterised colour, the lod gradients and the final conversion nothing measurable.
+  The vertex shader writes q = 1 for a 2x4 geometry texgen, so the divide is now compiled only for the texgens that can have
+  another q: word 94 of the TEV configuration (bit i: texgen i is STQ or not a geometry texgen), which the frame recorder sets
+  from the XF registers (`state_from`), is part of the specialisation key (mask 0xFF), and `tev_st` reads it through
+  `TEV_STRUCT`. The keys already collected have word 94 at 0, which is right for every state with plain texgens; a state with a
+  projective one logs a new key (and draws with the ubershader until the next pack: 4 on the first Ryujinx run). Code of the
+  pack: median 3,584 to 3,328 bytes, mean 3,729 to 3,400 (a version that tested the bit at run time instead made it 4,352 and was
+  dropped). Ryujinx A/B pairs: 12 of 15 identical, the others a screen transition and 18 and 42 pixels of 57,600. The console's
+  GPU time is not measured yet.
   First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
   negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
   29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the

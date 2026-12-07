@@ -610,6 +610,20 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   4:3 stretch) : le GPU demande 8,8 ms par frame (13,9 avant, 62 k sommets, 885 draws), 59,1 fps dessinés (56,4), 2,1 % des frames
   non dessinées (5,3 %), le thread de décodage occupé 1 034 ms sur 2 s (1 084) : 37 % de moins de temps GPU par la seule taille
   des shaders, sans rien changer d'autre.
+  Ce que coûte un étage maintenant (code du pack, octets médians : un étage 1 792, deux 2 816, trois 3 840, quatre 4 608, cinq
+  5 248 ; le brouillard ajoute environ 500) : environ 1 000 octets, 90 instructions, par étage, et environ 170 instructions par
+  shader quel que soit son nombre d'étages. En retirant des morceaux de shaders échantillons (uam, octets de code bruts) : la
+  division de S et T par q (`tev_st`, 12 instructions) est le plus gros morceau, 128 octets par lecture de texture (384 sur les
+  3 000 d'un shader à trois étages) ; l'arrondi à 8 bits de l'échantillon de texture 0 à 128 octets ; l'arrondi de la couleur
+  rastérisée, les gradients de lod et la conversion finale rien de mesurable. Le vertex shader écrit q = 1 pour un texgen
+  géométrique 2x4, donc la division n'est plus compilée que pour les texgens qui peuvent avoir un autre q : le mot 94 de la
+  configuration TEV (bit i : le texgen i est STQ ou n'est pas géométrique), que l'enregistreur de frames pose d'après les
+  registres XF (`state_from`), fait partie de la clé de spécialisation (masque 0xFF), et `tev_st` le lit par `TEV_STRUCT`. Les
+  clés déjà collectées ont le mot 94 à 0, ce qui est juste pour tout état à texgens simples ; un état à texgen projectif logue une
+  nouvelle clé (et dessine avec l'ubershader jusqu'au prochain pack : 4 au premier run Ryujinx). Code du pack : médiane de 3 584 à
+  3 328 octets, moyenne de 3 729 à 3 400 (une version qui testait le bit à l'exécution le faisait passer à 4 352 et a été
+  abandonnée). Paires A/B Ryujinx : 12 sur 15 identiques, les autres une transition d'écran et 18 et 42 pixels sur 57 600. Le
+  temps GPU de la console n'est pas encore mesuré.
   Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
   0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
   GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS

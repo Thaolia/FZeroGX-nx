@@ -27,7 +27,9 @@ int fzgx_tev_regs_bp(fzgx_tev_regs *r, unsigned reg, uint32_t value);
  * indirect matrices (BP 0x06-0x0E), 65-80 the indirect commands of TEV stages 0-15 (0x10-0x1F),
  * 81-82 the indirect coordinate scales (0x25-0x26), 83 the indirect orders (0x27), 84-91 the
  * TX_SETIMAGE0 word (size and format) of texture maps 0-7, 92-93 z texturing (BP 0xF4 bias,
- * 0xF5 format and operation), 94-95 padding. */
+ * 0xF5 format and operation), 94 the texgens whose q may differ from 1 (bit i: XF texgen i is a 3x4 projection or not
+ * a plain geometry texgen; the fragment shader divides S and T by q only for those, set by the frame recorder from the XF
+ * registers, not by fzgx_tev_pack), 95 padding. */
 enum { FZGX_TEV_CFG_WORDS = 96 };
 typedef struct fzgx_tev_uniforms {
     uint32_t cfg[FZGX_TEV_CFG_WORDS];
