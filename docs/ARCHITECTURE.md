@@ -524,6 +524,16 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   as the reference, and the host tests are built with `FZGX_GP_VERIFY`, which decodes every vertex both ways and stops on
   a difference. On the PC (13,000 draws of four vertices) the format went from 3.3 to 0.8 ms and the vertex decode from
   7.9 to 4.1; on Ryujinx the same buckets from 10.2 to 2.4 and 74 to 33. The console figure is not measured yet.
+  The vertex decode then went straight to the layout the recorder stores (`fzgx_gp_pvertex`, which `fzgx_xf_vertex` now is;
+  `draw_packed` in `gx_gp.h`): the program of a format has one converter per attribute (`cvt_fn`: the component format and
+  count fixed, so no switch per component) and the byte offset it writes at, the arrays of the indexed attributes are looked
+  up once for the draw, the matrix indices are written as bytes of `idx`, and the 132-byte decoded vertex, its copy of the
+  template and the separate packing pass are gone: the recorder copies the draw's vertices from the decoder's buffer in one
+  `memcpy`. `fzgx_gp_vertex_pack` (moved from `gx_xf.c`) stays as the reference and for the NBT3 draws, `decode_vertex` as
+  the check of `FZGX_GP_VERIFY`, and `test_gx_gp` now runs every stream through both paths and compares the packed vertices.
+  On the PC (13,000 draws of four indexed vertices, three runs of each build) vertex decode + pack went from 6.2 to 3.9 ms a
+  frame (decode 3.7-4.0 to 2.6-2.9, pack 2.1-2.5 to 1.1-1.3); the 7 self-test images on Ryujinx are identical and the story
+  run draws the race for 150 s (frame 3,600) with no fault. The console figure is not measured yet.
   The render thread's own time in that race (`upload 6.1 ms + cache flush 0.8, textures 2.3, command loop 3.5`) was
   mostly the copy of the frame's vertices (15 MB) and uniform blocks into GPU-visible memory. A copy thread on core 2
   (`copier_*` in `gx_dk.c`; the game's threads are on core 0, the render thread on core 1, the audio thread on core 2

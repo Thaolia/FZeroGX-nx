@@ -26,12 +26,45 @@ static void on_bp(void *user, fzgx_gp *gp, unsigned reg, uint32_t value) { (void
 static void cp(uint8_t reg, uint32_t v) { fzgx_platform_gx_write_u8(0x08); fzgx_platform_gx_write_u8(reg); fzgx_platform_gx_write_u32(v); }
 static void bp(uint32_t word) { fzgx_platform_gx_write_u8(0x61); fzgx_platform_gx_write_u32(word); }
 
-/* Runs everything in the FIFO and drops what was decoded. */
+/* The packed path (draw_packed), which the recorder uses: the vertices it hands over must be the packed form of
+ * those the reference path decoded from the same stream. */
+static int g_cross = 1;     /* the profile test counts the decoder's calls: it runs each stream once */
+static fzgx_gp_pvertex g_pv[16];
+static unsigned g_pcount, g_pdraws;
+static void on_draw_packed(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, const fzgx_gp_pvertex *v,
+                           unsigned count)
+{
+    (void)user; (void)gp; (void)prim; (void)vat;
+    g_pcount = count; g_pdraws++;
+    memcpy(g_pv, v, sizeof *v * (count < 16 ? count : 16));
+}
+
+/* Runs everything in the FIFO, through the packed path first and then through the reference path (the
+ * registers the stream writes are the same the second time), checks that the two agree, and drops what was
+ * decoded. */
 static size_t run_fifo(fzgx_gp *gp)
 {
     size_t len;
     const uint8_t *d = fzgx_gx_fifo_data(&len);
+    unsigned before = g_draws;
+    g_pdraws = 0;
+    if (g_cross) {
+        gp->draw_packed = on_draw_packed;
+        fzgx_gp_run(gp, d, len);
+        gp->draw_packed = NULL;
+    }
     size_t used = fzgx_gp_run(gp, d, len);
+    if (g_draws != before || g_pdraws) {
+        CHECK(!g_cross || g_pdraws == g_draws - before);
+        if (g_cross && g_pdraws && g_draws != before) {
+            CHECK(g_pcount == g_count);
+            for (unsigned i = 0; i < g_count && i < 16; i++) {
+                fzgx_gp_pvertex ref;
+                fzgx_gp_vertex_pack(&ref, &g_v[i]);
+                CHECK(memcmp(&ref, &g_pv[i], sizeof ref) == 0);
+            }
+        }
+    }
     fzgx_gx_fifo_consume(used);
     return used;
 }
@@ -314,6 +347,7 @@ static void test_nbt(fzgx_gp *gp)
  * out of the BP time, and fzgx_dp_take restarts the counters. */
 static void test_decode_profile(fzgx_gp *gp)
 {
+    g_cross = 0;
     size_t left;
     fzgx_gx_fifo_data(&left);                               /* the bad command the last test left behind */
     fzgx_gx_fifo_consume(left);
@@ -355,6 +389,7 @@ static void test_decode_profile(fzgx_gp *gp)
     CHECK(fzgx_dp_stats.on && fzgx_dp_stats.draws == 0 && fzgx_dp_stats.calls[FZGX_DP_BP] == 0 &&
           fzgx_dp_stats.pair_ticks == taken.pair_ticks);
     fzgx_dp_stats.on = 0;
+    g_cross = 1;
 }
 
 int main(void)

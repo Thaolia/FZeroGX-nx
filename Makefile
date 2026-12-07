@@ -219,9 +219,9 @@ $(BUILD_DIR)/tests/test_gx_copy: src/platform/gx/gx_copy.c src/platform/gx/gx_co
 	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_copy.c tests/test_gx_copy.c -o $@
 
 $(BUILD_DIR)/tests/test_gx_xf: src/platform/gx/gx_xf.c src/platform/gx/gx_xf.h src/platform/gx/gx_xf_core.inc \
-                               src/platform/gx/gx_xf_spec_mask.inc src/platform/gx/gx_gp.h tests/test_gx_xf.c
+                               src/platform/gx/gx_xf_spec_mask.inc src/platform/gx/gx_gp.h src/platform/gx/gx_gp.c tests/test_gx_xf.c
 	@mkdir -p $(@D)
-	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_xf.c tests/test_gx_xf.c -lm -o $@
+	$(HOST_CC) $(HOST_CFLAGS) -std=gnu11 -Isrc/platform/gx src/platform/gx/gx_xf.c src/platform/gx/gx_gp.c tests/test_gx_xf.c -lm -o $@
 
 $(BUILD_DIR)/tests/test_os_sdk: src/platform/os/os_sdk.c src/compat/mwcc_runtime.c src/platform/os/os_core.c \
                                 src/platform/os/os_port.h src/compat/fzgx_platform.c tests/test_os_sdk.c

@@ -114,7 +114,7 @@ static void test_layout(void)
     v.pnmtx = 3;
     for (int i = 0; i < 8; i++) v.texmtx[i] = (uint8_t)(30 + 3 * i);
     fzgx_xf_vertex p;
-    fzgx_xf_vertex_pack(&p, &v);
+    fzgx_gp_vertex_pack(&p, &v);
     CHECK(p.idx[0] == (3u | 30u << 8 | 33u << 16 | 36u << 24));
     CHECK(p.idx[1] == (39u | 42u << 8 | 45u << 16 | 48u << 24));
     CHECK(p.idx[2] == 51u);
@@ -405,7 +405,7 @@ static void test_bump(void)
 
     /* the vertex packing carries both vectors */
     fzgx_xf_vertex xv;
-    fzgx_xf_vertex_pack(&xv, &vtx);
+    fzgx_gp_vertex_pack(&xv, &vtx);
     CHECK(xv.bnm[0] == 3 && xv.tan[2] == 2 && xv.bnm[1] == 0 && xv.tan[1] == 0);
 }
 

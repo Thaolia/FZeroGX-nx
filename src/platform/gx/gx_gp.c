@@ -47,6 +47,9 @@ void fzgx_gp_free(fzgx_gp *gp)
     gp->vfmt = NULL;
     free(gp->vbuf);
     gp->vbuf = NULL;
+    free(gp->pbuf);
+    gp->pbuf = NULL;
+    gp->pcap = 0;
     free(gp->gbuf);
     gp->gbuf = NULL;
     gp->gcap = 0;
@@ -318,6 +321,21 @@ static void vertex_template(const fzgx_gp *gp, fzgx_gp_vertex *v)
     for (int i = 0; i < 4; i++) v->texmtx[4 + i] = (uint8_t)bits(gp->cp[0x40], 6 * i, 6);
 }
 
+void fzgx_gp_vertex_pack(fzgx_gp_pvertex *out, const fzgx_gp_vertex *v)
+{
+    memcpy(out->pos, v->pos, sizeof out->pos);
+    memcpy(out->nrm, v->nrm, sizeof out->nrm);
+    memcpy(out->bnm, v->bnm, sizeof out->bnm);
+    memcpy(out->tan, v->tan, sizeof out->tan);
+    memcpy(out->clr, v->clr, sizeof out->clr);
+    memcpy(out->tex, v->tex, sizeof out->tex);
+    out->idx[0] = (uint32_t)v->pnmtx | (uint32_t)v->texmtx[0] << 8 | (uint32_t)v->texmtx[1] << 16 |
+                  (uint32_t)v->texmtx[2] << 24;
+    out->idx[1] = (uint32_t)v->texmtx[3] | (uint32_t)v->texmtx[4] << 8 |
+                  (uint32_t)v->texmtx[5] << 16 | (uint32_t)v->texmtx[6] << 24;
+    out->idx[2] = v->texmtx[7];
+}
+
 static int decode_vertex(fzgx_gp *gp, const vtx_fmt *f, const fzgx_gp_vertex *proto, const uint8_t **cur,
                          fzgx_gp_vertex *v)
 {
@@ -391,6 +409,74 @@ typedef struct vop {
 
 enum { VOP_MAX = 1 + 8 + 1 + 1 + 2 + 8 };
 
+/* The packed vertex's matrix indices are bytes of idx: byte 0 the position/normal matrix, byte 1 + i texgen i. */
+_Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "the matrix index bytes are written through idx");
+_Static_assert(offsetof(fzgx_gp_pvertex, bnm) == offsetof(fzgx_gp_pvertex, nrm) + 3 * sizeof(float) &&
+                   offsetof(fzgx_gp_pvertex, tan) == offsetof(fzgx_gp_pvertex, nrm) + 6 * sizeof(float),
+               "nrm, bnm and tan of the packed vertex are contiguous");
+
+/* One attribute's conversion into the packed vertex: dst is where its first component goes. */
+typedef void (*cvt_fn)(uint8_t *dst, const uint8_t *p, float scale);
+
+typedef struct pop {
+    cvt_fn fn;        /* NULL: the generic convert() with fmt and n */
+    uint8_t src;      /* ATTR_* */
+    uint8_t slot;     /* array slot of an indexed attribute */
+    uint8_t dsize;    /* bytes of a direct attribute in the stream */
+    uint8_t fmt;
+    uint8_t n;        /* components */
+    uint16_t off;     /* byte offset in the packed vertex */
+    float scale;
+} pop;
+
+static void cvt_byte(uint8_t *d, const uint8_t *p, float s) { (void)s; d[0] = p[0]; }
+
+/* Each converter does the same arithmetic as component() (an integer converted to float, then scaled), n components. */
+#define CVT_FN(NAME, N, EXPR)                                                       \
+    static void NAME(uint8_t *d, const uint8_t *p, float s)                        \
+    {                                                                              \
+        float t[N];                                                                \
+        (void)s;                                                                   \
+        for (unsigned i = 0; i < N; i++) t[i] = (EXPR);                            \
+        memcpy(d, t, sizeof t);                                                    \
+    }
+#define CVT_FAMILY(N)                                                                          \
+    CVT_FN(cvt_u8_##N, N, p[i] * s)                                                            \
+    CVT_FN(cvt_s8_##N, N, (int8_t)p[i] * s)                                                    \
+    CVT_FN(cvt_u16_##N, N, rd16(p + 2 * i) * s)                                                \
+    CVT_FN(cvt_s16_##N, N, (int16_t)rd16(p + 2 * i) * s)                                       \
+    CVT_FN(cvt_f32_##N, N, ({ uint32_t u = rd32(p + 4 * i); float f; memcpy(&f, &u, sizeof f); f; }))
+CVT_FAMILY(1)
+CVT_FAMILY(2)
+CVT_FAMILY(3)
+
+static cvt_fn cvt_pick(unsigned fmt, unsigned n)
+{
+    if (n < 1 || n > 3) return NULL;
+    static const cvt_fn table[5][3] = {
+        { cvt_u8_1, cvt_u8_2, cvt_u8_3 },   { cvt_s8_1, cvt_s8_2, cvt_s8_3 },   { cvt_u16_1, cvt_u16_2, cvt_u16_3 },
+        { cvt_s16_1, cvt_s16_2, cvt_s16_3 }, { cvt_f32_1, cvt_f32_2, cvt_f32_3 },
+    };
+    return fmt <= CF_F32 ? table[fmt][n - 1] : table[CF_F32][n - 1];
+}
+
+static void cvt_clr565(uint8_t *d, const uint8_t *p, float s) { (void)s; color(p, CLR_565, d); }
+static void cvt_clr888(uint8_t *d, const uint8_t *p, float s) { (void)s; color(p, CLR_888, d); }
+static void cvt_clr4444(uint8_t *d, const uint8_t *p, float s) { (void)s; color(p, CLR_4444, d); }
+static void cvt_clr6666(uint8_t *d, const uint8_t *p, float s) { (void)s; color(p, CLR_6666, d); }
+static void cvt_clr8888(uint8_t *d, const uint8_t *p, float s) { (void)s; color(p, CLR_8888, d); }
+
+static cvt_fn cvt_pick_color(unsigned fmt)
+{
+    switch (fmt) {
+    case CLR_565: return cvt_clr565;
+    case CLR_888: case CLR_888X: return cvt_clr888;
+    case CLR_4444: return cvt_clr4444;
+    case CLR_6666: return cvt_clr6666;
+    default: return cvt_clr8888;
+    }
+}
+
 typedef struct vfmt_entry {
     uint32_t key[7];             /* CP 0x30 0x40 0x50 0x60 and the VAT's three words when this was built */
     int valid;
@@ -403,6 +489,9 @@ typedef struct vfmt_entry {
     fzgx_gp_vertex proto;
     unsigned nvop;
     vop prog[VOP_MAX];
+    fzgx_gp_pvertex pproto;      /* proto, packed */
+    unsigned npop;
+    pop pprog[VOP_MAX];          /* the same operations, each with its converter and where it writes in the packed vertex */
 } vfmt_entry;
 
 /* The program writes the normal's nine components as one run of floats. */
@@ -439,6 +528,36 @@ static void vfmt_build(fzgx_gp *gp, unsigned vat, vfmt_entry *e)
                                   (uint8_t)f->tex[t].count, (uint8_t)t,
                                   (uint8_t)(f->tex[t].count * comp_size(f->tex[t].fmt)), f->tex[t].scale };
     e->nvop = n;
+
+    fzgx_gp_vertex_pack(&e->pproto, &e->proto);
+    unsigned m = 0;
+    const unsigned idx = offsetof(fzgx_gp_pvertex, idx);
+    if (f->pnmtx) e->pprog[m++] = (pop){ cvt_byte, ATTR_DIRECT, 0, 1, 0, 1, (uint16_t)idx, 0 };
+    for (unsigned i = 0; i < 8; i++)
+        if (f->texmtx[i]) e->pprog[m++] = (pop){ cvt_byte, ATTR_DIRECT, 0, 1, 0, 1, (uint16_t)(idx + 1 + i), 0 };
+    if (f->pos.type) {
+        unsigned cs = comp_size(f->pos.fmt);
+        e->pprog[m++] = (pop){ cvt_pick(f->pos.fmt, f->pos.count), (uint8_t)f->pos.type, 0, (uint8_t)(f->pos.count * cs),
+                               (uint8_t)f->pos.fmt, (uint8_t)f->pos.count, (uint16_t)offsetof(fzgx_gp_pvertex, pos), f->pos.scale };
+    }
+    if (f->nrm.type && !e->complex) {
+        unsigned cs = comp_size(f->nrm.fmt);
+        e->pprog[m++] = (pop){ cvt_pick(f->nrm.fmt, f->nrm.count), (uint8_t)f->nrm.type, 1, (uint8_t)(f->nrm.count * cs),
+                               (uint8_t)f->nrm.fmt, (uint8_t)f->nrm.count, (uint16_t)offsetof(fzgx_gp_pvertex, nrm), f->nrm.scale };
+    }
+    for (unsigned c = 0; c < 2; c++)
+        if (f->clr[c].type)
+            e->pprog[m++] = (pop){ cvt_pick_color(f->clr[c].fmt), (uint8_t)f->clr[c].type, (uint8_t)(2 + c),
+                                   (uint8_t)color_size(f->clr[c].fmt), (uint8_t)f->clr[c].fmt, 4,
+                                   (uint16_t)(offsetof(fzgx_gp_pvertex, clr) + 4 * c), 0 };
+    for (unsigned t = 0; t < 8; t++)
+        if (f->tex[t].type) {
+            unsigned cs = comp_size(f->tex[t].fmt);
+            e->pprog[m++] = (pop){ cvt_pick(f->tex[t].fmt, f->tex[t].count), (uint8_t)f->tex[t].type, (uint8_t)(4 + t),
+                                   (uint8_t)(f->tex[t].count * cs), (uint8_t)f->tex[t].fmt, (uint8_t)f->tex[t].count,
+                                   (uint16_t)(offsetof(fzgx_gp_pvertex, tex) + 8 * t), f->tex[t].scale };
+        }
+    e->npop = m;
 }
 
 /* The decode state of VAT vat for the current registers, rebuilt when one of them changed. */
@@ -516,6 +635,50 @@ static int decode_vertex_fast(fzgx_gp *gp, const vfmt_entry *e, const uint8_t **
         }
     }
     *cur = c;
+    return 0;
+}
+
+/* Decodes count vertices of a draw straight into packed vertices; -1 with the error set when an array is missing.
+ * The arrays an indexed attribute reads are looked up once for the draw. */
+static int decode_draw_packed(fzgx_gp *gp, const vfmt_entry *e, const uint8_t *cur, unsigned count, fzgx_gp_pvertex *out)
+{
+    if (!count) return 0;
+    const uint8_t *base[VOP_MAX];
+    uint32_t stride[VOP_MAX];
+    for (unsigned k = 0; k < e->npop; k++) {
+        const pop *op = &e->pprog[k];
+        if (op->src == ATTR_DIRECT) continue;
+        base[k] = gp->array_base[op->slot];
+        stride[k] = gp->array_stride[op->slot];
+        if (!base[k]) {
+            fail(gp, FZGX_GP_ERR_ARRAY, op->slot);
+            return -1;
+        }
+    }
+    for (unsigned i = 0; i < count; i++) {
+        uint8_t *v = (uint8_t *)&out[i];
+        out[i] = e->pproto;
+        for (unsigned k = 0; k < e->npop; k++) {
+            const pop *op = &e->pprog[k];
+            const uint8_t *p;
+            if (op->src == ATTR_DIRECT) {
+                p = cur;
+                cur += op->dsize;
+            } else {
+                unsigned index;
+                if (op->src == ATTR_INDEX8) {
+                    index = cur[0];
+                    cur += 1;
+                } else {
+                    index = rd16(cur);
+                    cur += 2;
+                }
+                p = base[k] + (size_t)index * stride[k];
+            }
+            if (op->fn) op->fn(v + op->off, p, op->scale);
+            else convert((float *)(v + op->off), p, op->n, op->fmt, op->scale);
+        }
+    }
     return 0;
 }
 
@@ -705,6 +868,55 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
                     gp->cache_offered = 1;   /* a miss: the draw below is the one to cache */
                 }
             }
+            const uint8_t *cur = p + 3;
+            if (gp->draw_packed) {
+                if (count > gp->pcap) {
+                    fzgx_gp_pvertex *grown = realloc(gp->pbuf, sizeof *grown * count);
+                    if (!grown) {
+                        fail(gp, FZGX_GP_ERR_MEMORY, count);
+                        break;
+                    }
+                    gp->pbuf = grown;
+                    gp->pcap = count;
+                }
+                uint64_t tv = fzgx_dp_begin();
+                int rc = 0;
+                if (fe->complex) {
+                    for (unsigned i = 0; i < count && rc == 0; i++) {
+                        fzgx_gp_vertex tmp;
+                        rc = decode_vertex(gp, f, &fe->proto, &cur, &tmp);
+                        if (rc == 0) fzgx_gp_vertex_pack(&gp->pbuf[i], &tmp);
+                    }
+                } else {
+                    rc = decode_draw_packed(gp, fe, cur, count, gp->pbuf);
+                }
+                if (rc != 0) fail(gp, FZGX_GP_ERR_ARRAY, 0xFF);
+#ifdef FZGX_GP_VERIFY
+                if (rc == 0 && !fe->complex) {
+                    const uint8_t *c2 = cur;
+                    for (unsigned i = 0; i < count; i++) {
+                        fzgx_gp_vertex ref;
+                        fzgx_gp_pvertex rp;
+                        if (decode_vertex(gp, f, &fe->proto, &c2, &ref) != 0) {
+                            fail(gp, FZGX_GP_ERR_ARRAY, 0xFD);
+                            break;
+                        }
+                        fzgx_gp_vertex_pack(&rp, &ref);
+                        if (memcmp(&rp, &gp->pbuf[i], sizeof rp) != 0) {
+                            fail(gp, FZGX_GP_ERR_ARRAY, 0xFD);
+                            break;
+                        }
+                    }
+                    if (!gp->error && c2 != cur + (size_t)fe->stream * count) fail(gp, FZGX_GP_ERR_ARRAY, 0xFC);
+                }
+#endif
+                fzgx_dp_end(FZGX_DP_VERTEX, tv);
+                fzgx_dp_stats.vin += fzgx_dp_stats.on ? count : 0;
+                if (gp->error) break;
+                if (count) gp->draw_packed(gp->user, gp, prim, vat, gp->pbuf, count);
+                pos += need;
+                continue;
+            }
             if (count > gp->vcap) {
                 fzgx_gp_vertex *grown = realloc(gp->vbuf, sizeof *grown * count);
                 if (!grown) {
@@ -714,7 +926,6 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
                 gp->vbuf = grown;
                 gp->vcap = count;
             }
-            const uint8_t *cur = p + 3;
             uint64_t tv = fzgx_dp_begin();
             for (unsigned i = 0; i < count && !gp->error; i++) {
 #ifdef FZGX_GP_VERIFY

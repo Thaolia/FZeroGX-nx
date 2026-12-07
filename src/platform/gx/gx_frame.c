@@ -489,7 +489,7 @@ static void dc_insert(fzgx_recorder *r, uint32_t type, size_t firstv, size_t nve
     *head = e;
 }
 
-static void on_draw(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, const fzgx_gp_vertex *v,
+static void on_draw(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, const fzgx_gp_pvertex *v,
                     unsigned count)
 {
     (void)vat;
@@ -518,10 +518,11 @@ static void on_draw(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, 
     if (n == 0) return;
     if (begin_draw(r, f, count, n) != 0) return;
     uint64_t tp = fzgx_dp_begin();
-    /* Each decoded vertex is packed once; the triangulation names them (a strip's vertices are shared by up to three
-     * triangles, which the triangle list had packed again each time). */
+    /* The decoder wrote the vertices as the shader reads them, once each; the triangulation names them (a strip's
+     * vertices are shared by up to three triangles, which the triangle list had packed again each time). */
     const size_t firstv = f->nv, firsti = f->ni;
-    for (unsigned i = 0; i < count; i++) fzgx_xf_vertex_pack(&f->v[f->nv++], &v[i]);
+    memcpy(&f->v[f->nv], v, count * sizeof *v);
+    f->nv += count;
     for (size_t i = 0; i < n; i++) f->idx[f->ni++] = (uint32_t)firstv + idx[i];
     end_draw(f, type, firsti, n);
     fzgx_dp_end(FZGX_DP_PACK, tp);
@@ -596,7 +597,7 @@ void fzgx_recorder_init(fzgx_recorder *r, fzgx_gp *gp, fzgx_frame *frame,
     r->frame_done = frame_done;
     r->user = user;
     if (frame) fzgx_frame_reset(frame);
-    gp->draw = on_draw;
+    gp->draw_packed = on_draw;
     gp->draw_cached = on_draw_cached;
     gp->bp_written = on_bp;
     gp->user = r;

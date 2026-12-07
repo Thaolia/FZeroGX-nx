@@ -32,6 +32,22 @@ typedef struct fzgx_gp_vertex {
     uint8_t texmtx[8];
 } fzgx_gp_vertex;
 
+/* A vertex as the shader reads it (attribute locations 0-12): position, normal, colours (RGBA8, normalised),
+ * texture coordinates 0-7, then the matrix indices packed as bytes: byte 0 of idx = position/normal, bytes 1-8 =
+ * texgens 0-7 (idx[0] = position/normal | texgen 0-2 << 8, 16, 24; idx[1] = texgens 3-6; idx[2] = texgen 7).
+ * 132 bytes. The decoder writes it directly (draw_packed); fzgx_gp_vertex_pack makes it from a decoded vertex. */
+typedef struct fzgx_gp_pvertex {
+    float pos[3];
+    float nrm[3];
+    float bnm[3];
+    float tan[3];
+    uint8_t clr[2][4];
+    float tex[8][2];
+    uint32_t idx[3];
+} fzgx_gp_pvertex;
+
+void fzgx_gp_vertex_pack(fzgx_gp_pvertex *out, const fzgx_gp_vertex *v);
+
 typedef struct fzgx_gp fzgx_gp;
 
 struct fzgx_gp {
@@ -49,6 +65,10 @@ struct fzgx_gp {
     /* Called for each primitive, with the register state at that point. Vertices are only valid
      * during the call. prim is FZGX_GP_*; vat the vertex format (0-7). */
     void (*draw)(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, const fzgx_gp_vertex *v, unsigned count);
+    /* Optional, and used instead of draw when set: the same, with the vertices already in the layout the shader
+     * reads, decoded straight into it (no intermediate vertex, no packing pass). */
+    void (*draw_packed)(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, const fzgx_gp_pvertex *v,
+                        unsigned count);
     /* Optional: offered each draw before it is decoded (data: its vertex bytes; gathered: the bytes it
      * reads from the arrays for its indexed attributes, none for a direct draw). Returns 1 if it
      * handled the draw (the decoder then skips it). NBT3 draws are not offered. */
@@ -75,6 +95,8 @@ struct fzgx_gp {
     uint8_t error_bytes[16];  /* the bytes from there (fewer at the end of the buffer: zeros) */
     fzgx_gp_vertex *vbuf;
     unsigned vcap;
+    fzgx_gp_pvertex *pbuf;     /* the vertices of the draw being decoded for draw_packed */
+    unsigned pcap;
     void *vfmt;               /* per-format cache of the decoder (gx_gp.c), allocated at the first draw */
     uint8_t *gbuf;            /* gathered array bytes of the draw being offered to draw_cached */
     size_t gcap;

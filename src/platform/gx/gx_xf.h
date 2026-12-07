@@ -34,20 +34,8 @@ void fzgx_xf_spec_key(const fzgx_xf_uniforms *u, uint32_t key[FZGX_XF_KEY_WORDS]
 /* FNV-1a 64 over the key's words, each as 4 little-endian bytes (as fzgx_tev_spec_hash). */
 uint64_t fzgx_xf_spec_hash(const uint32_t key[FZGX_XF_KEY_WORDS]);
 
-/* Vertex layout the shader reads (attribute locations 0-12): position, normal, colours (RGBA8,
- * normalised), texture coordinates 0-7, then the matrix rows: idx[0] = position/normal |
- * texgen 0-2 << 8, 16, 24; idx[1] = texgens 3-6; idx[2] = texgen 7. 108 bytes. */
-typedef struct fzgx_xf_vertex {
-    float pos[3];
-    float nrm[3];
-    float bnm[3];
-    float tan[3];
-    uint8_t clr[2][4];
-    float tex[8][2];
-    uint32_t idx[3];
-} fzgx_xf_vertex;
-
-void fzgx_xf_vertex_pack(fzgx_xf_vertex *out, const fzgx_gp_vertex *v);
+/* Vertex layout the shader reads: see fzgx_gp_pvertex (gx_gp.h). */
+typedef fzgx_gp_pvertex fzgx_xf_vertex;
 
 /* Reference evaluation of one vertex: clip position (GX clip space, perspective w = -z),
  * colour channels 0 and 1 (RGBA 0-1), texture coordinates (S, T, Q). Not thread-safe (the
