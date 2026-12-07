@@ -124,6 +124,16 @@ class Source(unittest.TestCase):
         self.assertIn("    if (i == 1) return int(%du);" % 0x08FA8F, src)
         self.assertIn("    if (i == 49) return int((tev_word(49) & %du) | %du);" % (0xFF00FFFF, 0x3F0000), src)
         self.assertNotIn("if (i == 50)", src)  # fog data stays uniform
+        # the structural fields of the partly specialised words are pure constants (TEV_STRUCT), which fold away the code of
+        # the options that are off; reading them through the masked merge above kept all of a shader's fog code
+        self.assertIn("#define TEV_STRUCT(i) tev_key_spec(i)", src)
+        self.assertIn("int tev_key_spec(int i)\n{\n    if (i == 0) return int(%du);" % (2 << 10), src)
+        self.assertIn("    if (i == 49) return int(%du);" % 0x3F0000, src)
+        self.assertIn("    if (i == 54) return int(0u);", src)
+        self.assertIn("    if (i == 93) return int(0u);", src)
+        for w, m in TEV.fields:   # every partial word is one the core reads only through TEV_STRUCT in its masked fields
+            if m not in (0, 0xFFFFFFFF, 0x00FFFFFF):
+                self.assertIn("    if (i == %d) return int(" % w, src.split("int tev_key_spec(int i)", 1)[1])
         self.assertNotIn("TEV_ZTEX", src.split("\n", 2)[1])
         self.assertEqual(tev_spec.shader_source(tev_key(1, True), TEV).split("\n")[1], "#define TEV_ZTEX")
 

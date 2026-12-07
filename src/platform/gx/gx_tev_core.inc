@@ -105,6 +105,16 @@ TEV_FN void tev_set_konst(int n, int comp, int v)
     else tev_k15 = v;
 }
 
+/* The structural fields of a word the specialisation keeps only in part (GENMODE's stage counts, the alpha
+ * compare's functions and logic, the fog mode, the z texturing mode): constants in a specialised shader, where they
+ * fold away the code of the options that are off. TEV_CFG returns such a word merged with the uniform's other bits,
+ * ((w & ~mask) | key), and the compiler cannot see that a field inside the mask does not depend on w: a shader without fog
+ * kept all its fog code. Elsewhere the word itself. Only fields inside the mask may be read through it
+ * (src/platform/gx/gx_tev_spec_mask.inc). */
+#ifndef TEV_STRUCT
+#define TEV_STRUCT(i) TEV_CFG(i)
+#endif
+
 /* An 11-bit two's complement field at bit 0. */
 TEV_FN int tev_s11(int w)
 {
@@ -157,7 +167,7 @@ TEV_FN void tev_texcoord(int s, int tref)
     int vs = 0;
     int vt = 0;
     int vu = 0;
-    if (bt < tev_bits(TEV_CFG(0), 16, 7) && ((mid & 3) != 0 || bsel != 0)) {
+    if (bt < tev_bits(TEV_STRUCT(0), 16, 7) && ((mid & 3) != 0 || bsel != 0)) {
         int iref = TEV_CFG(83);
         int sc = TEV_CFG(81 + (bt >> 1));
         int icoord = tev_bits(iref, bt * 6 + 3, 7);
@@ -414,7 +424,7 @@ TEV_FN int tev_alpha_func(int func, int alpha, int ref)
  * are off. The colour moves towards the fog colour by round(fog * 256) / 256. */
 TEV_FN void tev_fog(void)
 {
-    int mode = TEV_CFG(54);
+    int mode = TEV_STRUCT(54);
     int fsel = tev_bits(mode, 1, 7);
     if (fsel != 2 && fsel < 4) return;
     float a = TEV_CFGF(50);
@@ -449,7 +459,7 @@ TEV_FN void tev_fog(void)
  * console captures. Fog still uses the rasterised depth. */
 TEV_FN void tev_ztex(void)
 {
-    int mode = TEV_CFG(93);
+    int mode = TEV_STRUCT(93);
     int op = tev_bits(mode, 2, 3);
     int fmt = tev_bits(mode, 0, 3);
     tev_z = TEV_DEPTH;
@@ -471,7 +481,7 @@ TEV_FN void tev_ztex(void)
  * the pixel passes the alpha test. */
 TEV_FN int tev_run(void)
 {
-    int n = tev_bits(TEV_CFG(0), 10, 15) + 1;
+    int n = tev_bits(TEV_STRUCT(0), 10, 15) + 1;
     tev_prev_s = 0;
     tev_prev_t = 0;
     TEV_RUN_STAGES(n);
@@ -480,10 +490,11 @@ TEV_FN int tev_run(void)
     tev_o2 = tev_o2 & 255;
     tev_o3 = tev_o3 & 255;
 
-    int ac = TEV_CFG(49);
-    int p0 = tev_alpha_func(tev_bits(ac, 16, 7), tev_o3, tev_bits(ac, 0, 255));
-    int p1 = tev_alpha_func(tev_bits(ac, 19, 7), tev_o3, tev_bits(ac, 8, 255));
-    int logic = tev_bits(ac, 22, 3);
+    int ac = TEV_CFG(49);       /* the references */
+    int acs = TEV_STRUCT(49);   /* the functions and the logic */
+    int p0 = tev_alpha_func(tev_bits(acs, 16, 7), tev_o3, tev_bits(ac, 0, 255));
+    int p1 = tev_alpha_func(tev_bits(acs, 19, 7), tev_o3, tev_bits(ac, 8, 255));
+    int logic = tev_bits(acs, 22, 3);
     int pass = 1 - (p0 ^ p1);
     if (logic == 0) pass = p0 & p1;
     else if (logic == 1) pass = p0 | p1;

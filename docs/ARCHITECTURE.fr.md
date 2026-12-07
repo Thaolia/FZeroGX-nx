@@ -586,6 +586,19 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   brouillard d'abord, puis la partie fixe de `tev_stage` : la couleur rastérisée arrondie en entiers, l'échantillon de texture
   converti en 8 bits, la conversion finale), vérifiés contre la référence C avec les images du selftest, pas le nombre de draws ni
   l'état de raster de la couleur. Les runs `ab nozwrite` et `ab noblend` n'étaient pas nécessaires pour cela et ne sont pas lancés.
+  Le code du brouillard s'est révélé présent dans chaque shader, brouillard actif ou non : un shader spécialisé lit un mot
+  partiellement spécialisé (les nombres d'étages de GENMODE, les fonctions et la logique du test alpha, le mode de brouillard, le
+  mode du z texturing) comme `(tev_word(i) & ~mask) | key`, et uam ne voit pas qu'un champ à l'intérieur du masque ne dépend pas
+  de l'uniform, si bien que `fsel != 2 && fsel < 4` restait un test à l'exécution et que tout le bloc de brouillard, les fonctions
+  alpha et le z texturing étaient compilés (un shader à un étage sans brouillard : 3 648 octets bruts, 2 496 sans l'appel). Le cœur
+  lit maintenant ces champs par `TEV_STRUCT(i)` : le mot lui-même dans l'ubershader et la référence C, une constante pure de la clé
+  dans un shader spécialisé (`tev_key_spec`, `tev_spec.py` ; seuls des champs à l'intérieur du masque sont lus ainsi,
+  `tests/test_tev_spec.py`). Code brut de quatre shaders échantillons : 3 648 à 1 024, 3 904 à 1 984, 3 200 à 1 408, 3 904 à
+  1 920 octets ; le pack de 1 008 shaders passe de 6,7 à 4,4 Mo, la médiane du code de 6 144 à 3 584 octets (registres inchangés,
+  médiane 13). Sur Ryujinx les paires de captures A/B (ubershader d'abord, puis le shader spécialisé, `capture_frames` `20 ab`)
+  montrent les mêmes écarts que le pack précédent dans les frames de course (environ 1 000 pixels sur 57 600 aux frames 400 à
+  640, 3 à 11 ensuite ; les frames qui diffèrent largement sont des transitions d'écran, où les deux passes voient des frames
+  différentes), donc les shaders repliés dessinent ce que dessinaient les autres ; le temps GPU de la console n'est pas encore mesuré.
   Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
   0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
   GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS

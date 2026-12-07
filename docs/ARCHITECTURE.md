@@ -536,6 +536,18 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   instruction count of the TEV core (fog first, then the fixed part of `tev_stage`: the rasterised colour rounded to integers,
   the texture sample converted to 8 bits, the final conversion), checked against the C reference with the self-test images, not
   the draw count or the colour raster state. The `ab nozwrite` and `ab noblend` runs were not needed for that and are not run.
+  The fog code turned out to be in every shader, fog on or off: a specialised shader reads a partly specialised word (GENMODE's
+  stage counts, the alpha compare's functions and logic, the fog mode, the z texturing mode) as `(tev_word(i) & ~mask) | key`,
+  and uam cannot see that a field inside the mask does not depend on the uniform, so `fsel != 2 && fsel < 4` stayed a run-time
+  test and the whole fog block, the alpha functions and the z texturing were compiled in (a one-stage shader without fog: 3,648
+  raw bytes, 2,496 with the call removed). The core now reads those fields through `TEV_STRUCT(i)`: the word itself in the
+  ubershader and the C reference, a pure constant of the key in a specialised shader (`tev_key_spec`, `tev_spec.py`; only fields
+  inside the mask are read that way, `tests/test_tev_spec.py`). Raw code of four sample shaders: 3,648 to 1,024, 3,904 to 1,984,
+  3,200 to 1,408, 3,904 to 1,920 bytes; the pack of 1,008 shaders went from 6.7 to 4.4 MB, the median code from 6,144 to 3,584
+  bytes (registers unchanged, median 13). On Ryujinx the A/B capture pairs (ubershader first, then the specialised shader,
+  `capture_frames` `20 ab`) show the same differences as the previous pack in the race frames (about 1,000 pixels of 57,600 in
+  frames 400 to 640, 3 to 11 later; the frames that differ widely are screen transitions, where the two passes see different
+  frames), so the folded shaders draw what the others drew; the console's GPU time is not measured yet.
   First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
   negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
   29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the

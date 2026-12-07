@@ -205,6 +205,16 @@ def shader_source(key, kind):
     out.append("    return int(%s(i));" % kind.word_fn)
     out.append("}")
     out.append("#define %s(i) %s_spec(i)" % (kind.macro, kind.name))
+    if kind.name == "tev":
+        # the structural fields of the partly specialised words as pure constants (TEV_STRUCT, gx_tev_core.inc)
+        out.append("int tev_key_spec(int i)")
+        out.append("{")
+        for k, (w, m) in enumerate(kind.fields):
+            if m not in (0, 0xFFFFFFFF, 0x00FFFFFF):
+                out.append("    if (i == %d) return int(%du);" % (w, key[k] & m))
+        out.append("    return int(tev_word(i));")
+        out.append("}")
+        out.append("#define TEV_STRUCT(i) tev_key_spec(i)")
     out += kind.unroll(key)
     out.append(read(os.path.join(GX, kind.core)))
     out.append(read(os.path.join(GX, kind.main)))
