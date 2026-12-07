@@ -59,6 +59,8 @@ void fzgx_gx_game_take_stats(double *decode_ms, unsigned *calls, double *kbytes,
     *kbytes = (double)bytes / 1024.0;
 }
 
+void fzgx_gx_game_set_draw_cache(int on) { g_gp.no_draw_cache = !on; }
+
 /* The decode profile since the last call, as one log line (frames = display copies); 0 when it is off or
  * no frame ended. Milliseconds are per frame; "other" is the run's time no bucket covers. */
 int fzgx_gx_game_take_profile(char *buf, size_t size)

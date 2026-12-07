@@ -1713,8 +1713,9 @@ Everything lives under `sdmc:/switch/fzerogx/`:
 
 - Debug options: the launcher's "Debug options" row (A opens a view, B returns) lists `trace_boot`, `capture_frames`,
   `gpu_profile`, `sync_decode`, `frame_uncached`, `no_draw_cache` (every draw decoded afresh, an A/B switch for a
-  rendering fault), `no_native_tex`, `no_mips`, `state_stats` and `backlog_skip` (A/B switches for the texture formats and the mip maps, the count of
-  the state changes between draws, and the opt-in backlog trigger of the auto frame skip), each `off`, `once` ("next run only") or `always`, then the FPS counter,
+  rendering fault), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats` and `backlog_skip` (A/B switches for the texture formats and the mip maps, the
+  decoded draw cache off every other 2 s window (the `vi:` line says `[draw cache: on]` or `[draw cache: off]`, and its decode time and the
+  decode profile are those of that window), the count of the state changes between draws, and the opt-in backlog trigger of the auto frame skip), each `off`, `once` ("next run only") or `always`, then the FPS counter,
   audio and EFB scale, which are plain settings. They are the config keys `debug_<name>`. At Start the launcher hands the
   options set to `once` or `always` to the game (`fzgx_launch.debug`, `fzgx_dbg_set_run`) and saves the config with the
   `once` ones back to `off`; a game that does not start gives them back. The game asks `fzgx_dbg_on(id)`

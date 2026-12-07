@@ -407,7 +407,8 @@ static void retrace(void)
     fzgx_pad_poll();
     fzgx_gx_game_flush();
     static long long stat_t0;
-    static int stat_logs;
+    static int stat_logs, cache_on = 1, ab_cache = -1;
+    if (ab_cache < 0) ab_cache = fzgx_dbg_on(FZGX_DBG_DRAW_CACHE_AB) != 0;   /* asked once: it may look for an SD file */
     long long now_ticks = fzgx_platform_get_time_base();
     if (stat_logs < VI_STAT_LOG_MAX && now_ticks - stat_t0 >= 2 * FZGX_TIME_BASE_HZ) {
         fzgx_vi_thread_stats th[FZGX_VI_STAT_SLOTS];
@@ -426,6 +427,7 @@ static void retrace(void)
                 if (th[i].calls)
                     len += snprintf(line + len, sizeof line - (size_t)len, " thread %d: %u waits, work %.1f ms avg / %.1f worst, wait %.1f avg;", i,
                                     th[i].calls, th[i].work_avg_ms, th[i].work_max_ms, th[i].wait_avg_ms);
+            if (ab_cache) len += snprintf(line + len, sizeof line - (size_t)len, " [draw cache: %s]", cache_on ? "on" : "off");
             unsigned ticks, skipped = fzgx_vi_take_skipped(&ticks);
             if (g_frame_skip) len += snprintf(line + len, sizeof line - (size_t)len, " frames not drawn: %u of %u;", skipped, ticks);
             fzgx_log("%s audio: %u callbacks, %.2f ms avg / %.1f ms worst, game threads blocked by them %.1f ms; "
@@ -435,6 +437,7 @@ static void retrace(void)
             if (fzgx_gx_game_take_profile(prof, sizeof prof)) fzgx_log("%s", prof);
             if (stat_logs % MEM_LOG_EVERY == 0) log_memory();
             stat_logs++;
+            if (ab_cache) fzgx_gx_game_set_draw_cache(cache_on = !cache_on);   /* the next window runs the other way */
         }
         stat_t0 = now_ticks;
     }

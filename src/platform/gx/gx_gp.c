@@ -682,7 +682,7 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             }
             fzgx_dp_stats.draws += fzgx_dp_stats.on;
             gp->cache_offered = 0;
-            if (gp->draw_cached && !(f->nrm.type >= ATTR_INDEX8 && f->nrm_index3)) {
+            if (gp->draw_cached && !gp->no_draw_cache && !(f->nrm.type >= ATTR_INDEX8 && f->nrm_index3)) {
                 uint64_t tg = fzgx_dp_begin();
                 size_t glen = (size_t)fe->gsize * count;
                 int ok = 1;

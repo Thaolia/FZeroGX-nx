@@ -41,6 +41,8 @@ void fzgx_gx_game_abort(void);
 /* Time the game thread spent decoding the FIFO since the previous call (ms), the number of
  * decodes and the commands' size (KiB); the counters restart. */
 void fzgx_gx_game_take_stats(double *decode_ms, unsigned *calls, double *kbytes, double *wait_ms);
+/* The decoded draw cache on or off from the next draw (callable from any thread): the A/B of debug option draw_cache_ab. */
+void fzgx_gx_game_set_draw_cache(int on);
 /* The decode profile (SD file gpu_profile) since the last call as one log line; 0 when off or empty. */
 int fzgx_gx_game_take_profile(char *buf, size_t size);
 

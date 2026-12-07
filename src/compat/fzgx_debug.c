@@ -14,6 +14,7 @@ static const struct { const char *name, *label; } DEFS[FZGX_DBG_COUNT] = {
     { "no_draw_cache", "Decode every draw afresh (no draw cache)" },
     { "no_native_tex", "Textures as RGBA8 only (no BC1, R8, RG8)" },
     { "no_mips", "Textures without mip maps" },
+    { "draw_cache_ab", "A/B: draw cache off every other 2 s" },
     { "state_stats", "Count the state changes between draws (log)" },
     { "backlog_skip", "Frame skip auto: also on a backed-up decode queue" },
 };
