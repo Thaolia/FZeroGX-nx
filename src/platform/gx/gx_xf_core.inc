@@ -5,8 +5,9 @@
  * shaders/xf_pre.glsl to make the vertex ubershader.
  *
  * The includer defines XF_GLOBAL and XF_FN (storage qualifiers), XF_W(i) and XF_F(i) (word i of
- * the uniform block as int bits and as float, see fzgx_xf_uniforms), XF_SQRT(x), XF_TOF(i) (int
- * to float), and the vertex hooks xv_pos(i), xv_nrm(i), xv_bnm(i) and xv_tan(i) (binormal and
+ * the uniform block as int bits and as float, see fzgx_xf_uniforms), XF_ROWDOT(row, x, y, z, w)
+ * (words 4 * row to 4 * row + 3 of the block times x, y, z, w, summed in that order), XF_SQRT(x),
+ * XF_TOF(i) (int to float), and the vertex hooks xv_pos(i), xv_nrm(i), xv_bnm(i) and xv_tan(i) (binormal and
  * tangent, 0 without NBT), xv_clr(c, i) (0-1), xv_tex(t, i) and xv_idx(n) (0: position/normal
  * matrix row, 1-8: texture matrix rows of texgens 0-7).
  *
@@ -72,14 +73,34 @@ XF_FN float xf_regf(int n)
     return XF_F(736 + n);
 }
 
+/* A position or texture matrix row: 4 words at XF address a, a multiple of 4 (matrix indices are 6 bits,
+ * so a < 0x100 up to the row offsets; the address wraps inside 0x000-0x0FF). One read of the
+ * block's 16-byte unit: the general xf_mem read was most of a specialised shader's code (46 KB of
+ * the median one, 13 KB with the rows read like this), and each shader switch costs the GPU time to
+ * fetch it. */
 XF_FN float xf_row4(int a, float x, float y, float z, float w)
 {
-    return xf_memf(a) * x + xf_memf(a + 1) * y + xf_memf(a + 2) * z + xf_memf(a + 3) * w;
+    return XF_ROWDOT((a & 255) >> 2, x, y, z, w);
+}
+
+/* A post-transform matrix row: 4 words at XF address a, a multiple of 4, wrapping inside 0x500-0x5FF
+ * (words 352-607 of the block, units 88-151). */
+XF_FN float xf_row4_post(int a, float x, float y, float z, float w)
+{
+    return XF_ROWDOT(88 + (((a - 0x500) & 255) >> 2), x, y, z, w);
+}
+
+/* Word of a normal matrix at XF address a, 0x400 up to 0x400 + 95 + 8: past the 96 words the
+ * block holds (0x400-0x45F, words 256-351) it wraps to the first. */
+XF_FN float xf_nw(int a)
+{
+    int k = a - 0x400;
+    return XF_F(256 + (k >= 96 ? k - 96 : k));
 }
 
 XF_FN float xf_row3(int a, float x, float y, float z)
 {
-    return xf_memf(a) * x + xf_memf(a + 1) * y + xf_memf(a + 2) * z;
+    return xf_nw(a) * x + xf_nw(a + 1) * y + xf_nw(a + 2) * z;
 }
 
 /* Component comp (0 R ... 3 A) of a colour word 0xRRGGBBAA. */
@@ -356,9 +377,9 @@ XF_FN void xf_texgen(int i)
                 }
             }
             int pm = 0x500 + xf_bits(p, 0, 63) * 4;
-            float s2 = xf_row4(pm, s, t, q, 1.0f);
-            float t2 = xf_row4(pm + 4, s, t, q, 1.0f);
-            q = xf_row4(pm + 8, s, t, q, 1.0f);
+            float s2 = xf_row4_post(pm, s, t, q, 1.0f);
+            float t2 = xf_row4_post(pm + 4, s, t, q, 1.0f);
+            q = xf_row4_post(pm + 8, s, t, q, 1.0f);
             s = s2;
             t = t2;
         }

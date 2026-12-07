@@ -83,6 +83,12 @@ static float word_float(uint32_t w)
 #define XF_FN static
 #define XF_W(i) ((int)g_u->w[(i)])
 #define XF_F(i) word_float(g_u->w[(i)])
+static float xf_rowdot(int row, float x, float y, float z, float w)
+{
+    const uint32_t *p = &g_u->w[row * 4];
+    return word_float(p[0]) * x + word_float(p[1]) * y + word_float(p[2]) * z + word_float(p[3]) * w;
+}
+#define XF_ROWDOT(row, x, y, z, w) xf_rowdot(row, x, y, z, w)
 #define XF_SQRT(x) sqrtf(x)
 #define XF_TOF(i) ((float)(i))
 

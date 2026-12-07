@@ -37,6 +37,14 @@ uint xf_word(int i)
     int c = i & 3;
     return c == 0 ? v.x : (c == 1 ? v.y : (c == 2 ? v.z : v.w));
 }
+// Four consecutive words, one unit of the block: the unit index is the only run-time index (no
+// component is picked with one).
+float xf_rowdot(int row, float x, float y, float z, float w)
+{
+    vec4 r = uintBitsToFloat(u_xf.w[row]);
+    return r.x * x + r.y * y + r.z * z + r.w * w;
+}
+#define XF_ROWDOT(row, x, y, z, w) xf_rowdot(row, x, y, z, w)
 #define XF_W(i) int(xf_word(i))
 #define XF_F(i) uintBitsToFloat(xf_word(i))
 #define XF_SQRT(x) sqrt(x)
