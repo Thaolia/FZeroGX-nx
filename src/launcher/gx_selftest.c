@@ -104,7 +104,7 @@ static void log_reference(const fzgx_frame *f)
     v.pnmtx = (uint8_t)xv->idx[0];
     for (int t = 0; t < 8; t++) v.texmtx[t] = (uint8_t)(xv->idx[t < 3 ? 0 : (t < 7 ? 1 : 2)] >> (8 * ((t + 1) & 3)));
     fzgx_xf_out o;
-    fzgx_xf_eval(&f->s[f->c[0].state].xf, &v, &o);
+    fzgx_xf_eval(&f->xf[f->s[f->c[0].state].xf], &v, &o);
     fzgx_log("gx_selftest: vertex 0 (%.1f, %.1f, %.1f) -> GX clip (%.3f, %.3f, %.3f, %.3f), colour %.2f %.2f %.2f %.2f",
              (double)v.pos[0], (double)v.pos[1], (double)v.pos[2], (double)o.pos[0], (double)o.pos[1],
              (double)o.pos[2], (double)o.pos[3], (double)o.clr[0][0], (double)o.clr[0][1], (double)o.clr[0][2],
@@ -128,7 +128,7 @@ static void log_expected(const fzgx_frame *f)
         int n = 0, any = 0;
         n += snprintf(line + n, sizeof line - (size_t)n, "gx_selftest: expect %4d:", base);
         for (int i = base; i < base + 8 && i < tw + FZGX_XF_WORDS; i++) {
-            uint32_t w = i < tw ? s->tev.cfg[i] : s->xf.w[i - tw];
+            uint32_t w = i < tw ? s->tev.cfg[i] : f->xf[s->xf].w[i - tw];
             if (i == tw + 827) {
                 const float p = fzgx_dk_point_pixels(&s->raster);
                 memcpy(&w, &p, sizeof w);

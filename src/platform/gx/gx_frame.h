@@ -49,7 +49,7 @@ typedef struct fzgx_fr_texture {
 
 typedef struct fzgx_fr_state {
     fzgx_tev_uniforms tev;
-    fzgx_xf_uniforms xf;
+    uint32_t xf;            /* index of its XF words among the frame's blocks (fzgx_frame.xf): a run of states shares one */
     fzgx_fr_raster raster;
     fzgx_fr_texture tex[8];
     uint32_t tex_used;      /* maps read by the active TEV and indirect stages */
@@ -84,6 +84,9 @@ typedef struct fzgx_frame {
     size_t ni, cap_i;
     fzgx_fr_state *s;
     size_t ns, cap_s;
+    fzgx_xf_uniforms *xf;                   /* the XF words of the states, one block for each run of alike states; word 827 holds
+                                               the raster's point size (1/6 pixel) here, the renderer turns it into pixels */
+    size_t nxf, cap_xf;
     fzgx_fr_cmd *c;
     size_t nc, cap_c;
     int oom;                                /* a draw was lost to an allocation failure */
@@ -114,6 +117,11 @@ struct fzgx_recorder {
     fzgx_frame *(*frame_done)(void *user, fzgx_frame *finished);
     void *user;
     fzgx_fr_state scratch;        /* the state being compared with the last recorded one */
+    fzgx_xf_uniforms xf_scratch;  /* the XF words of the registers, as of xf_serial */
+    uint32_t xf_serial;           /* gp->xf_serial when xf_scratch was packed (xf_ok: it was) */
+    int xf_ok;
+    uint32_t xf_last_serial;      /* the same serial and point size of the frame's last block: a state with both alike uses it */
+    uint8_t xf_last_psize;
     uint32_t state_serial;        /* gp->state_serial when scratch was built */
     int dc_pending;               /* the draw being decoded is to be cached (a miss of on_draw_cached) */
     uint64_t dc_hash;

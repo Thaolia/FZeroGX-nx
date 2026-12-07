@@ -41,6 +41,8 @@ struct fzgx_gp {
     uint32_t bp_mask;         /* applies to the next BP write (register 0xFE sets it) */
     uint32_t state_serial;    /* changes with every BP, XF or CP register write: a draw with the same
                                * serial as the previous one runs with the same state */
+    uint32_t xf_serial;       /* changes with every XF write and every write of CP VCD low (the XF block holds it): the
+                               * packed XF words of two draws with the same serial are alike */
     const uint8_t *array_base[FZGX_GP_ARRAYS];
     uint32_t array_stride[FZGX_GP_ARRAYS];
 

@@ -122,11 +122,7 @@ typedef struct slot {
 
 /* One perf window: CPU times of the render thread and the GPU time of each frame (timestamps
  * written by the GPU at the start and the end of its command list). */
-/* What the render thread knows of a state beyond the frame's record: its XF block (a run of alike states shares one). */
-typedef struct st_aux {
-    uint32_t blk;     /* index of its XF block among the frame's */
-    uint32_t xf_off;  /* the block's offset in the frame memory */
-} st_aux;
+static float point_pixels(uint8_t sixths);
 
 typedef struct perf_window {
     uint64_t start, last_present;
@@ -1579,7 +1575,7 @@ static void trace_dump_texture(const fzgx_fr_texture *t)
  * first vertices with the light's position and with its direction: what to compare with the game's values. */
 static void trace_lighting(const fzgx_frame *f, const fzgx_fr_cmd *k, const fzgx_fr_state *st, unsigned frame_no, size_t c)
 {
-    const uint32_t *w = st->xf.w;
+    const uint32_t *w = f->xf[st->xf].w;
     const uint32_t ctrl = w[736 + 0x0E];
     if (!(ctrl >> 1 & 1u)) return;   /* channel 0 not lit */
     const unsigned mask = (ctrl >> 2 & 15u) | (ctrl >> 11 & 15u) << 4;
@@ -1630,7 +1626,7 @@ static void trace_lighting(const fzgx_frame *f, const fzgx_fr_cmd *k, const fzgx
 static void trace_detail(const fzgx_frame *f, const fzgx_fr_cmd *k, const fzgx_fr_state *st, unsigned frame_no,
                          size_t c)
 {
-    const uint32_t *cfg = st->tev.cfg, *w = st->xf.w;
+    const uint32_t *cfg = st->tev.cfg, *w = f->xf[st->xf].w;
     unsigned ntev = ((cfg[0] >> 10) & 15u) + 1, ntexgen = cfg[0] & 15u, ncolors = (cfg[0] >> 4) & 31u;
     char buf[640];
     int n = snprintf(buf, sizeof buf, "tevs%u texgens%u colors%u maps0x%x", ntev, ntexgen, ncolors, (unsigned)st->tex_used);
@@ -1697,7 +1693,7 @@ static void trace_cmd(const fzgx_frame *f, size_t c, unsigned frame_no)
     }
     const fzgx_fr_state *st = &f->s[k->state];
     const fzgx_fr_raster *r = &st->raster;
-    const uint32_t *w = st->xf.w;
+    const uint32_t *w = f->xf[st->xf].w;
     float ndc_x = 0, ndc_y = 0, z = 0;
     if (k->count && k->first < f->ni) {
         const fzgx_xf_vertex *v = &f->v[f->idx[k->first]];
@@ -1870,32 +1866,21 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     uint32_t ubo = s->fr_off + VTX_SIZE;
     const uint32_t xf_base = ubo + (uint32_t)(states * TEV_UBO_SIZE);
     const float hscale = g.wide ? 0.75f : 1.0f;
-    st_aux *aux = malloc((states ? states : 1) * sizeof *aux);
-    const DkShader **vsh_of_blk = calloc(states ? states : 1, sizeof *vsh_of_blk);
-    if (!aux || !vsh_of_blk) {
-        free(aux);
-        free(vsh_of_blk);
+    const size_t nblk = f->nxf;
+    const DkShader **vsh_of_blk = calloc(nblk ? nblk : 1, sizeof *vsh_of_blk);
+    if (!vsh_of_blk) {
         if (helper) copier_wait();
         return;
     }
-    uint32_t nblk = 0;
-    for (size_t i = 0; i < states; i++) {
-        memcpy(fcpu + ubo + i * TEV_UBO_SIZE, &f->s[i].tev, sizeof f->s[i].tev);
-        if (i && f->s[i].raster.point_size == f->s[i - 1].raster.point_size &&
-            !memcmp(&f->s[i].xf, &f->s[i - 1].xf, sizeof f->s[i].xf)) {
-            aux[i] = aux[i - 1];
-            continue;
-        }
-        uint8_t *dst = fcpu + xf_base + (size_t)nblk * XF_UBO_SIZE;
-        memcpy(dst, &f->s[i].xf, sizeof f->s[i].xf);
+    for (size_t i = 0; i < states; i++) memcpy(fcpu + ubo + i * TEV_UBO_SIZE, &f->s[i].tev, sizeof f->s[i].tev);
+    for (size_t b = 0; b < nblk; b++) {
+        uint8_t *dst = fcpu + xf_base + b * XF_UBO_SIZE;
+        memcpy(dst, &f->xf[b], sizeof f->xf[b]);
         memcpy(dst + 826 * 4, &hscale, 4);
-        const float psize = fzgx_dk_point_pixels(&f->s[i].raster);
+        const float psize = point_pixels((uint8_t)f->xf[b].w[827]);   /* the frame holds the raster's point size there */
         memcpy(dst + 827 * 4, &psize, 4);
-        aux[i].blk = nblk;
-        aux[i].xf_off = xf_base + nblk * XF_UBO_SIZE;
-        nblk++;
     }
-    const uint32_t copy_base = xf_base + nblk * XF_UBO_SIZE;
+    const uint32_t copy_base = xf_base + (uint32_t)(nblk * XF_UBO_SIZE);
 
     g.perf.t_upload += ns_since(tm);
     tm = armGetSystemTick();
@@ -1903,7 +1888,6 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     /* images for this frame's texture copies, then the textures it needs that are not resident */
     DkResHandle *tex_handles = calloc(states ? states : 1, 8 * sizeof(DkResHandle));
     if (!tex_handles) {
-        free(aux);
         free(vsh_of_blk);
         if (helper) copier_wait();
         return;
@@ -1988,13 +1972,12 @@ static void render(const fzgx_frame *f, unsigned frame_no)
             }
             if (k->state != bound) {
                 const fzgx_fr_state *ps = bound != UINT32_MAX ? &f->s[bound] : NULL;
-                const uint32_t pbound = bound;
                 bound = k->state;
                 const fzgx_fr_state *st = &f->s[bound];
                 unsigned diff = 0;
                 if (g.stats && ps) {
                     diff = (memcmp(&ps->raster, &st->raster, sizeof st->raster) ? 1u : 0u) |
-                           (memcmp(&ps->xf, &st->xf, sizeof st->xf) ? 2u : 0u) |
+                           (ps->xf != st->xf ? 2u : 0u) |
                            (memcmp(&ps->tev, &st->tev, sizeof st->tev) ? 4u : 0u);
                 }
                 if (g.filter_on) {
@@ -2007,8 +1990,8 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 /* What the previous bound state already set stays set: a state after an EFB copy or clear binds all. */
                 if (!ps || memcmp(&ps->raster, &st->raster, sizeof st->raster)) bind_raster(cmd, &st->raster);
                 bool loaded = false;
-                const DkShader *vsh = vsh_of_blk[aux[bound].blk];
-                if (!vsh) vsh = vsh_of_blk[aux[bound].blk] = xf_shader(&st->xf, &loaded);
+                const DkShader *vsh = vsh_of_blk[st->xf];
+                if (!vsh) vsh = vsh_of_blk[st->xf] = xf_shader(&f->xf[st->xf], &loaded);
                 const DkShader *fsh = ps && !memcmp(ps->tev.cfg, st->tev.cfg, sizeof st->tev.cfg) ? prev_fsh : tev_shader(&st->tev, &loaded);
                 prev_fsh = fsh;
                 if (cost_phase == 2 || cost_phase == 3) fsh = &g.dbg_fsh;
@@ -2032,8 +2015,8 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                     vbound = vsh;
                     fbound = fsh;
                 }
-                const DkGpuAddr uxf = fgpu + aux[bound].xf_off;
-                if (!ps || aux[bound].xf_off != aux[pbound].xf_off) dkCmdBufBindUniformBuffer(cmd, DkStage_Vertex, 0, uxf, XF_UBO_SIZE);
+                const DkGpuAddr uxf = fgpu + xf_base + (DkGpuAddr)st->xf * XF_UBO_SIZE;
+                if (!ps || ps->xf != st->xf) dkCmdBufBindUniformBuffer(cmd, DkStage_Vertex, 0, uxf, XF_UBO_SIZE);
                 dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 0, fgpu + ubo + bound * TEV_UBO_SIZE, TEV_UBO_SIZE);
                 if (debug & FZGX_DK_DEBUG_UBO) dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 1, uxf, XF_UBO_SIZE);
                 DkResHandle th[8];
@@ -2104,7 +2087,6 @@ static void render(const fzgx_frame *f, unsigned frame_no)
         }
     }
     free(tex_handles);
-    free(aux);
     free(vsh_of_blk);
     if (prof && ngrp < PROF_GROUPS && (in_grp || cur.efb)) {
         s->grp[ngrp++] = cur;
@@ -2287,10 +2269,12 @@ Handle fzgx_dk_thread_handle(void) { return g.running ? g.thread.handle : INVALI
 
 void fzgx_dk_debug(unsigned mode) { g.debug = mode; }
 
-float fzgx_dk_point_pixels(const fzgx_fr_raster *r)
+static float point_pixels(uint8_t sixths)
 {
-    const float p = r->point_size * (float)EFB_SCALE / 6.0f;
+    const float p = sixths * (float)EFB_SCALE / 6.0f;
     return p < 1.0f ? 1.0f : p;
 }
+
+float fzgx_dk_point_pixels(const fzgx_fr_raster *r) { return point_pixels(r->point_size); }
 
 void fzgx_dk_set_wide(int wide) { g.wide = wide; }

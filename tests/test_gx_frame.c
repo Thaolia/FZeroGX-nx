@@ -174,6 +174,40 @@ static void test_draws(fzgx_gp *gp, fzgx_recorder *rec)
     CHECK(f->ns == 4 && f->s[3].tev.konst[1][0] == 0x40 && f->s[3].tev.konst[1][3] == 0x50);
 }
 
+/* The XF words of the states: one block for each run of alike states, a new one after an XF write that changes a word or
+ * a point size that differs, none after a write of the same value. */
+static void test_xf_blocks(fzgx_gp *gp, fzgx_recorder *rec)
+{
+    fzgx_frame *f = rec->frame;
+    fzgx_frame_reset(f);
+    prim(FZGX_GP_TRIANGLES, 3, 1);
+    bp(0xC0, 0x8F);                    /* a TEV change: a new state with the same XF words */
+    prim(FZGX_GP_TRIANGLES, 3, 2);
+    run(gp);
+    CHECK(f->ns == 2 && f->nxf == 1 && f->s[0].xf == 0 && f->s[1].xf == 0);
+
+    const float one = 1.0f;
+    xf(0x0000, 1, &one);               /* a position matrix word: a new block */
+    prim(FZGX_GP_TRIANGLES, 3, 3);
+    run(gp);
+    CHECK(f->ns == 3 && f->nxf == 2 && f->s[2].xf == 1);
+    CHECK(f->xf[0].w[0] != f->xf[1].w[0] && f->xf[1].w[0] == 0x3F800000u);
+
+    xf(0x0000, 1, &one);               /* the same value again: the serial moves, the words do not */
+    bp(0xC0, 0);
+    prim(FZGX_GP_TRIANGLES, 3, 4);
+    run(gp);
+    CHECK(f->ns == 4 && f->nxf == 2 && f->s[3].xf == 1);
+
+    bp(0x22, 18u << 8);                /* point size 18: the block carries it in word 827 */
+    prim(FZGX_GP_TRIANGLES, 3, 5);
+    run(gp);
+    CHECK(f->ns == 5 && f->nxf == 3 && f->s[4].xf == 2 && f->xf[2].w[827] == 18 && f->xf[1].w[827] == 0);
+    bp(0x22, 0);
+    fzgx_frame_reset(f);
+    CHECK(f->nxf == 0);
+}
+
 static void test_textures(fzgx_gp *gp, fzgx_recorder *rec)
 {
     fzgx_frame *f = rec->frame;
@@ -450,6 +484,7 @@ int main(void)
     test_raster(&gp);
     test_draws(&gp, &rec);
     test_indexed_equivalence(&gp, &rec);
+    test_xf_blocks(&gp, &rec);
     test_textures(&gp, &rec);
     test_copies(&gp, &rec);
     test_draw_cache(&gp, &rec);

@@ -27,7 +27,7 @@ static int grow(void **p, size_t *cap, size_t need, size_t elem)
 
 void fzgx_frame_reset(fzgx_frame *f)
 {
-    f->nv = f->ni = f->ns = f->nc = 0;
+    f->nv = f->ni = f->ns = f->nc = f->nxf = 0;
     f->oom = 0;
     f->tex_invalidated = 0;
 }
@@ -37,6 +37,7 @@ void fzgx_frame_free(fzgx_frame *f)
     free(f->v);
     free(f->idx);
     free(f->s);
+    free(f->xf);
     free(f->c);
     memset(f, 0, sizeof *f);
 }
@@ -139,7 +140,6 @@ static void state_from(fzgx_recorder *r, fzgx_fr_state *s)
     const fzgx_gp *gp = r->gp;
     memset(s, 0, sizeof *s);
     fzgx_tev_pack(&s->tev, gp->bp, &r->regs);
-    fzgx_xf_pack(&s->xf, gp->xf, gp->cp[0x50]);
     fzgx_fr_raster_from(gp, &s->raster);
     unsigned stages = bits(gp->bp[0x00], 10, 4) + 1;
     for (unsigned st = 0; st < stages; st++) {
@@ -310,6 +310,30 @@ static int begin_draw(fzgx_recorder *r, fzgx_frame *f, size_t nverts, size_t n)
     if (f->ns == 0 || r->state_serial != gp->state_serial) {
         uint64_t tb = fzgx_dp_begin();
         state_from(r, &r->scratch);
+        /* The XF words: packed again only when an XF write or a CP VCD write came since, and a new block only when they
+         * (or the point size) differ from the frame's last. */
+        const uint8_t psize = r->scratch.raster.point_size;
+        const int packed = !r->xf_ok || r->xf_serial != gp->xf_serial;
+        if (packed) {
+            fzgx_xf_pack(&r->xf_scratch, gp->xf, gp->cp[0x50]);
+            r->xf_serial = gp->xf_serial;
+            r->xf_ok = 1;
+        }
+        if (f->nxf && !packed && r->xf_last_serial == gp->xf_serial && r->xf_last_psize == psize) {
+            r->scratch.xf = (uint32_t)(f->nxf - 1);
+        } else {
+            r->xf_scratch.w[827] = psize;
+            if (!(f->nxf && memcmp(&f->xf[f->nxf - 1], &r->xf_scratch, sizeof r->xf_scratch) == 0)) {
+                if (grow((void **)&f->xf, &f->cap_xf, f->nxf + 1, sizeof *f->xf)) {
+                    f->oom = 1;
+                    return -1;
+                }
+                memcpy(&f->xf[f->nxf++], &r->xf_scratch, sizeof r->xf_scratch);
+            }
+            r->scratch.xf = (uint32_t)(f->nxf - 1);
+            r->xf_last_serial = gp->xf_serial;
+            r->xf_last_psize = psize;
+        }
         fzgx_dp_end(FZGX_DP_STATE_BUILD, tb);
         r->state_serial = gp->state_serial;
         uint64_t tc = fzgx_dp_begin();

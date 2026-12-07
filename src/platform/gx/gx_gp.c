@@ -586,6 +586,7 @@ static void write_bp(fzgx_gp *gp, uint32_t word)
 static void write_xf(fzgx_gp *gp, unsigned addr, uint32_t value)
 {
     gp->state_serial++;
+    gp->xf_serial++;
     if (addr < sizeof gp->xf / sizeof gp->xf[0]) gp->xf[addr] = value;
 }
 
@@ -606,6 +607,7 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             unsigned reg = p[1];
             gp->cp[reg] = rd32(p + 2);
             gp->state_serial++;
+            if (reg == CP_VCD_LO) gp->xf_serial++;
             /* array registers carry GX addresses (GXSetArray): with a resolver they set the arrays */
             if (gp->resolve && reg >= CP_ARRAY_BASE && reg < CP_ARRAY_BASE + FZGX_GP_ARRAYS)
                 gp->array_base[reg - CP_ARRAY_BASE] = gp->resolve(gp->user, gp->cp[reg], 0);
