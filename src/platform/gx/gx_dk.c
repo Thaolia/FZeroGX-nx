@@ -129,6 +129,9 @@ typedef struct perf_window {
     /* where the render thread's recording time goes (summed over the window's frames) */
     uint64_t t_upload, t_upwait, t_flush, t_textures, t_loop, t_acquire, t_display, t_copies, t_submit;
     uint64_t draws, vertices, copies;
+    /* debug option state_stats: per state bound, which parts differ from the previous bound state. bit 0 raster (cull, depth, blend,
+     * viewport, scissor), 1 vertex uniforms, 2 TEV uniforms, 3 texture handles; and the draws that need no new state */
+    uint64_t st_binds, st_shader, st_hist[16], st_same_state_draws, st_same_state_contig, st_merge;
     /* texture lookups of the frames: calls, slots compared, contents hashed (and their bytes) */
     uint64_t tex_calls, tex_probes, tex_hashes, tex_hash_bytes;
     double pa[PROF_REGS][PROF_REGS], pb[PROF_REGS], psum, psq;   /* normal equations of the GPU profile */
@@ -148,6 +151,7 @@ static struct {
     DkMemBlock image_mem, data_mem, code_mem, cmd_mem;
     DkMemBlock fr_mem;           /* per slot: the frame's vertices, then its uniform blocks; CPU-cached, flushed */
     bool prof;                   /* debug option gpu_profile: timestamps between groups of draws */
+    bool stats;                  /* debug option state_stats: counts of the state changes between draws */
     uint32_t prof_off;           /* the groups' timestamps in data_mem */
     bool fr_cached;              /* fr_mem is CPU-cached (default); the debug option frame_uncached makes it uncached */
     unsigned last_frame, last_draws; /* the last frame submitted, for a GPU error report */
@@ -381,6 +385,26 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
           "acquire %.1f, display copy %.1f, EFB copies %.1f), submit+present+flush %.1f",
           ms(p->t_upload / n), ms(p->t_upwait / n), ms(p->t_flush / n), ms(p->t_textures / n), ms(p->t_loop / n), ms(p->t_acquire / n), ms(p->t_display / n),
           ms(p->t_copies / n), ms(p->t_submit / n));
+    if (g.stats) {
+        static const char *const part[4] = {"raster", "xf", "tev", "tex"};
+        char hist[400] = "";
+        size_t o = 0;
+        for (unsigned m = 0; m < 16; m++) {
+            if (!p->st_hist[m] || p->st_hist[m] / n < 5) continue;   /* 5 or more a frame */
+            char what[40] = "";
+            for (unsigned b = 0; b < 4; b++)
+                if (m >> b & 1) snprintf(what + strlen(what), sizeof what - strlen(what), "%s%s", what[0] ? "+" : "", part[b]);
+            o += (size_t)snprintf(hist + o, sizeof hist - o, "%s%s %llu", o ? ", " : "", m ? what : "nothing",
+                                  (unsigned long long)(p->st_hist[m] / n));
+            if (o >= sizeof hist) break;
+        }
+        logf_("gx_dk: state changes per frame: %llu state binds, %llu of them with another shader pair; differing parts: %s; "
+              "%llu draws kept the bound state, %llu of them continuing the previous index range; %llu binds that changed nothing "
+              "and continue the previous range (could be one draw)",
+              (unsigned long long)(p->st_binds / n), (unsigned long long)(p->st_shader / n), hist,
+              (unsigned long long)(p->st_same_state_draws / n), (unsigned long long)(p->st_same_state_contig / n),
+              (unsigned long long)(p->st_merge / n));
+    }
     logf_("gx_dk: texture lookups per frame: %llu calls, %llu slots compared, %llu contents hashed (%llu KB)",
           (unsigned long long)(p->tex_calls / n), (unsigned long long)(p->tex_probes / n),
           (unsigned long long)(p->tex_hashes / n), (unsigned long long)(p->tex_hash_bytes / n >> 10));
@@ -747,6 +771,7 @@ static int gpu_init(void)
     g.prof_off = g.ts_off + SLOTS * 32;
     uint32_t data_size = align_up(g.prof_off + SLOTS * (PROF_GROUPS + 1) * 16, DK_MEMBLOCK_ALIGNMENT);
     g.prof = fzgx_dbg_on(FZGX_DBG_GPU_PROFILE) != 0;
+    g.stats = fzgx_dbg_on(FZGX_DBG_STATE_STATS) != 0;
     dkMemBlockMakerDefaults(&mm, g.device, data_size);
     mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
     g.data_mem = dkMemBlockCreate(&mm);
@@ -1899,14 +1924,27 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     memset(prev_th, 0, sizeof prev_th);
     if (prof) dkCmdBufReportCounter(cmd, DkCounter_Timestamp, gpu + prof_base);
     tm = armGetSystemTick();
+    const fzgx_fr_cmd *last_draw = NULL;   /* the previous drawn command, for the state_stats counts */
     bool hide = false;   /* the bound state's draws are hidden by the diagnostic draw filter */
     for (size_t c = 0; c < f->nc; c++) {
         const fzgx_fr_cmd *k = &f->c[c];
         if (trace) trace_cmd(f, c, frame_no);
         if (k->type == FZGX_FR_DRAW || k->type == FZGX_FR_LINES || k->type == FZGX_FR_POINTS) {
+            const fzgx_fr_cmd *pk = last_draw;
+            if (g.stats && k->state == bound && pk) {
+                g.perf.st_same_state_draws++;
+                if (k->type == pk->type && k->first == pk->first + pk->count) g.perf.st_same_state_contig++;
+            }
             if (k->state != bound) {
+                const fzgx_fr_state *ps = bound != UINT32_MAX ? &f->s[bound] : NULL;
                 bound = k->state;
                 const fzgx_fr_state *st = &f->s[bound];
+                unsigned diff = 0;
+                if (g.stats && ps) {
+                    diff = (memcmp(&ps->raster, &st->raster, sizeof st->raster) ? 1u : 0u) |
+                           (memcmp(&ps->xf, &st->xf, sizeof st->xf) ? 2u : 0u) |
+                           (memcmp(&ps->tev, &st->tev, sizeof st->tev) ? 4u : 0u);
+                }
                 if (g.filter_on) {
                     uint32_t fkey[FZGX_TEV_CFG_WORDS];
                     fzgx_tev_spec_key(&st->tev, fkey);
@@ -1922,6 +1960,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 if (loaded) dkCmdBufBarrier(cmd, DkBarrier_None, DkInvalidateFlags_Shader);
                 if (vsh != vbound || fsh != fbound) {
                     cur.shader_sw++;
+                    if (g.stats) g.perf.st_shader++;
                     bind_shaders(cmd, debug, vsh, fsh);
                     vbound = vsh;
                     fbound = fsh;
@@ -1936,6 +1975,12 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 }
                 dkCmdBufBindTextures(cmd, DkStage_Fragment, 0, th, 8);
                 if (memcmp(th, prev_th, sizeof th)) cur.tex_chg++;
+                if (g.stats && ps) {
+                    if (memcmp(th, prev_th, sizeof th)) diff |= 8u;
+                    g.perf.st_binds++;
+                    g.perf.st_hist[diff]++;
+                    if (!diff && pk && k->type == pk->type && k->first == pk->first + pk->count) g.perf.st_merge++;
+                }
                 memcpy(prev_th, th, sizeof th);
             }
             const fzgx_fr_raster *ra = &f->s[k->state].raster;
@@ -1949,6 +1994,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
             }
             if (hide && k->type == FZGX_FR_DRAW) continue;
             dkCmdBufDrawIndexed(cmd, prim, k->count, 1, k->first, 0, 0);
+            last_draw = k;
             draws++;
             if (prof && ngrp < PROF_GROUPS) {
                 cur.draws++;
