@@ -19,7 +19,6 @@ typedef enum {
     FZGX_DBG_NO_NATIVE_TEX,   /* every texture uploaded as RGBA8, none as BC1, R8 or RG8 (an A/B switch for a texture fault) */
     FZGX_DBG_NO_MIPS,         /* only the base level of every texture uploaded and sampled (the behaviour before mip maps) */
     FZGX_DBG_STATE_STATS,     /* per frame, how the bound state differs from the previous one (the perf lines gain a "state changes" line) */
-    FZGX_DBG_STATE_DEDUPE,    /* A/B: every other perf window skips the binds of the state parts that did not change since the previous draw */
     FZGX_DBG_BACKLOG_SKIP,    /* Frame skip auto also reacts to the decode queue backing up, not to lateness alone (off by default: console runs showed no gain) */
     FZGX_DBG_COUNT
 } fzgx_dbg_id;

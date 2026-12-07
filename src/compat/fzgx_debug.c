@@ -15,7 +15,6 @@ static const struct { const char *name, *label; } DEFS[FZGX_DBG_COUNT] = {
     { "no_native_tex", "Textures as RGBA8 only (no BC1, R8, RG8)" },
     { "no_mips", "Textures without mip maps" },
     { "state_stats", "Count the state changes between draws (log)" },
-    { "state_dedupe", "A/B: skip unchanged state binds (every other 2 s)" },
     { "backlog_skip", "Frame skip auto: also on a backed-up decode queue" },
 };
 
