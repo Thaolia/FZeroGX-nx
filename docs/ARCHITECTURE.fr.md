@@ -1846,6 +1846,17 @@ les coins du frustum sur les coins de la texture.
     font 0x30000. Run d'histoire sur Ryujinx (240 s, frame 5 750, sans faute, `Config.json` restauré) : menu, choix du
     chapitre et course atteints comme avant ; le calque de la route est inchangé. Clés de shader : 2 clés TEV ajoutées depuis
     le log console du jour (994 TEV, 306 XF).
+  - À `00ee9ce56` (r640 : movie_module `mwsfdsl`, `mwsfdcre` et `mwsfdset` hissés, `option/_prolog` en trois unités,
+    `customize/toolkit` avec un nouveau `toolkit_regional.c` pour ses 16 objets PAL/JP, `bg_aur` recoupé en `bg_aur.c` et
+    `bg_aur_b.c` ; les objets de données de ces unités sont maintenant définis dans l'unité sous leurs noms retail, donc les
+    fichiers `src/rel/*/data/lbl_*` qu'ils remplacent n'existent plus ; le nouvel en-tête `include/fzgx_emb_texel.h` définit
+    le device EMB_TEXEL une fois, 839 devices contre 841 ; aucun octet MWCC changé et les deux régions passent 16 portes sur
+    16, d'après la décomp) : probe 3 897 sur 3 899 (les deux mêmes fichiers ; `collapsed` 286 sur 287), abi-check 932 (deux
+    lignes `data` et une `benign` de moins, une `arg_count` nouvelle), aucun doublon fort dans l'analyse d'édition de liens.
+    L'audit de la décomp lit maintenant le tableau que `mwsfdcre.c` définit pour l'interface du lecteur (35 lignes
+    ADX/SJ/AX, `unproven`, bruit connu de ce sous-système). Run d'histoire sur Ryujinx avec le build heapcheck (240 s, frame
+    7 200, courses st13 et st45, sans faute, `Config.json` restauré) : menu, choix du chapitre et course atteints comme avant ;
+    le calque de la route est inchangé. Clés de shader : aucune ajoutée (994 TEV, 306 XF).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

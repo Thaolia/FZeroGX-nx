@@ -1642,6 +1642,16 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     host pools are 0x30000. Story run on Ryujinx (240 s, frame 5,750, no fault, `Config.json` restored): menu, chapter select
     and race reached as before; the road overlay is unchanged. Shader keys: 2 TEV keys added from the console log of the same
     day (994 TEV, 306 XF).
+  - At `00ee9ce56` (r640: movie_module `mwsfdsl`, `mwsfdcre` and `mwsfdset` hoisted, `option/_prolog` in three units,
+    `customize/toolkit` with a new `toolkit_regional.c` for its 16 PAL/JP objects, `bg_aur` recut into `bg_aur.c` and
+    `bg_aur_b.c`; the data objects of these units are now defined in the unit under their retail names, so the
+    `src/rel/*/data/lbl_*` files they replace are gone; the new header `include/fzgx_emb_texel.h` defines the EMB_TEXEL
+    device once, 839 devices against 841; no MWCC byte changed and both regions pass 16 of 16 gates, as the decomp reports):
+    probe 3,897 of 3,899 (the same two files; `collapsed` 286 of 287), abi-check 932 (two `data` rows and one `benign` fewer,
+    one `arg_count` new), no strong duplicate in the link analysis. The decomp's audit now reads the table that `mwsfdcre.c`
+    defines for the reader interface (35 ADX/SJ/AX rows, `unproven`, known noise of that subsystem). Story run on Ryujinx
+    with the heapcheck build (240 s, frame 7,200, courses st13 and st45, no fault, `Config.json` restored): menu, chapter
+    select and race reached as before; the road overlay is unchanged. Shader keys: none added (994 TEV, 306 XF).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
