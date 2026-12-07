@@ -154,6 +154,9 @@ static void start_draw_filter(void)
         (!strcmp(arg, "none") || !strcmp(arg, "swap"))) {
         fzgx_dk_cull_override(arg[0] == 'n' ? 1 : 2);
         fzgx_log("game: draw_filter present: face culling %s", arg[0] == 'n' ? "off for every draw" : "swapped (front and back)");
+    } else if (!strcmp(mode, "cost")) {
+        fzgx_dk_cost_experiment();
+        fzgx_log("game: draw_filter present: the perf windows cycle through the game's frames, one triangle a draw and a constant fragment shader");
     } else if (!strcmp(mode, "scissor") && fscanf(f, "%u", &divisor) == 1 && divisor >= 2 && divisor <= 64) {
         fzgx_dk_scissor_experiment(divisor);
         fzgx_log("game: draw_filter present: every other perf window draws 1/%u of the width", divisor);
