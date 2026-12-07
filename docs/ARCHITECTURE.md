@@ -504,7 +504,15 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   (GPU clock, fragment shader runs, samples passed by the depth test), and the log gives that frame's totals (fragments shaded
   and passed, those with the depth test off, with blending and without depth write) and the 12 TEV configurations (hash of
   the state's TEV words, z test/write, blend, cull) that shade the most fragments (`gx_dk: draw profile frame N`). On Ryujinx
-  the fragment counter reads 0 and the samples-passed counter works. Not run on the console yet.
+  the fragment counter reads 0 and the samples-passed counter works. Console run of `a08643d` (st05, st14, st17, st29, 59 sampled
+  frames; hashes change from frame to frame, so only the shape is reliable): a race frame shades 1.0 to 1.7 M fragments and 90 to
+  95 % of them pass the depth test, so early depth rejection is not wasting much; none of them has the depth test off (the frames
+  with 2 to 3.5 M fragments, 2 to 2.6 M of them with the test off, are the menu and results screens); the 12 biggest TEV
+  configurations of a frame hold 70 to 80 % of its fragments, each draw covering 30 to 60 % of the EFB (the track, the sky, the
+  machines), at 5 to 17 ns a fragment (a 17 ns one: 92 k fragments in 1.55 ms). At 307 MHz 10 ns is 3 GPU cycles for 256 lanes,
+  about 800 lane-operations a fragment: the cost is the ALU work of the integer TEV emulation (and the framebuffer traffic), not
+  overdraw or draw overhead. The log line now also gives each configuration's TEV stage and texture counts, whether the
+  ubershader was bound, the blend factors and the nanoseconds a fragment, to see what a stage costs. Not run on the console yet.
   First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
   negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
   29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the

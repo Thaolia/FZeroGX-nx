@@ -117,6 +117,7 @@ typedef struct prof_draw {
     uint32_t tev;        /* hash of the state's TEV configuration words */
     uint32_t indices;
     uint8_t z_test, z_write, blend, cull;
+    uint8_t src, dst, stages, ntex, uber;   /* blend factors; TEV stages and textures; the ubershader is bound */
 } prof_draw;
 
 typedef struct slot {
@@ -296,7 +297,7 @@ static void prof_mark_draw(DkCmdBuf cmd, DkGpuAddr addr)
 
 typedef struct prof_agg {
     uint32_t tev;
-    uint8_t z_test, z_write, blend, cull;
+    uint8_t z_test, z_write, blend, cull, src, dst, stages, ntex, uber;
     uint32_t draws;
     uint64_t indices, frag, pass;
     double us;
@@ -333,7 +334,7 @@ static void prof_draws_report(slot *s)
         uint32_t pass = (uint32_t)r[w * (i + 1) + 4] - (uint32_t)r[w * i + 4];
         double us = t1 >= t0 ? (double)((t1 - t0) * 625 / 384) / 1000.0 : 0.0;
         const prof_draw *d = &s->pdraw[i];
-        all[n] = (prof_agg){d->tev, d->z_test, d->z_write, d->blend, d->cull, 1, d->indices, frag, pass, us};
+        all[n] = (prof_agg){d->tev, d->z_test, d->z_write, d->blend, d->cull, d->src, d->dst, d->stages, d->ntex, d->uber, 1, d->indices, frag, pass, us};
         n++;
         frag_total += frag;
         pass_total += pass;
@@ -361,9 +362,10 @@ static void prof_draws_report(slot *s)
     qsort(all, m, sizeof all[0], prof_agg_frag_cmp);
     for (unsigned i = 0; i < m && i < 12; i++) {
         const prof_agg *a = &all[i];
-        logf_("gx_dk: draw profile frame %u: #%u tev %08x z%u/%u blend %u cull %u: %u draws, %llu indices, %.0f k fragments (%.0f k passed), %.0f us",
-              s->frame_no, i + 1, a->tev, a->z_test, a->z_write, a->blend, a->cull, a->draws, (unsigned long long)a->indices,
-              a->frag / 1e3, a->pass / 1e3, a->us);
+        logf_("gx_dk: draw profile frame %u: #%u tev %08x (%u stages, %u textures%s) z%u/%u blend %u (%u>%u) cull %u: %u draws, %llu indices, "
+              "%.0f k fragments (%.0f k passed), %.0f us = %.1f ns each",
+              s->frame_no, i + 1, a->tev, a->stages, a->ntex, a->uber ? ", UBERSHADER" : "", a->z_test, a->z_write, a->blend, a->src, a->dst,
+              a->cull, a->draws, (unsigned long long)a->indices, a->frag / 1e3, a->pass / 1e3, a->us, a->frag ? a->us * 1e3 / a->frag : 0.0);
     }
     s->npd = 0;
 }
@@ -2170,7 +2172,9 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 const fzgx_fr_state *ds = &f->s[k->state];
                 uint32_t h = 2166136261u;
                 for (unsigned i = 0; i < FZGX_TEV_CFG_WORDS; i++) h = (h ^ ds->tev.cfg[i]) * 16777619u;
-                s->pdraw[s->npd] = (prof_draw){h, k->count, ds->raster.z_test, ds->raster.z_write, ds->raster.blend, ds->raster.cull};
+                s->pdraw[s->npd] = (prof_draw){h, k->count, ds->raster.z_test, ds->raster.z_write, ds->raster.blend, ds->raster.cull, ds->raster.src_factor,
+                                               ds->raster.dst_factor, (uint8_t)(((ds->tev.cfg[0] >> 10) & 15u) + 1u), (uint8_t)__builtin_popcount(ds->tex_used),
+                                               (uint8_t)(fbound == &g.fsh || fbound == &g.zfsh)};
                 s->npd++;
                 prof_mark_draw(cmd, gpu + pd_base + s->npd * PROF_STRIDE);
             }

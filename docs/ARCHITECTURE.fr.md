@@ -552,7 +552,16 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   cette frame (fragments ombrés et passés, ceux avec test de profondeur coupé, avec mélange et sans écriture de profondeur) et les
   12 configurations TEV (hash des mots TEV de l'état, z test/écriture, mélange, cull) qui ombrent le plus de fragments
   (`gx_dk: draw profile frame N`). Sur Ryujinx le compteur de fragments lit 0 et celui des échantillons passés fonctionne. Pas
-  encore lancé sur la console.
+  encore lancé sur la console. Run console de `a08643d` (st05, st14, st17, st29, 59 frames échantillonnées ; les hashs changent d'une
+  frame à l'autre, seule la forme est fiable) : une frame de course ombre 1,0 à 1,7 M de fragments et 90 à 95 % passent le test de
+  profondeur, le rejet précoce ne gaspille donc pas beaucoup ; aucun n'a le test de profondeur coupé (les frames à 2 à 3,5 M de
+  fragments, dont 2 à 2,6 M test coupé, sont les écrans de menu et de résultats) ; les 12 plus grosses configurations TEV d'une frame
+  tiennent 70 à 80 % de ses fragments, chaque draw couvrant 30 à 60 % de l'EFB (la piste, le ciel, les machines), à 5 à 17 ns le
+  fragment (un à 17 ns : 92 k fragments en 1,55 ms). À 307 MHz 10 ns font 3 cycles GPU pour 256 voies, environ 800 opérations par
+  fragment : le coût est le travail ALU de l'émulation entière du TEV (et le trafic du framebuffer), pas le recouvrement ni le coût
+  des draws. La ligne de log donne maintenant aussi, pour chaque configuration, le nombre d'étages TEV et de textures, si
+  l'ubershader était lié, les facteurs de mélange et les nanosecondes par fragment, pour voir ce que coûte un étage. Pas encore
+  lancé sur la console.
   Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
   0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
   GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS
