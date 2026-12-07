@@ -521,7 +521,21 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   (the game sets SRC_ALPHA / INV_SRC_ALPHA nearly everywhere). The costs are those of the raster operations and the texture
   fetch. To see which, the file `draw_filter` now takes `ab noblend`, `ab nozwrite` or `ab nocolor` (every other perf window
   runs with blending, depth writes or colour writes off for every draw: the image is wrong on purpose, the GPU time that falls
-  is what that part costs; the perf line says `[blending off]` or `[blending as the game set it]`). Not run on the console yet.
+  is what that part costs; the perf line says `[blending off]` or `[blending as the game set it]`). Console run of `7fd6bda` with
+  `ab nocolor` (Port Town: Aero Dive, st07, 33 race windows): GPU 9.27 ms a frame with colour writes as the game set them
+  (16 windows, 1,044 draws, 105 k vertices) and 10.15 ms with them off (17 windows, 1,115 draws, 112 k vertices: the scene
+  differs a little from window to window, and the time follows its vertices), so the colour raster work, the framebuffer read and
+  write and the blending, costs nothing measurable: the GPU is bound by the fragment shader. Code size says the same: the
+  specialised TEV shaders hold a median of 6,144 bytes of code and 13 registers; a shader of one unrolled stage still has 4,352
+  bytes (about 408 instructions), then 480 (two stages), 600 (three), 696 (four), 816 (six), so a stage is about 70 instructions
+  and the rest, about 340, is paid by every fragment. At 256 lanes and 307 MHz 408 instructions are 5.2 ns a fragment, which is
+  what the draw profile measured (5.5 ns for one stage and one texture). Taking pieces out of a one-stage shader of the pack
+  (uam, code bytes): with the `tev_fog()` call 4,096, without it 3,072, so fog, when the key enables it (linear: an integer
+  subtract and shift, a float divide, the clamp, three colour mixes), is a quarter of the code; with the final colour made
+  constant 3,584 (the stage itself is 512); alpha compare and z texturing cost nothing in this key. The levers are therefore the
+  instruction count of the TEV core (fog first, then the fixed part of `tev_stage`: the rasterised colour rounded to integers,
+  the texture sample converted to 8 bits, the final conversion), checked against the C reference with the self-test images, not
+  the draw count or the colour raster state. The `ab nozwrite` and `ab noblend` runs were not needed for that and are not run.
   First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
   negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
   29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the

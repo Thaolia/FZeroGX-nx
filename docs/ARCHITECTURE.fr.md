@@ -570,8 +570,22 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   presque partout). Les coûts sont ceux des opérations de raster et de la lecture de texture. Pour savoir lesquels, le fichier
   `draw_filter` accepte maintenant `ab noblend`, `ab nozwrite` ou `ab nocolor` (une fenêtre de perf sur deux tourne avec le
   mélange, les écritures de profondeur ou de couleur coupés pour chaque draw : l'image est fausse exprès, le temps GPU qui baisse
-  est ce que coûte cette part ; la ligne de perf dit `[blending off]` ou `[blending as the game set it]`). Pas encore lancé sur
-  la console.
+  est ce que coûte cette part ; la ligne de perf dit `[blending off]` ou `[blending as the game set it]`). Run console de `7fd6bda`
+  avec `ab nocolor` (Port Town: Aero Dive, st07, 33 fenêtres de course) : GPU 9,27 ms par frame avec les écritures de couleur comme
+  le jeu les a réglées (16 fenêtres, 1 044 draws, 105 k sommets) et 10,15 ms avec elles coupées (17 fenêtres, 1 115 draws, 112 k
+  sommets : la scène diffère un peu d'une fenêtre à l'autre, et le temps suit ses sommets), donc le travail de raster sur la
+  couleur, lecture et écriture du framebuffer et mélange, ne coûte rien de mesurable : le GPU est limité par le fragment shader. La
+  taille du code dit la même chose : les shaders TEV spécialisés ont une médiane de 6 144 octets de code et 13 registres ; un shader
+  d'un étage déroulé a déjà 4 352 octets (environ 408 instructions), puis 480 (deux étages), 600 (trois), 696 (quatre), 816 (six),
+  donc un étage vaut environ 70 instructions et le reste, environ 340, est payé par chaque fragment. À 256 voies et 307 MHz, 408
+  instructions font 5,2 ns par fragment, ce que le profil de draws a mesuré (5,5 ns pour un étage et une texture). En retirant des
+  morceaux d'un shader à un étage du pack (uam, octets de code) : avec l'appel `tev_fog()` 4 096, sans lui 3 072, donc le
+  brouillard, quand la clé l'active (linéaire : une soustraction entière et un décalage, une division flottante, le clamp, trois
+  mélanges de couleur), est un quart du code ; avec la couleur finale rendue constante 3 584 (l'étage lui-même vaut 512) ; le test
+  alpha et le z texturing ne coûtent rien dans cette clé. Les leviers sont donc le nombre d'instructions du cœur TEV (le
+  brouillard d'abord, puis la partie fixe de `tev_stage` : la couleur rastérisée arrondie en entiers, l'échantillon de texture
+  converti en 8 bits, la conversion finale), vérifiés contre la référence C avec les images du selftest, pas le nombre de draws ni
+  l'état de raster de la couleur. Les runs `ab nozwrite` et `ab noblend` n'étaient pas nécessaires pour cela et ne sont pas lancés.
   Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
   0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
   GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS
