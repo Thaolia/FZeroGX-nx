@@ -572,7 +572,7 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   thread's recording stayed 13 ms, its texture step rose from 3.3 to 3.8 ms (the chains are hashed too: 2,020 to 2,543 KB a
   frame, 336 contents a frame, because the game invalidates the texture cache every frame). The frames not drawn went from
   24 to 32 % with the backlog trigger while the main thread kept 59 ticks a second, so there it only cost drawn images (45
-  to 41 fps); the A/B with `no_backlog_skip` and the `scissor` run are not done. The debug options `no_native_tex` (every texture RGBA8) and
+  to 41 fps; a second run of `1aaa2f4` on st14: 30 % not drawn, 41.9 fps, 60.1 ticks a second again), so the backlog trigger is off by default (debug option `backlog_skip`); the `scissor` run is not done. The debug options `no_native_tex` (every texture RGBA8) and
   `no_mips` (the base level only) switch each half off for an A/B run; the `mem:` line counts the uploads by format and
   the first 24 are logged (`gx_dk: texture 0x… format F WxH -> KIND, n of m levels`).
 - Frame skipping (launcher row "Frame skip", `config.ini` `frame_skip`: `off` default, `auto`, `half`, `third`): the game's
@@ -589,12 +589,12 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   every thread the same `VIGetRetraceCount`. `auto` skips the next frame when the main thread arrived more than a quarter
   of a retrace behind its schedule, at most two in a row (20 images a second at the least), and also while the decode thread's queue is backed up (3
   of its 4 jobs waiting: the render thread is waiting for the GPU, or the decoder is slow, and the game thread is about to
-  block at its next flush), at most six in a row; the debug option `no_backlog_skip` keeps lateness alone. A drawn frame
+  block at its next flush), at most six in a row, only when the debug option `backlog_skip` is on (off by default: on the console it cost 3 to 4 drawn images a second and gained no ticks, see the console runs of st14 in the texture-format entry). A drawn frame
   costs what the GPU needs, however late the main thread is, so this keeps the game's 60 ticks a second at fewer drawn
   images instead of slowing it down; on Ryujinx (200 s, the same script, not the console's figures) the lateness-only
   policy skipped 26 % of 4,545 ticks (22.7 ticks a second, 16.8 images), the backlog threshold of 2 jobs 62 % of 7,527
   (37.6 ticks a second, 14.3 images) and the threshold of 3 that stayed 56 % of 6,788 (33.9 ticks a second, 15.1 images). Whether the
-  console skips too often in a light scene is for its logs to say (compare with `no_backlog_skip`); `half` draws 1 frame
+  console skips too often in a light scene is for its logs to say; `half` draws 1 frame
   of 2,
   `third` 1 of 3, both with the same schedule. More than 4 retraces behind (a load, a stall), the schedule starts over.
   The flag travels with the job of the decode thread (`job.skip`), set from the retrace hook after the frame's last
@@ -1707,8 +1707,8 @@ Everything lives under `sdmc:/switch/fzerogx/`:
 
 - Debug options: the launcher's "Debug options" row (A opens a view, B returns) lists `trace_boot`, `capture_frames`,
   `gpu_profile`, `sync_decode`, `frame_uncached`, `no_draw_cache` (every draw decoded afresh, an A/B switch for a
-  rendering fault), `no_native_tex`, `no_mips` and `no_backlog_skip` (A/B switches for the texture formats, the mip maps and the
-  backlog trigger of the auto frame skip), each `off`, `once` ("next run only") or `always`, then the FPS counter,
+  rendering fault), `no_native_tex`, `no_mips` and `backlog_skip` (A/B switches for the texture formats and the mip maps, and the
+  opt-in backlog trigger of the auto frame skip), each `off`, `once` ("next run only") or `always`, then the FPS counter,
   audio and EFB scale, which are plain settings. They are the config keys `debug_<name>`. At Start the launcher hands the
   options set to `once` or `always` to the game (`fzgx_launch.debug`, `fzgx_dbg_set_run`) and saves the config with the
   `once` ones back to `off`; a game that does not start gives them back. The game asks `fzgx_dbg_on(id)`

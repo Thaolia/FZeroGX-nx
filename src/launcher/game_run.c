@@ -509,8 +509,10 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_vi_set_retrace_hook(retrace);
     fzgx_dvd_set_open_hook(on_file_open);
     fzgx_vi_set_skip_callback(fzgx_gx_game_set_skip);
-    if (fzgx_dbg_on(FZGX_DBG_NO_BACKLOG_SKIP)) fzgx_log("game: frame skip auto reacts to lateness only (debug option no_backlog_skip)");
-    else fzgx_vi_set_backlog_callback(fzgx_gx_game_backlog);
+    if (fzgx_dbg_on(FZGX_DBG_BACKLOG_SKIP)) {
+        fzgx_log("game: frame skip auto also reacts to a backed-up decode queue (debug option backlog_skip)");
+        fzgx_vi_set_backlog_callback(fzgx_gx_game_backlog);
+    }
     start_captures();
     start_draw_trace();
     start_draw_filter();

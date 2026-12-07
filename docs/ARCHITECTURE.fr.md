@@ -631,7 +631,7 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   13 ms, son étape de textures est passée de 3,3 à 3,8 ms (les chaînes sont hachées aussi : 2 020 à 2 543 Ko par frame, 336
   contenus par frame, car le jeu invalide le cache de textures à chaque frame). Les frames non dessinées sont passées de 24
   à 32 % avec le déclencheur par retard alors que le thread principal gardait 59 ticks par seconde, donc là il n'a coûté
-  que des images dessinées (45 à 41 fps) ; l'A/B avec `no_backlog_skip` et le run `scissor` ne sont pas faits. Les options de debug `no_native_tex` (toutes les
+  que des images dessinées (45 à 41 fps ; un second run de `1aaa2f4` sur st14 : 30 % non dessinées, 41,9 fps, 60,1 ticks par seconde de nouveau), donc le déclencheur par file engorgée est désactivé par défaut (option de debug `backlog_skip`) ; le run `scissor` n'est pas fait. Les options de debug `no_native_tex` (toutes les
   textures en RGBA8) et `no_mips` (le niveau de base seul) coupent chaque moitié pour un run A/B ; la ligne `mem:` compte
   les uploads par format et les 24 premiers sont journalisés (`gx_dk: texture 0x… format F WxH -> TYPE, n of m levels`).
 - Saut de frames (ligne « Frame skip » du lanceur, `config.ini` `frame_skip` : `off` par défaut, `auto`, `half`,
@@ -649,13 +649,12 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   toujours le même `VIGetRetraceCount` à tous. `auto` saute la frame suivante quand le thread principal est arrivé avec
   plus d'un quart de retrace de retard sur son calendrier, au plus deux de suite (20 images par seconde au minimum), et aussi tant que la file du thread de décodage
   est engorgée (3 de ses 4 jobs en attente : le thread de rendu attend le GPU, ou le décodeur est lent, et le thread du
-  jeu va bloquer à son prochain flush), au plus six de suite ; l'option de debug `no_backlog_skip` garde le seul retard.
+  jeu va bloquer à son prochain flush), au plus six de suite, seulement quand l'option de debug `backlog_skip` est active (désactivée par défaut : sur la console elle a coûté 3 à 4 images dessinées par seconde sans gagner de ticks, voir les runs console de st14 dans l'entrée des formats de texture).
   Une frame dessinée coûte ce que demande le GPU, quel que soit le retard du thread principal : cela garde les 60 ticks
   par seconde du jeu avec moins d'images dessinées au lieu de le ralentir ; sur Ryujinx (200 s, le même script, pas les
   chiffres de la console) la politique au seul retard a sauté 26 % de 4 545 ticks (22,7 ticks par seconde, 16,8 images),
   le seuil de 2 jobs 62 % de 7 527 (37,6 ticks par seconde, 14,3 images) et le seuil de 3 retenu 56 % de 6 788 (33,9 ticks par
-  seconde, 15,1 images). Si la console saute trop souvent dans une scène légère, ses logs le diront (à comparer avec
-  `no_backlog_skip`) ;
+  seconde, 15,1 images). Si la console saute trop souvent dans une scène légère, ses logs le diront ;
   `half` dessine 1 frame sur 2, `third` 1 sur 3, avec le même calendrier. Au-delà de 4 retraces de retard (un chargement,
   un à-coup), le calendrier repart de zéro. Le drapeau voyage avec le travail du thread de décodage (`job.skip`), posé
   depuis le crochet de retrace après le dernier flush de la frame. La ligne `vi:` gagne `frames not drawn: N of M` quand
@@ -1914,8 +1913,8 @@ les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
 
 - Options de debug : la ligne « Debug options » du lanceur (A ouvre une vue, B revient) liste `trace_boot`,
   `capture_frames`, `gpu_profile`, `sync_decode`, `frame_uncached`, `no_draw_cache` (chaque draw décodé à neuf, un
-  interrupteur A/B pour un défaut de rendu), `no_native_tex`, `no_mips` et `no_backlog_skip` (interrupteurs A/B pour les
-  formats de texture, les mip maps et le déclencheur par retard du saut de frames auto), chacune `off`, `once` (« next run only », au prochain
+  interrupteur A/B pour un défaut de rendu), `no_native_tex`, `no_mips` et `backlog_skip` (interrupteurs A/B pour les
+  formats de texture et les mip maps, et déclencheur par retard optionnel du saut de frames auto), chacune `off`, `once` (« next run only », au prochain
   lancement seulement) ou `always`, puis le compteur de FPS, le son et l'échelle de l'EFB, qui sont des réglages simples.
   Ce sont les clés `debug_<nom>` du `config.ini`. Au Start le lanceur passe au jeu les options à `once` ou `always`
   (`fzgx_launch.debug`, `fzgx_dbg_set_run`) et enregistre le config avec les `once` remises à `off` ; un jeu qui ne démarre
