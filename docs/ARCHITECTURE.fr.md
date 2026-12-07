@@ -1862,6 +1862,12 @@ les coins du frustum sur les coins de la texture.
     disparue), aucun doublon fort. Run d'histoire sur Ryujinx avec le build heapcheck (200 s, frame 6 000, courses st16 et
     st45, sans faute, `Config.json` restauré) : comme avant, le calque de la route inchangé. Clés de shader : aucune ajoutée
     (994 TEV, 306 XF).
+  - À `d67699c1c` (tour r650 : `load.c` et `enemy_ctrl.c` hoistés, `driver.c`/`print.c` et les unités spline recoupés, la clé
+    `head` du générateur ; objets MWCC inchangés, 16 sur 16 en USA et PAL) : probe 3 884 sur 3 886 (13 fichiers de moins, les
+    deux mêmes en échec ; les hoists fusionnent des sources en unités), abi-check 907 (23 lignes `data` et une `benign` de moins),
+    analyse de liens sans doublon fort (31 objets retail stockés plusieurs fois, 32 avant). Run d'histoire sur Ryujinx avec
+    le build heapcheck (200 s, frame 5 700, courses st02, st14 et st45, sans faute, `Config.json` restauré) : le calque de la
+    route est inchangé. Clés de shader : une clé TEV ajoutée (995 TEV, 306 XF).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

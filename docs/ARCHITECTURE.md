@@ -1656,6 +1656,12 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     casts it as the host one does; no MWCC byte changed): probe 3,897 of 3,899, abi-check 931 (the `arg_count` row gone), no
     strong duplicate. Story run on Ryujinx with the heapcheck build (200 s, frame 6,000, courses st16 and st45, no fault,
     `Config.json` restored): as before, the road overlay unchanged. Shader keys: none added (994 TEV, 306 XF).
+  - At `d67699c1c` (round r650: `load.c` and `enemy_ctrl.c` hoisted, `driver.c`/`print.c` and the spline units recut, the generator's `head`
+    key; MWCC objects unchanged, 16 of 16 on USA and PAL): probe 3,884 of 3,886 (13 fewer files, the same two failing; the
+    hoists merge sources into units), abi-check 907 (23 `data` rows and one `benign` row fewer), link analysis without a
+    strong duplicate (31 retail objects stored more than once, 32 before). Story run on Ryujinx with the heapcheck build (200 s,
+    frame 5,700, courses st02, st14 and st45, no fault, `Config.json` restored): the road overlay is unchanged. Shader
+    keys: one TEV key added (995 TEV, 306 XF).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
