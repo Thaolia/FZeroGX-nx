@@ -586,7 +586,7 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   passer chaque flux par les deux chemins et compare les sommets empaquetés. Sur le PC (13 000 draws de quatre sommets
   indexés, trois runs de chaque build) décodage + empaquetage passent de 6,2 à 3,9 ms par frame (décodage 3,7-4,0 à
   2,6-2,9, empaquetage 2,1-2,5 à 1,1-1,3) ; les 7 images du selftest sur Ryujinx sont identiques et le run histoire dessine
-  la course pendant 150 s (frame 3 600) sans faute. Le chiffre console n'est pas encore mesuré.
+  la course pendant 150 s (frame 3 600) sans faute. Run console de `ce31fda` (st14, toutes les options debug coupées, 37 fenêtres de course, sans profil) : le thread de décodage occupé 1 182 ms sur 2 s contre 1 242 avant (`570bb72`), 6,3 % des frames non dessinées contre 8,6 %, 56,8 fps dessinés contre 54,5 ; la st09, non mesurée avant, donne 1 316 ms, 15,6 % et 49,7 fps. 2 nouvelles clés TEV et 7 XF viennent du même log (1 007 / 317).
   Le temps propre du thread de rendu dans cette course (`upload 6.1 ms + cache flush 0.8, textures 2.3, command loop
   3.5`) était surtout la copie des sommets de la frame (15 Mo) et des blocs d'uniformes dans la mémoire visible du GPU.
   Un thread de copie sur le cœur 2 (`copier_*` dans `gx_dk.c` ; les threads du jeu sont sur le cœur 0, le thread de

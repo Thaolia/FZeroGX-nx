@@ -533,7 +533,7 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   the check of `FZGX_GP_VERIFY`, and `test_gx_gp` now runs every stream through both paths and compares the packed vertices.
   On the PC (13,000 draws of four indexed vertices, three runs of each build) vertex decode + pack went from 6.2 to 3.9 ms a
   frame (decode 3.7-4.0 to 2.6-2.9, pack 2.1-2.5 to 1.1-1.3); the 7 self-test images on Ryujinx are identical and the story
-  run draws the race for 150 s (frame 3,600) with no fault. The console figure is not measured yet.
+  run draws the race for 150 s (frame 3,600) with no fault. Console run of `ce31fda` (st14, every debug option off, 37 race windows, no profile): the decode thread busy 1,182 ms in 2 s against 1,242 before (`570bb72`), 6.3 % of the frames not drawn against 8.6 %, 56.8 fps drawn against 54.5; st09, not measured before, gives 1,316 ms, 15.6 % and 49.7 fps. 2 new TEV keys and 7 XF keys came from the same log (1,007 / 317).
   The render thread's own time in that race (`upload 6.1 ms + cache flush 0.8, textures 2.3, command loop 3.5`) was
   mostly the copy of the frame's vertices (15 MB) and uniform blocks into GPU-visible memory. A copy thread on core 2
   (`copier_*` in `gx_dk.c`; the game's threads are on core 0, the render thread on core 1, the audio thread on core 2
