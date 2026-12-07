@@ -340,9 +340,20 @@ static int begin_draw(fzgx_recorder *r, fzgx_frame *f, size_t nverts, size_t n)
         const uint8_t psize = r->scratch.raster.point_size;
         const int packed = !r->xf_ok || r->xf_serial != gp->xf_serial;
         if (packed) {
-            fzgx_xf_pack(&r->xf_scratch, gp->xf, gp->cp[0x50]);
+            /* Only the XF words written since the last pack are copied into the block, which the recorder keeps. */
+            fzgx_gp *wgp = r->gp;
+            if (!r->xf_ok) fzgx_xf_pack(&r->xf_scratch, gp->xf, gp->cp[0x50]);
+            else fzgx_xf_pack_range(&r->xf_scratch, gp->xf, gp->xf_dirty_lo, gp->xf_dirty_hi, gp->cp[0x50]);
+            wgp->xf_dirty_lo = wgp->xf_dirty_hi = 0;
             r->xf_serial = gp->xf_serial;
             r->xf_ok = 1;
+#ifdef FZGX_GP_VERIFY
+            fzgx_xf_uniforms full;
+            fzgx_xf_pack(&full, gp->xf, gp->cp[0x50]);
+            full.w[826] = r->xf_scratch.w[826];
+            full.w[827] = r->xf_scratch.w[827];
+            if (memcmp(&full, &r->xf_scratch, sizeof full) != 0) wgp->error = 0xFB;
+#endif
         }
         if (f->nxf && !packed && r->xf_last_serial == gp->xf_serial && r->xf_last_psize == psize) {
             r->scratch.xf = (uint32_t)(f->nxf - 1);
@@ -368,6 +379,7 @@ static int begin_draw(fzgx_recorder *r, fzgx_frame *f, size_t nverts, size_t n)
                 return -1;
             }
             memcpy(&f->s[f->ns++], &r->scratch, sizeof r->scratch); /* byte copy: compared with memcmp */
+            fzgx_dp_stats.states_new += fzgx_dp_stats.on;
         }
         fzgx_dp_end(FZGX_DP_STATE_CMP, tc);
     }

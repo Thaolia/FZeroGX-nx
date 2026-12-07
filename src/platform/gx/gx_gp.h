@@ -55,10 +55,12 @@ struct fzgx_gp {
     uint32_t cp[256];
     uint32_t xf[0x1058];      /* XF memory 0x0000-0x0FFF (matrices, lights), registers 0x1000-0x1057 */
     uint32_t bp_mask;         /* applies to the next BP write (register 0xFE sets it) */
-    uint32_t state_serial;    /* changes with every BP, XF or CP register write: a draw with the same
-                               * serial as the previous one runs with the same state */
-    uint32_t xf_serial;       /* changes with every XF write and every write of CP VCD low (the XF block holds it): the
+    uint32_t state_serial;    /* changes with every BP, XF or CP register write that changes the register's value: a draw with
+                               * the same serial as the previous one runs with the same state */
+    uint32_t xf_serial;       /* changes with every XF write and every write of CP VCD low that changes a value (the XF block holds it): the
                                * packed XF words of two draws with the same serial are alike */
+    uint32_t xf_dirty_lo, xf_dirty_hi; /* [lo, hi): the XF words (gp->xf indices) whose value changed since the recorder
+                               * last packed them; hi <= lo: none */
     const uint8_t *array_base[FZGX_GP_ARRAYS];
     uint32_t array_stride[FZGX_GP_ARRAYS];
 
@@ -155,6 +157,8 @@ typedef struct fzgx_dp {
     uint64_t ticks[FZGX_DP_COUNT], calls[FZGX_DP_COUNT];
     uint64_t nested;    /* time of buckets that run inside a BP write, to leave out of it */
     uint64_t draws, hits, vin, vout, frames;
+    uint64_t states_new;  /* state records a state build added (the others equalled the previous one) */
+    uint64_t bp_same, xf_words, xf_same; /* BP writes that rewrote the register's value; XF words written, and those that did */
     double pair_ticks;  /* measured cost of one begin + end */
 } fzgx_dp;
 

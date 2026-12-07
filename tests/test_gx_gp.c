@@ -69,6 +69,51 @@ static size_t run_fifo(fzgx_gp *gp)
     return used;
 }
 
+static void xf_write(uint32_t addr, uint32_t value)
+{
+    fzgx_platform_gx_write_u8(0x10);
+    fzgx_platform_gx_write_u32(addr);
+    fzgx_platform_gx_write_u32(value);
+}
+
+/* A write that leaves a register as it was changes neither serial: the draws around it keep their state. */
+static void test_unchanged_writes(fzgx_gp *gp)
+{
+    g_cross = 0;
+    bp(0x46000123);
+    cp(0x50, 0x2222);
+    xf_write(0x1000, 5);
+    run_fifo(gp);
+    uint32_t s = gp->state_serial, x = gp->xf_serial;
+    gp->xf_dirty_lo = gp->xf_dirty_hi = 0;
+    bp(0x46000123);
+    cp(0x50, 0x2222);
+    xf_write(0x1000, 5);
+    run_fifo(gp);
+    CHECK(gp->state_serial == s && gp->xf_serial == x && gp->xf_dirty_hi <= gp->xf_dirty_lo);
+    bp(0x46000124);
+    run_fifo(gp);
+    CHECK(gp->state_serial == s + 1 && gp->xf_serial == x);
+    bp(0xFE0000FF);                               /* a masked write of the byte it already holds */
+    bp(0x46000024);
+    run_fifo(gp);
+    CHECK(gp->state_serial == s + 1 && (gp->bp[0x46] & 0xFFFFFF) == 0x124);
+    cp(0x50, 0x2223);
+    run_fifo(gp);
+    CHECK(gp->state_serial == s + 2 && gp->xf_serial == x + 1 && gp->cp[0x50] == 0x2223);
+    cp(0x60, 0x2223);                             /* another CP register: the state changes, the XF block does not */
+    run_fifo(gp);
+    CHECK(gp->state_serial == s + 3 && gp->xf_serial == x + 1);
+    xf_write(0x1000, 6);
+    run_fifo(gp);
+    CHECK(gp->state_serial == s + 4 && gp->xf_serial == x + 2 && gp->xf_dirty_lo == 0x1000 && gp->xf_dirty_hi == 0x1001);
+    xf_write(0x0003, 1);
+    xf_write(0x1002, 7);
+    run_fifo(gp);
+    CHECK(gp->xf_dirty_lo == 3 && gp->xf_dirty_hi == 0x1003);
+    g_cross = 1;
+}
+
 static void test_registers(fzgx_gp *gp)
 {
     cp(0x50, 0x1234);
@@ -399,6 +444,7 @@ int main(void)
     gp.draw = on_draw;
     gp.bp_written = on_bp;
     test_registers(&gp);
+    test_unchanged_writes(&gp);
     test_direct_draw(&gp);
     test_skip_draws(&gp);
     test_split_stream(&gp);

@@ -25,6 +25,11 @@ typedef struct fzgx_xf_uniforms {
 
 void fzgx_xf_pack(fzgx_xf_uniforms *u, const uint32_t xf[0x1058], uint32_t cp_vcd_lo);
 
+/* The same block as fzgx_xf_pack, updated in place: u holds the pack of xf as it was, and the words of xf with index in
+ * [lo, hi) changed since. The words fzgx_xf_pack sets to constants are left as u has them (the owner may have changed
+ * the last two). */
+void fzgx_xf_pack_range(fzgx_xf_uniforms *u, const uint32_t xf[0x1058], uint32_t lo, uint32_t hi, uint32_t cp_vcd_lo);
+
 /* Specialisation key of a state (gx_xf_spec_mask.inc: the colour channel and texgen controls,
  * projection type, vertex colours present, light loop bound), with the controls of inactive
  * channels and texgens cleared and the dual-transform words cleared when it is off. */

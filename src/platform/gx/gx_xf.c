@@ -3,15 +3,25 @@
 #include <math.h>
 #include <string.h>
 
+/* where the XF memory ranges that fzgx_xf_pack copies go in the block: xf index, words, word index in the block */
+static const struct { uint32_t xf, n, w; } XF_RANGES[] = {
+    { 0x000, 256, 0 }, { 0x400, 96, 256 }, { 0x500, 256, 352 }, { 0x600, 128, 608 }, { 0x1000, 0x58, 736 },
+};
+
+void fzgx_xf_pack_range(fzgx_xf_uniforms *u, const uint32_t xf[0x1058], uint32_t lo, uint32_t hi, uint32_t cp_vcd_lo)
+{
+    for (unsigned k = 0; k < sizeof XF_RANGES / sizeof XF_RANGES[0]; k++) {
+        uint32_t a = XF_RANGES[k].xf, b = a + XF_RANGES[k].n;
+        uint32_t from = lo > a ? lo : a, to = hi < b ? hi : b;
+        if (from < to) memcpy(&u->w[XF_RANGES[k].w + (from - a)], &xf[from], (to - from) * sizeof(uint32_t));
+    }
+    u->w[824] = cp_vcd_lo;
+}
+
 void fzgx_xf_pack(fzgx_xf_uniforms *u, const uint32_t xf[0x1058], uint32_t cp_vcd_lo)
 {
     memset(u, 0, sizeof *u);
-    memcpy(&u->w[0], &xf[0x000], 256 * sizeof(uint32_t));
-    memcpy(&u->w[256], &xf[0x400], 96 * sizeof(uint32_t));
-    memcpy(&u->w[352], &xf[0x500], 256 * sizeof(uint32_t));
-    memcpy(&u->w[608], &xf[0x600], 128 * sizeof(uint32_t));
-    memcpy(&u->w[736], &xf[0x1000], 0x58 * sizeof(uint32_t));
-    u->w[824] = cp_vcd_lo;
+    fzgx_xf_pack_range(u, xf, 0, 0x1058, cp_vcd_lo);
     u->w[825] = 8; /* light loop bound, see xf_loop_lights */
     u->w[826] = 0x3F800000u; /* 1.0f: horizontal scale of perspective projections (16:9) */
     u->w[827] = 0x3F800000u; /* 1.0f: point size in pixels */

@@ -740,17 +740,38 @@ static void write_bp(fzgx_gp *gp, uint32_t word)
         gp->bp_mask = value;
         return;
     }
-    gp->state_serial++;
-    gp->bp[reg] = (gp->bp[reg] & ~gp->bp_mask & 0xFFFFFF) | (value & gp->bp_mask) | ((uint32_t)reg << 24);
+    /* A write that leaves the register as it was changes nothing the state is built from (what the callback does
+     * with it, a copy or a texture load, does not depend on that), so the draws around it keep their state. */
+    uint32_t next = (gp->bp[reg] & ~gp->bp_mask & 0xFFFFFF) | (value & gp->bp_mask) | ((uint32_t)reg << 24);
+    if (next != gp->bp[reg]) {
+        gp->state_serial++;
+        gp->bp[reg] = next;
+    } else {
+        fzgx_dp_stats.bp_same += fzgx_dp_stats.on;
+    }
     gp->bp_mask = 0xFFFFFF;
     if (gp->bp_written) gp->bp_written(gp->user, gp, reg, gp->bp[reg] & 0xFFFFFF);
 }
 
 static void write_xf(fzgx_gp *gp, unsigned addr, uint32_t value)
 {
+    fzgx_dp_stats.xf_words += fzgx_dp_stats.on;
+    if (addr < sizeof gp->xf / sizeof gp->xf[0]) {
+        if (gp->xf[addr] == value) {
+            fzgx_dp_stats.xf_same += fzgx_dp_stats.on;
+            return;
+        }
+        gp->xf[addr] = value;
+        if (gp->xf_dirty_hi <= gp->xf_dirty_lo) {
+            gp->xf_dirty_lo = addr;
+            gp->xf_dirty_hi = addr + 1;
+        } else {
+            if (addr < gp->xf_dirty_lo) gp->xf_dirty_lo = addr;
+            if (addr + 1 > gp->xf_dirty_hi) gp->xf_dirty_hi = addr + 1;
+        }
+    }
     gp->state_serial++;
     gp->xf_serial++;
-    if (addr < sizeof gp->xf / sizeof gp->xf[0]) gp->xf[addr] = value;
 }
 
 /* --- stream ---------------------------------------------------------------------------------- */
@@ -768,9 +789,12 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             if (left < 6) break;
             uint64_t t0 = fzgx_dp_begin();
             unsigned reg = p[1];
-            gp->cp[reg] = rd32(p + 2);
-            gp->state_serial++;
-            if (reg == CP_VCD_LO) gp->xf_serial++;
+            uint32_t cpv = rd32(p + 2);
+            if (gp->cp[reg] != cpv) {
+                gp->cp[reg] = cpv;
+                gp->state_serial++;
+                if (reg == CP_VCD_LO) gp->xf_serial++;
+            }
             /* array registers carry GX addresses (GXSetArray): with a resolver they set the arrays */
             if (gp->resolve && reg >= CP_ARRAY_BASE && reg < CP_ARRAY_BASE + FZGX_GP_ARRAYS)
                 gp->array_base[reg - CP_ARRAY_BASE] = gp->resolve(gp->user, gp->cp[reg], 0);

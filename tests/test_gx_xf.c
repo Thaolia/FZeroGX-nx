@@ -448,8 +448,44 @@ static void test_spec_key(void)
     CHECK(fzgx_xf_spec_hash(ku) == 0x2707B507142354D9ULL);
 }
 
+static uint32_t rnd(uint32_t *seed)
+{
+    *seed = *seed * 1664525u + 1013904223u;
+    return *seed >> 8;
+}
+
+/* The block updated in place from the written range equals the block packed afresh. */
+static void test_pack_range(void)
+{
+    static uint32_t xf[0x1058];
+    static fzgx_xf_uniforms inc, full;
+    uint32_t seed = 12345;
+#define RND() rnd(&seed)
+    for (unsigned i = 0; i < 0x1058; i++) xf[i] = RND();
+    fzgx_xf_pack(&inc, xf, 7);
+    for (int round = 0; round < 400; round++) {
+        uint32_t lo = 0x1058, hi = 0;
+        unsigned writes = 1 + RND() % 6;
+        for (unsigned k = 0; k < writes; k++) {
+            static const uint32_t base[] = { 0x000, 0x400, 0x500, 0x600, 0x1000, 0x100, 0x460, 0x800, 0x1058 - 1 };
+            uint32_t b = base[RND() % 9];
+            uint32_t a = b + RND() % 40;
+            if (a >= 0x1058) a = 0x1057;
+            xf[a] = RND();
+            if (a < lo) lo = a;
+            if (a + 1 > hi) hi = a + 1;
+        }
+        uint32_t vcd = RND();
+        fzgx_xf_pack_range(&inc, xf, lo, hi, vcd);
+        fzgx_xf_pack(&full, xf, vcd);
+        CHECK(memcmp(&inc, &full, sizeof inc) == 0);
+    }
+#undef RND
+}
+
 int main(void)
 {
+    test_pack_range();
     test_layout();
     test_position();
     test_channels();
