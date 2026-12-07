@@ -176,8 +176,10 @@ static void draw_debug(const menu *m)
         printf(" %-46s ", label);
         printf(CONSOLE_RESET "  %s", debug_value(m, i, buf, sizeof buf));
     }
-    printf(CONSOLE_ESC(19;3H) "next run only: used by the next Start, then back to off.  always: kept in config.ini.");
-    printf(CONSOLE_ESC(20;3H) "The same options can be forced from the SD (a file of that name in " ROOT ").");
+    /* below the last row (the rows start at line 5, with a gap before the plain settings): the list grows with the options */
+    const int foot = 5 + DROW_COUNT + 2;
+    printf(CONSOLE_ESC(%d;3H) "next run only: used by the next Start, then back to off.  always: kept in config.ini.", foot);
+    printf(CONSOLE_ESC(%d;3H) "The same options can be forced from the SD (a file of that name in " ROOT ").", foot + 1);
     fzgx_ui_present();
 }
 
