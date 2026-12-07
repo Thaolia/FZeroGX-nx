@@ -109,7 +109,7 @@ static void draw(const menu *m)
                  fzgx_region(d->game_id), d->revision, d->kind == FZGX_DISC_FOLDER ? "folder" : "image",
                  slash ? slash + 1 : d->path, d->has_le ? ", LE data" : "", m->disc + 1, m->ndiscs);
     }
-    snprintf(value[ROW_ASPECT], sizeof value[0], "%s", m->cfg.aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9");
+    snprintf(value[ROW_ASPECT], sizeof value[0], "%s", fzgx_aspect_name(m->cfg.aspect));
     if (m->ndiscs && is_pal(&m->discs[m->disc]))
         snprintf(value[ROW_REFRESH], sizeof value[0], "%d Hz", m->cfg.refresh_hz);
     else
@@ -203,7 +203,7 @@ static void change(menu *m, int dir)
         }
         break;
     case ROW_ASPECT:
-        m->cfg.aspect = m->cfg.aspect == FZGX_ASPECT_16_9 ? FZGX_ASPECT_4_3 : FZGX_ASPECT_16_9;
+        m->cfg.aspect = (fzgx_aspect)(((int)m->cfg.aspect + dir + FZGX_ASPECT_COUNT) % FZGX_ASPECT_COUNT);
         break;
     case ROW_REFRESH:
         if (m->ndiscs && is_pal(&m->discs[m->disc])) m->cfg.refresh_hz = m->cfg.refresh_hz == 60 ? 50 : 60;
@@ -265,7 +265,7 @@ static int start(menu *m)
     l.overclock = m->cfg.overclock;
     l.frame_skip = m->cfg.frame_skip;
     fzgx_log("launch: %s (%s), %s, %d Hz, EFB scale %d, clocks %s, frame skip %s, debug mask 0x%x, card %s", d->game_id, d->path,
-             l.aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9", l.refresh_hz, l.efb_scale,
+             fzgx_aspect_name(l.aspect), l.refresh_hz, l.efb_scale,
              l.overclock ? "boost" : "system default", fzgx_skip_name(l.frame_skip), l.debug, l.memcard_a);
 
     fzgx_ui_close();

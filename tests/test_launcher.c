@@ -63,6 +63,14 @@ static void test_config(const char *dir)
     EQ(d.audio, 1);
     EQ(d.overclock, 0);
     EQ(d.frame_skip, FZGX_SKIP_OFF);
+    for (int a = 0; a < FZGX_ASPECT_COUNT; a++) {   /* every aspect parses back from its own name, "4:3 stretch" included */
+        char line[40];
+        snprintf(line, sizeof line, "aspect = %s\n", fzgx_aspect_name((fzgx_aspect)a));
+        EQ(fzgx_config_parse(&d, line), 0);
+        EQ(d.aspect, a);
+        char text[512];
+        CHECK(fzgx_config_format(&d, text, sizeof text) > 0 && strstr(text, line + 0) != NULL);
+    }
     for (int m = 0; m < FZGX_SKIP_COUNT; m++) {
         char line[40];
         snprintf(line, sizeof line, "frame_skip = %s\n", fzgx_skip_name(m));

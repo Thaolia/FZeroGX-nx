@@ -14,6 +14,10 @@
 
 #include "gx_frame.h"
 
+/* How the 640x480 picture reaches the 16:9 screen: centred with bars, widened (perspective projections narrowed, the EFB on the
+ * whole screen), or the 4:3 picture stretched over the whole screen. */
+enum { FZGX_DK_ASPECT_4_3 = 0, FZGX_DK_ASPECT_16_9 = 1, FZGX_DK_ASPECT_4_3_STRETCH = 2 };
+
 typedef struct fzgx_dk_config {
     fzgx_fq *queue;
     /* Host bytes behind a texture or palette address, or NULL; NULL selects the port's address
@@ -21,7 +25,7 @@ typedef struct fzgx_dk_config {
     const uint8_t *(*resolve)(void *user, uint32_t address, uint32_t size);
     void *user;
     void (*log)(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-    int wide;   /* 16:9: perspective projections narrowed, the EFB stretched to the whole screen */
+    int wide;   /* FZGX_DK_ASPECT_* */
     int efb_scale; /* render-target pixels per EFB pixel: 1 or 2 (0 means 2) */
 } fzgx_dk_config;
 

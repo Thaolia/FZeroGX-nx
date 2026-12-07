@@ -609,7 +609,8 @@ static const struct {
     {35, FZGX_DK_DEBUG_VERTEX, 0, "_dbgvs"},
     {50, FZGX_DK_DEBUG_VERTEX | FZGX_DK_DEBUG_FRAGMENT, 0, "_dbgboth"},
     {65, FZGX_DK_DEBUG_UBO, 0, "_ubo"},
-    {80, 0, 1, "_wide"},
+    {80, 0, FZGX_DK_ASPECT_16_9, "_wide"},
+    {85, 0, FZGX_DK_ASPECT_4_3_STRETCH, "_stretch"},
 };
 #define DUMP_FROM 63 /* frames recorded with the dump quad (two in flight before the capture) */
 #define DUMP_UNTIL 75

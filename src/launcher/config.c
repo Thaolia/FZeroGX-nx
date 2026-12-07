@@ -69,10 +69,13 @@ static int apply(fzgx_config *c, const char *key, const char *val)
         return 1;
     }
     if (!strcmp(key, "aspect")) {
-        if (!strcmp(val, "16:9")) c->aspect = FZGX_ASPECT_16_9;
-        else if (!strcmp(val, "4:3")) c->aspect = FZGX_ASPECT_4_3;
-        else return 0;
-        return 1;
+        int found = 0;
+        for (int a = 0; a < FZGX_ASPECT_COUNT; a++)
+            if (!strcmp(val, fzgx_aspect_name((fzgx_aspect)a))) {
+                c->aspect = (fzgx_aspect)a;
+                found = 1;
+            }
+        return found;
     }
     if (!strcmp(key, "refresh")) {
         if (!parse_int(val, &n) || (n != 50 && n != 60)) return 0;
@@ -148,6 +151,11 @@ int fzgx_config_parse(fzgx_config *c, const char *text)
     return ignored;
 }
 
+const char *fzgx_aspect_name(fzgx_aspect a)
+{
+    return a == FZGX_ASPECT_4_3 ? "4:3" : a == FZGX_ASPECT_4_3_STRETCH ? "4:3 stretch" : "16:9";
+}
+
 int fzgx_config_format(const fzgx_config *c, char *buf, size_t size)
 {
     int n = snprintf(buf, size,
@@ -161,7 +169,7 @@ int fzgx_config_format(const fzgx_config *c, char *buf, size_t size)
                      "audio = %d\n"
                      "overclock = %d\n"
                      "frame_skip = %s\n",
-                     c->disc, c->aspect == FZGX_ASPECT_4_3 ? "4:3" : "16:9", c->refresh_hz,
+                     c->disc, fzgx_aspect_name(c->aspect), c->refresh_hz,
                      c->memcard_blocks, c->efb_scale, c->show_fps, c->audio, c->overclock,
                      fzgx_skip_name(c->frame_skip));
     for (int i = 0; n >= 0 && (size_t)n < size && i < FZGX_DBG_COUNT; i++) {

@@ -8,7 +8,11 @@
 
 #define FZGX_PATH_MAX 512
 
-typedef enum { FZGX_ASPECT_16_9 = 0, FZGX_ASPECT_4_3 = 1 } fzgx_aspect;
+/* 16:9: perspective widened, the EFB on the whole screen; 4:3: centred with bars; 4:3 stretch: the 4:3 picture stretched to the
+ * whole screen. The order is the launcher's cycle. */
+typedef enum { FZGX_ASPECT_16_9 = 0, FZGX_ASPECT_4_3 = 1, FZGX_ASPECT_4_3_STRETCH = 2, FZGX_ASPECT_COUNT } fzgx_aspect;
+
+const char *fzgx_aspect_name(fzgx_aspect a);
 
 /* Frame skip: how many frames the port leaves undrawn so that the game keeps its 60 ticks a second (values are
  * those of vi_port.h's FZGX_VI_SKIP_*). */

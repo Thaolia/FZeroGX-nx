@@ -97,10 +97,12 @@ typedef struct spec_set {
     unsigned logged;
 } spec_set;
 
-/* GPU profile (debug option gpu_profile): a timestamp every few draws, and what each group of draws did, so a
- * least-squares fit over a perf window tells what the GPU time of a frame is made of. */
+/* GPU profile (debug option gpu_profile): a timestamp and the GPU's counts of fragment and vertex shader runs every few
+ * draws, and what each group of draws did, so a least-squares fit over a perf window tells what the GPU time of a frame is
+ * made of. */
 #define PROF_GROUPS 96
-#define PROF_REGS 6 /* 1 per group, draws, 1000 vertices, shader switches, texture-set changes, EFB copies */
+#define PROF_REGS 6 /* draws, 1000 vertex shader runs, 1M fragment shader runs, shader switches, texture-set changes, EFB copies */
+#define PROF_STRIDE 48 /* a boundary between groups: three 16-byte reports (timestamp, fragment shader runs, vertex shader runs) */
 typedef struct prof_group {
     uint32_t draws, vertices, shader_sw, tex_chg, efb;
 } prof_group;
@@ -260,19 +262,31 @@ static uint64_t gpu_time(slot *s)
     return (r[3] - r[1]) * 625 / 384;
 }
 
+/* A boundary between groups of draws: the GPU's clock, and how many fragment and vertex shader runs it has counted so far
+ * (cumulative 32-bit counters: a group's runs are the difference of its two boundaries). */
+static void prof_mark(DkCmdBuf cmd, DkGpuAddr addr)
+{
+    dkCmdBufReportCounter(cmd, DkCounter_Timestamp, addr);
+    dkCmdBufReportCounter(cmd, DkCounter_FragmentShaderInvocations, addr + 16);
+    dkCmdBufReportCounter(cmd, DkCounter_VertexShaderInvocations, addr + 32);
+}
+
 /* Adds the groups of the slot's last frame to the window's normal equations. */
 static void prof_harvest(slot *s)
 {
     if (!g.prof || !s->ngrp) return;
     const uint64_t *r = (const uint64_t *)((const uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + g.prof_off +
-                                           (size_t)(s - g.slots) * (PROF_GROUPS + 1) * 16);
+                                           (size_t)(s - g.slots) * (PROF_GROUPS + 1) * PROF_STRIDE);
     perf_window *p = &g.perf;
     for (unsigned i = 0; i < s->ngrp; i++) {
-        uint64_t t0 = r[2 * i + 1], t1 = r[2 * (i + 1) + 1];
+        const unsigned w = PROF_STRIDE / 8;   /* 64-bit words a boundary takes: timestamp at +1, then the two 32-bit counters */
+        uint64_t t0 = r[w * i + 1], t1 = r[w * (i + 1) + 1];
         if (t1 < t0) continue;
         double dt = (double)((t1 - t0) * 625 / 384) / 1000.0; /* us */
         const prof_group *q = &s->grp[i];
-        double x[PROF_REGS] = {1, q->draws, q->vertices / 1000.0, q->shader_sw, q->tex_chg, q->efb};
+        uint32_t frag = (uint32_t)r[w * (i + 1) + 2] - (uint32_t)r[w * i + 2];
+        uint32_t vtx = (uint32_t)r[w * (i + 1) + 4] - (uint32_t)r[w * i + 4];
+        double x[PROF_REGS] = {q->draws, vtx / 1000.0, frag / 1e6, q->shader_sw, q->tex_chg, q->efb};
         for (int a = 0; a < PROF_REGS; a++) {
             for (int b = 0; b < PROF_REGS; b++) p->pa[a][b] += x[a] * x[b];
             p->pb[a] += x[a] * dt;
@@ -291,8 +305,8 @@ static void prof_report(unsigned frames)
 {
     perf_window *p = &g.perf;
     if (!g.prof || p->pn < 8 || !frames) return;
-    static const char *const name[PROF_REGS] = {"group base", "draws", "1000 vertices", "shader switches",
-                                                "texture-set changes", "EFB copies"};
+    static const char *const name[PROF_REGS] = {"draws", "1000 vertex shader runs", "1M fragment shader runs",
+                                                "shader switches", "texture-set changes", "EFB copies"};
     int idx[PROF_REGS], n = 0;
     for (int a = 0; a < PROF_REGS; a++)
         if (p->pa[a][a] > 0) idx[n++] = a;
@@ -318,7 +332,7 @@ static void prof_report(unsigned frames)
             for (int j = c; j <= n; j++) m[r][j] -= f * m[c][j];
         }
     }
-    char line[640];
+    char line[800];
     int len = snprintf(line, sizeof line, "gx_dk: GPU profile (%u groups, %u frames, %.1f ms of GPU a frame in groups):", p->pn,
                        frames, p->psum / frames / 1000.0);
     double coef[PROF_REGS] = {0};
@@ -780,7 +794,7 @@ static int gpu_init(void)
     g.readback_off = g.desc_off + desc_size;
     g.ts_off = g.readback_off + SCREEN_W * SCREEN_H * 4;
     g.prof_off = g.ts_off + SLOTS * 32;
-    uint32_t data_size = align_up(g.prof_off + SLOTS * (PROF_GROUPS + 1) * 16, DK_MEMBLOCK_ALIGNMENT);
+    uint32_t data_size = align_up(g.prof_off + SLOTS * (PROF_GROUPS + 1) * PROF_STRIDE, DK_MEMBLOCK_ALIGNMENT);
     g.prof = fzgx_dbg_on(FZGX_DBG_GPU_PROFILE) != 0;
     g.stats = fzgx_dbg_on(FZGX_DBG_STATE_STATS) != 0;
     dkMemBlockMakerDefaults(&mm, g.device, data_size);
@@ -1436,8 +1450,8 @@ static void display_copy(DkCmdBuf cmd, const fzgx_fr_copy *k, int screen, bool c
     dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, 0.0f, 0.0f, 0.0f, 1.0f);
     dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);
 
-    /* the copied rectangle, 4:3 and centred, or the whole screen for 16:9 */
-    uint32_t h = SCREEN_H, w = g.wide ? SCREEN_W : SCREEN_H * 4 / 3;
+    /* the copied rectangle, 4:3 and centred, or the whole screen (16:9, or the 4:3 picture stretched) */
+    uint32_t h = SCREEN_H, w = g.wide != FZGX_DK_ASPECT_4_3 ? SCREEN_W : SCREEN_H * 4 / 3;
     DkImageView src;
     dkImageViewDefaults(&src, &g.efb);
     DkImageRect sr = {(uint32_t)k->x * EFB_SCALE, (uint32_t)k->y * EFB_SCALE, 0, (uint32_t)k->w * EFB_SCALE,
@@ -1865,7 +1879,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
      * texture copies' blocks. */
     uint32_t ubo = s->fr_off + VTX_SIZE;
     const uint32_t xf_base = ubo + (uint32_t)(states * TEV_UBO_SIZE);
-    const float hscale = g.wide ? 0.75f : 1.0f;
+    const float hscale = g.wide == FZGX_DK_ASPECT_16_9 ? 0.75f : 1.0f;   /* only 16:9 shows more to the sides */
     const size_t nblk = f->nxf;
     const DkShader **vsh_of_blk = calloc(nblk ? nblk : 1, sizeof *vsh_of_blk);
     if (!vsh_of_blk) {
@@ -1947,13 +1961,13 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                  (frame_no - g.trace_frame) / g.trace_step < g.trace_count && !g.ab_first;
     if (trace) logf_("trace %u: %zu commands, %zu states, %zu vertices, %zu indices", frame_no, f->nc, f->ns, f->nv, f->ni);
     const bool prof = g.prof;
-    const uint32_t prof_base = g.prof_off + (uint32_t)(s - g.slots) * (PROF_GROUPS + 1) * 16;
+    const uint32_t prof_base = g.prof_off + (uint32_t)(s - g.slots) * (PROF_GROUPS + 1) * PROF_STRIDE;
     const unsigned grp_size = prof ? (unsigned)((f->nc + PROF_GROUPS - 3) / (PROF_GROUPS - 2)) < 16 ? 16 : (unsigned)((f->nc + PROF_GROUPS - 3) / (PROF_GROUPS - 2)) : 0;
     unsigned ngrp = 0, in_grp = 0;
     prof_group cur = {0};
     DkResHandle prev_th[8];
     memset(prev_th, 0, sizeof prev_th);
-    if (prof) dkCmdBufReportCounter(cmd, DkCounter_Timestamp, gpu + prof_base);
+    if (prof) prof_mark(cmd, gpu + prof_base);
     tm = armGetSystemTick();
     const unsigned cost_phase = g.cost_exp ? g.cost_phase : 0;   /* fzgx_dk_cost_experiment: this frame's kind */
     const DkShader *real_v = NULL, *real_f = NULL;   /* the game's last pair, in kind 4 */
@@ -2052,7 +2066,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 cur.vertices += k->count;
                 if (++in_grp >= grp_size) {
                     s->grp[ngrp++] = cur;
-                    dkCmdBufReportCounter(cmd, DkCounter_Timestamp, gpu + prof_base + ngrp * 16);
+                    prof_mark(cmd, gpu + prof_base + ngrp * PROF_STRIDE);
                     memset(&cur, 0, sizeof cur);
                     in_grp = 0;
                 }
@@ -2090,7 +2104,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     free(vsh_of_blk);
     if (prof && ngrp < PROF_GROUPS && (in_grp || cur.efb)) {
         s->grp[ngrp++] = cur;
-        dkCmdBufReportCounter(cmd, DkCounter_Timestamp, gpu + prof_base + ngrp * 16);
+        prof_mark(cmd, gpu + prof_base + ngrp * PROF_STRIDE);
     }
     s->ngrp = prof ? ngrp : 0;
     g.perf.t_loop += ns_since(tm);
