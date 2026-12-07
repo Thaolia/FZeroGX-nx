@@ -561,7 +561,14 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   is not all readable, or that does not fit the frame's staging memory, is uploaded as its base level. The self-test
   checks it (below). At EFB scale 2 Ryujinx picks levels one lower than the GL formula for a quad's size (a 32-texel
   chain on quads 16, 8, 4, 2 and 1 EFB pixels wide read levels 0, 0, 1, 2 and 3, not 0, 1, 2, 3 and 4); no LOD bias is
-  added for the EFB scale. The console has not run it. The debug options `no_native_tex` (every texture RGBA8) and
+  added for the EFB scale. First console run (2026-12-07, st29 then st14): no fault, BC1, R8, RG8 and the chains draw (3,363
+  uploads: 2,157 BC1, 582 R8, 89 RG8, 535 RGBA8, 1,563 with mips, 175 CMPR kept RGBA8; 1,192 textures in 11.3 MiB where the
+  previous log had 1,159 in 65 MiB). On st14, the course both logs share, the GPU time a frame went from 22.4 to 21.7 ms
+  (median 22.4 to 21.0) and the wait for a slot from 4.8 to 1.9 ms, a small gain: the GPU was not texture bound; the render
+  thread's recording stayed 13 ms, its texture step rose from 3.3 to 3.8 ms (the chains are hashed too: 2,020 to 2,543 KB a
+  frame, 336 contents a frame, because the game invalidates the texture cache every frame). The frames not drawn went from
+  24 to 32 % with the backlog trigger while the main thread kept 59 ticks a second, so there it only cost drawn images (45
+  to 41 fps); the A/B with `no_backlog_skip` and the `scissor` run are not done. The debug options `no_native_tex` (every texture RGBA8) and
   `no_mips` (the base level only) switch each half off for an A/B run; the `mem:` line counts the uploads by format and
   the first 24 are logged (`gx_dk: texture 0x… format F WxH -> KIND, n of m levels`).
 - Frame skipping (launcher row "Frame skip", `config.ini` `frame_skip`: `off` default, `auto`, `half`, `third`): the game's

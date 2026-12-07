@@ -618,7 +618,15 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   de staging de la frame, est uploadée en niveau de base. L'auto-test le vérifie (plus bas). À l'échelle d'EFB 2, Ryujinx
   choisit des niveaux inférieurs d'un cran à la formule GL pour la taille d'un quad (une chaîne de 32 texels sur des quads
   de 16, 8, 4, 2 et 1 pixels d'EFB de large lit les niveaux 0, 0, 1, 2 et 3, pas 0, 1, 2, 3 et 4) ; aucun biais de LOD
-  n'est ajouté pour l'échelle d'EFB. La console ne l'a pas fait tourner. Les options de debug `no_native_tex` (toutes les
+  n'est ajouté pour l'échelle d'EFB. Premier run console (2026-12-07, st29 puis st14) : aucune faute, BC1, R8, RG8 et les
+  chaînes s'affichent (3 363 uploads : 2 157 BC1, 582 R8, 89 RG8, 535 RGBA8, 1 563 avec mips, 175 CMPR gardées en RGBA8 ;
+  1 192 textures dans 11,3 Mio là où le log précédent en avait 1 159 dans 65 Mio). Sur st14, la course que les deux logs
+  partagent, le temps GPU d'une frame est passé de 22,4 à 21,7 ms (médiane 22,4 à 21,0) et l'attente d'un slot de 4,8 à
+  1,9 ms, un petit gain : le GPU n'était pas limité par les textures ; l'enregistrement du thread de rendu est resté à
+  13 ms, son étape de textures est passée de 3,3 à 3,8 ms (les chaînes sont hachées aussi : 2 020 à 2 543 Ko par frame, 336
+  contenus par frame, car le jeu invalide le cache de textures à chaque frame). Les frames non dessinées sont passées de 24
+  à 32 % avec le déclencheur par retard alors que le thread principal gardait 59 ticks par seconde, donc là il n'a coûté
+  que des images dessinées (45 à 41 fps) ; l'A/B avec `no_backlog_skip` et le run `scissor` ne sont pas faits. Les options de debug `no_native_tex` (toutes les
   textures en RGBA8) et `no_mips` (le niveau de base seul) coupent chaque moitié pour un run A/B ; la ligne `mem:` compte
   les uploads par format et les 24 premiers sont journalisés (`gx_dk: texture 0x… format F WxH -> TYPE, n of m levels`).
 - Saut de frames (ligne « Frame skip » du lanceur, `config.ini` `frame_skip` : `off` par défaut, `auto`, `half`,
