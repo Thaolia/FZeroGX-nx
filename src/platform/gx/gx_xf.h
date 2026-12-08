@@ -36,7 +36,7 @@ void fzgx_xf_pack_range(fzgx_xf_uniforms *u, const uint32_t xf[0x1058], uint32_t
 enum { FZGX_XF_KEY_WORDS = 26 };
 void fzgx_xf_spec_key(const fzgx_xf_uniforms *u, uint32_t key[FZGX_XF_KEY_WORDS]);
 
-/* FNV-1a 64 over the key's words, each as 4 little-endian bytes (as fzgx_tev_spec_hash). */
+/* The 64-bit hash of a key (gx_spec_hash.h), as fzgx_tev_spec_hash. */
 uint64_t fzgx_xf_spec_hash(const uint32_t key[FZGX_XF_KEY_WORDS]);
 
 /* Vertex layout the shader reads: see fzgx_gp_pvertex (gx_gp.h). */

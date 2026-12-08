@@ -54,8 +54,8 @@ class Masks(unittest.TestCase):
 class Hash(unittest.TestCase):
     def test_matches_c(self):
         # the vectors tests/test_gx_tev.c and tests/test_gx_xf.c check
-        self.assertEqual(tev_spec.key_hash([i * 0x01010101 & 0xFFFFFFFF for i in range(96)]), 0xFA9E677A24D4BDE5)
-        self.assertEqual(tev_spec.key_hash([i * 0x01010101 & 0xFFFFFFFF for i in range(26)]), 0x2707B507142354D9)
+        self.assertEqual(tev_spec.key_hash([i * 0x01010101 & 0xFFFFFFFF for i in range(96)]), 0x76A2C05A1633709A)
+        self.assertEqual(tev_spec.key_hash([i * 0x01010101 & 0xFFFFFFFF for i in range(26)]), 0xD9CF5918B10A2995)
 
 
 class Normalize(unittest.TestCase):
@@ -107,6 +107,18 @@ class Logs(unittest.TestCase):
         self.assertIn(" 8e931", bad[0])
         bad[0] = bad[0].replace(" 8e931", " 8e932")  # a word that does not match the hash
         self.assertEqual(tev_spec.parse_logs(bad, TEV), {})
+
+    def test_version_1_hashes_are_accepted(self):
+        key = tev_key(2)
+        old = tev_spec.fnv_hash(key)
+        self.assertNotEqual(old, tev_spec.key_hash(key))
+        lines = [l.replace("%016x" % tev_spec.key_hash(key), "%016x" % old) for l in tev_spec.log_lines(key, TEV)]
+        self.assertEqual(tev_spec.parse_logs(lines, TEV), {tev_spec.key_hash(key): key})
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "keys.txt")
+            with open(path, "w") as f:
+                f.write("%016x %s\n" % (old, " ".join("%x" % w for w in key)))
+            self.assertEqual(tev_spec.read_keys(path, TEV), {tev_spec.key_hash(key): key})
 
     def test_keys_file_roundtrip(self):
         for kind, keys in ((TEV, (tev_key(1), tev_key(16))), (XF, (xf_key(), xf_key(2, 8, 4)))):

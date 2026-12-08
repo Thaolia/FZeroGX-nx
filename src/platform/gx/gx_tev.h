@@ -50,8 +50,7 @@ int fzgx_tev_ztex(const fzgx_tev_uniforms *u);
  * clears stay uniform data. src/tools/tev_spec.py normalises keys the same way. */
 void fzgx_tev_spec_key(const fzgx_tev_uniforms *u, uint32_t key[FZGX_TEV_CFG_WORDS]);
 
-/* FNV-1a 64 over the key's words, each as 4 little-endian bytes (src/tools/tev_spec.py computes
- * the same to index the pack of specialised shaders). */
+/* The 64-bit hash of a key (gx_spec_hash.h; src/tools/tev_spec.py computes the same to index the pack of specialised shaders). */
 uint64_t fzgx_tev_spec_hash(const uint32_t key[FZGX_TEV_CFG_WORDS]);
 
 /* Reference evaluation of one pixel: ras[0] and ras[1] the rasterised colour channels (RGBA),

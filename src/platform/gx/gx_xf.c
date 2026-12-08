@@ -1,4 +1,5 @@
 #include "gx_xf.h"
+#include "gx_spec_hash.h"
 
 #include <math.h>
 #include <string.h>
@@ -55,13 +56,7 @@ void fzgx_xf_spec_key(const fzgx_xf_uniforms *u, uint32_t key[FZGX_XF_KEY_WORDS]
 
 uint64_t fzgx_xf_spec_hash(const uint32_t key[FZGX_XF_KEY_WORDS])
 {
-    uint64_t h = 0xCBF29CE484222325ull;
-    for (int i = 0; i < FZGX_XF_KEY_WORDS; i++)
-        for (int b = 0; b < 4; b++) {
-            h ^= (key[i] >> (8 * b)) & 0xFFu;
-            h *= 0x100000001B3ull;
-        }
-    return h;
+    return fzgx_spec_hash(key, FZGX_XF_KEY_WORDS);
 }
 
 static const fzgx_xf_uniforms *g_u;

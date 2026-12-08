@@ -11,10 +11,11 @@ lines, parts of up to 24 words), `collect` merges them into a keys file per kind
 compiles every key with uam and writes the pack the renderer loads from romfs
 (romfs:/shaders/tev_spec.pack, romfs:/shaders/xf_spec.pack).
 
-Pack (little endian): magic "FZTS", version 1, entry count, key words per entry; then the entries
+Pack (little endian): magic "FZTS", version 2, entry count, key words per entry; then the entries
 sorted by hash, each a 64-bit hash, the offset and size of its DKSH in the file and the key
-words; then the DKSH modules. The hash is FNV-1a 64 over the key's words as little-endian bytes,
-as fzgx_tev_spec_hash and fzgx_xf_spec_hash compute it.
+words; then the DKSH modules. The hash is the one of src/platform/gx/gx_spec_hash.h (key_hash below), as
+fzgx_tev_spec_hash and fzgx_xf_spec_hash compute it; keys and logs of version 1 carry FNV-1a 64 hashes (fnv_hash),
+which the readers still accept and rehash.
 """
 import argparse
 import concurrent.futures
@@ -33,7 +34,7 @@ import dksh_info  # noqa: E402
 import dksh_mesa_schedule  # noqa: E402
 
 MAGIC = 0x53545A46  # "FZTS"
-VERSION = 1
+VERSION = 2
 PART = 24  # key words per log line
 KEY_LINE = re.compile(r"gx_dk: (tev|xf) key ([0-9a-f]{16}) (\d+)/(\d+):((?: [0-9a-f]{1,8})+)\s*$")
 
@@ -118,12 +119,31 @@ class Kind:
         ]
 
 
+M64 = 0xFFFFFFFFFFFFFFFF
+
+
 def key_hash(key):
+    """gx_spec_hash.h: four lanes (word i goes to lane i & 3) of xor and multiply, folded and avalanched."""
+    k = 0x9E3779B97F4A7C15
+    h = [0x243F6A8885A308D3, 0x13198A2E03707344, 0xA4093822299F31D0, 0x082EFA98EC4E6C89]
+    for i, w in enumerate(key):
+        h[i & 3] = ((h[i & 3] ^ w) * k) & M64
+    x = h[0]
+    for j in range(1, 4):
+        x = (((x ^ (x >> 32)) * 0xC2B2AE3D27D4EB4F) + h[j]) & M64
+    x ^= x >> 33
+    x = (x * 0xFF51AFD7ED558CCD) & M64
+    x ^= x >> 29
+    return x
+
+
+def fnv_hash(key):
+    """The hash of version 1 (FNV-1a 64 over the words as little-endian bytes), still in old logs and keys files."""
     h = 0xCBF29CE484222325
     for w in key:
         for b in range(4):
             h ^= (w >> (8 * b)) & 0xFF
-            h = (h * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+            h = (h * 0x100000001B3) & M64
     return h
 
 
@@ -143,7 +163,7 @@ def parse_logs(lines, kind):
         if sorted(p) != list(range(1, counts[h] + 1)):
             continue
         key = [w for n in sorted(p) for w in p[n]]
-        if len(key) == kind.words and key_hash(key) == h:
+        if len(key) == kind.words and h in (key_hash(key), fnv_hash(key)):
             key = kind.normalize(key)
             keys[key_hash(key)] = key
     return keys
@@ -168,7 +188,7 @@ def read_keys(path, kind):
                 continue
             fields = line.split()
             key = [int(w, 16) for w in fields[1:]]
-            if len(key) != kind.words or key_hash(key) != int(fields[0], 16):
+            if len(key) != kind.words or int(fields[0], 16) not in (key_hash(key), fnv_hash(key)):
                 raise ValueError("%s:%d: not a %s key line" % (path, n, kind.name))
             key = kind.normalize(key)
             keys[key_hash(key)] = key

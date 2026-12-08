@@ -148,6 +148,7 @@ typedef struct perf_window {
     uint64_t wait, wait_max, record, record_max, gpu, gpu_max, interval_max;
     /* where the render thread's recording time goes (summed over the window's frames) */
     uint64_t t_upload, t_upwait, t_flush, t_textures, t_loop, t_acquire, t_display, t_copies, t_submit;
+    uint64_t t_shsel, t_thash;   /* inside the command loop: shader pair lookups; inside the textures: content hashing */
     uint64_t draws, vertices, copies, shader_binds;
     /* debug option state_stats: per state bound, which parts differ from the previous bound state. bit 0 raster (cull, depth, blend,
      * viewport, scissor), 1 vertex uniforms, 2 TEV uniforms, 3 texture handles; and the draws that need no new state */
@@ -513,10 +514,10 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
           ms(p->record_max), p->gpu_frames ? ms(p->gpu / p->gpu_frames) : 0.0, ms(p->gpu_max), p->gpu_frames,
           ms(p->interval_max), (unsigned long long)(p->draws / n), (unsigned long long)(p->vertices / n),
           (unsigned long long)(p->copies / n), mark);
-    logf_("gx_dk: render thread per frame: upload %.1f ms (+ %.1f waiting for the copy thread) + cache flush %.1f, textures %.1f, command loop %.1f (of which swapchain "
-          "acquire %.1f, display copy %.1f, EFB copies %.1f), submit+present+flush %.1f",
-          ms(p->t_upload / n), ms(p->t_upwait / n), ms(p->t_flush / n), ms(p->t_textures / n), ms(p->t_loop / n), ms(p->t_acquire / n), ms(p->t_display / n),
-          ms(p->t_copies / n), ms(p->t_submit / n));
+    logf_("gx_dk: render thread per frame: upload %.1f ms (+ %.1f waiting for the copy thread) + cache flush %.1f, textures %.1f (of which hashing %.1f), "
+          "command loop %.1f (of which shader lookups %.1f, swapchain acquire %.1f, display copy %.1f, EFB copies %.1f), submit+present+flush %.1f",
+          ms(p->t_upload / n), ms(p->t_upwait / n), ms(p->t_flush / n), ms(p->t_textures / n), ms(p->t_thash / n), ms(p->t_loop / n), ms(p->t_shsel / n),
+          ms(p->t_acquire / n), ms(p->t_display / n), ms(p->t_copies / n), ms(p->t_submit / n));
     if (g.stats) {
         static const char *const part[4] = {"raster", "xf", "tev", "tex"};
         char hist[400] = "";
@@ -718,7 +719,7 @@ static uint32_t load_spec_pack(spec_set *p, const char *kind, uint32_t words)
     memcpy(hdr, data, sizeof hdr);
     p->pack = data;
     uint64_t stride = 16 + 4ull * words, code = 0;
-    bool ok = hdr[0] == 0x53545A46u && hdr[1] == 1 && hdr[3] == words && 16 + (uint64_t)hdr[2] * stride <= (uint64_t)size;
+    bool ok = hdr[0] == 0x53545A46u && hdr[1] == 2 && hdr[3] == words && 16 + (uint64_t)hdr[2] * stride <= (uint64_t)size;
     for (uint32_t i = 0; ok && i < hdr[2]; i++) {
         uint32_t loc[2], mod[4];
         memcpy(loc, spec_entry_at(p, i) + 8, sizeof loc);
@@ -1189,7 +1190,10 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
             const uint8_t *seen_tlut = indexed ? resolve_readable(t->tlut_address, tlut_size) : NULL;
             g.perf.tex_hashes++;
             g.perf.tex_hash_bytes += e->src_bytes + (seen_tlut ? tlut_size : 0);
-            if (!seen || fzgx_tex_hash(seen, e->src_bytes, seen_tlut, tlut_size) != e->hash) {
+            const uint64_t th = armGetSystemTick();
+            const uint64_t now_hash = seen ? fzgx_tex_hash(seen, e->src_bytes, seen_tlut, tlut_size) : 0;
+            g.perf.t_thash += ns_since(th);
+            if (!seen || now_hash != e->hash) {
                 /* animated or rewritten texels: reuse the slot unless this frame already drew it */
                 if (!stale && e->frame != g.cur_frame) stale = i;
                 else e->address = 0; /* never matched again */
@@ -1282,7 +1286,9 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
     tex_entry *e = &g.tex[id];
     g.perf.tex_hashes++;
     g.perf.tex_hash_bytes += src_bytes + (tlut ? tlut_size : 0);
+    const uint64_t th0 = armGetSystemTick();
     e->hash = fzgx_tex_hash(src, src_bytes, tlut, tlut_size);
+    g.perf.t_thash += ns_since(th0);
     e->src_bytes = (uint32_t)src_bytes;
     e->epoch = g.tex_epoch;
     e->address = t->address;
@@ -2127,10 +2133,12 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 /* What the previous bound state already set stays set: a state after an EFB copy or clear binds all. */
                 if (!ps || memcmp(&ps->raster, &st->raster, sizeof st->raster)) bind_raster(cmd, &st->raster);
                 bool loaded = false;
+                const uint64_t tsel = armGetSystemTick();
                 const DkShader *vsh = vsh_of_blk[st->xf];
                 if (!vsh) vsh = vsh_of_blk[st->xf] = xf_shader(&f->xf[st->xf], &loaded);
                 const DkShader *fsh = ps && !memcmp(ps->tev.cfg, st->tev.cfg, sizeof st->tev.cfg) ? prev_fsh : tev_shader(&st->tev, &loaded);
                 prev_fsh = fsh;
+                g.perf.t_shsel += ns_since(tsel);
                 if (cost_phase == 2 || cost_phase == 3) fsh = &g.dbg_fsh;
                 if (cost_phase == 3) vsh = &g.dbg_vsh;
                 if (cost_phase == 4) {

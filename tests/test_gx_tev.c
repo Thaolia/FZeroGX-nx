@@ -762,7 +762,7 @@ static void test_spec_key(void)
 
     /* the vector src/tools/tev_spec.py's tests check too: word i = i * 0x01010101 */
     for (int i = 0; i < FZGX_TEV_CFG_WORDS; i++) ku[i] = (uint32_t)i * 0x01010101u;
-    CHECK(fzgx_tev_spec_hash(ku) == 0xFA9E677A24D4BDE5ull);
+    CHECK(fzgx_tev_spec_hash(ku) == 0x76A2C05A1633709Aull);
 }
 
 int main(void)

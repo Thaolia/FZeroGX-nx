@@ -310,11 +310,11 @@ static void test_native(void)
     CHECK(blocks[4] == 0x02); /* the pair reversed: texel 0's index in the low bits */
 }
 
-/* The cache's content hash: every byte of the image and of the palette counts, wherever it is (the 32-byte blocks, the
- * 8-byte words after them, the loose bytes at the end), and so do the sizes. */
+/* The cache's content hash: every byte of the image and of the palette counts, wherever it is (the 64-byte blocks of the
+ * vector lanes, the 8-byte words after them, the loose bytes at the end), and so do the sizes. */
 static void test_hash(void)
 {
-    enum { N = 1003 }; /* 31 blocks of 32 bytes, 1 word, 3 loose bytes */
+    enum { N = 1003 }; /* 15 blocks of 64 bytes, 5 words, 3 loose bytes */
     uint8_t img[N], pal[40];
     for (size_t i = 0; i < N; i++) img[i] = (uint8_t)rnd(256);
     for (size_t i = 0; i < sizeof pal; i++) pal[i] = (uint8_t)rnd(256);
@@ -342,6 +342,17 @@ static void test_hash(void)
     CHECK(fzgx_tex_hash(img, N, pal, sizeof pal - 1) != h);
     CHECK(fzgx_tex_hash(img, N, NULL, 0) != h);
     CHECK(fzgx_tex_hash(img, N, NULL, 99) == fzgx_tex_hash(img, N, NULL, 0));
+    /* every size around the block edges: a byte flipped anywhere changes the hash, and a longer run of zeros is not the same */
+    uint8_t run[260];
+    for (size_t i = 0; i < sizeof run; i++) run[i] = (uint8_t)rnd(256);
+    for (size_t n = 1; n <= sizeof run; n++) {
+        uint64_t hn = fzgx_tex_hash(run, n, NULL, 0);
+        for (size_t i = 0; i < n; i++) {
+            run[i] ^= 0x80;
+            CHECK(fzgx_tex_hash(run, n, NULL, 0) != hn);
+            run[i] ^= 0x80;
+        }
+    }
     uint8_t zeros[64] = { 0 };
     CHECK(fzgx_tex_hash(zeros, 32, NULL, 0) != fzgx_tex_hash(zeros, 64, NULL, 0));
     CHECK(fzgx_tex_hash(zeros, 0, NULL, 0) != fzgx_tex_hash(zeros, 1, NULL, 0));

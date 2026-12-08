@@ -273,35 +273,56 @@ int fzgx_tex_pack(uint8_t *out, const uint8_t *src, unsigned format, unsigned ki
 #define HASH_K1 0xFF51AFD7ED558CCDull
 #define HASH_K2 0xC4CEB9FE1A85EC53ull
 
+typedef uint32_t hash_v4 __attribute__((vector_size(16)));
+
 static uint64_t hash_step(uint64_t h, uint64_t w)
 {
     h = (h ^ w) * HASH_K1;
     return h ^ (h >> 29);
 }
 
+/* The bulk of a texture goes through sixteen 32-bit lanes (four 128-bit vectors: NEON on the console, SSE on the host) that
+ * each take every sixteenth word as "xor it in, multiply, xor-shift", a bijection of the lane for a given word, so two
+ * contents that differ in one word differ in that lane; the render thread hashes a few MB a frame and the scalar chain of
+ * 64-bit multiplies was the limit. The lanes, then the tail (under 64 bytes), then the size meet in 64 bits. */
 static uint64_t hash_part(uint64_t seed, const uint8_t *p, size_t n)
 {
-    uint64_t h0 = seed, h1 = seed ^ HASH_K2, h2 = seed ^ (HASH_K2 << 1), h3 = seed ^ (HASH_K1 << 1);
+    const hash_v4 k = {0x9E3779B1u, 0x9E3779B1u, 0x9E3779B1u, 0x9E3779B1u};
+    uint32_t s32 = (uint32_t)(seed ^ seed >> 32);
+    hash_v4 h0 = {s32, s32 ^ 0x243F6A88u, s32 ^ 0x85A308D3u, s32 ^ 0x13198A2Eu};
+    hash_v4 h1 = h0 ^ (hash_v4){0x03707344u, 0xA4093822u, 0x299F31D0u, 0x082EFA98u};
+    hash_v4 h2 = h0 ^ (hash_v4){0xEC4E6C89u, 0x452821E6u, 0x38D01377u, 0xBE5466CFu};
+    hash_v4 h3 = h0 ^ (hash_v4){0x34E90C6Cu, 0xC0AC29B7u, 0xC97C50DDu, 0x3F84D5B5u};
     size_t i = 0;
-    for (; i + 32 <= n; i += 32) {
-        uint64_t w[4];
-        memcpy(w, p + i, 32);
-        h0 = hash_step(h0, w[0]);
-        h1 = hash_step(h1, w[1]);
-        h2 = hash_step(h2, w[2]);
-        h3 = hash_step(h3, w[3]);
+    for (; i + 64 <= n; i += 64) {
+        hash_v4 d0, d1, d2, d3;
+        memcpy(&d0, p + i, 16);
+        memcpy(&d1, p + i + 16, 16);
+        memcpy(&d2, p + i + 32, 16);
+        memcpy(&d3, p + i + 48, 16);
+        h0 = (h0 ^ d0) * k;
+        h1 = (h1 ^ d1) * k;
+        h2 = (h2 ^ d2) * k;
+        h3 = (h3 ^ d3) * k;
+        h0 ^= h0 >> 15;
+        h1 ^= h1 >> 15;
+        h2 ^= h2 >> 15;
+        h3 ^= h3 >> 15;
     }
+    uint64_t h = seed;
     for (; i + 8 <= n; i += 8) {
         uint64_t w;
         memcpy(&w, p + i, 8);
-        h0 = hash_step(h0, w);
+        h = hash_step(h, w);
     }
-    for (; i < n; i++) h0 = (h0 ^ p[i]) * 0x100000001B3ull;
-    /* the chains meet here: each lane goes through the multiplier before the next joins */
-    uint64_t h = h0;
-    h = hash_step(h * HASH_K2, h1);
-    h = hash_step(h * HASH_K2, h2);
-    h = hash_step(h * HASH_K2, h3);
+    for (; i < n; i++) h = (h ^ p[i]) * 0x100000001B3ull;
+    /* the lanes meet here: each goes through the multiplier before the next joins */
+    uint32_t lane[16];
+    memcpy(lane, &h0, 16);
+    memcpy(lane + 4, &h1, 16);
+    memcpy(lane + 8, &h2, 16);
+    memcpy(lane + 12, &h3, 16);
+    for (unsigned j = 0; j < 16; j += 2) h = hash_step(h * HASH_K2, (uint64_t)lane[j] << 32 | lane[j + 1]);
     return h;
 }
 

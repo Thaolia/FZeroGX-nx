@@ -667,6 +667,23 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   temps de frame) ; le run s'est terminé sans la ligne de fin du pack (le compte des états servis par la variante). Fusionnées avec
   les 19 d'un run Ryujinx : 1 426 clés TEV, 323 XF, un pack de 2 434 shaders TEV (8,1 Mo de code) et 323 XF. Ryujinx avec ce pack :
   A/B 53 paires identiques sur 99, sans faute.
+  Les survols d'intro (st10 et st14, `543013b` ; 1 440 à 1 650 draws, un état chacun, 94 k à 103 k sommets, 45 fps et 23 à 31 % des
+  frames non dessinées) ne sont pas limités par un seul thread : le thread principal du jeu travaille 14,4 à 15,2 ms par tick (91 %
+  occupé), le thread de décodage 1,3 à 1,4 s sur 2 s, le thread de rendu 14,5 à 15,3 ms (upload 2,3, textures 4,8 avec 396
+  contenus hachés par frame, 4,4 Mo, boucle de commandes 6,5, environ 4,4 us par état) ; les trois cœurs sont presque pleins,
+  donc l'un d'eux seul gagne peu. Deux coûts du thread de rendu sont réduits à cette étape, sans changer ce qui est dessiné. (1) Le
+  hash d'une clé de spécialisation était un FNV-1a sur les octets : 384 multiplications en chaîne pour une clé TEV, environ 2 us à
+  1 GHz, payées à chaque état dont la configuration diffère de la précédente, soit l'essentiel des 4,4 us par état de la boucle si
+  l'estimation tient. `gx_spec_hash.h` a maintenant quatre voies de xor-et-multiplication sur les mots (24 multiplications par
+  voie), repliées et avalanchées ; `tev_spec.py` calcule la même chose (`key_hash`), le pack est en version 2, et les lecteurs
+  acceptent encore les hashs de version 1 des anciens logs et fichiers de clés, qu'ils recalculent (testé) : aucune clé n'est
+  perdue ; C et Python sont épinglés sur les deux mêmes vecteurs. (2) Le hash de contenu d'une texture (revalidé une fois par
+  frame pour chaque texture utilisée après une invalidation) passe par quatre vecteurs de 128 bits (16 voies de 32 bits : NEON sur
+  la console, SSE sur l'hôte, types vecteur de GCC) au lieu de quatre chaînes de multiplications 64 bits ; chaque bit de chaque
+  taille de 1 à 260 octets est testé pour changer le hash. La ligne `render thread per frame` du log dit maintenant quelle part du
+  temps des textures est du hachage et quelle part de la boucle de commandes est de la recherche de shaders, pour que le prochain
+  run console dise si l'estimation tenait. Ryujinx avec les nouveaux hashs : pack de 2 434 shaders chargé, 25 clés TEV inconnues
+  (l'intro du mode histoire varie d'un run à l'autre), A/B 46 paires identiques sur 94, sans faute.
   Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
   0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
   GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS

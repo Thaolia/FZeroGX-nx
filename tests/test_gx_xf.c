@@ -445,7 +445,7 @@ static void test_spec_key(void)
 
     /* the hash src/tools/tev_spec.py's tests check: word i = i * 0x01010101 */
     for (int i = 0; i < FZGX_XF_KEY_WORDS; i++) ku[i] = (uint32_t)i * 0x01010101u;
-    CHECK(fzgx_xf_spec_hash(ku) == 0x2707B507142354D9ULL);
+    CHECK(fzgx_xf_spec_hash(ku) == 0xD9CF5918B10A2995ULL);
 }
 
 static uint32_t rnd(uint32_t *seed)

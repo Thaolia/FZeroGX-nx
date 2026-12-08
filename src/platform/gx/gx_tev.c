@@ -1,4 +1,5 @@
 #include "gx_tev.h"
+#include "gx_spec_hash.h"
 
 #include <math.h>
 #include <string.h>
@@ -96,13 +97,7 @@ void fzgx_tev_spec_key(const fzgx_tev_uniforms *u, uint32_t key[FZGX_TEV_CFG_WOR
 
 uint64_t fzgx_tev_spec_hash(const uint32_t key[FZGX_TEV_CFG_WORDS])
 {
-    uint64_t h = 0xCBF29CE484222325ull;
-    for (int i = 0; i < FZGX_TEV_CFG_WORDS; i++)
-        for (int b = 0; b < 4; b++) {
-            h ^= (key[i] >> (8 * b)) & 0xFFu;
-            h *= 0x100000001B3ull;
-        }
-    return h;
+    return fzgx_spec_hash(key, FZGX_TEV_CFG_WORDS);
 }
 
 int fzgx_tev_ztex(const fzgx_tev_uniforms *u)

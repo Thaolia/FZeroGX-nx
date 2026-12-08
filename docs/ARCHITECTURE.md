@@ -609,6 +609,22 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   (served by the all-divides variant: no sign of the ubershader in the frame times); the run ended without the closing line of
   the pack (the count of states served by the variant). Merged with the 19 of a Ryujinx run: 1,426 TEV keys, 323 XF, a pack of 2,434
   TEV shaders (8.1 MB of code) and 323 XF. Ryujinx with that pack: A/B 53 of 99 pairs identical, no fault.
+  The intro fly-overs (st10 and st14, `543013b`; 1,440 to 1,650 draws, one state each, 94 k to 103 k vertices, 45 fps and 23 to 31 %
+  of the frames not drawn) are not bound by one thread: the game's main thread works 14.4 to 15.2 ms a tick (91 % of it busy),
+  the decode thread 1.3 to 1.4 s in 2 s, the render thread 14.5 to 15.3 ms (upload 2.3, textures 4.8 with 396 contents hashed a
+  frame, 4.4 MB, command loop 6.5, about 4.4 us a state); the three cores are near full, so any of them alone gains little. Two
+  render thread costs were reduced in this step, without changing what is drawn. (1) The hash of a specialisation key was FNV-1a
+  over the bytes: 384 multiplies in a chain for a TEV key, about 2 us at 1 GHz, paid at every state whose configuration differs
+  from the previous one, that is most of the command loop's 4.4 us a state if the estimate holds. `gx_spec_hash.h` now has four
+  lanes of xor-and-multiply over the words (24 multiplies a lane), folded and avalanched; `tev_spec.py` computes the same
+  (`key_hash`), the pack is version 2, and the readers still accept the version 1 hashes of old logs and keys files, which
+  they rehash (tested), so no key was lost; C and Python are pinned to the same two vectors. (2) The content hash of a
+  texture (revalidated once a frame for every texture used after an invalidation) runs on four 128-bit vectors (16 lanes of 32
+  bits: NEON on the console, SSE on the host, GCC vector types) instead of four chains of 64-bit multiplies; every bit of
+  every size from 1 to 260 bytes is tested to change it. The log's `render thread per frame` line now says how much of the
+  textures' time is hashing and how much of the command loop is shader lookups, so the next console run says whether the
+  estimate held. Ryujinx with the new hashes: pack of 2,434 shaders loaded, 25 unknown TEV keys (the story intro varies
+  between runs), A/B 46 of 94 identical, no fault.
   First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
   negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
   29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the
