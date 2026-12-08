@@ -696,6 +696,24 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   2 s du thread de décodage comprend ses attentes du rendu (la ligne de profil d'un run `gpu_profile` donne son travail propre :
   4,2 ms dans une frame de 12 000 sommets, le reste est de l'attente). Le prochain levier est le thread du jeu, qui demande un profil
   à lui. 61 nouvelles clés TEV (36 de ce log, 25 d'un run Ryujinx) sont fusionnées : 1 487 clés TEV.
+  Profil CPU des threads du jeu (option de debug `cpu_profile`, `src/launcher/nx_cpuprof.c` ; demandé parce que les survols d'intro
+  sont tenus par le thread principal du jeu, 14 ms par tick, et que le temps occupé du thread de décodage comprend ses attentes) : un
+  thread, de priorité 0x24 sur le cœur 2, met en pause tour à tour les threads du jeu, du décodage et du rendu environ toutes les 2 ms
+  chacun (`svcSetThreadActivity`, puis `svcGetThreadContext3`, les appels que le chien de garde fait déjà en cas de blocage), lit pc, lr
+  et, là où le noyau dit que la mémoire est lisible (`svcQueryMemory`), les adresses de retour des deux premiers enregistrements de
+  pile, relance le thread et compte le n-uplet dans une table fixe (`cpuprof_table.c`, testée sur l'hôte) ; rien n'est logué ni
+  alloué pendant qu'un thread est en pause, puisqu'il peut tenir le mutex du log ou un verrou newlib. Environ 4 000 à 5 000
+  échantillons par thread toutes les 10 s ; chaque fenêtre logue les 40 n-uplets les plus comptés en offsets `elf+0x...` (`cpuprof
+  <thread> : <n> pc ... lr ... ra ... ra2 ...`, l'adresse de l'image sur sa première ligne). `python3 src/tools/cpuprof_report.py --elf
+  <fzerogx_game.elf du même build> <log> [--thread game] [--lines 12]` nomme les fonctions avec `nm` (les stubs svc de libnx, sans
+  taille, vont jusqu'au symbole suivant), et donne la part par fonction (où est le pc), par fonction et appelant, par chaîne d'appels,
+  et avec `--lines` les lignes source des pc les plus chauds (l'ELF est `nx/fzerogx_game.elf` du répertoire de build ; garder celui de
+  chaque NRO livré). Un thread qui attend apparaît à son attente (`svcSleepThread <- VIWaitForRetrace` est le thread du jeu au repos
+  jusqu'au retrace, `svcWaitProcessWideKeyAtomic <- ... <- flush_async` le thread du jeu bloqué dans un flush), donc travail et attente
+  se distinguent. L'échantillonnage coûte au thread en pause quelques dizaines de microsecondes à chaque fois (moins de 1 % de lui),
+  ce qui explique que ce soit une option de debug. Ryujinx (60 s, `Config.json` restauré) : 565 lignes avec la chaîne, le thread du jeu
+  71,6 % dans `VIWaitForRetrace`, 9,6 % dans `flush_async` et 6,8 % dans `fzgx_os_block_end` : l'outil y marche, les parts de l'émulateur
+  ne veulent rien dire pour la console.
   Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
   0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
   GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS
@@ -2135,7 +2153,7 @@ les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
 
 - Options de debug : la ligne « Debug options » du lanceur (A ouvre une vue, B revient) liste `trace_boot`,
   `capture_frames`, `gpu_profile`, `sync_decode`, `frame_uncached`, `no_draw_cache` (chaque draw décodé à neuf, un
-  interrupteur A/B pour un défaut de rendu), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats` et `backlog_skip` (interrupteurs A/B pour les
+  interrupteur A/B pour un défaut de rendu), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats`, `cpu_profile` (plus bas) et `backlog_skip` (interrupteurs A/B pour les
   formats de texture et les mip maps, cache de draws décodés coupé une fenêtre de 2 s sur deux (la ligne `vi:` dit `[draw cache: on]` ou `[draw cache: off]`, et son temps de décodage et le profil de décodage sont ceux de cette fenêtre), compte des changements d'état entre draws, et déclencheur par retard optionnel du saut de frames auto), chacune `off`, `once` (« next run only », au prochain
   lancement seulement) ou `always`, puis le compteur de FPS, le son et l'échelle de l'EFB, qui sont des réglages simples.
   Ce sont les clés `debug_<nom>` du `config.ini`. Au Start le lanceur passe au jeu les options à `once` ou `always`

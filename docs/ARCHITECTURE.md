@@ -636,6 +636,22 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   120 frames not drawn, and the decode thread's 1.56 s in 2 s includes its waits for the renderer (the profile line of a
   `gpu_profile` run gives its own work: 4.2 ms in a 12,000-vertex frame, the rest waiting). The next lever is the game thread, which
   needs a profile of its own. 61 new TEV keys (36 from this log, 25 from a Ryujinx run) are merged: 1,487 TEV keys.
+  CPU profile of the game's threads (debug option `cpu_profile`, `src/launcher/nx_cpuprof.c`; asked for because the intro fly-overs
+  are held by the game's main thread, 14 ms a tick, and the decode thread's busy time includes its waits): a thread, at priority
+  0x24 on core 2, pauses the game, decode and render threads in turn about every 2 ms each (`svcSetThreadActivity`, then
+  `svcGetThreadContext3`, the calls the stall watchdog already makes), reads pc, lr and, where the kernel says the memory is readable
+  (`svcQueryMemory`), the return addresses of the first two frame records, resumes the thread and counts the tuple in a fixed table
+  (`cpuprof_table.c`, host-tested); nothing is logged or allocated while a thread is paused, since it may hold the log's mutex or a
+  newlib lock. About 4,000 to 5,000 samples a thread every 10 s; each window logs the 40 most counted tuples as `elf+0x...` offsets
+  (`cpuprof <thread>: <n> pc ... lr ... ra ... ra2 ...`, the image address on its first line). `python3 src/tools/cpuprof_report.py
+  --elf <fzerogx_game.elf of the same build> <log> [--thread game] [--lines 12]` names the functions with `nm` (the sizeless libnx
+  svc stubs run to the next symbol), and gives the share by function (where the pc is), by function and caller, by call chain, and with
+  `--lines` the source lines of the hottest pcs (the ELF is `nx/fzerogx_game.elf` in the build directory; keep the one of each hand-off
+  NRO). A thread that waits shows at its wait (`svcSleepThread <- VIWaitForRetrace` is the game thread idle until the retrace,
+  `svcWaitProcessWideKeyAtomic <- ... <- flush_async` the game thread blocked in a flush), so work and waiting tell apart. The
+  sampling costs the paused thread a few tens of microseconds each time (under 1 % of it), which is why it is a debug option.
+  Ryujinx (60 s, `Config.json` restored): 565 lines with the chain, the game thread 71.6 % in `VIWaitForRetrace`, 9.6 % in `flush_async`
+  and 6.8 % in `fzgx_os_block_end`: the tool works there, the shares of the emulator mean nothing for the console.
   First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
   negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
   29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the
@@ -1914,7 +1930,7 @@ Everything lives under `sdmc:/switch/fzerogx/`:
 
 - Debug options: the launcher's "Debug options" row (A opens a view, B returns) lists `trace_boot`, `capture_frames`,
   `gpu_profile`, `sync_decode`, `frame_uncached`, `no_draw_cache` (every draw decoded afresh, an A/B switch for a
-  rendering fault), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats` and `backlog_skip` (A/B switches for the texture formats and the mip maps, the
+  rendering fault), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats`, `cpu_profile` (below) and `backlog_skip` (A/B switches for the texture formats and the mip maps, the
   decoded draw cache off every other 2 s window (the `vi:` line says `[draw cache: on]` or `[draw cache: off]`, and its decode time and the
   decode profile are those of that window), the count of the state changes between draws, and the opt-in backlog trigger of the auto frame skip), each `off`, `once` ("next run only") or `always`, then the FPS counter,
   audio and EFB scale, which are plain settings. They are the config keys `debug_<name>`. At Start the launcher hands the

@@ -163,6 +163,10 @@ $(BUILD_DIR)/tests/test_vi_tsan: $(VI_SRC) src/platform/vi/vi_port.h tests/test_
 	@mkdir -p $(@D)
 	$(HOST_CC) $(VI_FLAGS) -fsanitize=thread $(VI_SRC) tests/test_vi.c -lpthread -o $@
 
+$(BUILD_DIR)/tests/test_cpuprof: src/launcher/cpuprof_table.c src/launcher/cpuprof_table.h tests/test_cpuprof.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -fsanitize=address,undefined -Isrc/launcher src/launcher/cpuprof_table.c tests/test_cpuprof.c -o $@
+
 $(BUILD_DIR)/tests/test_gx_texture: src/platform/gx/gx_texture.c src/platform/gx/gx_texture.h tests/test_gx_texture.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_texture.c tests/test_gx_texture.c -o $@
@@ -237,7 +241,7 @@ $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/o
 		-Isrc/compat -Isrc/platform/os $(DECOMP_INC) src/compat/fzgx_platform.c \
 		src/platform/os/os_core.c src/platform/os/os_thread.c tests/test_os_thread.c -lpthread -o $@
 
-test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
+test: $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
       $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread $(BUILD_DIR)/tests/test_os_sdk \
       $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_os_mmu $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
@@ -264,6 +268,7 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD
 	$(BUILD_DIR)/tests/test_dvd_tsan $(BUILD_DIR)/tests/dvdfix
 	$(BUILD_DIR)/tests/test_vi_asan
 	$(BUILD_DIR)/tests/test_vi_tsan
+	$(BUILD_DIR)/tests/test_cpuprof
 	$(BUILD_DIR)/tests/test_gx_texture
 	$(BUILD_DIR)/tests/test_gx_gp
 	$(BUILD_DIR)/tests/test_gx_tev
@@ -279,6 +284,7 @@ test: $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD
 	python3 -I tests/test_fzgx_disc.py
 	python3 -I tests/test_dksh_tools.py
 	python3 -I tests/test_tev_spec.py
+	python3 -I tests/test_cpuprof_report.py
 	python3 -I tests/test_probe_classify.py
 	python3 -I tests/test_abi_check.py
 

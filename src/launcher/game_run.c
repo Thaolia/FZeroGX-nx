@@ -36,6 +36,7 @@
 #include "log.h"
 #include "nx_abort.h"
 #include "nx_clock.h"
+#include "nx_cpuprof.h"
 #include "nx_watchdog.h"
 #include "os_port.h"
 #include "pad_port.h"
@@ -533,12 +534,15 @@ int fzgx_game_run(const fzgx_launch *launch)
     got_snapshot();
     fzgx_log("game: entering main");
     fzgx_watchdog_start(threadGetCurHandle(), fzgx_dk_thread_handle());
+    if (fzgx_dbg_on(FZGX_DBG_CPU_PROFILE))
+        fzgx_cpuprof_start(threadGetCurHandle(), fzgx_gx_game_decode_handle(), fzgx_dk_thread_handle());
     if (setjmp(g_exit) == 0) {
         static char arg0[] = "fzerogx";
         static char *argv[] = {arg0, NULL};
         fzgx_game_main(1, argv);
         g_exit_code = 0;
     }
+    fzgx_cpuprof_stop();
     fzgx_watchdog_stop();
     fzgx_clock_stop();
     fzgx_log("game: left main (%d)", g_exit_code);

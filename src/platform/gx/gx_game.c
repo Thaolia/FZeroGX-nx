@@ -402,6 +402,8 @@ void fzgx_gx_game_set_skip(int skip) { g_skip = skip != 0; }
  * game thread is about to block at its next flush (the queue holds JOBS). One fewer than that is a lag of a moment. */
 #define BACKLOG_JOBS 3
 
+uint32_t fzgx_gx_game_decode_handle(void) { return g_async ? g_dthread.handle : INVALID_HANDLE; }
+
 int fzgx_gx_game_backlog(void) { return __atomic_load_n(&g_count, __ATOMIC_RELAXED) >= BACKLOG_JOBS; }
 
 void fzgx_gx_game_flush(void)

@@ -16,6 +16,7 @@ static const struct { const char *name, *label; } DEFS[FZGX_DBG_COUNT] = {
     { "no_mips", "Textures without mip maps" },
     { "draw_cache_ab", "A/B: draw cache off every other 2 s" },
     { "state_stats", "Count the state changes between draws (log)" },
+    { "cpu_profile", "CPU profile: sample the game, decode, render threads" },
     { "backlog_skip", "Frame skip auto: also when decode backs up" },
 };
 

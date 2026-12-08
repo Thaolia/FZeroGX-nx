@@ -4,6 +4,7 @@
 #define FZGX_GX_GAME_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 /* Starts the renderer and the decoder. log takes printf-style text (one line). 0 on success. */
 int fzgx_gx_game_start(int wide, int efb_scale, void (*log)(const char *fmt, ...) __attribute__((format(printf, 1, 2))));
@@ -21,6 +22,9 @@ void fzgx_gx_game_set_skip(int skip);
 /* 1 when the decode thread's queue is backing up (its frames wait for the render thread, which waits for the GPU): the
  * game thread's next flushes would block. Always 0 without the decode thread. The VI layer's auto frame skip reads it. */
 int fzgx_gx_game_backlog(void);
+/* The decode thread's kernel handle (0xFFFFFFFF, libnx's INVALID_HANDLE, when the decoder runs on the game thread), for the CPU
+ * profiler. */
+uint32_t fzgx_gx_game_decode_handle(void);
 
 /* 1 when the decoder runs on its own thread. */
 int fzgx_gx_game_async(void);

@@ -20,6 +20,7 @@ typedef enum {
     FZGX_DBG_NO_MIPS,         /* only the base level of every texture uploaded and sampled (the behaviour before mip maps) */
     FZGX_DBG_DRAW_CACHE_AB,   /* every other 2 s stats window decodes with the draw cache off (the vi line says which): is the cache worth its lookups */
     FZGX_DBG_STATE_STATS,     /* per frame, how the bound state differs from the previous one (the perf lines gain a "state changes" line) */
+    FZGX_DBG_CPU_PROFILE,     /* sample the game, decode and render threads' PC about 450 times a second each (cpuprof lines in the log; tools/cpuprof_report.py) */
     FZGX_DBG_BACKLOG_SKIP,    /* Frame skip auto also reacts to the decode queue backing up, not to lateness alone (off by default: console runs showed no gain) */
     FZGX_DBG_COUNT
 } fzgx_dbg_id;
