@@ -706,7 +706,10 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   The line found it on the console (build `cb1b825`, 2026-12-08): the voices at the clamp had `fader 65446` and `65506`, that is 0xFFA6 (-90) and 0xFFE2 (-30) read as
   unsigned. `sasnd` declares `MIXSetFader` (and `MIXSetPan`, `MIXSetSPan`, and `MIXInitChannel`'s pan and span) with `s16` parameters, AArch64 leaves the upper half of such
   an argument unextended, and the port's MIX read a full `s32`: every negative fader became about +6,500 tenths of a dB and sat at the +6 dB clamp. `mix.c` now cuts those
-  four arguments to 16 bits (host test: a zero-extended 0xFFA6 ramps the voice down, and no voice is reported at the clamp). To be confirmed by the next race log.
+  four arguments to 16 bits (host test: a zero-extended 0xFFA6 ramps the voice down, and no voice is reported at the clamp).
+  Confirmed on the console (build `56dfed3`, 2026-12-08, owner's race): 65 windows of 2 s, main bus peak at most 32,236 and no sample clipped, against a peak of 313,151 and 1,291,301
+  samples clipped over 99 windows of the earlier log (`f26323e`); no `mix at the +6 dB clamp` line at all. The effects' main bus volumes now read 0x1fc9 to 0x4027 (about -6 to -12 dB)
+  and the music's two PCM16 voices keep unity with a mean |s| of 2,300 to 3,600, level with the loudest effect voices (1,500 to 3,800). The `mix at the +6 dB clamp` line stays as a guard.
   The debug option `keep_logs` (launcher, "Keep each run's log as fzerogx.log.N (always)"; or an SD file of that name) makes each
   start rename the previous `fzerogx.log` to `fzerogx.log.1`, then `.2`, `.3` and so on (the lowest free number; 40 kept, the oldest goes
   after that; a log under 8 KiB, a visit to the menu that never started the game, is not kept), so that a session of tests leaves one

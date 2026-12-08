@@ -772,7 +772,11 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   La ligne l'a trouvé sur la console (build `cb1b825`, 2026-12-08) : les voix à l'écrêtage avaient `fader 65446` et `65506`, soit 0xFFA6 (-90) et 0xFFE2 (-30) lus comme non signés.
   `sasnd` déclare `MIXSetFader` (et `MIXSetPan`, `MIXSetSPan`, ainsi que le pan et le span de `MIXInitChannel`) avec des paramètres `s16`, AArch64 laisse la moitié haute d'un tel
   argument non étendue, et le MIX du port lisait un `s32` entier : tout fader négatif devenait environ +6 500 dixièmes de dB et tombait sur l'écrêtage +6 dB. `mix.c` coupe désormais
-  ces quatre arguments à 16 bits (test hôte : un 0xFFA6 étendu par des zéros fait descendre la voix, et aucune voix n'est signalée à l'écrêtage). À confirmer par le prochain log de course.
+  ces quatre arguments à 16 bits (test hôte : un 0xFFA6 étendu par des zéros fait descendre la voix, et aucune voix n'est signalée à l'écrêtage).
+  Confirmé sur la console (build `56dfed3`, 2026-12-08, course du propriétaire) : 65 fenêtres de 2 s, pic du bus principal de 32 236 au plus et aucun échantillon écrêté, contre un pic de 313 151 et
+  1 291 301 échantillons écrêtés sur 99 fenêtres du log précédent (`f26323e`) ; aucune ligne `mix at the +6 dB clamp`. Les volumes du bus principal des effets lisent maintenant 0x1fc9 à 0x4027
+  (environ -6 à -12 dB) et les deux voix PCM16 de la musique restent à l'unité avec un |s| moyen de 2 300 à 3 600, au niveau des voix d'effets les plus fortes (1 500 à 3 800). La ligne
+  `mix at the +6 dB clamp` reste comme garde-fou.
   L'option de debug `keep_logs` (launcher, « Keep each run's log as fzerogx.log.N (always) » ; ou un fichier SD de ce nom) fait que
   chaque démarrage renomme le `fzerogx.log` précédent en `fzerogx.log.1`, puis `.2`, `.3` et ainsi de suite (le plus petit numéro libre ;
   40 gardés, le plus ancien part ensuite ; un log de moins de 8 Kio, une visite au menu qui n'a pas lancé le jeu, n'est pas gardé), pour
