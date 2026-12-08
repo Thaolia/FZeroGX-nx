@@ -740,6 +740,12 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   drapeau en fin de boucle) le garde au plus une frame devant le décodeur, donc plus de jobs ne lissent que les rafales à l'intérieur
   d'une frame. `cpuprof_report.py` donne maintenant ses parts sur tous les échantillons (le log garde les n-uplets les plus comptés d'une
   fenêtre, 57 à 91 % d'entre eux) et prend `--from` et `--to` (heures du log) pour regarder une fenêtre.
+  Passage sur console de `a0e8956` (16 jobs, 2 542 shaders TEV, `cpu_profile` actif, 8 min, st08/st14/st10/st38) : les survols
+  d'intro de st14 et st10 (1 429 à 1 575 draws) tiennent maintenant 53 à 60 fps (enregistrement 11,2 ms, GPU 9 à 13 ms, aucune
+  attente de slot), contre 44 à 49 avant, et les menus et les courses restent à 60. Le compteur du thread de jeu bloqué n'a pas pu
+  être lu : la ligne de 512 octets du journal coupait la ligne `vi:` avant lui (portée à 1 024 octets). La session s'est terminée
+  dans st38 à 18 à 30 fps avec seulement 233 à 353 draws et un GPU à 53 à 57 ms : 24 clés TEV vues pour la première fois (fusionnées,
+  1 558 clés) retombent sur l'ubershader (11 d'entre elles apparaissent 8 s avant le ralentissement), limité par les fragments : cause probable, à confirmer au prochain passage.
   L'option de debug `keep_logs` (launcher, « Keep each run's log as fzerogx.log.N (always) » ; ou un fichier SD de ce nom) fait que
   chaque démarrage renomme le `fzerogx.log` précédent en `fzerogx.log.1`, puis `.2`, `.3` et ainsi de suite (le plus petit numéro libre ;
   40 gardés, le plus ancien part ensuite ; un log de moins de 8 Kio, une visite au menu qui n'a pas lancé le jeu, n'est pas gardé), pour
@@ -1085,8 +1091,10 @@ Les bibliothèques PAD et SI du SDK. Un seul état de manette par port alimente 
 - Correspondance Switch (`pad_nx.c`), par étiquette imprimée, placée là où est celle de la
   GameCube, sauf B et Y, échangés à la demande du propriétaire (2026-12-08) : A vers A, X vers X, le B de la Switch vers le Y de la GameCube et le Y de la Switch vers le B de la GameCube, Plus vers Start, R vers Z, ZR/ZL vers les gâchettes R/L
   (numériques sur la Switch : analogique 255 plus le bit de clic de fin de course), croix vers
-  croix, stick gauche vers le stick principal, stick droit vers le stick C ; L et Moins ne servent
-  pas. Les joueurs 1-4 sont les ports 1-4, les Joy-Con en mode portable sont le joueur 1. La
+  croix, stick gauche vers le stick principal, stick droit vers le stick C ; L ne sert pas. Moins n'est pas un bouton de la
+  GameCube : maintenu 5 secondes sur n'importe quelle manette (menus du lanceur comme jeu) il quitte l'application par le chemin de la
+  fermeture de HOME (`fzgx_minus_poll` dans `main.c`, alimenté par les menus et par le sondage de `pad_nx.c` ; le minuteur pur est
+  `quit_hold.c`, testé sur l'hôte ; le journal dit `pad: Minus held 5 s, quitting` ; relâcher avant ré-arme). Les joueurs 1-4 sont les ports 1-4, les Joy-Con en mode portable sont le joueur 1. La
   vibration est fixe ; une manette qui la refuse ne fait que journaliser.
 
 ## ARAM (`src/platform/ar/`)

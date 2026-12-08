@@ -167,6 +167,10 @@ $(BUILD_DIR)/tests/test_cpuprof: src/launcher/cpuprof_table.c src/launcher/cpupr
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -fsanitize=address,undefined -Isrc/launcher src/launcher/cpuprof_table.c tests/test_cpuprof.c -o $@
 
+$(BUILD_DIR)/tests/test_quit_hold: src/launcher/quit_hold.c src/launcher/quit_hold.h tests/test_quit_hold.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -fsanitize=address,undefined -Isrc/launcher src/launcher/quit_hold.c tests/test_quit_hold.c -o $@
+
 $(BUILD_DIR)/tests/test_log_rotate: src/launcher/log_rotate.c src/launcher/log_rotate.h tests/test_log_rotate.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -fsanitize=address,undefined -Isrc/launcher src/launcher/log_rotate.c tests/test_log_rotate.c -o $@
@@ -245,7 +249,7 @@ $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/o
 		-Isrc/compat -Isrc/platform/os $(DECOMP_INC) src/compat/fzgx_platform.c \
 		src/platform/os/os_core.c src/platform/os/os_thread.c tests/test_os_thread.c -lpthread -o $@
 
-test: $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_log_rotate $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
+test: $(BUILD_DIR)/tests/test_quit_hold $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_log_rotate $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
       $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread $(BUILD_DIR)/tests/test_os_sdk \
       $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_os_mmu $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
@@ -272,6 +276,7 @@ test: $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_log_rotate $(BUILD
 	$(BUILD_DIR)/tests/test_dvd_tsan $(BUILD_DIR)/tests/dvdfix
 	$(BUILD_DIR)/tests/test_vi_asan
 	$(BUILD_DIR)/tests/test_vi_tsan
+	$(BUILD_DIR)/tests/test_quit_hold
 	$(BUILD_DIR)/tests/test_cpuprof
 	$(BUILD_DIR)/tests/test_log_rotate
 	$(BUILD_DIR)/tests/test_gx_texture

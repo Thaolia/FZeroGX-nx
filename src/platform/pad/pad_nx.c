@@ -4,14 +4,15 @@
  * B bottom, X top... on Nintendo's layout), except B and Y, swapped at the owner's request (2026-12-08): the Switch's B gives
  * the GameCube's Y and the Switch's Y the GameCube's B. A/X to A/X, Plus to Start, R to Z, ZR and ZL
  * to the R and L triggers (digital on the Switch: fully pressed, with the end-of-travel click),
- * D-pad to D-pad, left stick to the main stick, right stick to the C stick. L and Minus are
- * unused. Rumble is one fixed vibration, on or off; a controller that refuses it only logs.
+ * D-pad to D-pad, left stick to the main stick, right stick to the C stick. L is unused, and Minus
+ * is not a GameCube button: held for 5 seconds on any pad it quits the app (fzgx_minus_poll). Rumble is one fixed vibration, on or off; a controller that refuses it only logs.
  */
 #include <switch.h>
 
 #include "pad_port.h"
 
 void OSReport(const char *msg, ...);
+void fzgx_minus_poll(bool down);   /* the launcher (main.c): Minus held 5 s quits the app */
 
 static const struct { u64 nx; uint32_t gc; } g_map[] = {
     { HidNpadButton_A, FZGX_PAD_IN_A },       { HidNpadButton_B, FZGX_PAD_IN_Y },
@@ -42,6 +43,7 @@ static void start(void)
 void fzgx_pad_nx_sample(fzgx_pad_input in[FZGX_PAD_PORTS])
 {
     if (!g_started) start();
+    bool minus = false;
     for (int port = 0; port < FZGX_PAD_PORTS; port++) {
         PadState *pad = &g_pad[port];
         padUpdate(pad);
@@ -55,6 +57,7 @@ void fzgx_pad_nx_sample(fzgx_pad_input in[FZGX_PAD_PORTS])
         }
         if (!o->connected) continue;
         u64 held = padGetButtons(pad);
+        minus |= (held & HidNpadButton_Minus) != 0;
         o->buttons = 0;
         for (size_t i = 0; i < sizeof g_map / sizeof g_map[0]; i++)
             if (held & g_map[i].nx) o->buttons |= g_map[i].gc;
@@ -66,6 +69,7 @@ void fzgx_pad_nx_sample(fzgx_pad_input in[FZGX_PAD_PORTS])
         o->trigger_l = (held & HidNpadButton_ZL) ? 255 : 0;
         o->trigger_r = (held & HidNpadButton_ZR) ? 255 : 0;
     }
+    fzgx_minus_poll(minus);
 }
 
 /* Vibration handles depend on the style the player holds now: (re)initialise them when it

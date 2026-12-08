@@ -34,7 +34,7 @@ void fzgx_log_close(void)
 
 void fzgx_log(const char *fmt, ...)
 {
-    char line[512];
+    char line[1024];   /* the vi line is about 700 characters: at 512 its tail (the flush-block counter) was cut */
     u64 ms = armTicksToNs(armGetSystemTick()) / 1000000u;
     int n = snprintf(line, sizeof line, "[%6llu.%03llu] ", (unsigned long long)(ms / 1000),
                      (unsigned long long)(ms % 1000));

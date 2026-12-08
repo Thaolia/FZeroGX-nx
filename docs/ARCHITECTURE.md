@@ -677,6 +677,11 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   (`GXDrawDone` and the flag spin at the end of its loop) still keeps it at most a frame ahead of the decoder, so more jobs only smooth
   the bursts within a frame. `cpuprof_report.py` now gives its shares of all the samples (the log keeps the most counted tuples of a
   window, 57 to 91 % of them) and takes `--from` and `--to` log times to look at one window.
+  Console run of `a0e8956` (16 jobs, 2,542 TEV shaders, `cpu_profile` on, 8 min, st08/st14/st10/st38): the intro fly-overs of st14 and
+  st10 (1,429 to 1,575 draws) now hold 53 to 60 fps (recording 11.2 ms, GPU 9 to 13 ms, no slot wait), against 44 to 49 before, and
+  the menus and the races stay at 60. The counter of the blocked game thread could not be read: the logger's 512-byte line cut the
+  `vi:` line before it (raised to 1,024 bytes). The run ended in st38 at 18 to 30 fps with only 233 to 353 draws and a GPU time of 53
+  to 57 ms: 24 TEV keys that appear for the first time (merged, 1,558 keys) fall back to the ubershader (11 of them appear 8 s before the slowdown), which is fragment-bound: the likely cause, to confirm with the next run.
   The debug option `keep_logs` (launcher, "Keep each run's log as fzerogx.log.N (always)"; or an SD file of that name) makes each
   start rename the previous `fzerogx.log` to `fzerogx.log.1`, then `.2`, `.3` and so on (the lowest free number; 40 kept, the oldest goes
   after that; a log under 8 KiB, a visit to the menu that never started the game, is not kept), so that a session of tests leaves one
@@ -988,7 +993,9 @@ so the two paths always see the same controller.
 - Switch mapping (`pad_nx.c`), by printed label, which sits where the GameCube's does, except B and Y,
   swapped at the owner's request (2026-12-08): A to A, X to X, the Switch's B to the GameCube's Y and the Switch's Y to the GameCube's B, Plus to Start, R to Z, ZR/ZL to the R/L triggers (digital on the Switch: analog 255 plus
   the end-of-travel click bit), D-pad to D-pad, left stick to the main stick, right stick to the C
-  stick; L and Minus are unused. Players 1-4 are ports 1-4, the handheld Joy-Cons are player 1.
+  stick; L is unused. Minus is not a GameCube button: held for 5 seconds on any pad (launcher menus and game alike) it quits the app
+  by the path HOME's close takes (`fzgx_minus_poll` in `main.c`, fed by the menus and by `pad_nx.c`'s poll; the pure timer is
+  `quit_hold.c`, host-tested; the log says `pad: Minus held 5 s, quitting`; letting go earlier re-arms it). Players 1-4 are ports 1-4, the handheld Joy-Cons are player 1.
   Rumble is one fixed vibration; a controller that refuses it only logs.
 
 ## ARAM (`src/platform/ar/`)

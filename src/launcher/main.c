@@ -15,6 +15,7 @@
 #include "launch.h"
 #include "log.h"
 #include "log_rotate.h"
+#include "quit_hold.h"
 #include "ui.h"
 
 #define ROOT "sdmc:/switch/fzerogx"
@@ -300,17 +301,33 @@ static void log_build(void)
     fzgx_log("image at %p", (void *)_start);
 }
 
+static volatile bool g_quit_requested;
+
 bool fzgx_applet_running(void)
 {
     static bool gone;
+    if (g_quit_requested) return false;   /* asked by the owner (Minus held): the same path as HOME's close */
     if (!gone && !appletMainLoop()) gone = true;
     return !gone;
+}
+
+/* Minus held for QUIT_HOLD_S seconds quits the app, from the menus and from the game (pad_nx.c feeds it from the game's pad
+ * polls). The caller says whether Minus is down now. */
+#define QUIT_HOLD_S 5
+void fzgx_minus_poll(bool down)
+{
+    static fzgx_quit_hold hold;
+    if (fzgx_quit_hold_update(&hold, down, armTicksToNs(armGetSystemTick()), QUIT_HOLD_S * 1000000000ull)) {
+        fzgx_log("pad: Minus held %d s, quitting", QUIT_HOLD_S);
+        g_quit_requested = true;
+    }
 }
 
 static int wait_quit(PadState *pad)
 {
     while (fzgx_applet_running()) {
         padUpdate(pad);
+        fzgx_minus_poll((padGetButtons(pad) & HidNpadButton_Minus) != 0);
         if (padGetButtonsDown(pad) & HidNpadButton_Plus) return 1;
         svcSleepThread(16000000LL);
     }
@@ -391,6 +408,7 @@ int main(int argc, char **argv)
     bool dirty = true;
     while (fzgx_applet_running() && !g_game_ran) {
         padUpdate(&pad);
+        fzgx_minus_poll((padGetButtons(&pad) & HidNpadButton_Minus) != 0);
         u64 down = padGetButtonsDown(&pad);
         if (down & HidNpadButton_Plus) break;
         if (m.view == VIEW_DEBUG) {
