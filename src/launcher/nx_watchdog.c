@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "log.h"
+#include "nx_abort.h"
 
 #define SILENCE_S 5
 #define MAX_DUMPS 3
@@ -24,21 +25,6 @@ static bool g_running;
 static unsigned long elf_offset(uint64_t a)
 {
     return (unsigned long)(a - (uintptr_t)_start);
-}
-
-/* A frame record read from a paused thread's stack: the link may point anywhere (a stack mid-prologue, a
- * debugger stopping the thread, a leaf with a free fp), and a fault here ends the process: the first
- * watchdog dump under a debugger read 0xf9412c00f00018a0 and the exception handler's svcBreak killed the game.
- * The record must be 16-aligned, above the previous one, close to the stack pointer and mapped readable. */
-static bool frame_at(uint64_t fp, uint64_t prev, uint64_t sp, uint64_t *ra, uint64_t *next)
-{
-    if ((fp & 15) || fp <= prev || fp < sp || fp - sp > 0x100000) return false;
-    MemoryInfo mi;
-    u32 page;
-    if (R_FAILED(svcQueryMemory(&mi, &page, fp)) || !(mi.perm & Perm_R) || fp + 16 > mi.addr + mi.size) return false;
-    *next = ((const uint64_t *)fp)[0];
-    *ra = ((const uint64_t *)fp)[1];
-    return true;
 }
 
 /* Everything is copied while the thread is paused and logged once it runs again: the paused
@@ -57,7 +43,7 @@ static void dump(int n, Handle target, const char *name)
     Result rc = svcGetThreadContext3(&ctx, target);
     if (R_SUCCEEDED(rc)) {
         uint64_t fp = ctx.fp, prev = 0, ra, next;
-        while (nframes < 24 && frame_at(fp, prev, ctx.sp, &ra, &next) && ra) {
+        while (nframes < 24 && fzgx_frame_at(fp, prev, ctx.sp, &ra, &next) && ra) {
             frames[nframes++] = ra;
             prev = fp;
             fp = next;

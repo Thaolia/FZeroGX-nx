@@ -1328,6 +1328,9 @@ les coins du frustum sur les coins de la texture.
   `0xf9412c00f00018a0` comme pointeur de frame, le thread du watchdog a fauté, et le `svcBreak` du gestionnaire d'exception a
   terminé le processus (console, 2026-12-08 : première tentative avec le stub GDB d'Atmosphère, un point d'arrêt sur chaque
   enregistrement de tâche rendant le journal muet pendant 5 s).
+  Le même parcours est maintenant partagé (`fzgx_frame_at`, `nx_abort.c`) par le gestionnaire d'exception CPU et par `diagAbortWithResult` : le
+  parcours du gestionnaire suivait la chaîne du thread principal au-delà de sa fin, dans du bruit (`0xf9413c00f00018a8`), et prenait une seconde
+  exception qui cachait la fin du rapport (console, 2026-12-08, le plantage de la mission 4 de l'histoire, M-147 : 24 lignes `frame` identiques, plus de registres).
 - Débogage sur la console avec le stub GDB d'Atmosphère (2026-12-08, console du propriétaire sur le réseau local) :
   `system_settings.ini` doit contenir `enable_standalone_gdbstub = u8!0x1` (et `enable_htc = u8!0x0`) sous `[atmosphere]`,
   Atmosphère >= 1.2.4, un redémarrage. Depuis WSL : `gdb-multiarch`, `target extended-remote <ip>:22225`, `monitor wait application`,

@@ -3150,8 +3150,14 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   des images pour suivre l'horloge) et appelle le convertisseur `lbl_1_bss_E4` vers `sPlaneY` / `sPlaneUV` à chaque fois ; `getState` vaut 2 et le cas de
   dessin de `fn_5_2E00` s'exécute (`m131-draw`, `sFade` va de 0 à 1). L'image reste noire, avec le son et les sous-titres. La faute est donc après la file
   du décodeur : la sortie du convertisseur (plans laissés à leur 0 / 0x80 initial, ou remplis dans une disposition que le port lit autrement) ou le
-  dessin (`sTexY` I8 et `sTexUV` IA8 par trois étages TEV, `fn_800729B0`, `fn_8003726C`). Un build de trace (`m131-conv` : non-nuls et moyenne du plan Y,
-  nombre d'octets UV différents de 0x80, 8 octets au milieu, après une conversion sur quatre) est la prochaine mesure.
+  dessin (`sTexY` I8 et `sTexUV` IA8 par trois étages TEV, `fn_800729B0`, `fn_8003726C`). Mesuré sur la console le même soir (port `d5fc6e2`, trace
+  `m131-conv` après une conversion sur quatre de l'intro de la mission 4) : **les plans contiennent une image**. Tous les octets Y sont non nuls
+  (215 040 sur 215 040), la moyenne va de 53 à 86 et suit la scène (min 11 à 20, max 205 à 237), 96 500 à 104 900 des 107 520 octets UV
+  diffèrent du 0x80 initial, et les octets du milieu du plan changent d'une image à l'autre (`33 36 2e 28 ...`, puis `84 84 83 82 ...`),
+  sur 45 conversions (images 0 à 118). Ni le décodeur ni le convertisseur ne sont en cause : l'image se perd entre les plans et l'écran, dans la
+  gestion par le port de `sTexY` (I8) et `sTexUV` (IA8) écrites par le CPU (`fn_80036058` lie un objet texture à chaque plan à chaque image
+  convertie, après `GXInvalidateTexAll`) ou dans la passe YUV à trois étages TEV. Cette partie est côté port ; aucune modification de la
+  décomp n'est demandée pour elle.
 - Vérification : `dec-frame-out` et `dec-sframe-valid` se déclenchent, `sFrame.valid` passe à 1 et la trace de
   frame montre des quads `sTexY` / `sTexUV`.
 
@@ -3318,6 +3324,14 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Ce qui précède : 1,5 s plus tôt le jeu a affiché `GP WAIT Timeout... (sending object 0/3)`, après une fenêtre `gx_dk: perf` de 28 images avec un enregistrement allant jusqu'à 332 ms et un intervalle maximal de 1 553 ms (image 374). Le `case 0x1000` est choisi par `fn_1_2C908` (`game.c:1603`, état 42, pris quand `fn_1_4C10()` renvoie 0). Que le timeout y mène n'est pas établi : le run histoire de 200 s du tour précédent sur Ryujinx (`65a1dc000`) n'a jamais pris ce chemin, et aucun log de la console ne le montre.
 - Correction proposée : garder les octets retail, mais atteindre la zone par la macro d'adresse du port (`FZGX_MMU_ADDR(0x80700000)`, ou le décalage d'arène de cette adresse), ou sauter les trois accès dans un build portable ; `OSResetSystem` est celui du port (il quitte vers le lanceur), aucun reset réel n'est donc nécessaire derrière.
 - Vérification : le même run Ryujinx atteint `game: OSResetSystem(...)` (loggé par le port) au lieu du data abort ; `ninja` -> `16 files OK`.
+### M-147 · mission 4 de l'histoire (st40), second montage du circuit : data abort dans `fn_1_1384C` (`stcoli.c`) à `far 0x200000000`, appelée par `fn_1_7ACDC`, à `d4d8ded7b`
+
+- HEAD de la décomp : `d4d8ded7b` · Statut : **ouverte** (régression possible de r690 : le même second passage s'exécutait sans faute à `65a1dc000`)
+- Catégorie : une case de liste de modèles lue comme un pointeur en LP64 (deux cases de 4 octets lues comme un pointeur de 8), dans le parcours des `Fn1_1384C_List **`
+- Symptôme (console, 2026-12-08, port `d5fc6e2` avec traces jetables sur `d4d8ded7b`) : mission 4 de l'histoire, le film d'intro joue (20 s), `st40.tpl.lz` / `st40.gma.lz` et `livecam_stage_40.bin` se chargent à 3707 s, et 4 s plus tard le module story est relié de nouveau (`OSLinkFixed: module 7 (story): variables back to their initial values`), `livecam_40.bin` / `livecam_ball_40.bin` sont cherchés une seconde fois (comme à `65a1dc000`, 4,5 s après le premier passage, dans les runs de `b46a585`, qui continuaient sans faute) et le processus prend `esr 0x92000006` (faute de traduction, lecture), `far 0x200000000`, `x0 0x200000000`, dans `fn_1_1384C` (`fn_1_1384C_find` en ligne, `stcoli.c:107`). Chaîne de retour : `fn_1_7ACDC` (`screen_effect_b.c:2171`, `fn_1_1384C(&args)`) ← `fn_1_30054` ← `fn_1_36330` ← `fn_1_3F038` ← `fn_7_1544` (le hook de course de l'histoire).
+- Lecture du source : la boucle parcourt `args.a`, `args.b`, `args.c` comme des `Fn1_1384C_List *` et lit `tab[0]->unk_0` (un pointeur vers une liste de modèles) au décalage 0. `0x200000000` est deux mots de 4 octets voisins, `0` puis `2`, lus comme un pointeur : la forme d'une case de table de 4 octets (`args.b = &lbl_1_bss_38460[2]`, un objet de 0x38 octets en retail, est le candidat ; `args.a = &lbl_1_bss_6D774` tient le pointeur de carte écrit par `fn_1_D3768`) lue à la largeur LP64. Laquelle des trois n'a pas été vérifié. r690 a déplacé les voisines de cette fonction (`6D600`/`6D78C` découpés aux objets retail, `lbl_1_bss_6D778` devenu pointeur, `texture_size` / `map_size` à `6D798` / `6D79C`).
+- Correction demandée : trouver quel `tab[i]` fait la faute (un `FZGX_TR` sur `args` et sur les trois `unk_0` à l'entrée de `fn_1_1384C`), et qui écrit `lbl_1_bss_38460[2..3]` / `lbl_1_bss_384B4` ; rendre ces cases larges comme un pointeur, ou faire écrire par l'écrivain ce que cette boucle lit.
+- Vérification : la mission 4 passe le second montage sur la console (le log continue par des lignes `dvd: open` après `livecam_ball_40.bin`) ; `ninja` -> `16 files OK`.
 <!-- manual:end -->
 
 ## Entrées automatiques

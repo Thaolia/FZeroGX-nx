@@ -1202,6 +1202,9 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
   by `svcQueryMemory`, as the CPU profiler does): with the game thread stopped by a debugger the walk read `0xf9412c00f00018a0`
   as a frame pointer, the watchdog thread faulted, and the exception handler's `svcBreak` ended the process (console, 2026-12-08:
   the first attempt with the Atmosphere GDB stub, a breakpoint on every task registration silencing the log for 5 s).
+  The same walk is now shared (`fzgx_frame_at`, `nx_abort.c`) by the CPU exception handler and by `diagAbortWithResult`: the handler's own walk
+  had followed the main thread's chain past its end into garbage (`0xf9413c00f00018a8`) and taken a second exception that hid the end of the
+  report (console, 2026-12-08, the story mission 4 crash of M-147: 24 identical `frame` lines, no more registers).
 - Debugging on the console with the Atmosphere GDB stub (2026-12-08, owner's console on the LAN): `system_settings.ini` needs
   `enable_standalone_gdbstub = u8!0x1` (and `enable_htc = u8!0x0`) under `[atmosphere]`, Atmosphere >= 1.2.4, a reboot. From WSL:
   `gdb-multiarch`, `target extended-remote <ip>:22225`, `monitor wait application`, launch the game from hbmenu, `attach 0xNN` when

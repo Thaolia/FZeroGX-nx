@@ -10,16 +10,33 @@
 
 extern char _start[]; /* the image start, relocated (__start__ is an absolute 0 under PIE) */
 
+bool fzgx_frame_at(uint64_t fp, uint64_t prev, uint64_t sp, uint64_t *ra, uint64_t *next)
+{
+    if ((fp & 15) || fp <= prev || fp < sp || fp - sp > 0x100000) return false;
+    MemoryInfo mi;
+    u32 page;
+    if (R_FAILED(svcQueryMemory(&mi, &page, fp)) || !(mi.perm & Perm_R) || fp + 16 > mi.addr + mi.size) return false;
+    *next = ((const uint64_t *)fp)[0];
+    *ra = ((const uint64_t *)fp)[1];
+    return true;
+}
+
+/* The walk from a frame pointer, as ELF offsets; it stops at the first record that does not validate (the chain's end
+ * is not a null link: it ran into garbage and faulted inside the crash handler). */
+static void log_chain(uint64_t fp, uint64_t sp)
+{
+    uint64_t prev = 0, ra, next;
+    for (int i = 0; i < 24 && fzgx_frame_at(fp, prev, sp, &ra, &next) && ra; i++) {
+        fzgx_log("  frame %2d: elf+0x%lx", i, (unsigned long)(ra - (uintptr_t)_start));
+        prev = fp;
+        fp = next;
+    }
+}
+
 /* Not inlined: frame 0 is then this function's caller. */
 __attribute__((noinline)) void fzgx_log_frame_chain(void)
 {
-    const uintptr_t *fp = __builtin_frame_address(0);
-    for (int i = 0; i < 24 && fp; i++) {
-        uintptr_t lr = fp[1];
-        if (!lr) break;
-        fzgx_log("  frame %2d: elf+0x%lx", i, (unsigned long)(lr - (uintptr_t)_start));
-        fp = (const uintptr_t *)fp[0];
-    }
+    log_chain((uint64_t)__builtin_frame_address(0), (uint64_t)__builtin_frame_address(0));
 }
 
 void NX_NORETURN diagAbortWithResult(Result res)
@@ -55,13 +72,7 @@ void __libnx_exception_handler(ThreadExceptionDump *ctx)
                  (unsigned long)ctx->cpu_gprs[i + 1 < 29 ? i + 1 : i].x,
                  (unsigned long)ctx->cpu_gprs[i + 2 < 29 ? i + 2 : i].x,
                  (unsigned long)ctx->cpu_gprs[i + 3 < 29 ? i + 3 : i].x);
-    const uintptr_t *fp = (const uintptr_t *)ctx->fp.x;
-    for (int i = 0; i < 24 && fp && ((uintptr_t)fp & 7) == 0; i++) {
-        uintptr_t lr = fp[1];
-        if (!lr) break;
-        fzgx_log("  frame %2d: elf+0x%lx", i, elf_offset(lr));
-        fp = (const uintptr_t *)fp[0];
-    }
+    log_chain(ctx->fp.x, ctx->sp.x);
     fzgx_log_close();
     svcBreak(BreakReason_Panic, 0, 0);
     for (;;) svcSleepThread(1000000000LL);
