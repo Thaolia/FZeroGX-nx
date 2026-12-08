@@ -684,6 +684,18 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   temps des textures est du hachage et quelle part de la boucle de commandes est de la recherche de shaders, pour que le prochain
   run console dise si l'estimation tenait. Ryujinx avec les nouveaux hashs : pack de 2 434 shaders chargé, 25 clés TEV inconnues
   (l'intro du mode histoire varie d'un run à l'autre), A/B 46 paires identiques sur 94, sans faute.
+  Run console de `8a35194` (2026-12-08, toutes les options de debug off, 4:3 étiré, EFB à 1 ; st10 et st14, mêmes fenêtres que plus
+  haut) : l'enregistrement passe de 7,3 à 5,6 ms (st10, 41 fenêtres) et de 9,5 à 6,6 ms (st14, 44 fenêtres) ; dans les fenêtres
+  de 1 200 draws ou plus, de 14,7 à 10,4 ms (st10, 4 fenêtres, 1 416 draws) et de 13,3 à 10,7 ms (st14, 4 fenêtres, 1 550 draws). Par
+  frame dans la première fenêtre lourde : boucle de commandes 3,4 ms (6,5 avant ; les recherches de shaders en prennent encore 2,0,
+  environ 1,3 us par état : la clé est construite puis hachée, le hash n'était donc pas tout le coût), textures 4,2 (4,8 ; hachage
+  2,6, puis 1,8 à 2,1 dans les fenêtres suivantes : 4 à 5 Mo en 2 ms font environ 2 Go/s, ce qui ressemble aux lectures en mémoire
+  plus qu'à l'arithmétique : non mesuré à part), upload 2,2, flush 0,9. Les fps bougent peu là où ils étaient bas (st10 57,2 à 57,5, st14
+  56,3 à 58,6 sur toutes les fenêtres ; les lourdes 43,9 à 47,6 et 49,2 à 46,1) parce que le thread de rendu n'est plus ce qui
+  tient le rythme : le thread principal du jeu travaille encore 14,2 ms par tick avec 36 frames sur 120 non dessinées, et le 1,56 s sur
+  2 s du thread de décodage comprend ses attentes du rendu (la ligne de profil d'un run `gpu_profile` donne son travail propre :
+  4,2 ms dans une frame de 12 000 sommets, le reste est de l'attente). Le prochain levier est le thread du jeu, qui demande un profil
+  à lui. 61 nouvelles clés TEV (36 de ce log, 25 d'un run Ryujinx) sont fusionnées : 1 487 clés TEV.
   Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
   0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
   GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS
@@ -2062,8 +2074,21 @@ les coins du frustum sur les coins de la texture.
     390 tracés dans une scène 3D, course st29 chargée) n'en a affiché aucun, avec les mêmes appels à `CARDUnmount`. Les deux runs étaient lents
     (une frame en 0,5 s, « GPU processing thread is too slow » et un `recording` de 100 à 230 ms même sans tracé) parce que la machine
     était chargée par les travaux de la session de la décomp (charge moyenne 4,4) : les durées de ces runs ne veulent rien dire, et le
-    contrôle de tas est à surveiller au prochain tour, pas encore une demande. Clés de shader : 52 clés TEV loguées, toutes avec le
+    contrôle de tas était à surveiller au prochain tour : c'était la course du diagnostic lui-même (voir `65a1dc000`), pas une demande. Clés de shader : 52 clés TEV loguées, toutes avec le
     mot 94 non nul : un artefact du drapeau de `50a9fe7`, faux, corrigé et retiré (voir le run console de `df0cec1` plus haut).
+  - À `65a1dc000` (tour r680 : `camera_c.c` hoisté, 835 à 837 devices par décision du propriétaire, avec deux aides d'ordre de pool et
+    `camera_c_regional.c` qui garde les unités JP et PAL ; puis 837 à 836, le marqueur `fn_1_12A290` d'`archive.c` retiré par une
+    union anonyme dans `ArchiveTable` ; `screen_effect_b` n'est pas hoisté, seuls ses fenêtres de données et un typedef `char[4]`
+    pour `lbl_1_data_1DCF0` sont arrivés ; aucun octet MWCC changé, 16 sur 16 en USA et PAL selon la décomp) : probe 3 875 sur
+    3 877 (huit fichiers de moins, les deux mêmes en échec), abi-check 903 (trois lignes `data` de moins), analyse de liens sans
+    doublon fort (31 objets retail stockés plusieurs fois). Run d'histoire sur Ryujinx avec le build heapcheck (200 s, frame 7 200,
+    `Config.json` restauré, sans faute). Les cinq lignes `OSCheckHeap: Failed 0 <= hd->size in 852` de ce run, et celle du run r670,
+    sont une course du diagnostic lui-même, pas un défaut de tas du jeu : chacune est imprimée juste avant une ligne `mem:` (3 des 20,
+    toutes dans les 50 premières secondes, pendant le chargement), et `log_memory` (`game_run.c`) lance `OSCheckHeap` (`fn_800090A4`)
+    sur les tas du jeu depuis le thread qui logue, pendant que le thread du jeu alloue (`OSDisableInterrupts` est ici un drapeau par
+    thread contre le callback audio, pas un verrou entre threads du jeu) ; le contrôle du thread du jeu avant et après chaque
+    opération de tas n'a rien dit en 200 s. Clés de shader : 61 ajoutées du dernier log console et d'un run Ryujinx, 4 de plus de ce run
+    (1 491 TEV, 323 XF).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

@@ -625,6 +625,17 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   textures' time is hashing and how much of the command loop is shader lookups, so the next console run says whether the
   estimate held. Ryujinx with the new hashes: pack of 2,434 shaders loaded, 25 unknown TEV keys (the story intro varies
   between runs), A/B 46 of 94 identical, no fault.
+  Console run of `8a35194` (2026-12-08, every debug option off, 4:3 stretch, EFB scale 1; st10 and st14, same windows as above): the
+  recording falls from 7.3 to 5.6 ms (st10, 41 windows) and from 9.5 to 6.6 ms (st14, 44 windows); in the windows of 1,200 draws or more
+  from 14.7 to 10.4 ms (st10, 4 windows, 1,416 draws) and from 13.3 to 10.7 ms (st14, 4 windows, 1,550 draws). Per frame in the first
+  heavy window: command loop 3.4 ms (6.5 before; shader lookups still 2.0 of it, about 1.3 us a state: the key is built, then
+  hashed, so the hash was not the whole cost), textures 4.2 (4.8; hashing 2.6, then 1.8 to 2.1 in the next windows: 4 to 5 MB in
+  2 ms is about 2 GB/s, which looks like the reads from memory rather than the arithmetic: not measured apart), upload 2.2, flush 0.9. The fps
+  barely moves where it was low (st10 57.2 to 57.5, st14 56.3 to 58.6 over all the windows; the heavy ones 43.9 to 47.6 and 49.2 to
+  46.1) because the render thread is no longer what holds the pace: the game's main thread still works 14.2 ms a tick with 36 of
+  120 frames not drawn, and the decode thread's 1.56 s in 2 s includes its waits for the renderer (the profile line of a
+  `gpu_profile` run gives its own work: 4.2 ms in a 12,000-vertex frame, the rest waiting). The next lever is the game thread, which
+  needs a profile of its own. 61 new TEV keys (36 from this log, 25 from a Ryujinx run) are merged: 1,487 TEV keys.
   First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
   negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
   29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the
@@ -1843,9 +1854,21 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     `OSCheckHeap: Failed 0 <= hd->size in 852` 50 ms after a `CARDUnmount`; the second (293 s, frame 605, 390 draws in a 3D scene, course st29
     loaded) printed none, with the same `CARDUnmount` calls. Both runs were slow (a frame in 0.5 s, "GPU processing thread is too
     slow" and `recording` of 100 to 230 ms even with no draw) because the machine was loaded by the decomp session's jobs (load
-    average 4.4): timings of these runs mean nothing, and the heap check is to be watched in the next round, not yet a request.
+    average 4.4): timings of these runs mean nothing, and the heap check was to be watched in the next round: it was the diagnostic's own race (see `65a1dc000`), not a request.
     Shader keys: 52 TEV keys logged, all with word 94 not zero: an artefact of the flag of `50a9fe7`, wrong, corrected and
     removed (see the console run of `df0cec1` above).
+  - At `65a1dc000` (round r680: `camera_c.c` hoisted, 835 to 837 devices by the owner's decision, with two pool-order helpers and
+    `camera_c_regional.c` keeping the JP and PAL units; then 837 to 836, the `fn_1_12A290` marker of `archive.c` removed by an
+    anonymous union in `ArchiveTable`; `screen_effect_b` is not hoisted, only its data windows and a `char[4]` typedef for
+    `lbl_1_data_1DCF0` landed; no MWCC byte changed, 16 of 16 on USA and PAL as the decomp reports): probe 3,875 of 3,877 (eight
+    files fewer, the same two failing), abi-check 903 (three `data` rows fewer), link analysis without a strong duplicate (31
+    retail objects stored more than once). Story run on Ryujinx with the heapcheck build (200 s, frame 7,200, `Config.json` restored,
+    no fault). The five `OSCheckHeap: Failed 0 <= hd->size in 852` lines of that run, and the one of the r670 run, are the
+    diagnostic's own race, not a heap fault of the game: each is printed right before a `mem:` line (3 of its 20, all in the first 50
+    s, while the game loads), and `log_memory` (`game_run.c`) runs `OSCheckHeap` (`fn_800090A4`) on the game's heaps from the thread
+    that logs, while the game thread allocates (`OSDisableInterrupts` here is a per-thread flag against the audio callback, not a lock
+    between game threads); the game thread's own check before and after every heap operation said nothing in 200 s. Shader keys:
+    61 added from the last console log and a Ryujinx run, 4 more from this run (1,491 TEV, 323 XF).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
