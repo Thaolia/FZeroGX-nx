@@ -714,6 +714,16 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   ce qui explique que ce soit une option de debug. Ryujinx (60 s, `Config.json` restauré) : 565 lignes avec la chaîne, le thread du jeu
   71,6 % dans `VIWaitForRetrace`, 9,6 % dans `flush_async` et 6,8 % dans `fzgx_os_block_end` : l'outil y marche, les parts de l'émulateur
   ne veulent rien dire pour la console.
+  Run console de `0be5d69` (2026-12-08, `gpu_profile` actif, masque de debug 0x4 : l'option demandée, `cpu_profile`, est le bit 10 de
+  la vue et n'a pas été activée, le log n'a donc pas de lignes `cpuprof` ; st14, st10, st14) : le profil de décodage des fenêtres
+  d'intro lourdes (1 300 à 1 600 draws, 49 k à 58 k sommets packés par frame) donne le travail propre du thread de décodage, ses
+  attentes du rendu étant de 0,0 à 0,5 ms : 16,1 à 19,9 ms par frame, 12,0 à 13,6 dans les plus légères. Par frame dans la fenêtre
+  st10 : décodage des sommets 4,0, construction d'état 2,2 (1 452 constructions, 1 431 d'états nouveaux), pack 1,7, format 1,1, BP 0,9
+  (23 800 écritures), XF 0,8 (5 300 mots), copie de succès du cache 0,7, recherche dans le cache 0,5, comparaison d'état 0,5, et
+  3,1 ms d'« autre » (la boucle de commandes autour des feuilles, 8 600 draws GX par frame). Le thread est occupé 1,2 à 1,5 s toutes
+  les 2 s à 40-44 fps dessinés, donc à 60 fps dessinés il lui faudrait 1,95 s : il n'a plus de marge, ce qui explique que les gains du
+  thread de rendu ne se voient pas dans les fps. Les 13,5 à 14,9 ms par tick du thread du jeu (`vi:` thread 0, 31 à 46 frames sur 120
+  non dessinées) restent inexpliqués : travail et blocage dans un flush y sont mêlés. 11 nouvelles clés TEV fusionnées (1 502).
   Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
   0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
   GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS

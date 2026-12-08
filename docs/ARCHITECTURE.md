@@ -652,6 +652,16 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   sampling costs the paused thread a few tens of microseconds each time (under 1 % of it), which is why it is a debug option.
   Ryujinx (60 s, `Config.json` restored): 565 lines with the chain, the game thread 71.6 % in `VIWaitForRetrace`, 9.6 % in `flush_async`
   and 6.8 % in `fzgx_os_block_end`: the tool works there, the shares of the emulator mean nothing for the console.
+  Console run of `0be5d69` (2026-12-08, `gpu_profile` on, debug mask 0x4: the option asked for, `cpu_profile`, is bit 10 of the
+  view and was not switched on, so the log has no `cpuprof` lines; st14, st10, st14): the decode profile of the heavy intro windows
+  (1,300 to 1,600 draws, 49 k to 58 k packed vertices a frame) gives the decode thread's own work, with its waits for the renderer
+  at 0.0 to 0.5 ms: 16.1 to 19.9 ms a frame, 12.0 to 13.6 in the lighter ones. Per frame in the st10 window: vertex decode 4.0, state
+  build 2.2 (1,452 builds, 1,431 of them new states), pack 1.7, format 1.1, BP 0.9 (23,800 writes), XF 0.8 (5,300 words), cache hit
+  copy 0.7, cache lookup 0.5, state compare 0.5, and 3.1 ms of "other" (the command loop around the leaves, 8,600 GX draws a
+  frame). The thread is busy 1.2 to 1.5 s of every 2 s at 40 to 44 fps drawn, so at 60 fps drawn it would need 1.95 s: it has no
+  room left, which is why the render thread's savings did not show in the fps there. The game thread's 13.5 to 14.9 ms a tick
+  (`vi:` thread 0, 31 to 46 of 120 frames not drawn) is still unexplained: work and blocking in a flush are mixed in it. 11 new TEV
+  keys merged (1,502).
   First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
   negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
   29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the
