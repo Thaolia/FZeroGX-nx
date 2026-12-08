@@ -2175,6 +2175,19 @@ les coins du frustum sur les coins de la texture.
     thread contre le callback audio, pas un verrou entre threads du jeu) ; le contrôle du thread du jeu avant et après chaque
     opération de tas n'a rien dit en 200 s. Clés de shader : 61 ajoutées du dernier log console et d'un run Ryujinx, 4 de plus de ce run
     (1 491 TEV, 323 XF).
+  - À `d4d8ded7b` (tour r690 : `screen_effect_b.c` hoisté, 27 sur 27, 836 à 835 devices et 4 410 à 4 391 unités, le fragment
+    régional gardé, `6D600` et `6D78C` découpés aux objets retail, le `screen_fade` hôte déplacé dans l'unité ; avant lui `854d101f5`
+    a fait de `lbl_1_bss_6D778` un pointeur et fait lire `texture_size` et `map_size` aux offsets retail dans `fn_1_7ACDC`, un
+    recouvrement LP64, octets MWCC inchangés) : probe 3 866 sur 3 868 (neuf fichiers de moins, les deux mêmes en échec), abi-check
+    900 (trois lignes `data` de moins : `lbl_1_rodata_3278`, `3330`, `3344`), analyse de liens sans doublon fort (31 objets
+    retail stockés plusieurs fois, comme avant). `fn_1_7ACDC` est une des pistes de M-123, mais M-123 reste telle quelle tant qu'un
+    run de course ne montre pas le circuit.
+    Ryujinx avec le build heapcheck : trois runs plantent de la même façon, 22 s après le départ (image 374, après `GP WAIT Timeout`),
+    dans `memset(0x80700000)` du chemin de reset logiciel du jeu (`fn_1_D3474`, `RESET_AREA`, demande M-146). Le run de contrôle,
+    avec le build de remise de `a464e9c` (décomp `65a1dc000`) sur la même machine, plante de façon identique : ce n'est donc pas une
+    régression de cette décomp ; pourquoi le run propre de 200 s du tour précédent n'a pas pris ce chemin n'est pas établi (le
+    blocage de l'image 374 est un intervalle de 1,55 s ; les shaders de Ryujinx et la charge de l'hôte sont les premiers suspects,
+    non mesurés). `Config.json` restauré (md5 vérifié).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

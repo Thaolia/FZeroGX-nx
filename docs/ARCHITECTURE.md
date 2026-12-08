@@ -1946,6 +1946,17 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     that logs, while the game thread allocates (`OSDisableInterrupts` here is a per-thread flag against the audio callback, not a lock
     between game threads); the game thread's own check before and after every heap operation said nothing in 200 s. Shader keys:
     61 added from the last console log and a Ryujinx run, 4 more from this run (1,491 TEV, 323 XF).
+  - At `d4d8ded7b` (round r690: `screen_effect_b.c` hoisted, 27 of 27, 836 to 835 devices and 4,410 to 4,391 units, the regional
+    fragment kept, `6D600` and `6D78C` split into the retail objects, the host `screen_fade` moved into the unit; before it `854d101f5`
+    made `lbl_1_bss_6D778` a pointer and `fn_1_7ACDC` read `texture_size` and `map_size` at the retail offsets, an LP64 overlap, with
+    the MWCC bytes unchanged): probe 3,866 of 3,868 (nine files fewer, the same two failing), abi-check 900 (three `data` rows
+    fewer: `lbl_1_rodata_3278`, `3330`, `3344`), link analysis without a strong duplicate (31 retail objects stored more than
+    once, as before). `fn_1_7ACDC` is one of M-123's leads, but M-123 stays as it is until a race run shows the track.
+    Ryujinx with the heapcheck build: three runs fault the same way, 22 s after the start (frame 374, after `GP WAIT Timeout`),
+    in `memset(0x80700000)` of the game's own soft-reset path (`fn_1_D3474`, `RESET_AREA`, request M-146). The control run, with
+    the handoff build of `a464e9c` (decomp `65a1dc000`) on the same machine, faults identically, so it is not a regression of this
+    decomp; why the clean 200 s run of the previous round did not take the path is not established (the stall of frame 374 is a
+    1.55 s interval; Ryujinx's shader and host load are the first suspects, not measured). `Config.json` restored (md5 checked).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

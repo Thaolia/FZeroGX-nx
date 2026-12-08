@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `65a1dc000`
+- HEAD de la décomp : `d4d8ded7b`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3302,6 +3302,14 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Ce que contiennent les gestionnaires à l'écran noir : le gestionnaire de logique a son masque de pause à `0x2c3` (créneaux 0, 1, 6, 7 et 9 en pause, le 7 étant `CarCalc`), le gestionnaire d'affichage a les bits 17 et 28 en pause, et les deux pools de l'histoire (`lbl_7_bss_18`, `lbl_7_bss_1C`) ne contiennent **aucune** tâche `Scenario_Main` / `Scenario_Disp` (`fn_7_21C8`, `story_mode.c:5066`, qui les enregistre) et seulement `LightMain`. Les voitures restent donc en pause et rien ne les relance.
 - Piste : qui crée la tâche de scénario ? `fn_7_21C8` est le crochet `unk_AC` posé à `story_mode.c:5044` ; pour la mission 4, `lbl_7_bss_14->triggers[2]` / `[3]` y sont lus. Soit ce crochet n'est jamais appelé après la préparation de la course (un drapeau ou une table de mission lue avec des pas de 4 octets), soit la tâche est créée puis retirée aussitôt. Merci de trouver ce qui appelle `task->unk_AC` et ce qui relance la course (les bits de pause 0, 1, 6, 7, 9 du gestionnaire de logique).
 - Vérification : la mission 4 affiche la course et le compte à rebours ; la ligne `ax:` du journal montre la musique ; `ninja` -> `16 files OK`.
+### M-146 · le chemin de reset logiciel `fn_1_D3474` écrit à l'adresse GameCube brute `0x80700000` (`RESET_AREA`) : data abort dans `memset` sur Ryujinx à `d4d8ded7b`
+
+- HEAD de la décomp : `d4d8ded7b` · Statut : **ouverte** (l'écriture est certaine ; ce qui fait prendre au jeu le chemin de reset n'est pas connu)
+- Catégorie : une adresse matérielle littérale utilisée comme pointeur (sans `FZGX_MMU_ADDR`)
+- Symptôme (Ryujinx, build heapcheck de `d4d8ded7b` trois fois et build de remise `a464e9c`, décomp `65a1dc000`, une fois : la même faute 22 s après le départ, image 374) : `Invalid memory access at virtual address 0x0000000080700000` dans `memset`, appelé par `fn_1_D3474` (`src/rel/main_rel/reset.c:123`), lui-même appelé par le `case 0x1000` du switch d'état du jeu (`game.c:4804`). La ligne est `memset(RESET_AREA, 0, 0x20)` avec `#define RESET_AREA ((u8 *)((u32)0x8070 << 16))`, la zone de 32 octets du code de reset que le jeu retail remplit juste avant `OSResetSystem` ; `OSSetSaveRegion(RESET_AREA, RESET_AREA + 0x20)` juste au-dessus prend la même adresse (celui du port ne fait que l'enregistrer), et le `memcpy` en dessous y écrit aussi. Sur le port, `0x80700000` n'est pas mappée.
+- Ce qui précède : 1,5 s plus tôt le jeu a affiché `GP WAIT Timeout... (sending object 0/3)`, après une fenêtre `gx_dk: perf` de 28 images avec un enregistrement allant jusqu'à 332 ms et un intervalle maximal de 1 553 ms (image 374). Le `case 0x1000` est choisi par `fn_1_2C908` (`game.c:1603`, état 42, pris quand `fn_1_4C10()` renvoie 0). Que le timeout y mène n'est pas établi : le run histoire de 200 s du tour précédent sur Ryujinx (`65a1dc000`) n'a jamais pris ce chemin, et aucun log de la console ne le montre.
+- Correction proposée : garder les octets retail, mais atteindre la zone par la macro d'adresse du port (`FZGX_MMU_ADDR(0x80700000)`, ou le décalage d'arène de cette adresse), ou sauter les trois accès dans un build portable ; `OSResetSystem` est celui du port (il quitte vers le lanceur), aucun reset réel n'est donc nécessaire derrière.
+- Vérification : le même run Ryujinx atteint `game: OSResetSystem(...)` (loggé par le port) au lieu du data abort ; `ninja` -> `16 files OK`.
 <!-- manual:end -->
 
 ## Entrées automatiques
