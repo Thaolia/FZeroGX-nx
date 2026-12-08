@@ -1869,6 +1869,46 @@ static void trace_detail(const fzgx_frame *f, const fzgx_fr_cmd *k, const fzgx_f
 
 /* One line per command of a traced frame: a draw's raster state, TEV key, first texture, and
  * where its first vertex lands (NDC x, y and window depth, from the XF words on the CPU). */
+/* The story movie's picture is two CPU-written planes (an I8 map, an IA8 map of the same picture at half size) drawn as one
+ * quad: a frame holding such a state is probed and traced in full, a few times a second at the start (M-131: the planes
+ * hold the picture on the console, and the screen shows black). Logs what the renderer sees: the maps, the bytes at their
+ * middle (to compare with the game's own plane dump), the TEV words and colour registers. */
+static bool movie_probe(const fzgx_frame *f, unsigned frame_no)
+{
+    static unsigned shown, last;
+    if (shown >= 8 || (last && frame_no - last < 45)) return false;
+    for (size_t i = 0; i < f->ns; i++) {
+        const fzgx_fr_state *st = &f->s[i];
+        const fzgx_fr_texture *y = &st->tex[0], *uv = &st->tex[1];
+        if ((st->tex_used & 3u) != 3u || y->format != FZGX_TF_I8 || y->width < 320 || uv->format != FZGX_TF_IA8) continue;
+        shown++;
+        last = frame_no;
+        const size_t ysz = fzgx_tex_size(y->format, y->width, y->height), uvsz = fzgx_tex_size(uv->format, uv->width, uv->height);
+        const uint8_t *py = resolve_readable(y->address, ysz), *pu = resolve_readable(uv->address, uvsz);
+        logf_("movie %u: state %zu of %zu, Y 0x%08x %ux%u f%u wrap %u,%u mag %u min %u levels %u | UV 0x%08x %ux%u f%u wrap %u,%u mag %u min %u "
+              "levels %u | resolved Y %s, UV %s",
+              frame_no, i, f->ns, (unsigned)y->address, y->width, y->height, y->format, y->wrap_s, y->wrap_t, y->mag_linear,
+              y->min_filter, y->levels, (unsigned)uv->address, uv->width, uv->height, uv->format, uv->wrap_s, uv->wrap_t,
+              uv->mag_linear, uv->min_filter, uv->levels, py ? "yes" : "NO", pu ? "yes" : "NO");
+        if (py && ysz > 0x1a408)
+            logf_("movie %u: Y[0x1a400..]=%02x %02x %02x %02x %02x %02x %02x %02x", frame_no, py[0x1a400], py[0x1a401], py[0x1a402],
+                  py[0x1a403], py[0x1a404], py[0x1a405], py[0x1a406], py[0x1a407]);
+        if (pu && uvsz > 0xd208)
+            logf_("movie %u: UV[0xd200..]=%02x %02x %02x %02x %02x %02x %02x %02x", frame_no, pu[0xd200], pu[0xd201], pu[0xd202],
+                  pu[0xd203], pu[0xd204], pu[0xd205], pu[0xd206], pu[0xd207]);
+        const uint32_t *c = st->tev.cfg;
+        logf_("movie %u: genmode %08x colour %08x %08x %08x %08x alpha %08x %08x %08x %08x orders %08x %08x ksel %08x %08x %08x", frame_no,
+              (unsigned)c[0], (unsigned)c[1], (unsigned)c[2], (unsigned)c[3], (unsigned)c[4], (unsigned)c[17], (unsigned)c[18],
+              (unsigned)c[19], (unsigned)c[20], (unsigned)c[33], (unsigned)c[34], (unsigned)c[41], (unsigned)c[42], (unsigned)c[43]);
+        for (int r = 0; r < 4; r++)
+            logf_("movie %u: reg%d %d %d %d %d  konst%d %d %d %d %d", frame_no, r, (int)st->tev.reg[r][0], (int)st->tev.reg[r][1],
+                  (int)st->tev.reg[r][2], (int)st->tev.reg[r][3], r, (int)st->tev.konst[r][0], (int)st->tev.konst[r][1],
+                  (int)st->tev.konst[r][2], (int)st->tev.konst[r][3]);
+        return true;
+    }
+    return false;
+}
+
 static void trace_cmd(const fzgx_frame *f, size_t c, unsigned frame_no)
 {
     const fzgx_fr_cmd *k = &f->c[c];
@@ -2132,6 +2172,7 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     unsigned draws = 0;
     bool trace = g.trace_frame && frame_no >= g.trace_frame && (frame_no - g.trace_frame) % g.trace_step == 0 &&
                  (frame_no - g.trace_frame) / g.trace_step < g.trace_count && !g.ab_first;
+    if (movie_probe(f, frame_no)) trace = true;
     if (trace) logf_("trace %u: %zu commands, %zu states, %zu vertices, %zu indices", frame_no, f->nc, f->ns, f->nv, f->ni);
     const bool prof = g.prof;
     const bool dsample = prof && frame_no % PROF_SAMPLE_EVERY == PROF_SAMPLE_AT;   /* this frame is profiled draw by draw */
