@@ -2213,6 +2213,9 @@ les coins du frustum sur les coins de la texture.
     (la mission 4 passe son second montage) ; l'échange d'octets des livecam de M-145 et le déplacement de `hit_vel` de M-144 ne sont pas encore essayés sur la console. Le journal périodique
     gagne une ligne `state:` (`game_mode_state`, `lbl_1_bss_26C28`, le mot 0x668 de la caméra live, lus sur les symboles du jeu) pour les vérifications de M-145 : le compteur lu à deux moments,
     et la phase où l'histoire se trouve.
+    Run console de `3a9677d` (2026-12-08, mission 4 de l'histoire, propriétaire : « ça fonctionne ») : le film d'intro, `course_view`, puis la course (mode 9, sous-mode 140) à 56 à 60 images/s avec
+    700 à 1 150 draws et 70 000 à 150 000 sommets par image ; `lbl_1_bss_26C28` a lu 174, puis 60, puis a décompté jusqu'à 1, et la mission a fini dans le menu histoire (sous-mode 135) :
+    l'échange d'octets des livecam de M-145 et la correction de `LoadArgs` de M-147 sont confirmés sur la console, aucun plantage, sortie propre par l'appui sur Moins.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
