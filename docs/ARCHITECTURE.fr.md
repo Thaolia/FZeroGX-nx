@@ -514,7 +514,10 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   toutes les 2 s, le thread de rendu logue `gx_dk: perf:` (frames et fps, attente du slot, temps
   d'enregistrement CPU et temps GPU, moyenne/max, pire intervalle, draws, sommets et copies par
   frame), et `gx_dk: slow frame` pour une frame dont le temps GPU ou d'enregistrement dépasse
-  100 ms (20 lignes, puis une sur 50). « Enregistrement » est du temps mur et inclut l'acquisition de
+  100 ms (20 lignes, puis une sur 50), et `gx_dk: light frame` pour une frame présentée dont les draws sont sous le quart de la moyenne glissante (40 lignes, puis une sur 20 ;
+  ajoutée pour les frames noires d'environ 0,1 s du propriétaire en course à l'échelle EFB 2, où les 65 fenêtres `perf:` du log console de `56dfed3` ne montraient aucune fenêtre de course
+  avec un intervalle au-delà de 30 ms : les frames noires sont des images présentées, pas des trous, donc la ligne donne le numéro de frame, ses draws, sommets, copies et l'intervalle
+  depuis l'image précédente). « Enregistrement » est du temps mur et inclut l'acquisition de
   l'image de la chaîne d'échange, qui bloque sur l'affichage : la ligne suivante, `gx_dk: render thread per
   frame:`, le ventile (envoi des sommets et uniformes, puis vidage de leur cache CPU, résolution des
   textures, boucle de commandes avec acquisition, copie d'affichage et copies EFB, soumission+présentation+flush).

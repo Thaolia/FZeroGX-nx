@@ -472,7 +472,10 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   read once the slot's fence has signalled; 614.4 MHz ticks). At most every 2 s the render thread
   logs `gx_dk: perf:` (frames and fps, slot wait, CPU recording time and GPU time, avg/max, worst
   interval, draws, vertices and copies per frame), and `gx_dk: slow frame` for a frame whose GPU or
-  recording time passes 100 ms (20 lines, then one in 50). "Recording" is wall time and includes the
+  recording time passes 100 ms (20 lines, then one in 50), and `gx_dk: light frame` for a presented frame whose draws are under a quarter of the running
+  average (40 lines, then one in 20; added for the owner's black frames of about 0.1 s in a race at EFB scale 2, where the 65 `perf:` windows of the console log of `56dfed3`
+  showed no race window with an interval over 30 ms: the black frames are presented images, not gaps, so the line gives the frame number, its draws, vertices, copies and the
+  interval since the previous image). "Recording" is wall time and includes the
   swapchain acquire, which blocks on the display: the next line, `gx_dk: render thread per frame:`, splits it
   (upload of vertices and uniforms, then the flush of their CPU cache, texture resolution, the command loop with its
   swapchain acquire, display copy and EFB copies, submit+present+flush). The game thread's `gx decode` time in

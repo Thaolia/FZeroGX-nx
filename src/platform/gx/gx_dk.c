@@ -56,6 +56,7 @@
 #define PERF_PERIOD_NS 2000000000ull  /* a perf line at most every 2 s, the watchdog's silence is 5 s */
 #define SLOW_FRAME_NS 100000000ull    /* a frame whose GPU or recording time passes 100 ms is logged */
 #define SLOW_FRAME_LINES 20           /* then one slow frame in 50 */
+#define LIGHT_FRAME_LINES 40          /* presented frames with a quarter of the usual draws logged, then one in 20 */
 #define BASE_CODE_SIZE (512u << 10)   /* the ubershaders, copy and debug shaders */
 #define SPEC_CACHE 8192               /* specialisation lookups remembered by key hash (power of 2) */
 #define SPEC_LOG_MAX 4096             /* unknown keys logged per run */
@@ -191,6 +192,8 @@ static struct {
     int reuse_barrier;           /* this frame already waits before overwriting a texture */
     perf_window perf;
     unsigned slow_frames;
+    unsigned light_frames;
+    double draw_avg;             /* running average of the draws of a presented frame */
     spec_set tev_spec, xf_spec;
     uint32_t code_off;
     uint32_t vtx_used, ubo_used, stage_used;
@@ -478,8 +481,9 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
 {
     perf_window *p = &g.perf;
     if (!p->start) p->start = t0;
+    uint64_t interval = 0;
     if (p->last_present) {
-        uint64_t interval = armTicksToNs(t0 - p->last_present);
+        interval = armTicksToNs(t0 - p->last_present);
         if (interval > p->interval_max) p->interval_max = interval;
     }
     p->last_present = t0;
@@ -491,6 +495,11 @@ static void perf_frame(uint64_t t0, uint64_t wait_ns, const slot *s)
     p->draws += s->draws;
     p->vertices += s->vertices;
     p->copies += s->copies;
+    /* A presented frame that holds a fraction of the usual draws is a candidate for the black frames seen in a race. */
+    if (g.draw_avg > 100.0 && s->draws * 4.0 < g.draw_avg && (g.light_frames++ < LIGHT_FRAME_LINES || g.light_frames % 20 == 0))
+        logf_("gx_dk: light frame %u: %u draws against an average of %.0f, %zu vertices, %zu copies, %.1f ms after the previous image (light frame %u)",
+              s->frame_no, s->draws, g.draw_avg, s->vertices, s->copies, ms(interval), g.light_frames);
+    g.draw_avg += ((double)s->draws - g.draw_avg) / 32.0;
     uint64_t span = armTicksToNs(armGetSystemTick() - p->start);
     if (span < PERF_PERIOD_NS) return;
     unsigned n = p->frames;
