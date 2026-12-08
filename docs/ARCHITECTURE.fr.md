@@ -2249,6 +2249,10 @@ les coins du frustum sur les coins de la texture.
     (`fn_1_D35D4` alloue un en-tête distinct de 32 octets avant le `.gma` décompressé, et `fn_80078DA8` réécrit chaque entrée `{model, name}` en handles hôte) ; un risque n'est pas prouvé, une
     entrée au marqueur 0xFFFFFFFF donnerait `unk_0 == 0` et `fn_1_7B2E8_bounds` déréférencerait NULL, et rien ne dit que les `selst*.gma` en contiennent (un log de `count` et des entrées à
     `unk_0 == 0` trancherait). `nm` sur l'ELF du jeu (build `7942cf9`) ne trouve ni `__OSReboot` ni `__DBExceptionDestinationAux`, comme le triage des lignes `rawaddr` de la décomp le supposait.
+  - À `76e9d1059` (suite de la r710 : `bg_for.c` fusionné dans `phys.c`, la TU retail étant le groupe `bg_san_d` ; M-148 confirmée sur la console dans les docs de la décomp ; devices 821 inchangé,
+    aucun octet MWCC déplacé) : probe 3 859 sur 3 861 sur les deux cibles (les deux mêmes échecs, un fichier de moins), abi-check 891 (une ligne `unparsed` de moins), analyse de liens sans
+    doublon fort (31 objets retail stockés plusieurs fois, comme avant). Le run Ryujinx avec le build heapcheck atteint le même `GP WAIT Timeout` de l'image 374, le chemin de reset du jeu et
+    `Shutdown complete`, sans faute ; `Config.json` restauré (md5 vérifié). Le port ne nomme aucune source `bg_for`, donc rien n'a changé de son côté.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

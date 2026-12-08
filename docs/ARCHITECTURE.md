@@ -2016,6 +2016,10 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     header before the decompressed `.gma`, and `fn_80078DA8` rewrites every `{model, name}` entry as host handles); one risk is unproved, an entry with the marker 0xFFFFFFFF would give
     `unk_0 == 0` and `fn_1_7B2E8_bounds` would dereference NULL, and nothing says the `selst*.gma` files contain one (a log of `count` and of the entries with `unk_0 == 0` would settle it).
     `nm` on the game's ELF (build `7942cf9`) finds neither `__OSReboot` nor `__DBExceptionDestinationAux`, as the decomp's triage of the `rawaddr` rows assumed.
+  - At `76e9d1059` (the r710 follow-up: `bg_for.c` merged into `phys.c`, the retail TU being the group `bg_san_d`; M-148 confirmed on the console in the decomp's docs; devices 821 unchanged, no MWCC
+    byte moved): probe 3,859 of 3,861 on both targets (the same two failures, one file fewer), abi-check 891 (one `unparsed` row fewer), link analysis without a strong duplicate
+    (31 retail objects stored more than once, as before). The Ryujinx run with the heapcheck build reaches the same `GP WAIT Timeout` of frame 374, the game's reset path and
+    `Shutdown complete`, no fault; `Config.json` restored (md5 checked). The port names no `bg_for` source, so nothing changed on its side.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
