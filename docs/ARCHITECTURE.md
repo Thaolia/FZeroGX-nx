@@ -1984,6 +1984,8 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     Console run of `3a9677d` (2026-12-08, story mission 4, owner: "it works"): the intro movie, `course_view`, then the race (mode 9, submode 140) at 56 to 60 fps with
     700 to 1,150 draws and 70,000 to 150,000 vertices a frame; `lbl_1_bss_26C28` read 174, then 60, then counted down to 1, and the mission ended into the story menu (submode 135):
     M-145's livecam byte swap and M-147's `LoadArgs` fix are confirmed on the console, no crash, clean exit by the Minus hold.
+    Same build, story mission 2 (st38, where M-144 crashed 42 s after the load): a 139 s race at 60 fps, 30 pad events, `retire.adx` loaded at 125 s (the owner retired), no fault; M-144 is
+    probably fixed by the `hit_vel` move but the log does not say whether the machine touched the objects that crashed it.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

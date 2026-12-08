@@ -2216,6 +2216,8 @@ les coins du frustum sur les coins de la texture.
     Run console de `3a9677d` (2026-12-08, mission 4 de l'histoire, propriétaire : « ça fonctionne ») : le film d'intro, `course_view`, puis la course (mode 9, sous-mode 140) à 56 à 60 images/s avec
     700 à 1 150 draws et 70 000 à 150 000 sommets par image ; `lbl_1_bss_26C28` a lu 174, puis 60, puis a décompté jusqu'à 1, et la mission a fini dans le menu histoire (sous-mode 135) :
     l'échange d'octets des livecam de M-145 et la correction de `LoadArgs` de M-147 sont confirmés sur la console, aucun plantage, sortie propre par l'appui sur Moins.
+    Même build, mission 2 de l'histoire (st38, où M-144 plantait 42 s après le chargement) : une course de 139 s à 60 images/s, 30 événements manette, `retire.adx` chargé à 125 s (le propriétaire a
+    abandonné), sans faute ; M-144 est probablement corrigé par le déplacement de `hit_vel`, mais le log ne dit pas si la machine a touché les objets qui la faisaient planter.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
