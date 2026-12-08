@@ -1083,7 +1083,7 @@ Les bibliothèques PAD et SI du SDK. Un seul état de manette par port alimente 
 - Chaque connexion et déconnexion est journalisée avec son heure ; le backend libnx ajoute le style
   de la manette et indique si elle est en mode portable.
 - Correspondance Switch (`pad_nx.c`), par étiquette imprimée, placée là où est celle de la
-  GameCube : A/B/X/Y vers A/B/X/Y, Plus vers Start, R vers Z, ZR/ZL vers les gâchettes R/L
+  GameCube, sauf B et Y, échangés à la demande du propriétaire (2026-12-08) : A vers A, X vers X, le B de la Switch vers le Y de la GameCube et le Y de la Switch vers le B de la GameCube, Plus vers Start, R vers Z, ZR/ZL vers les gâchettes R/L
   (numériques sur la Switch : analogique 255 plus le bit de clic de fin de course), croix vers
   croix, stick gauche vers le stick principal, stick droit vers le stick C ; L et Moins ne servent
   pas. Les joueurs 1-4 sont les ports 1-4, les Joy-Con en mode portable sont le joueur 1. La

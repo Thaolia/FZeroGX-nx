@@ -985,8 +985,8 @@ so the two paths always see the same controller.
   it takes a sample and runs the polling handlers (`SIRegisterPollingHandler`, four slots).
 - Each connection and disconnection is logged with its time; the libnx backend adds the
   controller's style and whether it is handheld.
-- Switch mapping (`pad_nx.c`), by printed label, which sits where the GameCube's does: A/B/X/Y to
-  A/B/X/Y, Plus to Start, R to Z, ZR/ZL to the R/L triggers (digital on the Switch: analog 255 plus
+- Switch mapping (`pad_nx.c`), by printed label, which sits where the GameCube's does, except B and Y,
+  swapped at the owner's request (2026-12-08): A to A, X to X, the Switch's B to the GameCube's Y and the Switch's Y to the GameCube's B, Plus to Start, R to Z, ZR/ZL to the R/L triggers (digital on the Switch: analog 255 plus
   the end-of-travel click bit), D-pad to D-pad, left stick to the main stick, right stick to the C
   stick; L and Minus are unused. Players 1-4 are ports 1-4, the handheld Joy-Cons are player 1.
   Rumble is one fixed vibration; a controller that refuses it only logs.
