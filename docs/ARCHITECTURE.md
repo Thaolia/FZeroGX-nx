@@ -587,6 +587,18 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   real and merged (1,090 TEV keys). Ryujinx A/B (`20 ab`, 38 pairs): 15 identical, the others 1 to 1,263 pixels of 57,600, the same
   size as the build before the word 94 (`new_struct2`: 47 of 100 identical, up to 1,047 pixels), which is the usual difference
   between the specialised and the generic shader.
+  Console run of the corrected flag (`be2b350`, 2026-12-08, no debug option, system clocks, the GPU at 307.2 MHz all along):
+  st10 twice at 6.5 to 8.8 fps, 114 to 154 ms of GPU a frame for only 180 to 335 draws and 20,000 to 36,000 vertices, and 97
+  TEV keys logged (word 94 from 2 to 15: texgens 1 to 3 that are STQ or bump). Zero word 94 and the 97 keys fall to 64 distinct
+  ones, all in the pack: the pack lacked their exact keys because the flag now makes a real projective state a different key,
+  and each such state drew with the ubershader (250 to 600 ns a fragment, against 2 to 6). Two changes: the 97 keys are merged
+  (1,187 TEV keys), and a state whose key is not in the pack is now looked up a second time with word 94 at 0xFF (the divide
+  compiled for all eight texgens, which gives the same pixels since x / 1.0 is exact), and only then drawn with the ubershader.
+  `tev_spec.py build` adds that variant for every key whose word 94 is 0 (`with_fallbacks`; tested): the pack holds 2,195
+  shaders, 8.5 MB (1,090 before), the NRO 16.4 MB. The log's last line counts the states drawn with the variant. Ryujinx with a
+  pack lacking the projective keys (1,008 keys and their variants): 112 unknown keys logged, no draw marked UBERSHADER in the
+  draw profiles, A/B 52 of 100 pairs identical (47 of 100 before the word 94). `make` does not rebuild the pack when only
+  the key file is older than it (a test build with another `TEV_KEYS` left a 2,016 shader pack in place): touch the keys file.
   First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
   negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
   29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the

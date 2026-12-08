@@ -117,6 +117,23 @@ class Logs(unittest.TestCase):
                 self.assertEqual(tev_spec.read_keys(path, kind), keys)
 
 
+class Fallbacks(unittest.TestCase):
+    def test_all_divides_variant(self):
+        plain, proj = tev_key(1), tev_key(2)
+        proj[94] = 0x4
+        keys = {tev_spec.key_hash(k): k for k in (plain, proj)}
+        out = tev_spec.with_fallbacks(keys, TEV)
+        variant = list(plain)
+        variant[94] = 0xFF
+        self.assertEqual(len(out), 3)                       # the two keys, and the variant of the plain one only
+        self.assertEqual(out[tev_spec.key_hash(variant)], variant)
+        self.assertIn(tev_spec.key_hash(plain), out)
+        self.assertIn(tev_spec.key_hash(proj), out)
+        self.assertEqual(tev_spec.with_fallbacks(out, TEV), out)   # idempotent
+        xfk = {tev_spec.key_hash(xf_key()): xf_key()}
+        self.assertEqual(tev_spec.with_fallbacks(xfk, XF), xfk)    # XF keys are left alone
+
+
 class Source(unittest.TestCase):
     def test_tev(self):
         src = tev_spec.shader_source(tev_key(3), TEV)

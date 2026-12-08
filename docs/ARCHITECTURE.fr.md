@@ -643,6 +643,19 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   38 paires) : 15 identiques, les autres de 1 à 1 263 pixels sur 57 600, de la même taille que le build d'avant le mot 94
   (`new_struct2` : 47 sur 100 identiques, jusqu'à 1 047 pixels), ce qui est la différence habituelle entre le shader spécialisé
   et le générique.
+  Run console du drapeau corrigé (`be2b350`, 2026-12-08, sans option de debug, horloges système, GPU à 307,2 MHz tout du long) :
+  st10 deux fois à 6,5 à 8,8 fps, 114 à 154 ms de GPU par frame pour seulement 180 à 335 draws et 20 000 à 36 000 sommets, et
+  97 clés TEV loguées (mot 94 de 2 à 15 : texgens 1 à 3 en STQ ou en bump). Avec le mot 94 à zéro, les 97 clés tombent à 64
+  distinctes, toutes dans le pack : il manquait leurs clés exactes, parce que le drapeau fait d'un vrai état projectif une
+  autre clé, et chacun de ces états dessinait avec l'ubershader (250 à 600 ns le fragment, contre 2 à 6). Deux changements : les
+  97 clés sont fusionnées (1 187 clés TEV), et un état dont la clé n'est pas dans le pack est maintenant cherché une seconde fois
+  avec le mot 94 à 0xFF (la division compilée pour les huit texgens, qui donne les mêmes pixels puisque x / 1,0 est exact), et
+  seulement ensuite dessiné avec l'ubershader. `tev_spec.py build` ajoute cette variante pour chaque clé dont le mot 94 est 0
+  (`with_fallbacks`, testé) : le pack contient 2 195 shaders, 8,5 Mo (1 090 avant), le NRO 16,4 Mo. La dernière ligne du log
+  compte les états dessinés avec la variante. Ryujinx avec un pack sans les clés projectives (1 008 clés et leurs variantes) :
+  112 clés inconnues loguées, aucun draw marqué UBERSHADER dans les profils de draws, A/B 52 paires identiques sur 100 (47 sur
+  100 avant le mot 94). `make` ne reconstruit pas le pack quand seul le fichier de clés est plus vieux que lui (un build de
+  test avec un autre `TEV_KEYS` a laissé en place un pack de 2 016 shaders) : toucher le fichier de clés.
   Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
   0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
   GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS

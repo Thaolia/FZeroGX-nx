@@ -296,8 +296,26 @@ def cmd_collect(args, kind):
     return 0
 
 
+ALL_DIVIDES = 0xFF  # word 94 of a TEV key with the divide of S and T by q compiled for all eight texgens
+
+
+def with_fallbacks(keys, kind):
+    """The keys plus, for each TEV key whose word 94 is 0, the same key with every divide compiled: gx_dk.c looks it up
+    when a state's own key is not in the pack (a state with a projective texgen nobody collected yet), so that such a
+    state draws with the old specialised code (x / 1.0 is exact) and not with the ubershader."""
+    if kind.name != "tev":
+        return keys
+    out = dict(keys)
+    for key in keys.values():
+        if key[94] == 0:
+            v = list(key)
+            v[94] = ALL_DIVIDES
+            out.setdefault(key_hash(v), v)
+    return out
+
+
 def cmd_build(args, kind):
-    keys = read_keys(args.keys, kind) if args.keys else {}
+    keys = with_fallbacks(read_keys(args.keys, kind), kind) if args.keys else {}
     os.makedirs(args.work, exist_ok=True)
     entries, failed = [], 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:

@@ -95,6 +95,7 @@ typedef struct spec_set {
     uint8_t *ready;              /* 1 initialised, 2 unusable */
     spec_cache_slot *cache;
     unsigned logged;
+    unsigned fallbacks;          /* states drawn with the all-divides variant of their key (tev) */
 } spec_set;
 
 /* GPU profile (debug option gpu_profile): a timestamp and the GPU's counts of fragment and vertex shader runs every few
@@ -751,8 +752,8 @@ static uint32_t load_spec_pack(spec_set *p, const char *kind, uint32_t words)
 
 static void free_spec_pack(spec_set *p)
 {
-    if (p->n) logf_("gx_dk: %u of %u specialised %s shaders used, %u unusable; %u unknown keys logged", p->loaded,
-                    p->n, p->kind, p->failed, p->logged);
+    if (p->n) logf_("gx_dk: %u of %u specialised %s shaders used, %u unusable; %u unknown keys logged, %u states drawn with the "
+                    "all-divides variant", p->loaded, p->n, p->kind, p->failed, p->logged, p->fallbacks);
     else if (p->logged) logf_("gx_dk: %u unknown %s keys logged", p->logged, p->kind);
     free(p->pack);
     free(p->shader);
@@ -762,9 +763,9 @@ static void free_spec_pack(spec_set *p)
 }
 
 /* The specialised shader for a key, or `uber` when the pack lacks it. A key the pack lacks is
- * logged once, in lines of up to 24 words that `make spec-keys` collects. *loaded is set when a
- * module was copied into code memory for this call. */
-static const DkShader *spec_shader(spec_set *p, const uint32_t *key, uint64_t h, const DkShader *uber, bool *loaded)
+ * logged once (unless `quiet`), in lines of up to 24 words that `make spec-keys` collects. *loaded
+ * is set when a module was copied into code memory for this call. */
+static const DkShader *spec_shader(spec_set *p, const uint32_t *key, uint64_t h, const DkShader *uber, bool *loaded, bool quiet)
 {
     if (!p->cache || g.force_uber) return uber;
     spec_cache_slot *c = NULL;
@@ -787,7 +788,7 @@ static const DkShader *spec_shader(spec_set *p, const uint32_t *key, uint64_t h,
         }
         if (lo < p->n && spec_hash_at(p, lo) == h && !memcmp(spec_entry_at(p, lo) + 16, key, 4u * p->words))
             c->entry = (int32_t)lo;
-        if (c->entry < 0 && p->logged < SPEC_LOG_MAX) {
+        if (c->entry < 0 && !quiet && p->logged < SPEC_LOG_MAX) {
             p->logged++;
             unsigned parts = (p->words + 23) / 24;
             for (unsigned part = 0; part < parts; part++) {
@@ -818,13 +819,21 @@ static const DkShader *spec_shader(spec_set *p, const uint32_t *key, uint64_t h,
     return p->ready[i] == 1 ? &p->shader[i] : uber;
 }
 
-/* The fragment shader for a state: its specialised shader, else the ubershader (tev_z_fsh when
- * it writes the depth). */
+/* The fragment shader for a state: its specialised shader; else the same key with the divide of S and T by q compiled for
+ * every texgen (word 94 = 0xFF, which tev_spec.py build adds for each key with plain texgens, and which gives the same
+ * pixels: x / 1.0 is exact); else the ubershader (tev_z_fsh when it writes the depth). */
 static const DkShader *tev_shader(const fzgx_tev_uniforms *u, bool *loaded)
 {
     uint32_t key[FZGX_TEV_CFG_WORDS];
     fzgx_tev_spec_key(u, key);
-    return spec_shader(&g.tev_spec, key, fzgx_tev_spec_hash(key), fzgx_tev_ztex(u) ? &g.zfsh : &g.fsh, loaded);
+    const DkShader *uber = fzgx_tev_ztex(u) ? &g.zfsh : &g.fsh;
+    const DkShader *sh = spec_shader(&g.tev_spec, key, fzgx_tev_spec_hash(key), uber, loaded, false);
+    if (sh == uber && key[94] != 0xFFu) {
+        key[94] = 0xFFu;
+        sh = spec_shader(&g.tev_spec, key, fzgx_tev_spec_hash(key), uber, loaded, true);
+        if (sh != uber) g.tev_spec.fallbacks++;
+    }
+    return sh;
 }
 
 /* The vertex shader for a state: its specialised shader, else the XF ubershader. */
@@ -832,7 +841,7 @@ static const DkShader *xf_shader(const fzgx_xf_uniforms *u, bool *loaded)
 {
     uint32_t key[FZGX_XF_KEY_WORDS];
     fzgx_xf_spec_key(u, key);
-    return spec_shader(&g.xf_spec, key, fzgx_xf_spec_hash(key), &g.vsh, loaded);
+    return spec_shader(&g.xf_spec, key, fzgx_xf_spec_hash(key), &g.vsh, loaded, false);
 }
 
 /* The image's descriptor and sampler. R8 and RG8 images hold what RGBA8 held in four channels: the view reads them
