@@ -1318,6 +1318,11 @@ les coins du frustum sur les coins de la texture.
   préparation de la course à `5c6638905`), Ryujinx ne revient jamais de la mise en pause, donc le
   watchdog logue d'abord `pausing the game thread` puis plus rien : cette ligne seule signifie une
   boucle, à localiser sur la console ou avec une build de trace.
+  Le parcours des frames valide chaque enregistrement (aligné sur 16, au-dessus du précédent, à moins de 1 Mio du pointeur de pile,
+  lisible selon `svcQueryMemory`, comme le fait le profileur CPU) : avec le thread du jeu arrêté par un débogueur, le parcours a lu
+  `0xf9412c00f00018a0` comme pointeur de frame, le thread du watchdog a fauté, et le `svcBreak` du gestionnaire d'exception a
+  terminé le processus (console, 2026-12-08 : première tentative avec le stub GDB d'Atmosphère, un point d'arrêt sur chaque
+  enregistrement de tâche rendant le journal muet pendant 5 s).
 - Un `OSPanic` du jeu logue la chaîne de frames (`fzgx_log_frame_chain`, `nx_abort.c`) après son
   message, en offsets ELF. La frame 0 est `on_panic`, puis viennent `OSPanic` et la fonction du SDK
   qui a paniqué ; l'appelant du jeu suit.

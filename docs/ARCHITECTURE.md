@@ -1193,6 +1193,10 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
   for a guest thread that spins (the race set-up hang at `5c6638905`), Ryujinx never returns from
   the pause, so the watchdog logs `pausing the game thread` first and then nothing: that line
   alone means a spin, to be located on the console or with a trace build.
+  The frame walk validates each record (16-aligned, above the previous one, within 1 MiB of the stack pointer, mapped readable
+  by `svcQueryMemory`, as the CPU profiler does): with the game thread stopped by a debugger the walk read `0xf9412c00f00018a0`
+  as a frame pointer, the watchdog thread faulted, and the exception handler's `svcBreak` ended the process (console, 2026-12-08:
+  the first attempt with the Atmosphere GDB stub, a breakpoint on every task registration silencing the log for 5 s).
 - A game `OSPanic` logs the frame-record chain (`fzgx_log_frame_chain`, `nx_abort.c`) after its
   message, as ELF offsets. Frame 0 is `on_panic`, then `OSPanic` and the SDK function that
   panicked; the game's caller follows.

@@ -26,6 +26,21 @@ static unsigned long elf_offset(uint64_t a)
     return (unsigned long)(a - (uintptr_t)_start);
 }
 
+/* A frame record read from a paused thread's stack: the link may point anywhere (a stack mid-prologue, a
+ * debugger stopping the thread, a leaf with a free fp), and a fault here ends the process: the first
+ * watchdog dump under a debugger read 0xf9412c00f00018a0 and the exception handler's svcBreak killed the game.
+ * The record must be 16-aligned, above the previous one, close to the stack pointer and mapped readable. */
+static bool frame_at(uint64_t fp, uint64_t prev, uint64_t sp, uint64_t *ra, uint64_t *next)
+{
+    if ((fp & 15) || fp <= prev || fp < sp || fp - sp > 0x100000) return false;
+    MemoryInfo mi;
+    u32 page;
+    if (R_FAILED(svcQueryMemory(&mi, &page, fp)) || !(mi.perm & Perm_R) || fp + 16 > mi.addr + mi.size) return false;
+    *next = ((const uint64_t *)fp)[0];
+    *ra = ((const uint64_t *)fp)[1];
+    return true;
+}
+
 /* Everything is copied while the thread is paused and logged once it runs again: the paused
  * thread may hold the log's mutex or a newlib lock. */
 static void dump(int n, Handle target, const char *name)
@@ -41,10 +56,11 @@ static void dump(int n, Handle target, const char *name)
     int nframes = 0;
     Result rc = svcGetThreadContext3(&ctx, target);
     if (R_SUCCEEDED(rc)) {
-        const uintptr_t *fp = (const uintptr_t *)ctx.fp;
-        while (nframes < 24 && fp && ((uintptr_t)fp & 7) == 0 && fp[1]) {
-            frames[nframes++] = fp[1];
-            fp = (const uintptr_t *)fp[0];
+        uint64_t fp = ctx.fp, prev = 0, ra, next;
+        while (nframes < 24 && frame_at(fp, prev, ctx.sp, &ra, &next) && ra) {
+            frames[nframes++] = ra;
+            prev = fp;
+            fp = next;
         }
     }
     svcSetThreadActivity(target, ThreadActivity_Runnable);
