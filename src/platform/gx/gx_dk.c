@@ -1886,76 +1886,6 @@ static void trace_detail(const fzgx_frame *f, const fzgx_fr_cmd *k, const fzgx_f
 
 /* One line per command of a traced frame: a draw's raster state, TEV key, first texture, and
  * where its first vertex lands (NDC x, y and window depth, from the XF words on the CPU). */
-/* The story movie's picture is two CPU-written planes (an I8 map, an IA8 map of the same picture at half size) drawn as one
- * quad: a frame holding such a state is probed and traced in full, a few times a second at the start (M-131: the planes
- * hold the picture on the console, and the screen shows black). Logs what the renderer sees: the maps, the bytes at their
- * middle (to compare with the game's own plane dump), the TEV words and colour registers. */
-static bool movie_probe(const fzgx_frame *f, unsigned frame_no)
-{
-    static unsigned shown, last, experiment_frame;
-    /* an experiment's draw filter lasts for its one frame */
-    if (experiment_frame && frame_no != experiment_frame) {
-        g.cull_override = 0;
-        experiment_frame = 0;
-    }
-    if (shown >= 8 || (last && frame_no - last < 45)) return false;
-    for (size_t i = 0; i < f->ns; i++) {
-        const fzgx_fr_state *st = &f->s[i];
-        const fzgx_fr_texture *y = &st->tex[0], *uv = &st->tex[1];
-        if ((st->tex_used & 3u) != 3u || y->format != FZGX_TF_I8 || y->width < 320 || uv->format != FZGX_TF_IA8) continue;
-        shown++;
-        last = frame_no;
-        if (shown <= 3) snprintf(g.capture_path, sizeof g.capture_path, "sdmc:/switch/fzerogx/movie_%05u.ppm", frame_no);
-        /* M-131: probe 2 draws its frame without face culling, to tell a culled quad from a clipped one (the vertex shader now
-         * clamps the depth of orthographic draws; the quad's z is just in front of the near plane). */
-        if (shown == 2) {
-            g.cull_override = 1;
-            experiment_frame = frame_no;
-            logf_("movie %u: experiment: no face culling in this frame", frame_no);
-        }
-        const size_t ysz = fzgx_tex_size(y->format, y->width, y->height), uvsz = fzgx_tex_size(uv->format, uv->width, uv->height);
-        const uint8_t *py = resolve_readable(y->address, ysz), *pu = resolve_readable(uv->address, uvsz);
-        logf_("movie %u: state %zu of %zu, Y 0x%08x %ux%u f%u wrap %u,%u mag %u min %u levels %u | UV 0x%08x %ux%u f%u wrap %u,%u mag %u min %u "
-              "levels %u | resolved Y %s, UV %s",
-              frame_no, i, f->ns, (unsigned)y->address, y->width, y->height, y->format, y->wrap_s, y->wrap_t, y->mag_linear,
-              y->min_filter, y->levels, (unsigned)uv->address, uv->width, uv->height, uv->format, uv->wrap_s, uv->wrap_t,
-              uv->mag_linear, uv->min_filter, uv->levels, py ? "yes" : "NO", pu ? "yes" : "NO");
-        if (py && ysz > 0x1a408)
-            logf_("movie %u: Y[0x1a400..]=%02x %02x %02x %02x %02x %02x %02x %02x", frame_no, py[0x1a400], py[0x1a401], py[0x1a402],
-                  py[0x1a403], py[0x1a404], py[0x1a405], py[0x1a406], py[0x1a407]);
-        if (pu && uvsz > 0xd208)
-            logf_("movie %u: UV[0xd200..]=%02x %02x %02x %02x %02x %02x %02x %02x", frame_no, pu[0xd200], pu[0xd201], pu[0xd202],
-                  pu[0xd203], pu[0xd204], pu[0xd205], pu[0xd206], pu[0xd207]);
-        const uint32_t *c = st->tev.cfg;
-        logf_("movie %u: genmode %08x colour %08x %08x %08x %08x alpha %08x %08x %08x %08x orders %08x %08x ksel %08x %08x %08x", frame_no,
-              (unsigned)c[0], (unsigned)c[1], (unsigned)c[2], (unsigned)c[3], (unsigned)c[4], (unsigned)c[17], (unsigned)c[18],
-              (unsigned)c[19], (unsigned)c[20], (unsigned)c[33], (unsigned)c[34], (unsigned)c[41], (unsigned)c[42], (unsigned)c[43]);
-        for (int r = 0; r < 4; r++)
-            logf_("movie %u: reg%d %d %d %d %d  konst%d %d %d %d %d", frame_no, r, (int)st->tev.reg[r][0], (int)st->tev.reg[r][1],
-                  (int)st->tev.reg[r][2], (int)st->tev.reg[r][3], r, (int)st->tev.konst[r][0], (int)st->tev.konst[r][1],
-                  (int)st->tev.konst[r][2], (int)st->tev.konst[r][3]);
-        logf_("movie %u: ksel words %08x %08x %08x %08x %08x %08x %08x %08x", frame_no, (unsigned)c[41], (unsigned)c[42], (unsigned)c[43],
-              (unsigned)c[44], (unsigned)c[45], (unsigned)c[46], (unsigned)c[47], (unsigned)c[48]);
-        if (py && pu && ysz > 0x1a408 && uvsz > 0xd208) {
-            /* the reference TEV model on the texels the planes hold at their middle: what the picture should be */
-            fzgx_tev_inputs in;
-            memset(&in, 0, sizeof in);
-            for (unsigned k = 0; k < 4; k++) {
-                const uint8_t yv = py[0x1a400 + k], uu = pu[0xd200 + 2 * k], vv = pu[0xd201 + 2 * k];
-                in.tex[0][0] = in.tex[0][1] = in.tex[0][2] = in.tex[0][3] = yv;
-                in.tex[1][0] = in.tex[1][1] = in.tex[1][2] = uu;
-                in.tex[1][3] = vv;
-                uint8_t out[4] = {0};
-                const int pass = fzgx_tev_eval(&st->tev, &in, out, NULL);
-                logf_("movie %u: model Y=%u I=%u A=%u -> RGBA %u %u %u %u (alpha test %s)", frame_no, yv, uu, vv, out[0], out[1], out[2],
-                      out[3], pass ? "passes" : "FAILS");
-            }
-        }
-        return true;
-    }
-    return false;
-}
-
 static void trace_cmd(const fzgx_frame *f, size_t c, unsigned frame_no)
 {
     const fzgx_fr_cmd *k = &f->c[c];
@@ -2205,9 +2135,6 @@ static void render(const fzgx_frame *f, unsigned frame_no)
         capture_step = 4;
         g.captures++;
     }
-    /* the movie probe's captures are small: a full-size file written on this thread stalled it for over a second, the game's
-     * GP WAIT timed out and it took its reset path (console, 2026-12-08) */
-    if (capture_path[0] && strstr(capture_path, "movie_")) capture_step = 4;
     if (debug != g.logged_debug) logf_("gx_dk: frame %u: debug shaders 0x%x", frame_no, debug);
     g.logged_debug = debug;
     bind_fixed(cmd, debug);
@@ -2222,7 +2149,6 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     unsigned draws = 0;
     bool trace = g.trace_frame && frame_no >= g.trace_frame && (frame_no - g.trace_frame) % g.trace_step == 0 &&
                  (frame_no - g.trace_frame) / g.trace_step < g.trace_count && !g.ab_first;
-    if (movie_probe(f, frame_no)) trace = true;
     if (trace) logf_("trace %u: %zu commands, %zu states, %zu vertices, %zu indices", frame_no, f->nc, f->ns, f->nv, f->ni);
     const bool prof = g.prof;
     const bool dsample = prof && frame_no % PROF_SAMPLE_EVERY == PROF_SAMPLE_AT;   /* this frame is profiled draw by draw */

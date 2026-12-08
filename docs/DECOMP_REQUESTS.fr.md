@@ -3125,8 +3125,8 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ### M-131 · le film du mode histoire se décode mais aucune image n'arrive à `movie.c` : `sFrame.valid` reste à 0, écran noir, à `a3d98353b`
 
-- HEAD de la décomp : `a3d98353b` · Statut : ouverte · Preuves côté port (run Ryujinx avec les patchs `mpv_trace` du pair)
-- Catégorie : file d'affichage du film (Sofdec), probablement une autre largeur de case LP64
+- HEAD de la décomp : `a3d98353b` · Statut : **close, aucune modification de la décomp nécessaire** (le décodeur, la file et le convertisseur marchent ; l'image était perdue par la découpe en profondeur d'un draw orthographique côté port, corrigée dans le port `abbee18` et confirmée sur la console le 2026-12-08 : l'intro de la mission 4 montre l'image) · Preuves côté port (run Ryujinx avec les patchs `mpv_trace` du pair)
+- Catégorie : file d'affichage du film (Sofdec), probablement une autre largeur de case LP64 (ce n'en était pas une)
 - Symptôme : sur Ryujinx le script du mode histoire lit tout `movie/story00.sfd` (30 lectures, la dernière de 444416
   octets, de 60 s à 129 s du log, à 22 à 37 fps avec 15 ms d'enregistrement par frame) et ne dessine que le quad
   de fondu (2 draws, 12 sommets par frame) ; les captures sont noires. Le décodeur est sain sur les images tracées :

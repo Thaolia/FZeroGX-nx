@@ -1202,11 +1202,14 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
   by `svcQueryMemory`, as the CPU profiler does): with the game thread stopped by a debugger the walk read `0xf9412c00f00018a0`
   as a frame pointer, the watchdog thread faulted, and the exception handler's `svcBreak` ended the process (console, 2026-12-08:
   the first attempt with the Atmosphere GDB stub, a breakpoint on every task registration silencing the log for 5 s).
-  The renderer probes the story movie by itself (`movie_probe` in `gx_dk.c`): a frame holding a state with an I8 map of 320 pixels or more and an
-  IA8 map traces in full, up to 8 frames 45 apart, and logs the two maps (address, size, format, wrap, filter), the bytes at their middle (to compare with
-  the game's plane dump), the TEV words and the colour and konstant registers, the reference TEV model's colour for the texels at the middle (what the
-  picture should be) and a 320x180 capture of the first three probed frames (`movie_<frame>.ppm` on the SD; a full-size one written on the render thread stalled it for over a second and the game's `GP WAIT` timeout sent it into its reset path, M-146) whose log line gives the mean
-  colour of the middle half and the share of near-black pixels (M-131 on the port's side). The first capture of the story movie on the console (2026-12-08, `e7ea1d6`) is black everywhere but the FPS counter (middle mean 0 0 0, 99 % of the pixels below 8) while the model colours the same texels, so the GPU path loses the quad; two draw-filter experiments (only the movie's state; the fade hidden) stayed black too, so the movie's own draw produced nothing. Its trace line says `z-0.000`: the quad (`FIFO_Z` 0.0001) lies just in front of the 2D camera's near plane, and deko3d's depth clip removes it whole, whereas the GameCube clamps an orthographic draw's depth. `xf_main.glsl` now clamps the depth of orthographic draws (`xf_reg(0x26) != 0`, w is 1) to the viewport range; perspective draws keep their clipping. Probe 2 became a no-culling experiment, to tell a culled quad from a clipped one if the picture is still missing.
+  The story movie's missing picture (M-131) was the port's: the planes held the picture (the game's own dump, then the renderer's view of the same
+  bytes and the reference TEV model on the same texels all agreed) but every capture of the presented image was black, with only the movie's state drawn
+  and with the fade hidden, and the movie's trace line said `z-0.000`. The quad (`FIFO_Z` 0.0001) lies just in front of the 2D camera's near plane and
+  deko3d's depth clip removed it whole, whereas the GameCube clamps an orthographic draw's depth. `xf_main.glsl` now clamps the depth of orthographic draws
+  (`xf_reg(0x26) != 0`, w is 1) to the viewport range, perspective draws keep their clipping; confirmed on the console (2026-12-08, `abbee18`): the intro of mission 4
+  shows the picture (mean colour of the middle half 85 72 75 after the fade-in, letterbox bars black), with or without face culling. Measuring it cost a
+  crash: a 1.7 MB capture written on the render thread held it for over a second and the game's `GP WAIT` timeout sent it into its reset path (M-146), so a
+  capture inside the render thread stays at 320x180, and every capture's log line gives the mean colour of its middle half and the share of near-black pixels.
   The same walk is now shared (`fzgx_frame_at`, `nx_abort.c`) by the CPU exception handler and by `diagAbortWithResult`: the handler's own walk
   had followed the main thread's chain past its end into garbage (`0xf9413c00f00018a8`) and taken a second exception that hid the end of the
   report (console, 2026-12-08, the story mission 4 crash of M-147: 24 identical `frame` lines, no more registers).

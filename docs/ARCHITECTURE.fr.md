@@ -1328,11 +1328,15 @@ les coins du frustum sur les coins de la texture.
   `0xf9412c00f00018a0` comme pointeur de frame, le thread du watchdog a fauté, et le `svcBreak` du gestionnaire d'exception a
   terminé le processus (console, 2026-12-08 : première tentative avec le stub GDB d'Atmosphère, un point d'arrêt sur chaque
   enregistrement de tâche rendant le journal muet pendant 5 s).
-  Le moteur de rendu sonde de lui-même le film de l'histoire (`movie_probe` dans `gx_dk.c`) : une image qui contient un état avec une carte I8 d'au moins 320
-  pixels et une carte IA8 est tracée en entier, 8 images au plus espacées de 45, avec les deux cartes (adresse, taille, format, bouclage, filtre), les octets
-  au milieu (à comparer au dump des plans du jeu), les mots TEV et les registres de couleur et de constante, la couleur du modèle TEV de référence pour les
-  texels du milieu (ce que l'image devrait être) et une capture 320x180 des trois premières images sondées (`movie_<image>.ppm` sur la SD ; une pleine taille écrite sur le thread de rendu l'a bloqué plus d'une seconde et le timeout `GP WAIT` du jeu l'a envoyé dans son chemin de reset, M-146) dont la ligne
-  de log donne la couleur moyenne de la moitié centrale et la part de pixels presque noirs (M-131 côté port). La première capture du film de l'histoire sur la console (2026-12-08, `e7ea1d6`) est noire partout sauf le compteur de FPS (moyenne du centre 0 0 0, 99 % des pixels sous 8) alors que le modèle colore les mêmes texels : le chemin GPU perd le quad ; deux expériences de filtre de draws (seul l'état du film ; le fondu caché) sont restées noires aussi : le draw du film lui-même ne produisait rien. Sa ligne de trace dit `z-0.000` : le quad (`FIFO_Z` 0,0001) est juste devant le plan proche de la caméra 2D, et la découpe en profondeur de deko3d le supprime entier, alors que le GameCube écrête la profondeur d'un draw orthographique. `xf_main.glsl` écrête maintenant la profondeur des draws orthographiques (`xf_reg(0x26) != 0`, w vaut 1) à la plage du viewport ; les draws en perspective gardent leur découpe. La sonde 2 est devenue une expérience sans culling, pour distinguer un quad éliminé par le culling d'un quad découpé si l'image manque encore.
+  L'image manquante du film de l'histoire (M-131) était côté port : les plans contenaient l'image (le dump du jeu, puis la vue du moteur de rendu sur les mêmes
+  octets et le modèle TEV de référence sur les mêmes texels concordaient) mais toute capture de l'image présentée était noire, avec seul l'état du film dessiné
+  et avec le fondu caché, et la ligne de trace du film disait `z-0.000`. Le quad (`FIFO_Z` 0,0001) est juste devant le plan proche de la caméra 2D et la découpe
+  en profondeur de deko3d l'a supprimé entier, alors que le GameCube écrête la profondeur d'un draw orthographique. `xf_main.glsl` écrête maintenant la profondeur des
+  draws orthographiques (`xf_reg(0x26) != 0`, w vaut 1) à la plage du viewport, les draws en perspective gardent leur découpe ; confirmé sur la console (2026-12-08,
+  `abbee18`) : l'intro de la mission 4 montre l'image (couleur moyenne de la moitié centrale 85 72 75 après le fondu d'entrée, bandes noires), avec ou sans culling. La mesure a
+  coûté un plantage : une capture de 1,7 Mo écrite sur le thread de rendu l'a retenu plus d'une seconde et le timeout `GP WAIT` du jeu l'a envoyé dans son chemin de reset
+  (M-146) ; une capture dans le thread de rendu reste donc à 320x180, et la ligne de log de chaque capture donne la couleur moyenne de sa moitié centrale et la part de
+  pixels presque noirs.
   Le même parcours est maintenant partagé (`fzgx_frame_at`, `nx_abort.c`) par le gestionnaire d'exception CPU et par `diagAbortWithResult` : le
   parcours du gestionnaire suivait la chaîne du thread principal au-delà de sa fin, dans du bruit (`0xf9413c00f00018a8`), et prenait une seconde
   exception qui cachait la fin du rapport (console, 2026-12-08, le plantage de la mission 4 de l'histoire, M-147 : 24 lignes `frame` identiques, plus de registres).
