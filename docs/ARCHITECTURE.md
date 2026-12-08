@@ -486,7 +486,7 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   was not the limit. Those two ranges now live in `fr_mem`, a CPU-cached block that is flushed
   (`dkMemBlockFlushCpuCache`) before the GPU reads it; the line's `cache flush` figure is that cost. The SD file `frame_uncached` puts `fr_mem` back in uncached memory
   (no flush): an A/B switch for a GPU fault. A queue in error state (a GPU fault: `dkQueueAcquireImage` then aborts
-  with 2359-0001, `diagAbortWithResult`) is logged by `render` right after the flush or before the next frame,
+  with 2359-0001, `diagAbortWithResult`) is logged by `render` right after the flush, before the next frame or before the display copy's acquire,
   with the last frame submitted. The SD file `gpu_profile` turns on a GPU profile: a GPU timestamp every few draws
   (groups of at least 16, at most 96 a frame, `PROF_GROUPS`), and each 2 s a least-squares fit of the groups' GPU time on
   1 per group, draws, 1000 vertices, shader switches, texture-set changes and EFB copies (`gx_dk: GPU profile …`:
@@ -2020,6 +2020,16 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     byte moved): probe 3,859 of 3,861 on both targets (the same two failures, one file fewer), abi-check 891 (one `unparsed` row fewer), link analysis without a strong duplicate
     (31 retail objects stored more than once, as before). The Ryujinx run with the heapcheck build reaches the same `GP WAIT Timeout` of frame 374, the game's reset path and
     `Shutdown complete`, no fault; `Config.json` restored (md5 checked). The port names no `bg_for` source, so nothing changed on its side.
+  - Console run of `92763ac` (2026-12-09, the owner's race with `frame_skip` auto at EFB scale 2: a freeze, then a crash): the `light frame` line fired 40 times, all in the
+    loading and fade screens before the race (1 or 2 draws against an average of 100 to 800, 140 ms after the previous image at the start of each), none in the 36 s of the race
+    itself (modes 2/36), so the detector found no black frame in the race. The run ends in `ABORT result 0x367` (2359-0001), frames `dkQueueAcquireImage` (the display copy's
+    acquire, mid-recording) called from `render`, 80 ms after a second `gx: decoder error` (`unknown command 0x7`, 0xdc the first time, 31 s earlier): the display list called at
+    FIFO offset 2725 (GX address 0x1294d00, 1472 bytes) holds bytes that are not GX commands. The earlier console log (`dec08_ae`) has nine such errors in a race and no crash, so the
+    errors alone do not kill the run. The queue-in-error check logged before each frame (`GPU queue already in error state`) did not fire, and the one after the submit neither:
+    the fault, if it is one, came after the last submit. `render` now also tests `dkQueueIsInErrorState` right before the display copy's acquire and logs `GPU queue in error state at the
+    display copy of frame N`, so the next such abort says whether the queue had faulted. The decoder reads a display list from game memory when it decodes, on its own thread, while the game
+    builds the next frame: a display list the game rewrites or frees in between would give exactly these bytes. The debug option `sync_decode` (decoding on the game thread) tells: with it on,
+    a race must log no `decoder error`. Open.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

@@ -2290,7 +2290,13 @@ static void render(const fzgx_frame *f, unsigned frame_no)
         } else if (k->type == FZGX_FR_COPY) {
             if (k->copy.display) {
                 uint64_t ta = armGetSystemTick();
-                if (screen < 0) screen = dkQueueAcquireImage(g.queue, g.swapchain);
+                if (screen < 0) {
+                    /* The release library aborts inside the acquire when the GPU faulted since the frame's start: say so first. */
+                    if (dkQueueIsInErrorState(g.queue))
+                        logf_("gx_dk: GPU queue in error state at the display copy of frame %u, %u draws recorded (last submitted: frame %u, %u draws)",
+                              frame_no, draws, g.last_frame, g.last_draws);
+                    screen = dkQueueAcquireImage(g.queue, g.swapchain);
+                }
                 g.perf.t_acquire += ns_since(ta);
                 ta = armGetSystemTick();
                 display_copy(cmd, &k->copy, screen, capture);

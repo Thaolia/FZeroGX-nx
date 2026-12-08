@@ -531,7 +531,7 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   chiffre `cache flush` de la ligne en est le coût.
   Le fichier SD `frame_uncached` remet `fr_mem` en mémoire non cachée (sans vidage) : un interrupteur A/B pour une
   faute GPU. Une file en état d'erreur (faute GPU : `dkQueueAcquireImage` abandonne ensuite avec 2359-0001,
-  `diagAbortWithResult`) est journalisée par `render` juste après le vidage ou avant la frame suivante, avec la
+  `diagAbortWithResult`) est journalisée par `render` juste après le vidage, avant la frame suivante ou avant l'acquisition de la copie d'affichage, avec la
   dernière frame soumise. Le fichier SD `gpu_profile` active un profil GPU : un horodatage GPU tous les quelques draws
   (groupes d'au moins 16, au plus 96 par frame, `PROF_GROUPS`), et toutes les 2 s un ajustement par moindres carrés
   du temps GPU des groupes sur 1 par groupe, draws, 1000 sommets, changements de shader, changements de jeu de
@@ -2253,6 +2253,16 @@ les coins du frustum sur les coins de la texture.
     aucun octet MWCC déplacé) : probe 3 859 sur 3 861 sur les deux cibles (les deux mêmes échecs, un fichier de moins), abi-check 891 (une ligne `unparsed` de moins), analyse de liens sans
     doublon fort (31 objets retail stockés plusieurs fois, comme avant). Le run Ryujinx avec le build heapcheck atteint le même `GP WAIT Timeout` de l'image 374, le chemin de reset du jeu et
     `Shutdown complete`, sans faute ; `Config.json` restauré (md5 vérifié). Le port ne nomme aucune source `bg_for`, donc rien n'a changé de son côté.
+  - Run console de `92763ac` (2026-12-09, course du propriétaire avec `frame_skip` auto à l'échelle EFB 2 : un freeze, puis un crash) : la ligne `light frame` a tiré 40 fois, toutes dans les
+    écrans de chargement et de fondu avant la course (1 ou 2 draws contre une moyenne de 100 à 800, 140 ms après l'image précédente au début de chacun), aucune dans les 36 s de la course
+    elle-même (modes 2/36) : le détecteur n'a donc vu aucune frame noire en course. Le run se termine par `ABORT result 0x367` (2359-0001), frames `dkQueueAcquireImage` (l'acquisition de la
+    copie d'affichage, en plein enregistrement) appelée par `render`, 80 ms après une deuxième `gx: decoder error` (`unknown command 0x7`, 0xdc la première fois, 31 s plus tôt) : la liste
+    d'affichage appelée au décalage FIFO 2725 (adresse GX 0x1294d00, 1472 octets) contient des octets qui ne sont pas des commandes GX. Le log console précédent (`dec08_ae`) a neuf erreurs
+    de ce genre dans une course et aucun crash : les erreurs seules ne tuent donc pas le run. La vérification « file déjà en erreur » faite avant chaque frame (`GPU queue already in error state`)
+    n'a pas tiré, ni celle d'après la soumission : la faute, si c'en est une, est venue après la dernière soumission. `render` teste maintenant aussi `dkQueueIsInErrorState` juste avant
+    l'acquisition de la copie d'affichage et logue `GPU queue in error state at the display copy of frame N` : le prochain abandon de ce genre dira si la file avait fauté. Le décodeur lit
+    une liste d'affichage dans la mémoire du jeu au moment où il décode, sur son propre thread, pendant que le jeu construit la frame suivante : une liste que le jeu réécrit ou libère entre
+    les deux donnerait exactement ces octets. L'option de debug `sync_decode` (décodage sur le thread du jeu) tranche : activée, une course ne doit loguer aucun `decoder error`. Ouvert.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
