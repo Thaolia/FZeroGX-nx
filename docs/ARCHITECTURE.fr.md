@@ -1323,6 +1323,16 @@ les coins du frustum sur les coins de la texture.
   `0xf9412c00f00018a0` comme pointeur de frame, le thread du watchdog a fauté, et le `svcBreak` du gestionnaire d'exception a
   terminé le processus (console, 2026-12-08 : première tentative avec le stub GDB d'Atmosphère, un point d'arrêt sur chaque
   enregistrement de tâche rendant le journal muet pendant 5 s).
+- Débogage sur la console avec le stub GDB d'Atmosphère (2026-12-08, console du propriétaire sur le réseau local) :
+  `system_settings.ini` doit contenir `enable_standalone_gdbstub = u8!0x1` (et `enable_htc = u8!0x0`) sous `[atmosphere]`,
+  Atmosphère >= 1.2.4, un redémarrage. Depuis WSL : `gdb-multiarch`, `target extended-remote <ip>:22225`, `monitor wait application`,
+  lancer le jeu depuis hbmenu, `attach 0xNN` quand gdb l'affiche (s'attacher à un jeu déjà lancé échoue avec `failed: 01`),
+  `continue`. La base du NRO est la première ligne `r-x AliasCode` de `monitor get mappings` ; `symbol-file <elf du même build> -o <base>`
+  nomme ensuite chaque frame. Des points d'arrêt Python dont `stop()` journalise et rend False tiennent quelques dizaines d'appels ;
+  des centaines par seconde (`fn_1_435C`, `fn_1_3F8C` en course) rendent gdb sourd à SIGINT : journaliser les 16 premiers appels puis
+  désactiver. Les gestionnaires de tâches du jeu se parcourent depuis `lbl_1_bss_DAC` (gestionnaire courant ; créneaux à +0x28,
+  nœuds de 0x40 octets avec `func` à 0 et `next` à +0x10, masque de pause à +0x1C). Lire le gestionnaire *courant* n'est pas lire
+  celui de la course : `fn_1_37AA8` en sélectionne trois par image (M-145).
 - Un `OSPanic` du jeu logue la chaîne de frames (`fzgx_log_frame_chain`, `nx_abort.c`) après son
   message, en offsets ELF. La frame 0 est `on_panic`, puis viennent `OSPanic` et la fonction du SDK
   qui a paniqué ; l'appelant du jeu suit.

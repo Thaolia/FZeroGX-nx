@@ -1197,6 +1197,15 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
   by `svcQueryMemory`, as the CPU profiler does): with the game thread stopped by a debugger the walk read `0xf9412c00f00018a0`
   as a frame pointer, the watchdog thread faulted, and the exception handler's `svcBreak` ended the process (console, 2026-12-08:
   the first attempt with the Atmosphere GDB stub, a breakpoint on every task registration silencing the log for 5 s).
+- Debugging on the console with the Atmosphere GDB stub (2026-12-08, owner's console on the LAN): `system_settings.ini` needs
+  `enable_standalone_gdbstub = u8!0x1` (and `enable_htc = u8!0x0`) under `[atmosphere]`, Atmosphere >= 1.2.4, a reboot. From WSL:
+  `gdb-multiarch`, `target extended-remote <ip>:22225`, `monitor wait application`, launch the game from hbmenu, `attach 0xNN` when
+  gdb prints it (attaching to a game already running fails with `failed: 01`), `continue`. The NRO base is the first `r-x AliasCode`
+  line of `monitor get mappings`; `symbol-file <elf of the same build> -o <base>` then names every frame. Python breakpoints whose
+  `stop()` logs and returns False work for a few dozen hits; hundreds a second (`fn_1_435C`, `fn_1_3F8C` in a race) leave gdb deaf
+  to SIGINT: log the first 16 hits, then disable. The game's task managers can be walked from `lbl_1_bss_DAC` (current manager;
+  slots at +0x28, nodes 0x40 bytes with `func` at 0 and `next` at +0x10, pause mask at +0x1C). Reading the *current* manager is not
+  reading the race's: `fn_1_37AA8` selects three of them a frame (M-145).
 - A game `OSPanic` logs the frame-record chain (`fzgx_log_frame_chain`, `nx_abort.c`) after its
   message, as ELF offsets. Frame 0 is `on_panic`, then `OSPanic` and the SDK function that
   panicked; the game's caller follows.
