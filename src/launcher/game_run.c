@@ -273,6 +273,7 @@ static void load_dol_image(const char *game_id)
 static jmp_buf g_exit;
 static int g_exit_code;
 static int g_frame_skip; /* the launch's frame skip mode, for the vi: log line */
+static int g_audio;      /* the launch's audio switch, for the ax: log line */
 _Static_assert((int)FZGX_SKIP_AUTO == (int)FZGX_VI_SKIP_AUTO && (int)FZGX_SKIP_HALF == (int)FZGX_VI_SKIP_HALF &&
                    (int)FZGX_SKIP_THIRD == (int)FZGX_VI_SKIP_THIRD,
                "the config's frame skip values are the VI layer's");
@@ -444,6 +445,14 @@ static void retrace(void)
                      "gx decode (own thread unless sync_decode): %u flushes, %.0f ms in 2 s (%.0f of them waiting for the renderer), %.0f KiB; "
                      "game thread blocked in a flush by a full job queue: %.0f ms, %u times",
                      line, cbs, cb_avg, cb_max, irq_wait, decodes, dec_ms, dec_wait_ms, dec_kib, block_ms, blocks);
+            if (g_audio) {
+                fzgx_ax_stats as;
+                fzgx_ax_take_stats(&as);
+                fzgx_log("ax: %u frames; music (stream voices): up to %u, mean |s| %.0f, peak %u; effects (normal voices): up to %u, mean |s| %.0f, peak %u; "
+                         "main bus peak %u, %u samples clipped",
+                         as.frames, as.voices_stream, as.mean_stream, as.peak_stream, as.voices_normal, as.mean_normal, as.peak_normal,
+                         as.peak_out, as.clipped);
+            }
             char prof[1100];
             if (fzgx_gx_game_take_profile(prof, sizeof prof)) fzgx_log("%s", prof);
             if (stat_logs % MEM_LOG_EVERY == 0) log_memory();
@@ -513,6 +522,7 @@ int fzgx_game_run(const fzgx_launch *launch)
         if (fzgx_os_register_module(&MODULES[i]) != 0) fzgx_log("game: module %s not registered", MODULES[i].name);
 
     fzgx_ax_set_irq_lock(fzgx_os_irq_enter, fzgx_os_irq_leave);
+    g_audio = launch->audio;
     int ax = launch->audio ? fzgx_ax_start() : -1;
     if (!launch->audio) fzgx_log("game: audio = 0: no audio thread, running silent");
     else if (ax != 0) fzgx_log("game: audio output did not start (%d); running silent", ax);

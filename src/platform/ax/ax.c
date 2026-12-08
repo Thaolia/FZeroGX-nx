@@ -45,6 +45,12 @@ static void (*g_irq_enter)(void), (*g_irq_leave)(void);
 
 static s32 g_bus[NBUS][NCH][AX_FRAME_SAMPLES];   /* the renderer's only buffers */
 
+/* fzgx_ax_take_stats' accumulators; written by the renderer, read and cleared under the AX lock. */
+static struct {
+    uint32_t frames, clipped, voices_stream, voices_normal, peak_stream, peak_normal, peak_out;
+    uint64_t sum_stream, sum_normal;
+} g_stats;
+
 /* --- lock --------------------------------------------------------------------------------- */
 
 static pthread_mutex_t g_lock_m = PTHREAD_MUTEX_INITIALIZER;
@@ -390,7 +396,7 @@ static u16 ramp(u16 v, s16 delta)
     return (u16)(n < 0 ? 0 : n > 0xFFFF ? 0xFFFF : n);
 }
 
-static void render_voice(AXVPB *voice, const u8 *aram)
+static void render_voice(AXVPB *voice, const u8 *aram, uint32_t *sum, uint32_t *peak)
 {
     AXPB *pb = &voice->pb;
     decoder d = {aram, pb, hilo(pb->addr.currentAddressHi, pb->addr.currentAddressLo),
@@ -416,7 +422,13 @@ static void render_voice(AXVPB *voice, const u8 *aram)
             u16 v = mix[2 * k];
             s16 dv = (s16)mix[2 * k + 1];
             if (v == 0 && dv == 0) continue;
-            g_bus[k_mix_route[k][0]][k_mix_route[k][1]][n] += (s32)(((s64)vs * v) >> 15);
+            s32 contribution = (s32)(((s64)vs * v) >> 15);
+            g_bus[k_mix_route[k][0]][k_mix_route[k][1]][n] += contribution;
+            if (k < 2) {
+                uint32_t a = (uint32_t)(contribution < 0 ? -contribution : contribution);
+                *sum += a;
+                if (a > *peak) *peak = a;
+            }
             mix[2 * k] = ramp(v, dv);
         }
     }
@@ -434,8 +446,24 @@ void fzgx_ax_render_frame(int16_t out[2 * FZGX_AX_FRAME])
     memset(g_bus, 0, sizeof g_bus);
 
     fzgx_ax_lock();
+    uint32_t running[2] = {0, 0};
     for (int i = 0; i < AX_MAX_VOICES; i++)
-        if (g_vpb[i].priority != 0 && g_vpb[i].pb.state == AX_PB_STATE_RUN) render_voice(&g_vpb[i], aram);
+        if (g_vpb[i].priority != 0 && g_vpb[i].pb.state == AX_PB_STATE_RUN) {
+            int stream = g_vpb[i].pb.type == AX_PB_TYPE_STREAM;
+            uint32_t sum = 0, peak = 0;
+            render_voice(&g_vpb[i], aram, &sum, &peak);
+            running[stream]++;
+            if (stream) {
+                g_stats.sum_stream += sum;
+                if (peak > g_stats.peak_stream) g_stats.peak_stream = peak;
+            } else {
+                g_stats.sum_normal += sum;
+                if (peak > g_stats.peak_normal) g_stats.peak_normal = peak;
+            }
+        }
+    g_stats.frames++;
+    if (running[1] > g_stats.voices_stream) g_stats.voices_stream = running[1];
+    if (running[0] > g_stats.voices_normal) g_stats.voices_normal = running[0];
     AXAuxCallback aux_cb[2] = {g_aux_cb[0], g_aux_cb[1]};
     void *aux_ctx[2] = {g_aux_ctx[0], g_aux_ctx[1]};
     AXCallback frame_cb = g_frame_cb;
@@ -454,9 +482,37 @@ void fzgx_ax_render_frame(int16_t out[2 * FZGX_AX_FRAME])
     if (frame_cb) frame_cb();
     if (leave) leave();
 
+    uint32_t clipped = 0;
+    s64 peak_out = 0;
     for (int n = 0; n < AX_FRAME_SAMPLES; n++) {
         s64 s = ((s64)g_bus[BUS_MAIN][CH_S][n] * 23170) >> 15;   /* 1/sqrt(2) */
-        out[2 * n] = (int16_t)clamp16(g_bus[BUS_MAIN][CH_L][n] + s);
-        out[2 * n + 1] = (int16_t)clamp16(g_bus[BUS_MAIN][CH_R][n] + s);
+        s64 l = g_bus[BUS_MAIN][CH_L][n] + s, r = g_bus[BUS_MAIN][CH_R][n] + s;
+        out[2 * n] = (int16_t)clamp16(l);
+        out[2 * n + 1] = (int16_t)clamp16(r);
+        s64 al = l < 0 ? -l : l, ar = r < 0 ? -r : r;
+        s64 a = al > ar ? al : ar;
+        if (a > 32767) clipped++;
+        if (a > peak_out) peak_out = a;
     }
+    fzgx_ax_lock();
+    g_stats.clipped += clipped;
+    if (peak_out > g_stats.peak_out) g_stats.peak_out = peak_out > 0xFFFFFFFFll ? 0xFFFFFFFFu : (uint32_t)peak_out;
+    fzgx_ax_unlock();
+}
+
+void fzgx_ax_take_stats(fzgx_ax_stats *out)
+{
+    fzgx_ax_lock();
+    double n = (double)g_stats.frames * AX_FRAME_SAMPLES;
+    out->frames = g_stats.frames;
+    out->clipped = g_stats.clipped;
+    out->voices_stream = g_stats.voices_stream;
+    out->voices_normal = g_stats.voices_normal;
+    out->peak_stream = g_stats.peak_stream;
+    out->peak_normal = g_stats.peak_normal;
+    out->peak_out = g_stats.peak_out;
+    out->mean_stream = n > 0 ? (double)g_stats.sum_stream / n : 0.0;
+    out->mean_normal = n > 0 ? (double)g_stats.sum_normal / n : 0.0;
+    memset(&g_stats, 0, sizeof g_stats);
+    fzgx_ax_unlock();
 }

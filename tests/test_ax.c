@@ -239,6 +239,48 @@ static void negate(void *data, void *context)
     for (int i = 0; i < AX_FRAME_SAMPLES; i++) u->left[i] = -u->left[i];
 }
 
+/* The statistics for the log line: effects (normal voices) and music (stream voices) are counted apart. */
+static void test_stats(void)
+{
+    fzgx_ax_stats st;
+    constant_source(8000, 0x20000);
+    AXVPB *v = voice(AX_PB_FORMAT_PCM16, 0x20000, 0x20000 + 511, 0x20000, 1, 1.0f, AX_SRC_TYPE_NONE);
+    fzgx_ax_render_frame(g_out);   /* the first samples are the empty history */
+    fzgx_ax_take_stats(&st);
+    fzgx_ax_render_frame(g_out);
+    fzgx_ax_take_stats(&st);
+    CHECK(st.frames == 1 && st.voices_normal == 1 && st.voices_stream == 0);
+    CHECK(st.mean_normal == 8000.0 && st.peak_normal == 8000 && st.mean_stream == 0.0 && st.peak_stream == 0);
+    CHECK(st.peak_out == 8000 && st.clipped == 0);
+    fzgx_ax_take_stats(&st);   /* read and cleared */
+    CHECK(st.frames == 0 && st.peak_normal == 0);
+
+    v->pb.type = AX_PB_TYPE_STREAM;
+    v->pb.mix.vR = 0x8000;
+    fzgx_ax_render_frame(g_out);
+    fzgx_ax_take_stats(&st);
+    CHECK(st.voices_stream == 1 && st.voices_normal == 0);
+    CHECK(st.mean_stream == 16000.0 && st.peak_stream == 8000);   /* left and right each carry the 8000 */
+
+    /* three more voices of 12000 on the left take the sum past 0x7FFF: the clip is counted */
+    v->pb.type = AX_PB_TYPE_NORMAL;
+    constant_source(12000, 0x30000);
+    for (int i = 0; i < 3; i++) {
+        AXPBADDR a = {1, AX_PB_FORMAT_PCM16, 0x3, 0x0000, 0x3, 0x01FF, 0x3, 0x0000};
+        AXVPB *w = AXAcquireVoice(16, NULL, 0);
+        AXSetVoiceAddr(w, &a);
+        AXSetVoiceSrcType(w, AX_SRC_TYPE_NONE);
+        AXSetVoiceSrcRatio(w, 1.0f);
+        w->pb.ve.currentVolume = 0x8000;
+        w->pb.mix.vL = 0x8000;
+        AXSetVoiceState(w, AX_PB_STATE_RUN);
+    }
+    fzgx_ax_render_frame(g_out);
+    fzgx_ax_render_frame(g_out);
+    fzgx_ax_take_stats(&st);
+    CHECK(st.clipped > 0 && st.peak_out > 32767);
+}
+
 static void test_callbacks(void)
 {
     constant_source(8000, 0x20000);
@@ -460,6 +502,7 @@ int main(void)
     test_pcm();
     test_src();
     test_volume();
+    test_stats();
     test_callbacks();
     test_voices();
     test_mix();

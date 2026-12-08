@@ -40,6 +40,19 @@ int fzgx_ax_start(void);
 /* Stops and joins the thread, then closes the output. */
 void fzgx_ax_stop(void);
 
+/* What the renderer mixed since the last call (then reset): per voice class, "stream" voices (the game's
+ * music, ADX through AXRNA) and "normal" ones (sound effects), the mean and the peak of |sample| each
+ * contributes to the main bus (left and right, before the aux sends and the clip), the most voices of
+ * the class running in one frame, and how many output samples the final clip cut. For the log line
+ * that tells a music level from an effects level. */
+typedef struct fzgx_ax_stats {
+    uint32_t frames, clipped;
+    uint32_t voices_stream, voices_normal;
+    uint32_t peak_stream, peak_normal, peak_out;
+    double mean_stream, mean_normal;
+} fzgx_ax_stats;
+void fzgx_ax_take_stats(fzgx_ax_stats *out);
+
 #ifndef __SWITCH__
 void fzgx_ax_set_sink(void (*sink)(const int16_t *stereo48k, unsigned frames, void *ctx), void *ctx);
 #endif

@@ -753,6 +753,11 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   après le début de la course st38 par un accès mémoire invalide dans `lbl_8006D7DC`, dont `fn_1_DE9C4` prend l'argument dans
   `arg0->unk_16C`, qui contient un flottant (M-144, ouvert). Le rapport de plantage du journal (registres et frames) a servi à le
   résoudre sur l'ELF de ce build.
+  Le propriétaire a entendu la musique plus faible que les effets en course, les effets saturant. Le journal porte maintenant une
+  ligne `ax:` toutes les 2 s (`fzgx_ax_take_stats`, `ax.c`) : par classe de voix, les voix de flux (la musique ADX, `AXRNA`) et les
+  voix normales (effets), le plus grand nombre de voix en cours, la moyenne et le pic de ce que chacune ajoute au bus principal
+  gauche et droit, puis le pic du bus principal et le nombre d'échantillons de sortie coupés par l'écrêtage. Les niveaux du prochain
+  journal du propriétaire diront quelle classe est fausse, au lieu d'une supposition.
   L'option de debug `keep_logs` (launcher, « Keep each run's log as fzerogx.log.N (always) » ; ou un fichier SD de ce nom) fait que
   chaque démarrage renomme le `fzerogx.log` précédent en `fzerogx.log.1`, puis `.2`, `.3` et ainsi de suite (le plus petit numéro libre ;
   40 gardés, le plus ancien part ensuite ; un log de moins de 8 Kio, une visite au menu qui n'a pas lancé le jeu, n'est pas gardé), pour
