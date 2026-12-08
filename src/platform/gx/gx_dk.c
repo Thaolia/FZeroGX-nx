@@ -1904,6 +1904,23 @@ static bool movie_probe(const fzgx_frame *f, unsigned frame_no)
             logf_("movie %u: reg%d %d %d %d %d  konst%d %d %d %d %d", frame_no, r, (int)st->tev.reg[r][0], (int)st->tev.reg[r][1],
                   (int)st->tev.reg[r][2], (int)st->tev.reg[r][3], r, (int)st->tev.konst[r][0], (int)st->tev.konst[r][1],
                   (int)st->tev.konst[r][2], (int)st->tev.konst[r][3]);
+        logf_("movie %u: ksel words %08x %08x %08x %08x %08x %08x %08x %08x", frame_no, (unsigned)c[41], (unsigned)c[42], (unsigned)c[43],
+              (unsigned)c[44], (unsigned)c[45], (unsigned)c[46], (unsigned)c[47], (unsigned)c[48]);
+        if (py && pu && ysz > 0x1a408 && uvsz > 0xd208) {
+            /* the reference TEV model on the texels the planes hold at their middle: what the picture should be */
+            fzgx_tev_inputs in;
+            memset(&in, 0, sizeof in);
+            for (unsigned k = 0; k < 4; k++) {
+                const uint8_t yv = py[0x1a400 + k], uu = pu[0xd200 + 2 * k], vv = pu[0xd201 + 2 * k];
+                in.tex[0][0] = in.tex[0][1] = in.tex[0][2] = in.tex[0][3] = yv;
+                in.tex[1][0] = in.tex[1][1] = in.tex[1][2] = uu;
+                in.tex[1][3] = vv;
+                uint8_t out[4] = {0};
+                const int pass = fzgx_tev_eval(&st->tev, &in, out, NULL);
+                logf_("movie %u: model Y=%u I=%u A=%u -> RGBA %u %u %u %u (alpha test %s)", frame_no, yv, uu, vv, out[0], out[1], out[2],
+                      out[3], pass ? "passes" : "FAILS");
+            }
+        }
         return true;
     }
     return false;
