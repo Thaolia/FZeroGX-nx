@@ -2193,6 +2193,9 @@ static void render(const fzgx_frame *f, unsigned frame_no)
         capture_step = 4;
         g.captures++;
     }
+    /* the movie probe's captures are small: a full-size file written on this thread stalled it for over a second, the game's
+     * GP WAIT timed out and it took its reset path (console, 2026-12-08) */
+    if (capture_path[0] && strstr(capture_path, "movie_")) capture_step = 4;
     if (debug != g.logged_debug) logf_("gx_dk: frame %u: debug shaders 0x%x", frame_no, debug);
     g.logged_debug = debug;
     bind_fixed(cmd, debug);

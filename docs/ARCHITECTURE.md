@@ -1205,7 +1205,7 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
   The renderer probes the story movie by itself (`movie_probe` in `gx_dk.c`): a frame holding a state with an I8 map of 320 pixels or more and an
   IA8 map traces in full, up to 8 frames 45 apart, and logs the two maps (address, size, format, wrap, filter), the bytes at their middle (to compare with
   the game's plane dump), the TEV words and the colour and konstant registers, the reference TEV model's colour for the texels at the middle (what the
-  picture should be) and a full-resolution capture of the first three probed frames (`movie_<frame>.ppm` on the SD) whose log line gives the mean
+  picture should be) and a 320x180 capture of the first three probed frames (`movie_<frame>.ppm` on the SD; a full-size one written on the render thread stalled it for over a second and the game's `GP WAIT` timeout sent it into its reset path, M-146) whose log line gives the mean
   colour of the middle half and the share of near-black pixels (M-131 on the port's side).
   The same walk is now shared (`fzgx_frame_at`, `nx_abort.c`) by the CPU exception handler and by `diagAbortWithResult`: the handler's own walk
   had followed the main thread's chain past its end into garbage (`0xf9413c00f00018a8`) and taken a second exception that hid the end of the

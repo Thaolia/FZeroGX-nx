@@ -1331,7 +1331,7 @@ les coins du frustum sur les coins de la texture.
   Le moteur de rendu sonde de lui-même le film de l'histoire (`movie_probe` dans `gx_dk.c`) : une image qui contient un état avec une carte I8 d'au moins 320
   pixels et une carte IA8 est tracée en entier, 8 images au plus espacées de 45, avec les deux cartes (adresse, taille, format, bouclage, filtre), les octets
   au milieu (à comparer au dump des plans du jeu), les mots TEV et les registres de couleur et de constante, la couleur du modèle TEV de référence pour les
-  texels du milieu (ce que l'image devrait être) et une capture pleine résolution des trois premières images sondées (`movie_<image>.ppm` sur la SD) dont la ligne
+  texels du milieu (ce que l'image devrait être) et une capture 320x180 des trois premières images sondées (`movie_<image>.ppm` sur la SD ; une pleine taille écrite sur le thread de rendu l'a bloqué plus d'une seconde et le timeout `GP WAIT` du jeu l'a envoyé dans son chemin de reset, M-146) dont la ligne
   de log donne la couleur moyenne de la moitié centrale et la part de pixels presque noirs (M-131 côté port).
   Le même parcours est maintenant partagé (`fzgx_frame_at`, `nx_abort.c`) par le gestionnaire d'exception CPU et par `diagAbortWithResult` : le
   parcours du gestionnaire suivait la chaîne du thread principal au-delà de sa fin, dans du bruit (`0xf9413c00f00018a8`), et prenait une seconde
