@@ -252,6 +252,7 @@ static void test_stats(void)
     CHECK(st.frames == 1 && st.voices_normal == 1 && st.voices_stream == 0);
     CHECK(st.mean_normal == 8000.0 && st.peak_normal == 8000 && st.mean_stream == 0.0 && st.peak_stream == 0);
     CHECK(st.peak_out == 8000 && st.clipped == 0);
+    CHECK(st.nvoices == 1 && st.voice[0].type == AX_PB_TYPE_NORMAL && st.voice[0].mean == 8000.0 && st.voice[0].mix_l == 0x8000);
     fzgx_ax_take_stats(&st);   /* read and cleared */
     CHECK(st.frames == 0 && st.peak_normal == 0);
 
@@ -261,6 +262,9 @@ static void test_stats(void)
     fzgx_ax_take_stats(&st);
     CHECK(st.voices_stream == 1 && st.voices_normal == 0);
     CHECK(st.mean_stream == 16000.0 && st.peak_stream == 8000);   /* left and right each carry the 8000 */
+    CHECK(st.nvoices == 1 && st.voice[0].format == AX_PB_FORMAT_PCM16 && st.voice[0].type == AX_PB_TYPE_STREAM);
+    CHECK(st.voice[0].frames == 1 && st.voice[0].mix_r == 0x8000 && st.voice[0].ve == 0x8000 && st.voice[0].ratio == 0x10000);
+    CHECK(st.voice[0].peak == 8000 && st.voice[0].mean == 16000.0);
 
     /* three more voices of 12000 on the left take the sum past 0x7FFF: the clip is counted */
     v->pb.type = AX_PB_TYPE_NORMAL;

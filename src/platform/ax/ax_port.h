@@ -45,11 +45,25 @@ void fzgx_ax_stop(void);
  * contributes to the main bus (left and right, before the aux sends and the clip), the most voices of
  * the class running in one frame, and how many output samples the final clip cut. For the log line
  * that tells a music level from an effects level. */
+/* One voice of the window, with the levels it was mixed at: the ADX music is not of the "stream" type here, so the voices are
+ * listed one by one (the loudest eight by their summed contribution) to tell the music's from the effects'. format is the AX
+ * sample format (0 ADPCM, 0x0A PCM16, 0x19 PCM8), ve the envelope volume and mix_l / mix_r the main bus volumes at the window's last
+ * frame (0x8000 is unity), ratio the 16.16 source ratio. */
+typedef struct fzgx_ax_voice {
+    uint8_t id, format, type;
+    uint32_t ratio, frames, peak;
+    uint16_t ve, mix_l, mix_r;
+    double mean;
+} fzgx_ax_voice;
+enum { FZGX_AX_STAT_VOICES = 8 };
+
 typedef struct fzgx_ax_stats {
     uint32_t frames, clipped;
     uint32_t voices_stream, voices_normal;
     uint32_t peak_stream, peak_normal, peak_out;
     double mean_stream, mean_normal;
+    unsigned nvoices;
+    fzgx_ax_voice voice[FZGX_AX_STAT_VOICES];
 } fzgx_ax_stats;
 void fzgx_ax_take_stats(fzgx_ax_stats *out);
 

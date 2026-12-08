@@ -758,6 +758,11 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   voix normales (effets), le plus grand nombre de voix en cours, la moyenne et le pic de ce que chacune ajoute au bus principal
   gauche et droit, puis le pic du bus principal et le nombre d'échantillons de sortie coupés par l'écrêtage. Les niveaux du prochain
   journal du propriétaire diront quelle classe est fausse, au lieu d'une supposition.
+  Les premiers journaux n'ont montré aucune voix de flux et au plus trois voix normales en course, une seule voix ajoutant jusqu'à 48 468 au bus (au-dessus de la pleine échelle : ses
+  volumes d'enveloppe et de mixage dépassent l'unité) et 8 000 à 12 000 échantillons de sortie sur 38 400 écrêtés en 2 s : la musique ADX n'est pas du type « flux » ici, les classes ne
+  la distinguent donc pas des effets. Une ligne `ax voices` suit maintenant la ligne `ax:` : les huit voix les plus fortes de la fenêtre une par une (emplacement, format d'échantillon
+  ADPCM / PCM16 / PCM8, type, rapport de source, volume d'enveloppe, volumes gauche et droit du bus principal, images jouées, moyenne et pic), d'où l'on lit à part la musique (voix
+  PCM16 de longue durée, probablement une paire gauche / droite) et les gains des effets (`fzgx_ax_voice`, testé sur l'hôte).
   L'option de debug `keep_logs` (launcher, « Keep each run's log as fzerogx.log.N (always) » ; ou un fichier SD de ce nom) fait que
   chaque démarrage renomme le `fzerogx.log` précédent en `fzerogx.log.1`, puis `.2`, `.3` et ainsi de suite (le plus petit numéro libre ;
   40 gardés, le plus ancien part ensuite ; un log de moins de 8 Kio, une visite au menu qui n'a pas lancé le jeu, n'est pas gardé), pour

@@ -463,6 +463,15 @@ static void retrace(void)
                          "main bus peak %u, %u samples clipped",
                          as.frames, as.voices_stream, as.mean_stream, as.peak_stream, as.voices_normal, as.mean_normal, as.peak_normal,
                          as.peak_out, as.clipped);
+                char vl[600];
+                int vn = 0;
+                for (unsigned k = 0; k < as.nvoices && vn < (int)sizeof vl - 80; k++) {
+                    const fzgx_ax_voice *v = &as.voice[k];
+                    vn += snprintf(vl + vn, sizeof vl - (size_t)vn, " [#%u %s %s ratio %.3f ve 0x%04x mix L 0x%04x R 0x%04x, %u frames, mean %.0f peak %u]",
+                                   v->id, v->format == 0 ? "ADPCM" : v->format == 0x0A ? "PCM16" : v->format == 0x19 ? "PCM8" : "?",
+                                   v->type ? "stream" : "normal", v->ratio / 65536.0, v->ve, v->mix_l, v->mix_r, v->frames, v->mean, v->peak);
+                }
+                if (as.nvoices) fzgx_log("ax voices (loudest first):%s", vl);
             }
             uint32_t cam668;
             memcpy(&cam668, live_camera_state + 0x668, sizeof cam668);

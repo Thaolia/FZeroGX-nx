@@ -50,6 +50,13 @@ static struct {
     uint32_t frames, clipped, voices_stream, voices_normal, peak_stream, peak_normal, peak_out;
     uint64_t sum_stream, sum_normal;
 } g_stats;
+/* The same window, voice by voice (a slot is reused when a voice is freed and acquired again: its figures then add up). */
+static struct {
+    uint32_t frames, peak, ratio;
+    uint64_t sum;
+    uint16_t ve, mix_l, mix_r;
+    uint8_t format, type;
+} g_vstat[AX_MAX_VOICES];
 
 /* --- lock --------------------------------------------------------------------------------- */
 
@@ -453,6 +460,15 @@ void fzgx_ax_render_frame(int16_t out[2 * FZGX_AX_FRAME])
             uint32_t sum = 0, peak = 0;
             render_voice(&g_vpb[i], aram, &sum, &peak);
             running[stream]++;
+            g_vstat[i].frames++;
+            g_vstat[i].sum += sum;
+            if (peak > g_vstat[i].peak) g_vstat[i].peak = peak;
+            g_vstat[i].ratio = hilo(g_vpb[i].pb.src.ratioHi, g_vpb[i].pb.src.ratioLo);
+            g_vstat[i].ve = g_vpb[i].pb.ve.currentVolume;
+            g_vstat[i].mix_l = g_vpb[i].pb.mix.vL;
+            g_vstat[i].mix_r = g_vpb[i].pb.mix.vR;
+            g_vstat[i].format = (uint8_t)g_vpb[i].pb.addr.format;
+            g_vstat[i].type = (uint8_t)g_vpb[i].pb.type;
             if (stream) {
                 g_stats.sum_stream += sum;
                 if (peak > g_stats.peak_stream) g_stats.peak_stream = peak;
@@ -513,6 +529,26 @@ void fzgx_ax_take_stats(fzgx_ax_stats *out)
     out->peak_out = g_stats.peak_out;
     out->mean_stream = n > 0 ? (double)g_stats.sum_stream / n : 0.0;
     out->mean_normal = n > 0 ? (double)g_stats.sum_normal / n : 0.0;
+    out->nvoices = 0;
+    for (int k = 0; k < FZGX_AX_STAT_VOICES; k++) {
+        int best = -1;
+        for (int i = 0; i < AX_MAX_VOICES; i++)
+            if (g_vstat[i].frames && (best < 0 || g_vstat[i].sum > g_vstat[best].sum)) best = i;
+        if (best < 0) break;
+        fzgx_ax_voice *o = &out->voice[out->nvoices++];
+        o->id = (uint8_t)best;
+        o->format = g_vstat[best].format;
+        o->type = g_vstat[best].type;
+        o->ratio = g_vstat[best].ratio;
+        o->frames = g_vstat[best].frames;
+        o->peak = g_vstat[best].peak;
+        o->ve = g_vstat[best].ve;
+        o->mix_l = g_vstat[best].mix_l;
+        o->mix_r = g_vstat[best].mix_r;
+        o->mean = (double)g_vstat[best].sum / ((double)g_vstat[best].frames * AX_FRAME_SAMPLES);
+        g_vstat[best].frames = 0;   /* taken: the next pick is the next loudest */
+    }
+    memset(g_vstat, 0, sizeof g_vstat);
     memset(&g_stats, 0, sizeof g_stats);
     fzgx_ax_unlock();
 }
