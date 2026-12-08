@@ -697,6 +697,12 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   cannot tell it from the effects. An `ax voices` line now follows the `ax:` line: the eight loudest voices of the window one by one (slot, sample format ADPCM / PCM16
   / PCM8, type, source ratio, envelope volume, main bus left and right volumes, frames run, mean and peak), whence the music (long-running PCM16 voices, probably a
   left / right pair) and the effects' gains can be read apart (`fzgx_ax_voice`, host-tested).
+  The race log of build `f26323e` (2026-12-08) reads it: the music is two PCM16 voices (ratio 1.378, envelope 0x32f5, hard left and hard right at unity, peak about
+  13,000), the effects are 20 to 30 ADPCM voices whose main bus volumes sit at 0xFF65 on both sides (the +6 dB clamp of `MIX`) with peaks of 39,000 to 52,000, a main bus
+  peak of 143,000 to 186,000 and 18,000 to 30,000 samples clipped per 400 frames. Fader, pan and span can only add up to the clamp if one of the game's arguments is
+  out of range (the fader tables of `sasnd` are -900 to 0 and `region->fader` is a `u8` that indexes 16 entries), so a `mix at the +6 dB clamp` line now lists the raw
+  `MIXInitChannel` / `MIXUpdateSettings` arguments (mode, input, aux sends, pan, span, fader, summed level) of the first six voices of each window that reach it
+  (`fzgx_mix_take_hot`, `mix.c`, host-tested).
   The debug option `keep_logs` (launcher, "Keep each run's log as fzerogx.log.N (always)"; or an SD file of that name) makes each
   start rename the previous `fzerogx.log` to `fzerogx.log.1`, then `.2`, `.3` and so on (the lowest free number; 40 kept, the oldest goes
   after that; a log under 8 KiB, a visit to the menu that never started the game, is not kept), so that a session of tests leaves one

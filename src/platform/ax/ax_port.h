@@ -67,6 +67,18 @@ typedef struct fzgx_ax_stats {
 } fzgx_ax_stats;
 void fzgx_ax_take_stats(fzgx_ax_stats *out);
 
+/* Diagnostic: the raw MIX arguments of the first voices of the window (one record per voice) whose main bus level
+ * (fader + pan + span, tenths of a dB) reached the +6 dB clamp, to tell a game that asks for it from a wrong argument.
+ * `at` is 'I' for MIXInitChannel, 'U' for the per-frame MIXUpdateSettings. Returns the count and resets the window. */
+typedef struct fzgx_mix_hot {
+    uint8_t id;
+    char at;
+    uint32_t mode;
+    int32_t input, aux_a, aux_b, pan, span, fader, level;
+} fzgx_mix_hot;
+enum { FZGX_MIX_HOT_MAX = 6 };
+unsigned fzgx_mix_take_hot(fzgx_mix_hot out[FZGX_MIX_HOT_MAX]);
+
 #ifndef __SWITCH__
 void fzgx_ax_set_sink(void (*sink)(const int16_t *stereo48k, unsigned frames, void *ctx), void *ctx);
 #endif

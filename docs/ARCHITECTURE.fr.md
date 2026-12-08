@@ -763,6 +763,12 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   la distinguent donc pas des effets. Une ligne `ax voices` suit maintenant la ligne `ax:` : les huit voix les plus fortes de la fenêtre une par une (emplacement, format d'échantillon
   ADPCM / PCM16 / PCM8, type, rapport de source, volume d'enveloppe, volumes gauche et droit du bus principal, images jouées, moyenne et pic), d'où l'on lit à part la musique (voix
   PCM16 de longue durée, probablement une paire gauche / droite) et les gains des effets (`fzgx_ax_voice`, testé sur l'hôte).
+  Le log de course du build `f26323e` (2026-12-08) le lit : la musique est faite de deux voix PCM16 (rapport 1,378, enveloppe 0x32f5, tout à gauche et tout à droite à l'unité, pic
+  d'environ 13 000), les effets de 20 à 30 voix ADPCM dont les volumes du bus principal valent 0xFF65 des deux côtés (l'écrêtage +6 dB de `MIX`) avec des pics de 39 000 à 52 000,
+  un pic du bus principal de 143 000 à 186 000 et 18 000 à 30 000 échantillons écrêtés par 400 images. Fader, pan et span ne peuvent atteindre cet écrêtage que si un argument du jeu est
+  hors plage (les tables de fader de `sasnd` vont de -900 à 0 et `region->fader` est un `u8` qui indexe 16 entrées) : une ligne `mix at the +6 dB clamp` liste donc les arguments bruts de
+  `MIXInitChannel` / `MIXUpdateSettings` (mode, entrée, envois aux, pan, span, fader, niveau cumulé) des six premières voix de chaque fenêtre qui l'atteignent
+  (`fzgx_mix_take_hot`, `mix.c`, testé sur l'hôte).
   L'option de debug `keep_logs` (launcher, « Keep each run's log as fzerogx.log.N (always) » ; ou un fichier SD de ce nom) fait que
   chaque démarrage renomme le `fzerogx.log` précédent en `fzerogx.log.1`, puis `.2`, `.3` et ainsi de suite (le plus petit numéro libre ;
   40 gardés, le plus ancien part ensuite ; un log de moins de 8 Kio, une visite au menu qui n'a pas lancé le jeu, n'est pas gardé), pour

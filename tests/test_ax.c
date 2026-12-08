@@ -370,6 +370,16 @@ static void test_mix(void)
     AXVPB *v = AXAcquireVoice(16, NULL, 0);
     MIXInitChannel(v, 0, 0, -904, -904, 0, 127, 0);   /* hard left, front, unity */
     CHECK(v->pb.ve.currentVolume == 0x8000 && v->pb.mix.vL == 0x8000 && v->pb.mix.vR == 0);
+    fzgx_mix_hot hot[FZGX_MIX_HOT_MAX];
+    CHECK(fzgx_mix_take_hot(hot) == 0);               /* unity is not at the clamp */
+    AXVPB *hv = AXAcquireVoice(16, NULL, 0);
+    MIXInitChannel(hv, 0, 0, -904, -904, 64, 127, 100);   /* +10 dB fader: the clamp, whatever the pan */
+    CHECK(hv->pb.mix.vL == 0xFF65 && hv->pb.mix.vR == 0xFF65);
+    MIXUpdateSettings();                               /* a second report of the same voice is dropped */
+    CHECK(fzgx_mix_take_hot(hot) == 1 && hot[0].id == hv->index && hot[0].at == 'I' && hot[0].fader == 100 &&
+          hot[0].pan == 64 && hot[0].span == 127 && hot[0].level >= 60);
+    CHECK(fzgx_mix_take_hot(hot) == 0);
+    AXFreeVoice(hv);
     CHECK(v->pb.mix.vS == 0 && v->pb.mix.vAuxAL == 0);
     MIXInitChannel(v, 0, -60, 0, -904, 0, 0, -60);    /* rear, -6 dB input and fader */
     CHECK(v->pb.ve.currentVolume == 16423);           /* 32768 * 10^(-6/20) */

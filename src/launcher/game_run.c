@@ -472,6 +472,15 @@ static void retrace(void)
                                    v->type ? "stream" : "normal", v->ratio / 65536.0, v->ve, v->mix_l, v->mix_r, v->frames, v->mean, v->peak);
                 }
                 if (as.nvoices) fzgx_log("ax voices (loudest first):%s", vl);
+                fzgx_mix_hot hot[FZGX_MIX_HOT_MAX];
+                unsigned nh = fzgx_mix_take_hot(hot);
+                char hl[600];
+                int hn = 0;
+                for (unsigned k = 0; k < nh; k++)
+                    hn += snprintf(hl + hn, sizeof hl - (size_t)hn, " [#%u %c mode 0x%x input %d auxA %d auxB %d pan %d span %d fader %d level %d]",
+                                   hot[k].id, hot[k].at, (unsigned)hot[k].mode, hot[k].input, hot[k].aux_a, hot[k].aux_b, hot[k].pan, hot[k].span,
+                                   hot[k].fader, hot[k].level);
+                if (nh) fzgx_log("mix at the +6 dB clamp (first voices):%s", hl);
             }
             uint32_t cam668;
             memcpy(&cam668, live_camera_state + 0x668, sizeof cam668);

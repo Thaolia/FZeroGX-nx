@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "ax_internal.h"
+#include "ax_port.h"
 #include "ax_sdk.h"
 
 #define DB_MIN (-904)   /* silence */
@@ -31,6 +32,9 @@ static channel g_ch[AX_MAX_VOICES];
 static u16 g_vol[DB_MAX - DB_MIN + 1];   /* 1.15 gain per tenth of a dB */
 static s32 g_pan[128];                    /* attenuation of a side, pan 0 = that side only */
 static u32 g_sound_mode = MIX_SOUND_MODE_STEREO;
+static fzgx_mix_hot g_hot[FZGX_MIX_HOT_MAX];
+static unsigned g_hot_n;
+static uint64_t g_hot_seen;   /* voices already recorded in this window */
 
 static u16 vol(s32 db)
 {
@@ -63,6 +67,27 @@ static void targets(const channel *c, u16 t[10])
     t[7] = vol(b + rear - 30);   /* vAuxBS */
     t[8] = vol(f + rear - 30);   /* vS */
     t[9] = vol(a + rear - 30);   /* vAuxAS */
+}
+
+static void note_hot(const channel *c, char at)
+{
+    s32 l = g_pan[c->pan], r = g_pan[127 - c->pan];
+    s32 level = c->fader + (l > r ? l : r) + g_pan[127 - c->span];
+    u32 id = c->voice->index;
+    if (level < DB_MAX || g_hot_n >= FZGX_MIX_HOT_MAX || (g_hot_seen >> id & 1)) return;
+    g_hot_seen |= (uint64_t)1 << id;
+    g_hot[g_hot_n++] = (fzgx_mix_hot){(uint8_t)id, at, c->mode, c->input, c->aux_a, c->aux_b, c->pan, c->span, c->fader, level};
+}
+
+unsigned fzgx_mix_take_hot(fzgx_mix_hot out[FZGX_MIX_HOT_MAX])
+{
+    fzgx_ax_lock();
+    unsigned n = g_hot_n;
+    memcpy(out, g_hot, n * sizeof *out);
+    g_hot_n = 0;
+    g_hot_seen = 0;
+    fzgx_ax_unlock();
+    return n;
 }
 
 /* The volume words of the voice in targets() order, each followed by its per-sample delta. */
@@ -127,6 +152,7 @@ void MIXInitChannel(AXVPB *voice, u32 mode, s32 input, s32 auxA, s32 auxB, s32 p
     *c = (channel){voice, mode & 7, input, auxA, auxB, clamp127(pan), clamp127(span), fader};
     u16 t[10];
     targets(c, t);
+    note_hot(c, 'I');
     for (int i = 0; i < 10; i++) {
         *volume_word(voice, i) = t[i];
         *delta_word(voice, i) = 0;
@@ -187,6 +213,7 @@ void MIXUpdateSettings(void)
         if (!c->voice) continue;
         u16 t[10];
         targets(c, t);
+        note_hot(c, 'U');
         for (int k = 0; k < 10; k++) {
             u16 *cur = volume_word(c->voice, k);
             s32 diff = (s32)t[k] - *cur;
