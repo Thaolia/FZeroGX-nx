@@ -63,7 +63,13 @@ void main()
 {
     xf_run();
     float hscale = xf_reg(0x26) == 0 ? XF_F(826) : 1.0;
-    gl_Position = vec4(xo_px * hscale, xo_py, xo_pz + xo_pw, xo_pw);
+    // An orthographic draw is never clipped by depth: the GameCube clamps it into the viewport's range, and a 2D quad just
+    // in front of the near plane (the story movie's, z -0.0001 of a range of hundreds) is drawn there. deko3d clips it away
+    // whole, so the depth is clamped here; w is 1 for such a projection, and a perspective draw keeps its clipping (a vertex
+    // behind the eye has no meaning clamped).
+    float zc = xo_pz + xo_pw;
+    if (xf_reg(0x26) != 0) zc = clamp(zc, 0.0, xo_pw);
+    gl_Position = vec4(xo_px * hscale, xo_py, zc, xo_pw);
     gl_PointSize = XF_F(827); // dkCmdBufSetPointSize alone drew 1-pixel points on Ryujinx
     v_color0 = vec4(xo_c0r, xo_c0g, xo_c0b, xo_c0a);
     v_color1 = vec4(xo_c1r, xo_c1g, xo_c1b, xo_c1a);
