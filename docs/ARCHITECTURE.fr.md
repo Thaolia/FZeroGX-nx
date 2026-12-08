@@ -1991,6 +1991,19 @@ les coins du frustum sur les coins de la texture.
     restauré). Clés de shader : aucune ajoutée (1 002 TEV, 310 XF). Le nouvel audit de la décomp trouve `lbl_17_data_63190` déclaré
     `u8[0xA40]` dans `interview.h` alors que l'objet hôte fait 5 248 octets (41 jeux de 16 pointeurs) : comportement indéfini sans
     faute connue, un lot ultérieur de la décomp.
+  - À `13070f56e` (tour r670 : `lbl_17_data_63190` déclaré `u8[41 * 16 * sizeof(void *)]` dans `interview.h` (5 248 octets sur l'hôte),
+    11 fonctions de `archive.c` vers `custom_memcard.c`, `fn_1_789AC` vers `screen_effect_b.c`, nouveaux outils de la décomp
+    (`rel_diag.py`, `cbslot_audit.py`, `rel_hoist_src.py --extern`) ; aucun octet MWCC changé, 835 devices, 16 sur 16 en USA et PAL
+    selon la décomp) : probe 3 883 sur 3 885 (les deux mêmes fichiers ; `tu_split` 90, `tu_whole` 66), abi-check 906 (une ligne `data` de
+    moins), analyse de liens sans doublon fort (31 objets retail stockés plusieurs fois). La décomp a relu M-131 de bout en bout et ne
+    trouve aucun défaut de largeur dans la chaîne put/get du film du mode histoire : elle demande des traces à l'exécution (la liste est
+    dans son `PORTABLE_TYPES.md`), faites à l'étape suivante. Build heapcheck sur Ryujinx, deux runs, sans faute : le premier, arrêté à
+    88 s (frame 374), a affiché un `OSCheckHeap: Failed 0 <= hd->size in 852` 50 ms après un `CARDUnmount` ; le second (293 s, frame 605,
+    390 tracés dans une scène 3D, course st29 chargée) n'en a affiché aucun, avec les mêmes appels à `CARDUnmount`. Les deux runs étaient lents
+    (une frame en 0,5 s, « GPU processing thread is too slow » et un `recording` de 100 à 230 ms même sans tracé) parce que la machine
+    était chargée par les travaux de la session de la décomp (charge moyenne 4,4) : les durées de ces runs ne veulent rien dire, et le
+    contrôle de tas est à surveiller au prochain tour, pas encore une demande. Clés de shader : 52 clés TEV ajoutées, toutes avec le
+    mot 94 de la clé non nul (états à texgen projectif, que la clé de `50a9fe7` distingue désormais ; 1 060 TEV, 322 XF).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

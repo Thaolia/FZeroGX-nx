@@ -1778,6 +1778,19 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     on Ryujinx with the heapcheck build (200 s, frame 6,600, courses st02, st15 and st45, no fault, `Config.json` restored). Shader
     keys: none added (1,002 TEV, 310 XF). The decomp's new audit finds `lbl_17_data_63190` declared `u8[0xA40]` in `interview.h` while the
     host object is 5,248 bytes (41 sets of 16 pointers): undefined behaviour with no known fault, a later decomp lot.
+  - At `13070f56e` (round r670: `lbl_17_data_63190` declared `u8[41 * 16 * sizeof(void *)]` in `interview.h` (5,248 bytes on the host),
+    11 functions moved from `archive.c` to `custom_memcard.c`, `fn_1_789AC` to `screen_effect_b.c`, new decomp tools
+    (`rel_diag.py`, `cbslot_audit.py`, `rel_hoist_src.py --extern`); no MWCC byte changed, 835 devices, 16 of 16 on USA and PAL as the
+    decomp reports): probe 3,883 of 3,885 (the same two files; `tu_split` 90, `tu_whole` 66), abi-check 906 (one `data` row fewer),
+    link analysis without a strong duplicate (31 retail objects stored more than once). The decomp read M-131 end to end and finds
+    no width defect in the put/get chain of the story movie: it asks for run-time traces (the list is in its `PORTABLE_TYPES.md`),
+    taken in the next step. Heapcheck build on Ryujinx, two runs, no fault: the first, stopped at 88 s (frame 374), printed one
+    `OSCheckHeap: Failed 0 <= hd->size in 852` 50 ms after a `CARDUnmount`; the second (293 s, frame 605, 390 draws in a 3D scene, course st29
+    loaded) printed none, with the same `CARDUnmount` calls. Both runs were slow (a frame in 0.5 s, "GPU processing thread is too
+    slow" and `recording` of 100 to 230 ms even with no draw) because the machine was loaded by the decomp session's jobs (load
+    average 4.4): timings of these runs mean nothing, and the heap check is to be watched in the next round, not yet a request.
+    Shader keys: 52 TEV keys added, all with word 94 of the key not zero (states with a projective texgen, which the key of
+    `50a9fe7` now tells apart; 1,060 TEV, 322 XF).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
