@@ -1005,7 +1005,12 @@ so the two paths always see the same controller.
   the end-of-travel click bit), D-pad to D-pad, left stick to the main stick, right stick to the C
   stick; L is unused. Minus is not a GameCube button: held for 5 seconds on any pad (launcher menus and game alike) it quits the app
   by the path HOME's close takes (`fzgx_minus_poll` in `main.c`, fed by the menus and by `pad_nx.c`'s poll; the pure timer is
-  `quit_hold.c`, host-tested; the log says `pad: Minus held 5 s, quitting`; letting go earlier re-arms it). Players 1-4 are ports 1-4, the handheld Joy-Cons are player 1.
+  `quit_hold.c`, host-tested; the log says `pad: Minus held 5 s, quitting`; letting go earlier re-arms it). From the first instant of the hold a countdown popup shows how long is left
+  (`fzgx_quit_hold_left_ms`, host-tested: whole delay at the press, 0 at the end, -1 when Minus is up): in the game, "QUIT IN N" with a bar that fills, drawn
+  on the screen image after the blit like the FPS counter (`quit_overlay` in `gx_dk.c`, fed by `fzgx_dk_set_quit_countdown`; seen on Ryujinx in a capture
+  series, the bar growing from frame 318 to 372); in the launcher menus a box of text under the menu, redrawn ten times a second
+  (`draw_quit_popup`, `main.c`; not seen on a screen yet: the emulator's window cannot be captured). The quit needs the game's pad poll to run, so a
+  game thread stuck in a long stall (a 1 s `GP WAIT`) delays it. Players 1-4 are ports 1-4, the handheld Joy-Cons are player 1.
   Rumble is one fixed vibration; a controller that refuses it only logs.
 
 ## ARAM (`src/platform/ar/`)

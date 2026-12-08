@@ -1504,17 +1504,32 @@ static void write_ppm(const char *path, int step)
 
 /* Outside g: fzgx_dk_start wipes g, and the launcher sets this once the game is up. */
 static volatile int s_show_fps;
+/* The quit countdown of the launcher (Minus held): milliseconds left and the whole delay, left < 0 when no hold is running. */
+static volatile int s_quit_left_ms = -1, s_quit_total_ms = 1;
 
-/* 5x7 glyphs of the rate counter: the digits, then F, P, S (rows top to bottom, bit 4 on the left). */
-static const uint8_t FPS_FONT[13][7] = {
+/* 5x7 glyphs of the overlays (rate counter, quit countdown): the digits, then F, P, S, Q, U, I, T, N (rows top to bottom,
+ * bit 4 on the left). */
+static const uint8_t FPS_FONT[18][7] = {
     {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
     {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}, {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E},
     {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
     {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}, {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
     {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}, {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C},
     {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10}, {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10},
-    {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E},
+    {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E}, {0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D},
+    {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}, {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E},
+    {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}, {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11},
 };
+
+/* The glyph of a character (the digits, F, P, S, Q, U, I, T, N), or -1: a space or anything else draws nothing. */
+static int glyph_of(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    static const char LETTERS[] = "FPSQUITN";
+    for (int i = 0; LETTERS[i]; i++)
+        if (LETTERS[i] == c) return 10 + i;
+    return -1;
+}
 
 /* A rectangle of the screen image in one colour: a clear inside a scissor. */
 static void fill_rect(DkCmdBuf cmd, uint32_t x, uint32_t y, uint32_t w, uint32_t h, float r, float gr, float b)
@@ -1522,6 +1537,19 @@ static void fill_rect(DkCmdBuf cmd, uint32_t x, uint32_t y, uint32_t w, uint32_t
     DkScissor sc = {x, y, w, h};
     dkCmdBufSetScissors(cmd, 0, &sc, 1);
     dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, r, gr, b, 1.0f);
+}
+
+/* A text line in white at (x0, y0), each font pixel S screen pixels square; the glyph cell is 6 pixels wide. */
+static void draw_text(DkCmdBuf cmd, uint32_t x0, uint32_t y0, uint32_t S, const char *text)
+{
+    for (int i = 0; text[i]; i++) {
+        int glyph = glyph_of(text[i]);
+        if (glyph < 0) continue;
+        for (uint32_t row = 0; row < 7; row++)
+            for (uint32_t col = 0; col < 5; col++)
+                if (FPS_FONT[glyph][row] >> (4 - col) & 1u)
+                    fill_rect(cmd, x0 + (uint32_t)i * 6 * S + col * S, y0 + row * S, S, S, 1.0f, 1.0f, 1.0f);
+    }
 }
 
 /* The presented frames per second over the last half second, updated at each display copy. */
@@ -1551,14 +1579,34 @@ static void fps_overlay(DkCmdBuf cmd)
     uint32_t x0 = SCREEN_W - 16 - width, y0 = 14;
     dkCmdBufBarrier(cmd, DkBarrier_Full, 0); /* the blit (2D engine), then the clears (3D engine) */
     fill_rect(cmd, x0 - pad, y0 - pad, width + 2 * pad, 7 * S + 2 * pad, 0.0f, 0.0f, 0.0f);
-    for (int i = 0; i < len; i++) {
-        int glyph = text[i] >= '0' && text[i] <= '9' ? text[i] - '0' : text[i] == 'F' ? 10 : text[i] == 'P' ? 11 : text[i] == 'S' ? 12 : -1;
-        if (glyph < 0) continue;
-        for (uint32_t row = 0; row < 7; row++)
-            for (uint32_t col = 0; col < 5; col++)
-                if (FPS_FONT[glyph][row] >> (4 - col) & 1u)
-                    fill_rect(cmd, x0 + (uint32_t)i * advance + col * S, y0 + row * S, S, S, 1.0f, 1.0f, 1.0f);
-    }
+    draw_text(cmd, x0, y0, S, text);
+    DkScissor full = {0, 0, SCREEN_W, SCREEN_H};
+    dkCmdBufSetScissors(cmd, 0, &full, 1);
+}
+
+/* "QUIT IN N" with a bar that fills while Minus is held, in the middle of the screen image: the player sees at once
+ * that the hold has begun and how long is left; letting go removes it. Drawn like the rate counter, after the blit. */
+static void quit_overlay(DkCmdBuf cmd)
+{
+    int left = s_quit_left_ms, total = s_quit_total_ms;
+    if (left < 0 || total <= 0) return;
+    if (left > total) left = total;
+    char text[16];
+    snprintf(text, sizeof text, "QUIT IN %d", (left + 999) / 1000);
+    const uint32_t S = 5, pad = 18, edge = 3, bar_h = 14, gap = 14;
+    uint32_t tw = (uint32_t)strlen(text) * 6 * S - S;
+    uint32_t bw = tw + 2 * pad;
+    uint32_t bx = (SCREEN_W - bw) / 2, by_text = SCREEN_H * 2 / 5;
+    uint32_t box_x = bx - edge, box_y = by_text - pad - edge, box_w = bw + 2 * edge;
+    uint32_t box_h = 7 * S + gap + bar_h + 2 * pad + 2 * edge;
+    dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
+    fill_rect(cmd, box_x, box_y, box_w, box_h, 1.0f, 1.0f, 1.0f);
+    fill_rect(cmd, bx, box_y + edge, bw, box_h - 2 * edge, 0.0f, 0.0f, 0.0f);
+    draw_text(cmd, bx + pad, by_text, S, text);
+    uint32_t bar_y = by_text + 7 * S + gap;
+    uint32_t done = (uint32_t)((uint64_t)tw * (uint32_t)(total - left) / (uint32_t)total);
+    fill_rect(cmd, bx + pad, bar_y, tw, bar_h, 0.25f, 0.25f, 0.25f);
+    if (done) fill_rect(cmd, bx + pad, bar_y, done, bar_h, 1.0f, 0.55f, 0.1f);
     DkScissor full = {0, 0, SCREEN_W, SCREEN_H};
     dkCmdBufSetScissors(cmd, 0, &full, 1);
 }
@@ -1583,6 +1631,7 @@ static void display_copy(DkCmdBuf cmd, const fzgx_fr_copy *k, int screen, bool c
     DkImageRect dr = {(SCREEN_W - w) / 2, 0, 0, w, h, 1};
     dkCmdBufBlitImage(cmd, &src, &sr, &dst, &dr, DkBlitFlag_FilterLinear, 0);
     fps_overlay(cmd);
+    quit_overlay(cmd);
     if (capture) {
         dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
         DkImageRect all = {0, 0, 0, SCREEN_W, SCREEN_H, 1};
@@ -2382,6 +2431,11 @@ void fzgx_dk_capture_next(const char *path)
 void fzgx_dk_capture_ab(int on) { g.capture_ab = on; }
 
 void fzgx_dk_set_show_fps(int on) { s_show_fps = on; }
+void fzgx_dk_set_quit_countdown(int left_ms, int total_ms)
+{
+    s_quit_total_ms = total_ms;
+    s_quit_left_ms = left_ms;
+}
 
 void fzgx_dk_cull_override(int mode) { g.cull_override = mode; }
 

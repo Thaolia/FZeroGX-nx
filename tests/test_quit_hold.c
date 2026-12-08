@@ -22,6 +22,19 @@ int main(void)
     CHECK(!fzgx_quit_hold_update(&h, true, 14 * S, 5 * S));
     CHECK(!fzgx_quit_hold_update(&h, true, 18 * S, 5 * S));
     CHECK(fzgx_quit_hold_update(&h, true, 19 * S, 5 * S));        /* a new hold counts from its own start */
+
+    /* the countdown: nothing before the press, the whole delay at the press, then it falls to 0 at the end */
+    fzgx_quit_hold c = {0};
+    CHECK(fzgx_quit_hold_left_ms(&c, 1 * S, 5 * S) == -1);
+    fzgx_quit_hold_update(&c, true, 2 * S, 5 * S);
+    CHECK(fzgx_quit_hold_left_ms(&c, 2 * S, 5 * S) == 5000);
+    CHECK(fzgx_quit_hold_left_ms(&c, 2 * S + 1, 5 * S) == 5000);                   /* rounded up */
+    CHECK(fzgx_quit_hold_left_ms(&c, 3 * S + 200000000ull, 5 * S) == 3800);
+    CHECK(fzgx_quit_hold_left_ms(&c, 7 * S - 1, 5 * S) == 1);
+    CHECK(fzgx_quit_hold_left_ms(&c, 7 * S, 5 * S) == 0);
+    CHECK(fzgx_quit_hold_left_ms(&c, 9 * S, 5 * S) == 0);                           /* past the end: still 0 */
+    fzgx_quit_hold_update(&c, false, 10 * S, 5 * S);
+    CHECK(fzgx_quit_hold_left_ms(&c, 10 * S, 5 * S) == -1);                         /* let go: the popup goes */
     if (g_fail) return 1;
     puts("test_quit_hold: OK");
     return 0;

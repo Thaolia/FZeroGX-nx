@@ -1106,7 +1106,12 @@ Les bibliothèques PAD et SI du SDK. Un seul état de manette par port alimente 
   croix, stick gauche vers le stick principal, stick droit vers le stick C ; L ne sert pas. Moins n'est pas un bouton de la
   GameCube : maintenu 5 secondes sur n'importe quelle manette (menus du lanceur comme jeu) il quitte l'application par le chemin de la
   fermeture de HOME (`fzgx_minus_poll` dans `main.c`, alimenté par les menus et par le sondage de `pad_nx.c` ; le minuteur pur est
-  `quit_hold.c`, testé sur l'hôte ; le journal dit `pad: Minus held 5 s, quitting` ; relâcher avant ré-arme). Les joueurs 1-4 sont les ports 1-4, les Joy-Con en mode portable sont le joueur 1. La
+  `quit_hold.c`, testé sur l'hôte ; le journal dit `pad: Minus held 5 s, quitting` ; relâcher avant ré-arme). Dès le premier instant de l'appui, une popup à compte à rebours dit ce qu'il reste
+  (`fzgx_quit_hold_left_ms`, testé sur l'hôte : tout le délai à l'appui, 0 à la fin, -1 quand Moins est relâché) : dans le jeu, « QUIT IN N » avec une barre qui se remplit,
+  dessinée sur l'image d'écran après le blit comme le compteur de FPS (`quit_overlay` dans `gx_dk.c`, alimentée par `fzgx_dk_set_quit_countdown` ; vue sur Ryujinx dans une
+  série de captures, la barre grandit de l'image 318 à 372) ; dans les menus du lanceur un cadre de texte sous le menu, redessiné dix fois par seconde
+  (`draw_quit_popup`, `main.c` ; pas encore vu à l'écran : la fenêtre de l'émulateur ne se capture pas). La sortie a besoin que le sondage de la manette du jeu tourne : un
+  thread de jeu bloqué dans un long arrêt (un `GP WAIT` d'1 s) la retarde. Les joueurs 1-4 sont les ports 1-4, les Joy-Con en mode portable sont le joueur 1. La
   vibration est fixe ; une manette qui la refuse ne fait que journaliser.
 
 ## ARAM (`src/platform/ar/`)

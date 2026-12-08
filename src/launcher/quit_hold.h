@@ -16,4 +16,8 @@ typedef struct {
  * re-arms it. */
 bool fzgx_quit_hold_update(fzgx_quit_hold *h, bool down, uint64_t now_ns, uint64_t need_ns);
 
+/* What is left of the hold at now_ns, in milliseconds rounded up (0 once need_ns have passed), or -1 when the button is
+ * not held: the countdown a popup shows from the first moment of the hold. Call it after fzgx_quit_hold_update. */
+int fzgx_quit_hold_left_ms(const fzgx_quit_hold *h, uint64_t now_ns, uint64_t need_ns);
+
 #endif

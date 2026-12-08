@@ -12,6 +12,7 @@
 #include "discscan.h"
 #include "fzgx_debug.h"
 #include "gcmc.h"
+#include "gx_dk.h"
 #include "launch.h"
 #include "log.h"
 #include "log_rotate.h"
@@ -96,6 +97,45 @@ static int card_create(const menu *m)
     return rc;
 }
 
+/* Minus held for QUIT_HOLD_S seconds quits the app, from the menus and from the game. g_quit_left_ms is what is left of the
+ * hold (-1 when Minus is up): the menus show it as a box on the text screen, the game as an overlay on the picture (gx_dk.c). */
+#define QUIT_HOLD_S 5
+static volatile int g_quit_left_ms = -1;
+
+#define POPUP_ROW 31
+#define POPUP_BAR 50
+#define POPUP_INNER (POPUP_BAR + 6)
+
+static void popup_border(int row)
+{
+    char line[POPUP_INNER + 1];
+    memset(line, '-', POPUP_INNER);
+    line[POPUP_INNER] = 0;
+    printf(CONSOLE_ESC(%d;3H) "+%s+", row, line);
+}
+
+/* The box under the menu while Minus is held (a bar of one cell per tenth of the delay), or blanks over it once it is up. */
+static void draw_quit_popup(void)
+{
+    int left = g_quit_left_ms;
+    if (left < 0) {
+        for (int r = 0; r < 5; r++) printf(CONSOLE_ESC(%d;3H) "%*s", POPUP_ROW + r, POPUP_INNER + 2, "");
+        return;
+    }
+    int total = QUIT_HOLD_S * 1000;
+    int full = POPUP_BAR * (total - (left > total ? total : left)) / total;
+    char text[POPUP_INNER + 1];
+    snprintf(text, sizeof text, "  Quitting in %d s  (let go of Minus to cancel)", (left + 999) / 1000);
+    printf(CONSOLE_YELLOW);
+    popup_border(POPUP_ROW);
+    printf(CONSOLE_ESC(%d;3H) "|%-*s|", POPUP_ROW + 1, POPUP_INNER, text);
+    printf(CONSOLE_ESC(%d;3H) "|  [", POPUP_ROW + 2);
+    for (int i = 0; i < POPUP_BAR; i++) putchar(i < full ? '#' : '.');
+    printf("]  |");
+    popup_border(POPUP_ROW + 3);
+    printf(CONSOLE_RESET);
+}
+
 static void draw(const menu *m)
 {
     printf(CONSOLE_ESC(2J) CONSOLE_ESC(0m));
@@ -147,6 +187,7 @@ static void draw(const menu *m)
 
     printf(CONSOLE_ESC(25;3H) "Discs: " ROOT "/disc/<ID>/ (fzgx_disc.py extract) or *.iso / *.gcm");
     if (m->message[0]) printf(CONSOLE_ESC(28;3H) CONSOLE_YELLOW "%s" CONSOLE_RESET, m->message);
+    if (g_quit_left_ms >= 0) draw_quit_popup();
     fzgx_ui_present();
 }
 
@@ -184,6 +225,7 @@ static void draw_debug(const menu *m)
     const int foot = 5 + DROW_COUNT + 2;
     printf(CONSOLE_ESC(%d;3H) "next run only: used by the next Start, then back to off.  always: kept in config.ini.", foot);
     printf(CONSOLE_ESC(%d;3H) "The same options can be forced from the SD (a file of that name in " ROOT ").", foot + 1);
+    if (g_quit_left_ms >= 0) draw_quit_popup();
     fzgx_ui_present();
 }
 
@@ -311,23 +353,37 @@ bool fzgx_applet_running(void)
     return !gone;
 }
 
-/* Minus held for QUIT_HOLD_S seconds quits the app, from the menus and from the game (pad_nx.c feeds it from the game's pad
- * polls). The caller says whether Minus is down now. */
-#define QUIT_HOLD_S 5
+/* The hold is fed from the menus and from the game (pad_nx.c, at each of the game's pad polls); the caller says whether
+ * Minus is down now. The countdown goes to both popups from the first moment of the hold. */
 void fzgx_minus_poll(bool down)
 {
     static fzgx_quit_hold hold;
-    if (fzgx_quit_hold_update(&hold, down, armTicksToNs(armGetSystemTick()), QUIT_HOLD_S * 1000000000ull)) {
+    uint64_t now = armTicksToNs(armGetSystemTick()), need = QUIT_HOLD_S * 1000000000ull;
+    if (fzgx_quit_hold_update(&hold, down, now, need)) {
         fzgx_log("pad: Minus held %d s, quitting", QUIT_HOLD_S);
         g_quit_requested = true;
     }
+    g_quit_left_ms = fzgx_quit_hold_left_ms(&hold, now, need);
+    fzgx_dk_set_quit_countdown(g_quit_left_ms, QUIT_HOLD_S * 1000);
+}
+
+/* The popup changes about ten times a second while Minus is held: a new value of this means a redraw (-1: up). */
+static int quit_popup_key(void)
+{
+    return g_quit_left_ms < 0 ? -1 : g_quit_left_ms / 100;
 }
 
 static int wait_quit(PadState *pad)
 {
+    int shown = -1;
     while (fzgx_applet_running()) {
         padUpdate(pad);
         fzgx_minus_poll((padGetButtons(pad) & HidNpadButton_Minus) != 0);
+        if (quit_popup_key() != shown) {
+            shown = quit_popup_key();
+            draw_quit_popup();
+            fzgx_ui_present();
+        }
         if (padGetButtonsDown(pad) & HidNpadButton_Plus) return 1;
         svcSleepThread(16000000LL);
     }
@@ -406,9 +462,14 @@ int main(int argc, char **argv)
     }
 
     bool dirty = true;
+    int popup_shown = -1;
     while (fzgx_applet_running() && !g_game_ran) {
         padUpdate(&pad);
         fzgx_minus_poll((padGetButtons(&pad) & HidNpadButton_Minus) != 0);
+        if (quit_popup_key() != popup_shown) {
+            popup_shown = quit_popup_key();
+            dirty = true;
+        }
         u64 down = padGetButtonsDown(&pad);
         if (down & HidNpadButton_Plus) break;
         if (m.view == VIEW_DEBUG) {
