@@ -140,11 +140,24 @@ static void state_from(fzgx_recorder *r, fzgx_fr_state *s)
     const fzgx_gp *gp = r->gp;
     memset(s, 0, sizeof *s);
     fzgx_tev_pack(&s->tev, gp->bp, &r->regs);
-    /* The texgens whose q the fragment shader must divide by (tev_main.glsl: tev_st): the vertex shader writes q = 1 for a 2x4
-     * geometry texgen (xf_texgen), and the divide is 12 instructions of each texture read. */
+    /* The texgens whose q the fragment shader must divide by (tev_main.glsl: tev_st), exactly where xf_texgen can write a q other
+     * than 1: an STQ texgen (bit 1), a bump texgen (type, bits 4-6, equal to 1: q of its source texgen), or a matrix texgen
+     * (type 0) with the dual-texture transform on (XF register 0x12, bit 0) whose normalisation (bit 8 of register 0x50 + i) is on
+     * or whose post matrix row 2 does not give 1 from (s, t, 1, 1). The source row (bits 7-11) does not matter. The divide is 12
+     * instructions of each texture read, and the game switches the transform on with identity post matrices. */
+    uint32_t dual = bits(gp->xf[0x1012], 0, 1);
     for (unsigned i = 0; i < 8; i++) {
         uint32_t tg = gp->xf[0x1040 + i];
-        if (bits(tg, 1, 1) != 0 || bits(tg, 4, 7) != 0) s->tev.cfg[94] |= 1u << i;
+        uint32_t type = bits(tg, 4, 3);
+        int q = type == 1 || (type == 0 && bits(tg, 1, 1) != 0);
+        if (type == 0 && !q && dual != 0) {
+            uint32_t p = gp->xf[0x1050 + i];
+            unsigned pm = 0x500 + bits(p, 0, 6) * 4;
+            float r[4];
+            for (unsigned k = 0; k < 4; k++) memcpy(&r[k], &gp->xf[pm + 8 + k], sizeof r[k]);
+            q = bits(p, 8, 1) != 0 || r[0] != 0.0f || r[1] != 0.0f || r[2] + r[3] != 1.0f;
+        }
+        if (q) s->tev.cfg[94] |= 1u << i;
     }
     fzgx_fr_raster_from(gp, &s->raster);
     unsigned stages = bits(gp->bp[0x00], 10, 4) + 1;

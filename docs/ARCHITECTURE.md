@@ -563,13 +563,30 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   largest single piece, 128 bytes a texture read (384 of a three-stage shader's 3,000); the 8-bit rounding of the texture
   sample 0 to 128 bytes; the rounding of the rasterised colour, the lod gradients and the final conversion nothing measurable.
   The vertex shader writes q = 1 for a 2x4 geometry texgen, so the divide is now compiled only for the texgens that can have
-  another q: word 94 of the TEV configuration (bit i: texgen i is STQ or not a geometry texgen), which the frame recorder sets
+  another q: word 94 of the TEV configuration (bit i: texgen i is STQ, a bump texgen, or a matrix texgen whose dual-texture post matrix can give another q), which the frame recorder sets
   from the XF registers (`state_from`), is part of the specialisation key (mask 0xFF), and `tev_st` reads it through
   `TEV_STRUCT`. The keys already collected have word 94 at 0, which is right for every state with plain texgens; a state with a
   projective one logs a new key (and draws with the ubershader until the next pack: 4 on the first Ryujinx run). Code of the
   pack: median 3,584 to 3,328 bytes, mean 3,729 to 3,400 (a version that tested the bit at run time instead made it 4,352 and was
   dropped). Ryujinx A/B pairs: 12 of 15 identical, the others a screen transition and 18 and 42 pixels of 57,600. The console's
   GPU time is not measured yet.
+  Console run of this build (`df0cec1`, 2026-12-08, 4:3 stretch, EFB scale 1, system clocks, `gpu_profile` and `state_stats` on):
+  st01's demo ran at 60 fps, st10 at **4.6 fps** (GPU 213 to 226 ms a frame, 1,416 draws, 92,000 vertices). The draw profile of
+  frames 1650 and 1950 shows draws marked UBERSHADER at 238 to 625 ns a fragment against 1 to 6 ns for the specialised ones
+  (36 and 40 ms for a single draw each), and the log holds 74 new TEV keys, **all with word 94 equal to 255**. The recorder's test
+  was wrong: `bits(tg, 4, 7)` takes 7 bits (4 to 10, the type and part of the source row), where the vertex shader's
+  `xf_bits(g, 4, 7)` has 7 as a mask (3 bits), so the flag was set for every texgen whose source was not the position (the usual
+  texture coordinate rows 5 to 12), and no state matched the collected keys (word 94 at 0). With the word at 0, all 74 keys are
+  already in the pack: the pack had no gap. The flag now follows the vertex shader exactly: STQ bit, bump type 1, or a matrix texgen
+  with the dual-texture transform on (XF register 0x12 bit 0) whose normalisation bit is on or whose post matrix row 2 does not
+  give 1 from (s, t, 1, 1). A first correction that flagged every texgen as soon as the transform was on still gave 255: the game
+  switches it on with identity post matrices, which keep q at 1. The test covers the source rows, the colour type, and the
+  dual-texture cases (nothing loaded, identity, normalisation). The test of the flag had only tried the other bits of the
+  register, which is why nothing caught it. The 52 keys merged from the Ryujinx run came from the bug and are removed; with the
+  corrected flag the Ryujinx story-intro run logs 82 TEV keys (word 94 from 2 to 15: texgens 1 to 3 that are STQ or bump), which are
+  real and merged (1,090 TEV keys). Ryujinx A/B (`20 ab`, 38 pairs): 15 identical, the others 1 to 1,263 pixels of 57,600, the same
+  size as the build before the word 94 (`new_struct2`: 47 of 100 identical, up to 1,047 pixels), which is the usual difference
+  between the specialised and the generic shader.
   First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
   negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
   29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the
@@ -1789,8 +1806,8 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     loaded) printed none, with the same `CARDUnmount` calls. Both runs were slow (a frame in 0.5 s, "GPU processing thread is too
     slow" and `recording` of 100 to 230 ms even with no draw) because the machine was loaded by the decomp session's jobs (load
     average 4.4): timings of these runs mean nothing, and the heap check is to be watched in the next round, not yet a request.
-    Shader keys: 52 TEV keys added, all with word 94 of the key not zero (states with a projective texgen, which the key of
-    `50a9fe7` now tells apart; 1,060 TEV, 322 XF).
+    Shader keys: 52 TEV keys logged, all with word 94 not zero: an artefact of the flag of `50a9fe7`, wrong, corrected and
+    removed (see the console run of `df0cec1` above).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

@@ -178,12 +178,21 @@ static void test_draws(fzgx_gp *gp, fzgx_recorder *rec)
  * a point size that differs, none after a write of the same value. */
 /* TEV word 94 names the texgens whose q the fragment shader divides by: a 3x4 (STQ) texgen or one that is not a plain geometry
  * texgen; a 2x4 geometry texgen writes q = 1. */
+static void xf_word(unsigned addr, uint32_t w)
+{
+    float v;
+    memcpy(&v, &w, sizeof v);
+    xf(addr, 1, &v);
+}
+
 static void test_projective_flags(fzgx_gp *gp, fzgx_recorder *rec)
 {
     fzgx_frame *f = rec->frame;
     fzgx_frame_reset(f);
-    const uint32_t regs[3] = { 0, 1u << 1, 2u << 4 };   /* texgens 0 to 2: 2x4 geometry, STQ, another type */
-    for (unsigned i = 0; i < 3; i++) {
+    /* texgens 0 to 5: 2x4 geometry, STQ, bump (type 1), 2x4 from texture coordinate 0 (row 5), 2x4 colour (type 2), 2x4 from
+     * the normal (row 1): only the second and the third can have a q other than 1 */
+    const uint32_t regs[6] = { 0, 1u << 1, 1u << 4, 5u << 7, 2u << 4, 1u << 7 };
+    for (unsigned i = 0; i < 6; i++) {
         float v;
         memcpy(&v, &regs[i], sizeof v);
         xf(0x1040 + i, 1, &v);
@@ -192,6 +201,32 @@ static void test_projective_flags(fzgx_gp *gp, fzgx_recorder *rec)
     run(gp);
     CHECK(f->ns >= 1 && f->s[f->ns - 1].tev.cfg[94] == 0x6u);
     fzgx_frame_reset(f);
+
+    /* the dual-texture transform (XF register 0x12 bit 0) is on: a matrix texgen with no STQ takes q from its post matrix row 2
+     * (XF 0x508 for matrix 0), which must give 1 from (s, t, 1, 1). Nothing loaded: every texgen but the colour one (4) can differ */
+    xf_word(0x1012, 1);
+    prim(FZGX_GP_TRIANGLES, 3, 1);
+    run(gp);
+    CHECK(f->ns >= 1 && f->s[f->ns - 1].tev.cfg[94] == 0xEFu);
+    fzgx_frame_reset(f);
+
+    const float row2[4] = { 0.0f, 0.0f, 1.0f, 0.0f };   /* the identity: q stays 1 */
+    xf(0x508, 4, row2);
+    prim(FZGX_GP_TRIANGLES, 3, 1);
+    run(gp);
+    CHECK(f->ns >= 1 && f->s[f->ns - 1].tev.cfg[94] == 0x6u);
+    fzgx_frame_reset(f);
+
+    xf_word(0x1050, 1u << 8);                           /* normalisation on texgen 0: q is 1 / length */
+    prim(FZGX_GP_TRIANGLES, 3, 1);
+    run(gp);
+    CHECK(f->ns >= 1 && f->s[f->ns - 1].tev.cfg[94] == 0x7u);
+    fzgx_frame_reset(f);
+
+    xf_word(0x1050, 0);
+    xf_word(0x1012, 0);
+    const float zero[4] = { 0 };
+    xf(0x508, 4, zero);
 }
 
 static void test_xf_blocks(fzgx_gp *gp, fzgx_recorder *rec)

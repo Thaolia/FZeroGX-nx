@@ -617,13 +617,32 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   3 000 d'un shader à trois étages) ; l'arrondi à 8 bits de l'échantillon de texture 0 à 128 octets ; l'arrondi de la couleur
   rastérisée, les gradients de lod et la conversion finale rien de mesurable. Le vertex shader écrit q = 1 pour un texgen
   géométrique 2x4, donc la division n'est plus compilée que pour les texgens qui peuvent avoir un autre q : le mot 94 de la
-  configuration TEV (bit i : le texgen i est STQ ou n'est pas géométrique), que l'enregistreur de frames pose d'après les
+  configuration TEV (bit i : le texgen i est STQ, un texgen de bump, ou un texgen matriciel dont la matrice post de double texture peut donner un autre q), que l'enregistreur de frames pose d'après les
   registres XF (`state_from`), fait partie de la clé de spécialisation (masque 0xFF), et `tev_st` le lit par `TEV_STRUCT`. Les
   clés déjà collectées ont le mot 94 à 0, ce qui est juste pour tout état à texgens simples ; un état à texgen projectif logue une
   nouvelle clé (et dessine avec l'ubershader jusqu'au prochain pack : 4 au premier run Ryujinx). Code du pack : médiane de 3 584 à
   3 328 octets, moyenne de 3 729 à 3 400 (une version qui testait le bit à l'exécution le faisait passer à 4 352 et a été
   abandonnée). Paires A/B Ryujinx : 12 sur 15 identiques, les autres une transition d'écran et 18 et 42 pixels sur 57 600. Le
   temps GPU de la console n'est pas encore mesuré.
+  Run console de ce build (`df0cec1`, 2026-12-08, 4:3 étiré, EFB à 1, horloges système, `gpu_profile` et `state_stats` actifs) :
+  la démo de st01 tourne à 60 fps, st10 à **4,6 fps** (GPU de 213 à 226 ms par frame, 1 416 draws, 92 000 sommets). Le profil de
+  draws des frames 1650 et 1950 montre des draws marqués UBERSHADER à 238 à 625 ns le fragment contre 1 à 6 ns pour les
+  spécialisés (36 et 40 ms pour un seul draw chacun), et le log contient 74 nouvelles clés TEV, **toutes avec le mot 94 égal à
+  255**. Le test de l'enregistreur était faux : `bits(tg, 4, 7)` prend 7 bits (4 à 10, le type et une partie de la ligne source)
+  alors que le `xf_bits(g, 4, 7)` du vertex shader a 7 pour masque (3 bits) ; le drapeau était donc levé pour tout texgen dont la
+  source n'était pas la position (les lignes de coordonnées de texture 5 à 12, les plus courantes), et aucun état ne retrouvait
+  les clés collectées (mot 94 à 0). Avec le mot à 0, les 74 clés sont déjà toutes dans le pack : il n'avait aucun trou. Le
+  drapeau suit maintenant exactement le vertex shader : bit STQ, bump de type 1, ou texgen matriciel avec la transformation à
+  double texture active (bit 0 du registre XF 0x12) dont le bit de normalisation est levé ou dont la ligne 2 de la matrice post ne
+  donne pas 1 à partir de (s, t, 1, 1). Une première correction qui levait tous les texgens dès que la transformation était
+  active donnait encore 255 : le jeu l'active avec des matrices post identité, qui laissent q à 1. Le test couvre les lignes
+  source, le type couleur et les cas de double texture (rien de chargé, identité, normalisation). Le test du drapeau n'avait
+  essayé que les autres bits du registre, ce qui explique que rien ne l'ait attrapé. Les 52 clés fusionnées depuis le run Ryujinx
+  venaient du défaut et sont retirées ; avec le drapeau corrigé, le run Ryujinx de l'intro du mode histoire logue 82 clés TEV
+  (mot 94 de 2 à 15 : texgens 1 à 3 en STQ ou en bump), qui sont réelles et fusionnées (1 090 clés TEV). A/B Ryujinx (`20 ab`,
+  38 paires) : 15 identiques, les autres de 1 à 1 263 pixels sur 57 600, de la même taille que le build d'avant le mot 94
+  (`new_struct2` : 47 sur 100 identiques, jusqu'à 1 047 pixels), ce qui est la différence habituelle entre le shader spécialisé
+  et le générique.
   Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
   0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
   GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS
@@ -2002,8 +2021,8 @@ les coins du frustum sur les coins de la texture.
     390 tracés dans une scène 3D, course st29 chargée) n'en a affiché aucun, avec les mêmes appels à `CARDUnmount`. Les deux runs étaient lents
     (une frame en 0,5 s, « GPU processing thread is too slow » et un `recording` de 100 à 230 ms même sans tracé) parce que la machine
     était chargée par les travaux de la session de la décomp (charge moyenne 4,4) : les durées de ces runs ne veulent rien dire, et le
-    contrôle de tas est à surveiller au prochain tour, pas encore une demande. Clés de shader : 52 clés TEV ajoutées, toutes avec le
-    mot 94 de la clé non nul (états à texgen projectif, que la clé de `50a9fe7` distingue désormais ; 1 060 TEV, 322 XF).
+    contrôle de tas est à surveiller au prochain tour, pas encore une demande. Clés de shader : 52 clés TEV loguées, toutes avec le
+    mot 94 non nul : un artefact du drapeau de `50a9fe7`, faux, corrigé et retiré (voir le run console de `df0cec1` plus haut).
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
