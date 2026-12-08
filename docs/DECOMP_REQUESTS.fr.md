@@ -3144,6 +3144,14 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Console (propriétaire, 2026-12-06, port à `d606030`, décomp `73231ba33`) : les sous-titres du film du mode
   histoire s'affichent maintenant, pas l'image. Les sous-titres passent par le chemin de texte du jeu, ils ne disent
   rien de la file d'affichage : M-131 reste ouverte.
+- Console (propriétaire, 2026-12-08, builds du port de `b46a585` à `d95d676` avec les traces jetables, décomp `65a1dc000` ; missions 3 et 4
+  de l'histoire) : la piste ci-dessus est périmée. La file d'images marche : `movie.c` reçoit des images valides (`dec-sframe-valid` a atteint son
+  plafond de 40 lignes dans deux runs sur trois : numéros 0, 1, 2, 3, 5, ... à 40 à 260 ms d'intervalle, de plus en plus lents, le lecteur saute donc
+  des images pour suivre l'horloge) et appelle le convertisseur `lbl_1_bss_E4` vers `sPlaneY` / `sPlaneUV` à chaque fois ; `getState` vaut 2 et le cas de
+  dessin de `fn_5_2E00` s'exécute (`m131-draw`, `sFade` va de 0 à 1). L'image reste noire, avec le son et les sous-titres. La faute est donc après la file
+  du décodeur : la sortie du convertisseur (plans laissés à leur 0 / 0x80 initial, ou remplis dans une disposition que le port lit autrement) ou le
+  dessin (`sTexY` I8 et `sTexUV` IA8 par trois étages TEV, `fn_800729B0`, `fn_8003726C`). Un build de trace (`m131-conv` : non-nuls et moyenne du plan Y,
+  nombre d'octets UV différents de 0x80, 8 octets au milieu, après une conversion sur quatre) est la prochaine mesure.
 - Vérification : `dec-frame-out` et `dec-sframe-valid` se déclenchent, `sFrame.valid` passe à 1 et la trace de
   frame montre des quads `sTexY` / `sTexUV`.
 
