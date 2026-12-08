@@ -745,7 +745,14 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   attente de slot), contre 44 à 49 avant, et les menus et les courses restent à 60. Le compteur du thread de jeu bloqué n'a pas pu
   être lu : la ligne de 512 octets du journal coupait la ligne `vi:` avant lui (portée à 1 024 octets). La session s'est terminée
   dans st38 à 18 à 30 fps avec seulement 233 à 353 draws et un GPU à 53 à 57 ms : 24 clés TEV vues pour la première fois (fusionnées,
-  1 558 clés) retombent sur l'ubershader (11 d'entre elles apparaissent 8 s avant le ralentissement), limité par les fragments : cause probable, à confirmer au prochain passage.
+  1 558 clés) retombent sur l'ubershader (11 d'entre elles apparaissent 8 s avant le ralentissement), limité par les fragments : cause confirmée par le passage suivant.
+  Passage sur console de `85953e2` (les 24 clés dans le pack, journal à 1 024 octets, 7 min, st29 puis st38) : le thread de jeu n'a
+  jamais été bloqué par une file de jobs pleine (`0 ms, 0 times` sur chaque ligne `vi:`, donc les 16 jobs ont supprimé les 27 % des
+  survols d'intro), la médiane est à 60 fps, et st38 tourne maintenant à 60 fps avec 247 à 315 draws et un GPU à 7 ms là où
+  l'ubershader donnait 55 ms. 15 clés TEV de plus sont apparues (st29, st38 ; fusionnées, 1 573 clés). Le passage s'est terminé 42 s
+  après le début de la course st38 par un accès mémoire invalide dans `lbl_8006D7DC`, dont `fn_1_DE9C4` prend l'argument dans
+  `arg0->unk_16C`, qui contient un flottant (M-144, ouvert). Le rapport de plantage du journal (registres et frames) a servi à le
+  résoudre sur l'ELF de ce build.
   L'option de debug `keep_logs` (launcher, « Keep each run's log as fzerogx.log.N (always) » ; ou un fichier SD de ce nom) fait que
   chaque démarrage renomme le `fzerogx.log` précédent en `fzerogx.log.1`, puis `.2`, `.3` et ainsi de suite (le plus petit numéro libre ;
   40 gardés, le plus ancien part ensuite ; un log de moins de 8 Kio, une visite au menu qui n'a pas lancé le jeu, n'est pas gardé), pour

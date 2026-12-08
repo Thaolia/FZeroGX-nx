@@ -681,7 +681,13 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   st10 (1,429 to 1,575 draws) now hold 53 to 60 fps (recording 11.2 ms, GPU 9 to 13 ms, no slot wait), against 44 to 49 before, and
   the menus and the races stay at 60. The counter of the blocked game thread could not be read: the logger's 512-byte line cut the
   `vi:` line before it (raised to 1,024 bytes). The run ended in st38 at 18 to 30 fps with only 233 to 353 draws and a GPU time of 53
-  to 57 ms: 24 TEV keys that appear for the first time (merged, 1,558 keys) fall back to the ubershader (11 of them appear 8 s before the slowdown), which is fragment-bound: the likely cause, to confirm with the next run.
+  to 57 ms: 24 TEV keys that appear for the first time (merged, 1,558 keys) fall back to the ubershader (11 of them appear 8 s before the slowdown), which is fragment-bound: the likely cause, confirmed by the next run.
+  Console run of `85953e2` (the 24 keys in the pack, logger at 1,024 bytes, 7 min, st29 then st38): the game thread was never blocked
+  by a full job queue (`0 ms, 0 times` on every `vi:` line, so the 16 jobs removed the 27 % of the intro fly-overs), the median is 60
+  fps, and st38 now runs at 60 fps with 247 to 315 draws and a GPU time of 7 ms where the ubershader gave 55 ms. 15 more TEV keys
+  appeared (st29, st38; merged, 1,573 keys). The run ended 42 s into the st38 race with a data abort in `lbl_8006D7DC`, whose
+  argument `fn_1_DE9C4` takes from `arg0->unk_16C`, a float there (M-144, open). The log's crash report (registers and frames) is
+  how it was resolved against that build's ELF.
   The debug option `keep_logs` (launcher, "Keep each run's log as fzerogx.log.N (always)"; or an SD file of that name) makes each
   start rename the previous `fzerogx.log` to `fzerogx.log.1`, then `.2`, `.3` and so on (the lowest free number; 40 kept, the oldest goes
   after that; a log under 8 KiB, a visit to the menu that never started the game, is not kept), so that a session of tests leaves one
