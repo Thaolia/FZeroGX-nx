@@ -2205,6 +2205,14 @@ les coins du frustum sur les coins de la texture.
     régression de cette décomp ; pourquoi le run propre de 200 s du tour précédent n'a pas pris ce chemin n'est pas établi (le
     blocage de l'image 374 est un intervalle de 1,55 s ; les shaders de Ryujinx et la charge de l'hôte sont les premiers suspects,
     non mesurés). `Config.json` restauré (md5 vérifié).
+  - À `c0e413359` (tour r700 : M-144 à M-147 pris, `spline_e.c` hoisté, `spline_d.c` recoupé, devices 835 à 835, unités 4 391 à 4 390, aucun octet MWCC changé) :
+    probe 3 866 sur 3 868 (inchangé), abi-check 899 (une ligne `data` de moins), analyse de liens sans doublon fort (31 objets retail stockés plusieurs fois, comme avant).
+    Run d'histoire sur Ryujinx avec le build heapcheck : le `GP WAIT Timeout` de l'image 374 (une image de 3 260 draws enregistrée en 355 ms là-bas) ne finit plus en data abort :
+    le chemin de reset du jeu écrit dans un tampon privé (M-146 corrigée), atteint le `OSResetSystem` du port, et l'application sort proprement (`game: left main (0)`,
+    `Shutdown complete`, 22 s). `Config.json` restauré (md5 vérifié). La correction de M-147 (`LoadArgs.d` en `uptr`) est celle que le port a essayée sur la console dans un arbre jetable
+    (la mission 4 passe son second montage) ; l'échange d'octets des livecam de M-145 et le déplacement de `hit_vel` de M-144 ne sont pas encore essayés sur la console. Le journal périodique
+    gagne une ligne `state:` (`game_mode_state`, `lbl_1_bss_26C28`, le mot 0x668 de la caméra live, lus sur les symboles du jeu) pour les vérifications de M-145 : le compteur lu à deux moments,
+    et la phase où l'histoire se trouve.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

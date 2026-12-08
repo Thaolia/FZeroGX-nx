@@ -1973,6 +1973,14 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     the handoff build of `a464e9c` (decomp `65a1dc000`) on the same machine, faults identically, so it is not a regression of this
     decomp; why the clean 200 s run of the previous round did not take the path is not established (the stall of frame 374 is a
     1.55 s interval; Ryujinx's shader and host load are the first suspects, not measured). `Config.json` restored (md5 checked).
+  - At `c0e413359` (round r700: M-144 to M-147 taken, `spline_e.c` hoisted, `spline_d.c` recut, devices 835 to 835, units 4,391 to 4,390, no MWCC byte
+    changed): probe 3,866 of 3,868 (unchanged), abi-check 899 (one `data` row fewer), link analysis without a strong duplicate (31 retail objects stored more than
+    once, as before). Story run on Ryujinx with the heapcheck build: the `GP WAIT Timeout` of frame 374 (a 3,260-draw frame recorded in 355 ms there) no longer
+    ends in a data abort: the game's reset path writes into a private buffer (M-146 fixed), reaches the port's `OSResetSystem`, and the app leaves cleanly (`game: left main (0)`,
+    `Shutdown complete`, 22 s). `Config.json` restored (md5 checked). M-147's fix (`LoadArgs.d` a `uptr`) is the one the port tested on the console in a scratch tree
+    (mission 4 passes its second stage set-up); M-145's livecam byte swap and M-144's `hit_vel` move are not run on the console yet. The periodic log gains a `state:` line
+    (`game_mode_state`, `lbl_1_bss_26C28`, the live camera's word at 0x668, read from the game's own symbols) for M-145's checks: the counter read at two moments, and
+    the phase the story is in.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

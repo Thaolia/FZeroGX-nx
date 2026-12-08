@@ -274,6 +274,17 @@ static jmp_buf g_exit;
 static int g_exit_code;
 static int g_frame_skip; /* the launch's frame skip mode, for the vi: log line */
 static int g_audio;      /* the launch's audio switch, for the ax: log line */
+
+/* The game's own state, read for the periodic log (the decomp's headers cannot be included here: their u32 is not libnx's).
+ * game_mode_state is the decomp's GameModeState (rel/main_rel/game_mode.h), lbl_1_bss_26C28 a signed int of game.c, and
+ * live_camera_state a large object whose word at 0x668 (unk_668) is read by offset. */
+struct game_mode_view {
+    int16_t mode, submode, prev_mode, prev_submode, next_mode, next_submode;
+    int32_t unk_C;
+};
+extern struct game_mode_view game_mode_state;
+extern int32_t lbl_1_bss_26C28;
+extern unsigned char live_camera_state[];
 _Static_assert((int)FZGX_SKIP_AUTO == (int)FZGX_VI_SKIP_AUTO && (int)FZGX_SKIP_HALF == (int)FZGX_VI_SKIP_HALF &&
                    (int)FZGX_SKIP_THIRD == (int)FZGX_VI_SKIP_THIRD,
                "the config's frame skip values are the VI layer's");
@@ -453,6 +464,11 @@ static void retrace(void)
                          as.frames, as.voices_stream, as.mean_stream, as.peak_stream, as.voices_normal, as.mean_normal, as.peak_normal,
                          as.peak_out, as.clipped);
             }
+            uint32_t cam668;
+            memcpy(&cam668, live_camera_state + 0x668, sizeof cam668);
+            fzgx_log("state: mode %d submode %d (next %d/%d, previous %d/%d), lbl_1_bss_26C28 %d, live camera word 0x668 0x%x",
+                     game_mode_state.mode, game_mode_state.submode, game_mode_state.next_mode, game_mode_state.next_submode,
+                     game_mode_state.prev_mode, game_mode_state.prev_submode, (int)lbl_1_bss_26C28, (unsigned)cam668);
             char prof[1100];
             if (fzgx_gx_game_take_profile(prof, sizeof prof)) fzgx_log("%s", prof);
             if (stat_logs % MEM_LOG_EVERY == 0) log_memory();
