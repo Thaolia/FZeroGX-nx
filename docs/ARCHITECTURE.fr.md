@@ -2233,6 +2233,15 @@ les coins du frustum sur les coins de la texture.
     l'échange d'octets des livecam de M-145 et la correction de `LoadArgs` de M-147 sont confirmés sur la console, aucun plantage, sortie propre par l'appui sur Moins.
     Même build, mission 2 de l'histoire (st38, où M-144 plantait 42 s après le chargement) : une course de 139 s à 60 images/s, 30 événements manette, `retire.adx` chargé à 125 s (le propriétaire a
     abandonné), sans faute ; M-144 est probablement corrigé par le déplacement de `hit_vel`, mais le log ne dit pas si la machine a touché les objets qui la faisaient planter.
+  - À `763f0b294` (tour r710 : M-148 pris, `spline_d.c` recoupé en deux unités et hoisté, `sfd_mpv.c`, `mwsfdlib.c` et `cloth.c` hoistés, les marqueurs `rlwnm` et du helper de drapeau gardés par décision du
+    propriétaire, devices 835 à 821, aucun octet MWCC changé) : probe 3 860 sur 3 862 sur les deux cibles (les deux mêmes échecs ; six fichiers de moins, des sources fusionnées en unités), abi-check 892
+    (six lignes `data` et une ligne `benign` de moins), analyse de liens sans doublon fort (31 objets retail stockés plusieurs fois, comme avant). Run d'histoire sur Ryujinx avec le build
+    heapcheck : la même course qu'en r700, le `GP WAIT Timeout` de l'image 374 puis le chemin de reset du jeu, `OSResetSystem` et `Shutdown complete` (19 s), aucune faute ; `Config.json`
+    restauré (md5 vérifié). M-148 (`HudSource.unk_8` lu comme `CarProgress *` et `unk_C` comme `Obj3C30 *`, par membre) n'est pas encore essayée sur la console : le compteur de distance d'une mission
+    de l'histoire est la vérification. La décomp a répondu à la question ouverte sur les quatre lignes `S-likely` de flux passant par `lbl_1_bss_6D774` : elles sont construites par l'hôte
+    (`fn_1_D35D4` alloue un en-tête distinct de 32 octets avant le `.gma` décompressé, et `fn_80078DA8` réécrit chaque entrée `{model, name}` en handles hôte) ; un risque n'est pas prouvé, une
+    entrée au marqueur 0xFFFFFFFF donnerait `unk_0 == 0` et `fn_1_7B2E8_bounds` déréférencerait NULL, et rien ne dit que les `selst*.gma` en contiennent (un log de `count` et des entrées à
+    `unk_0 == 0` trancherait). `nm` sur l'ELF du jeu (build `7942cf9`) ne trouve ni `__OSReboot` ni `__DBExceptionDestinationAux`, comme le triage des lignes `rawaddr` de la décomp le supposait.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

@@ -2001,6 +2001,15 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     M-145's livecam byte swap and M-147's `LoadArgs` fix are confirmed on the console, no crash, clean exit by the Minus hold.
     Same build, story mission 2 (st38, where M-144 crashed 42 s after the load): a 139 s race at 60 fps, 30 pad events, `retire.adx` loaded at 125 s (the owner retired), no fault; M-144 is
     probably fixed by the `hit_vel` move but the log does not say whether the machine touched the objects that crashed it.
+  - At `763f0b294` (round r710: M-148 taken, `spline_d.c` recut into two units and hoisted, `sfd_mpv.c`, `mwsfdlib.c` and `cloth.c` hoisted, the `rlwnm` and flag-helper markers kept as owner
+    decisions, devices 835 to 821, no MWCC byte changed): probe 3,860 of 3,862 on both targets (the same two failures; six files fewer, sources merged into units), abi-check 892
+    (six `data` rows and one `benign` row fewer), link analysis without a strong duplicate (31 retail objects stored more than once, as before). Story run on Ryujinx with the
+    heapcheck build: the same course as r700, the `GP WAIT Timeout` of frame 374 then the game's reset path, `OSResetSystem` and `Shutdown complete` (19 s), no fault; `Config.json`
+    restored (md5 checked). M-148 (`HudSource.unk_8` read as `CarProgress *` and `unk_C` as `Obj3C30 *`, by member) is not run on the console yet: the distance counter of a story mission
+    is the check. The decomp answered the open question on the four `S-likely` stream rows through `lbl_1_bss_6D774`: they are host-built (`fn_1_D35D4` allocates a distinct 32-byte
+    header before the decompressed `.gma`, and `fn_80078DA8` rewrites every `{model, name}` entry as host handles); one risk is unproved, an entry with the marker 0xFFFFFFFF would give
+    `unk_0 == 0` and `fn_1_7B2E8_bounds` would dereference NULL, and nothing says the `selst*.gma` files contain one (a log of `count` and of the entries with `unk_0 == 0` would settle it).
+    `nm` on the game's ELF (build `7942cf9`) finds neither `__OSReboot` nor `__DBExceptionDestinationAux`, as the decomp's triage of the `rawaddr` rows assumed.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

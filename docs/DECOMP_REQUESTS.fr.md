@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `c0e413359`
+- HEAD de la décomp : `763f0b294`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3335,7 +3335,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : la mission 4 passe le second montage sur la console (le log continue par des lignes `dvd: open` après `livecam_ball_40.bin`) ; `ninja` -> `16 files OK`.
 ### M-148 · missions de l'histoire : le compteur de distance avant l'arrivée lit `CarProgress` aux décalages retail 0xF8 / 0xFC, qui sont 0x100 / 0x104 en LP64, à `c0e413359`
 
-- HEAD de la décomp : `c0e413359` · Statut : **ouverte** (trouvée en lisant le code avec le constat du propriétaire, 2026-12-08 ; les décalages ont été vérifiés en compilant `offsetof` sur un hôte LP64 ; pas essayée sur la console avec une correction)
+- HEAD de la décomp : `c0e413359` · Statut : **corrigée en `f28e55404`** (r710 : `HudSource.unk_8` est un `CarProgress *` et `unk_C` un `Obj3C30 *`, lus par membre et épinglés par `CHECK_OFFSET` ; compile à `763f0b294`, le run Ryujinx va au même point qu'avant ; **pas essayée sur la console** : le compteur d'une mission de l'histoire est la vérification)
 - Catégorie : vue de structure aux décalages retail sur un enregistrement à pointeurs de 8 octets (la classe de M-138 / M-142)
 - Symptôme (console, port `3a9677d`) : dans une mission de l'histoire, le compteur de la distance restant avant l'arrivée reste à 0 alors que la course se déroule normalement.
 - Cause : `fn_1_CDC8C` (`enemy_ctrl_b.c:3039-3042`, le bloc gardé par le bit 12 de `lbl_1_data_3D544[fn_1_5910()]`, qui dessine les sprites 0xBA13 / 0xBA08 et les chiffres de 0xBA04) calcule `v = *(f32 *)(HudSource.unk_8 + 0xFC) * HudSource.unk_C[4] - *(f32 *)(HudSource.unk_8 + 0xF8)` : la longueur du tour fois le nombre de tours, moins la progression totale. `HudSource.unk_8` est le `CarProgress` du joueur (case 2 de `lbl_1_bss_84`, remplie par l'action 17 du script d'histoire, `story_mode_b.c:1122-1129`, depuis `ActionCar.field49c`), et `CarProgress` a deux pointeurs (`unk_90`, `unk_94`) : sur l'hôte `unk_F8` est à 0x100, `unk_FC` à 0x104 et `unk_E8[4]` à 0xF0 (`sizeof` 520), donc les décalages bruts 0xF8 et 0xFC lisent `unk_E8[2]` et `unk_E8[3]`, qui ne contiennent rien de la progression, et `v` vaut 0 ou du bruit. `unk_C[4]` (le nombre de tours, octet 4 de la tâche de jeu `Obj3C30`) est avant tout pointeur et est juste. `unk_FC` est écrit à `car.c:8052` et `unk_F8` à `car.c:8204`, tous deux par membre.
