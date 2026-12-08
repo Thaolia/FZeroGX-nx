@@ -149,7 +149,7 @@ void MIXInitChannel(AXVPB *voice, u32 mode, s32 input, s32 auxA, s32 auxB, s32 p
 {
     fzgx_ax_lock();
     channel *c = &g_ch[voice->index];
-    *c = (channel){voice, mode & 7, input, auxA, auxB, clamp127(pan), clamp127(span), fader};
+    *c = (channel){voice, mode & 7, input, auxA, auxB, clamp127((s16)pan), clamp127((s16)span), fader};
     u16 t[10];
     targets(c, t);
     note_hot(c, 'I');
@@ -167,6 +167,8 @@ void MIXReleaseChannel(AXVPB *voice)
     fzgx_ax_unlock();
 }
 
+/* pan, span and fader are cut to 16 bits: the game declares them s16 (sasnd), and AArch64 leaves the upper half of such an
+ * argument unextended, so 0xFFA6 (-90) arrived as 65446 and every effect sat at the +6 dB clamp. Their ranges fit. */
 #define MIX_SETTER(name, field, expr)          \
     void name(AXVPB *voice, s32 value)         \
     {                                          \
@@ -178,9 +180,9 @@ void MIXReleaseChannel(AXVPB *voice)
 MIX_SETTER(MIXSetInput, input, value)
 MIX_SETTER(MIXSetAuxA, aux_a, value)
 MIX_SETTER(MIXSetAuxB, aux_b, value)
-MIX_SETTER(MIXSetPan, pan, clamp127(value))
-MIX_SETTER(MIXSetSPan, span, clamp127(value))
-MIX_SETTER(MIXSetFader, fader, value)
+MIX_SETTER(MIXSetPan, pan, clamp127((s16)value))
+MIX_SETTER(MIXSetSPan, span, clamp127((s16)value))
+MIX_SETTER(MIXSetFader, fader, (s16)value)
 
 s32 MIXGetInput(AXVPB *voice)
 {

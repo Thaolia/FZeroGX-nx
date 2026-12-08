@@ -379,6 +379,14 @@ static void test_mix(void)
     CHECK(fzgx_mix_take_hot(hot) == 1 && hot[0].id == hv->index && hot[0].at == 'I' && hot[0].fader == 100 &&
           hot[0].pan == 64 && hot[0].span == 127 && hot[0].level >= 60);
     CHECK(fzgx_mix_take_hot(hot) == 0);
+    /* the game declares fader, pan and span s16 and AArch64 leaves the upper half of such an argument unextended: -90 arrived as 65446 */
+    MIXInitChannel(hv, 0, 0, -904, -904, 64, 127, 0);
+    MIXSetFader(hv, 0xFFA6);
+    MIXSetPan(hv, 0xFFFF0040);
+    MIXSetSPan(hv, 0xFFFF007F);
+    MIXUpdateSettings();
+    CHECK(fzgx_mix_take_hot(hot) == 0);
+    CHECK((s16)hv->pb.mix.vDeltaL < -50 && (s16)hv->pb.mix.vDeltaR < -50);   /* heading down to about -12 dB, not up to the clamp */
     AXFreeVoice(hv);
     CHECK(v->pb.mix.vS == 0 && v->pb.mix.vAuxAL == 0);
     MIXInitChannel(v, 0, -60, 0, -904, 0, 0, -60);    /* rear, -6 dB input and fader */
