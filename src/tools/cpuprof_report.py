@@ -7,7 +7,7 @@ first line names the commit; the offsets are ELF addresses): it adds the windows
 with the ELF's symbols, and prints for each thread the share of the samples by function (exclusive: where the pc is) and by
 caller (the function of the lr), and with --lines the source line of the hottest pcs.
 
-    cpuprof_report.py --elf build/nx/fzerogx_game.elf console.log [--thread game] [--top 25] [--lines 12]
+    cpuprof_report.py --elf build/nx/fzerogx_game.elf console.log [--thread game] [--top 25] [--lines 12] [--from T --to T]
 """
 import argparse
 import bisect
@@ -21,10 +21,17 @@ HEAD = re.compile(r"cpuprof (\w+): (\d+) samples in (\d+) s \((\d+) not stored, 
 NM_LINE = re.compile(r"^([0-9a-f]+) (?:([0-9a-f]+) )?[tTwW] (\S.*)$")   # the size is missing for assembler stubs
 
 
-def parse_log(lines):
+STAMP = re.compile(r"^\[\s*([\d.]+)\]")
+
+
+def parse_log(lines, lo=None, hi=None):
     """{thread: {"samples": n, "seconds": s, "lost": n, "failed": n, "pairs": Counter((pc, lr, ra, ra2))}} (ra and ra2 0 when the log has none)"""
     out = {}
     for line in lines:
+        if lo is not None or hi is not None:   # only the windows reported between two log times (seconds, as in "[252147.251]")
+            ts = STAMP.match(line)
+            if not ts or (lo is not None and float(ts.group(1)) < lo) or (hi is not None and float(ts.group(1)) > hi):
+                continue
         m = HEAD.search(line)
         if m:
             t = out.setdefault(m.group(1), {"samples": 0, "seconds": 0, "lost": 0, "failed": 0, "pairs": collections.Counter()})
@@ -73,8 +80,9 @@ def report(threads, syms, top, only=None):
         if only and name != only:
             continue
         kept = sum(t["pairs"].values())
-        out.append("== %s thread: %d samples in %d s (%d in the table, %d not stored, %d failed)" %
-                   (name, t["samples"], t["seconds"], kept, t["lost"], t["failed"]))
+        total = max(t["samples"], kept)   # the shares are of ALL the samples: the log keeps only the most counted tuples of a window
+        out.append("== %s thread: %d samples in %d s (%d in the logged tuples = %.0f %%, the rest is spread over many small ones)" %
+                   (name, t["samples"], t["seconds"], kept, 100.0 * kept / total))
         if not kept:
             continue
         self_by = collections.Counter()
@@ -86,13 +94,13 @@ def report(threads, syms, top, only=None):
             chain_by[(syms.name(pc), syms.name(lr), syms.name(ra) if ra else "-", syms.name(ra2) if ra2 else "-")] += n
         out.append("  by function (where the pc is):")
         for fn, n in self_by.most_common(top):
-            out.append("    %5.1f %%  %6d  %s" % (100.0 * n / kept, n, fn))
+            out.append("    %5.1f %%  %6d  %s" % (100.0 * n / total, n, fn))
         out.append("  by function and its caller (the function of the lr):")
         for (fn, caller), n in pair_by.most_common(top):
-            out.append("    %5.1f %%  %6d  %s  <- %s" % (100.0 * n / kept, n, fn, caller))
+            out.append("    %5.1f %%  %6d  %s  <- %s" % (100.0 * n / total, n, fn, caller))
         out.append("  by function and the call chain (lr, then the first two frame records; - when none):")
         for chain, n in chain_by.most_common(top):
-            out.append("    %5.1f %%  %6d  %s" % (100.0 * n / kept, n, "  <- ".join(chain)))
+            out.append("    %5.1f %%  %6d  %s" % (100.0 * n / total, n, "  <- ".join(chain)))
     return "\n".join(out)
 
 
@@ -110,9 +118,9 @@ def hottest_lines(threads, elf, addr2line, count, only=None):
         res = subprocess.run([addr2line, "-f", "-C", "-e", elf] + ["0x%x" % pc for pc, _ in hot], capture_output=True, text=True, check=True)
         rows = res.stdout.splitlines()
         out.append("== %s thread: hottest pcs" % name)
-        kept = sum(t["pairs"].values())
+        total = max(t["samples"], sum(t["pairs"].values()))
         for i, (pc, n) in enumerate(hot):
-            out.append("    %5.1f %%  elf+0x%x  %s  %s" % (100.0 * n / kept, pc, rows[2 * i], rows[2 * i + 1]))
+            out.append("    %5.1f %%  elf+0x%x  %s  %s" % (100.0 * n / total, pc, rows[2 * i], rows[2 * i + 1]))
     return "\n".join(out)
 
 
@@ -123,6 +131,8 @@ def main():
     ap.add_argument("--addr2line", default="aarch64-none-elf-addr2line")
     ap.add_argument("--thread", choices=("game", "decode", "render"))
     ap.add_argument("--top", type=int, default=25)
+    ap.add_argument("--from", dest="lo", type=float, help="first log time to count (a window is reported at its end)")
+    ap.add_argument("--to", dest="hi", type=float, help="last log time to count")
     ap.add_argument("--lines", type=int, default=0, help="also the source lines of the N hottest pcs of each thread")
     ap.add_argument("logs", nargs="+")
     args = ap.parse_args()
@@ -130,7 +140,7 @@ def main():
     for path in args.logs:
         with open(path, errors="replace") as f:
             lines.extend(f)
-    threads = parse_log(lines)
+    threads = parse_log(lines, args.lo, args.hi)
     if not threads:
         print("no cpuprof lines in the log (debug option cpu_profile off?)", file=sys.stderr)
         return 1

@@ -18,6 +18,7 @@ static const struct { const char *name, *label; } DEFS[FZGX_DBG_COUNT] = {
     { "state_stats", "Count the state changes between draws (log)" },
     { "cpu_profile", "CPU profile: sample the game, decode, render threads" },
     { "backlog_skip", "Frame skip auto: also when decode backs up" },
+    { "keep_logs", "Keep each run's log as fzerogx.log.N (always)" },
 };
 
 static const char *const MODES[FZGX_DBG_MODES] = { "off", "once", "always" };

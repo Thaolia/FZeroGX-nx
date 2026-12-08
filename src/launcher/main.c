@@ -14,10 +14,13 @@
 #include "gcmc.h"
 #include "launch.h"
 #include "log.h"
+#include "log_rotate.h"
 #include "ui.h"
 
 #define ROOT "sdmc:/switch/fzerogx"
 #define CONFIG_PATH ROOT "/config.ini"
+#define KEEP_LOGS_MAX 40            /* logs kept by the keep_logs option; the oldest goes after that */
+#define KEEP_LOGS_MIN_BYTES 8192    /* a log under this size (a visit to the menu, no game) is not kept */
 #define LOG_PATH ROOT "/fzerogx.log"
 #define SKIP_MENU_PATH ROOT "/skip_menu"
 #define GX_SELFTEST_PATH ROOT "/gx_selftest"
@@ -316,11 +319,20 @@ static int wait_quit(PadState *pad)
 
 int main(int argc, char **argv)
 {
+    int kept_log = 0;
     (void)argc;
     (void)argv;
     mkdir("sdmc:/switch", 0777);
     mkdir(ROOT, 0777);
+    {   /* keep_logs: read from the saved config before the log is opened, since a run's own options come after */
+        fzgx_config early;
+        fzgx_config_defaults(&early);
+        fzgx_config_load(&early, CONFIG_PATH);
+        if (early.debug[FZGX_DBG_KEEP_LOGS] != FZGX_DBG_OFF || fzgx_dbg_on(FZGX_DBG_KEEP_LOGS))
+            kept_log = fzgx_log_rotate(LOG_PATH, KEEP_LOGS_MAX, KEEP_LOGS_MIN_BYTES);
+    }
     fzgx_log_open(LOG_PATH);
+    if (kept_log) fzgx_log("keep_logs: the previous run's log is fzerogx.log.%d", kept_log);
     bool romfs = R_SUCCEEDED(romfsInit());
     log_build();
 

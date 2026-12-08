@@ -10,7 +10,7 @@
 #   make trace-nro TRACE_FUNCS="f g" the game NRO with calls to f and g traced (fzerogx_trace.nro)
 #   make heapcheck-nro the game NRO with OSCheckHeap after every heap operation (fzerogx_heapcheck.nro)
 #   make shaders  compile the deko3d shaders (uam, devkitPro) into $(BUILD_DIR)/shaders
-#   make spec-keys LOGS="a.log b.log"  merge the TEV and XF keys a run logged into TEV_KEYS and XF_KEYS;
+#   make spec-keys LOGS="a.log crash/fzerogx.log*"  (patterns allowed) merge the TEV and XF keys a run logged into TEV_KEYS and XF_KEYS;
 #                 the next NRO build compiles one specialised shader per key (src/tools/tev_spec.py)
 # Build trees go to BUILD_DIR, on ext4 by default: building on /mnt/c (9p) is several times slower.
 
@@ -167,6 +167,10 @@ $(BUILD_DIR)/tests/test_cpuprof: src/launcher/cpuprof_table.c src/launcher/cpupr
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -fsanitize=address,undefined -Isrc/launcher src/launcher/cpuprof_table.c tests/test_cpuprof.c -o $@
 
+$(BUILD_DIR)/tests/test_log_rotate: src/launcher/log_rotate.c src/launcher/log_rotate.h tests/test_log_rotate.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -fsanitize=address,undefined -Isrc/launcher src/launcher/log_rotate.c tests/test_log_rotate.c -o $@
+
 $(BUILD_DIR)/tests/test_gx_texture: src/platform/gx/gx_texture.c src/platform/gx/gx_texture.h tests/test_gx_texture.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_texture.c tests/test_gx_texture.c -o $@
@@ -241,7 +245,7 @@ $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/o
 		-Isrc/compat -Isrc/platform/os $(DECOMP_INC) src/compat/fzgx_platform.c \
 		src/platform/os/os_core.c src/platform/os/os_thread.c tests/test_os_thread.c -lpthread -o $@
 
-test: $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
+test: $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_log_rotate $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
       $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread $(BUILD_DIR)/tests/test_os_sdk \
       $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_os_mmu $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
@@ -269,6 +273,7 @@ test: $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_memcard $(BUILD_DI
 	$(BUILD_DIR)/tests/test_vi_asan
 	$(BUILD_DIR)/tests/test_vi_tsan
 	$(BUILD_DIR)/tests/test_cpuprof
+	$(BUILD_DIR)/tests/test_log_rotate
 	$(BUILD_DIR)/tests/test_gx_texture
 	$(BUILD_DIR)/tests/test_gx_gp
 	$(BUILD_DIR)/tests/test_gx_tev
@@ -463,8 +468,8 @@ $(NX_DIR)/romfs/shaders/xf_spec.pack: $(wildcard $(XF_KEYS)) $(XF_GLSL) src/plat
 		--work $(SHADER_DIR)/xf_spec --uam $(UAM) -o $@
 
 spec-keys:
-	python3 -I src/tools/tev_spec.py collect --kind tev --keys $(TEV_KEYS) $(LOGS)
-	python3 -I src/tools/tev_spec.py collect --kind xf --keys $(XF_KEYS) $(LOGS)
+	python3 -I src/tools/tev_spec.py collect --kind tev --keys $(TEV_KEYS) $(wildcard $(LOGS))
+	python3 -I src/tools/tev_spec.py collect --kind xf --keys $(XF_KEYS) $(wildcard $(LOGS))
 
 ROMFS_SHADERS := $(addprefix $(NX_DIR)/romfs/shaders/,$(SHADERS)) $(NX_DIR)/romfs/shaders/tev_spec.pack \
                  $(NX_DIR)/romfs/shaders/xf_spec.pack

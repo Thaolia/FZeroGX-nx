@@ -36,6 +36,12 @@ class Report(unittest.TestCase):
         self.assertEqual(t["game"]["pairs"][(0x1110, 0x1020, 0, 0)], 30)
         self.assertEqual(t["render"]["failed"], 2)
 
+    def test_time_range(self):
+        t = cr.parse_log(LOG.splitlines(), lo=1.5)   # the window reported at 2.0 only
+        self.assertEqual(t["game"]["samples"], 100)
+        self.assertNotIn("render", t)
+        self.assertEqual(cr.parse_log(LOG.splitlines(), hi=0.5), {})
+
     def test_symbols(self):
         s = cr.Symbols(NM)
         self.assertEqual(s.name(0x1010), "hot_loop")
@@ -51,6 +57,7 @@ class Report(unittest.TestCase):
         self.assertIn("hot_loop", text)
         first = text.splitlines()[2]
         self.assertTrue("hot_loop" in first and "80.0 %" in first, first)   # 160 of the 200 samples
+        self.assertIn("200 samples in 20 s (200 in the logged tuples = 100 %", text)
         self.assertIn("hot_loop  <- caller", text)
         self.assertIn("hot_loop  <- caller  <- caller  <- hot_loop", text)
         self.assertIn("helper  <- hot_loop  <- -  <- -", text)

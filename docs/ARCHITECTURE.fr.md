@@ -724,6 +724,29 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   les 2 s à 40-44 fps dessinés, donc à 60 fps dessinés il lui faudrait 1,95 s : il n'a plus de marge, ce qui explique que les gains du
   thread de rendu ne se voient pas dans les fps. Les 13,5 à 14,9 ms par tick du thread du jeu (`vi:` thread 0, 31 à 46 frames sur 120
   non dessinées) restent inexpliqués : travail et blocage dans un flush y sont mêlés. 11 nouvelles clés TEV fusionnées (1 502).
+  Premier run console du profil CPU (`0be5d69`, 2026-12-08, masque de debug 0x400, st09, st14, st10, 32 fenêtres de 10 s à environ
+  4 900 échantillons par thread) : dans la fenêtre d'intro lourde de st14 (1 349 draws, 44 fps) le **thread du jeu** passe 27,0 % de ses
+  échantillons bloqué dans `flush_async` sur une condition (`svcWaitProcessWideKeyAtomic <- ... <- flush_async`), 23,2 % endormi
+  jusqu'au retrace (`svcSleepThread <- VIWaitForRetrace`) et le reste, environ la moitié de son temps, à travailler, réparti sur
+  beaucoup de petites fonctions (les plus grosses 1 % chacune : `fn_1_4EDAC`, `set_su_scale`...) ; dans la fenêtre st10 (888 draws,
+  49 fps) 22,2 % bloqué dans `flush_async` et 38,1 % endormi. Le **thread de décodage** attend du travail (`svcWaitProcessWideKeyAtomic
+  <- ... <- decode_main`) 34,6 % et 53,8 % du temps, le **thread de rendu** 57,7 % et 69,6 % (son travail : `hash_part` 7,9 %, `memcpy`
+  6,4 %, `render` 4,2 %, le flush du cache 3,5 %). Aucun thread n'est donc occupé tout le temps à 44-49 fps : le jeu se bloque
+  pendant que le décodeur traverse une rafale de flushes (la file de jobs en tenait 4, à peu près les flushes d'une frame), puis le
+  décodeur est à sec pendant que le jeu calcule, ce qui est une bulle dans le pipeline et non un manque de CPU, et le saut de
+  frames lit ensuite le retard du jeu. La file contient maintenant 16 jobs (`JOBS`, `gx_game.c` ; `BACKLOG_JOBS` suit) et la ligne `vi:`
+  dit combien de temps le thread du jeu a été bloqué par une file pleine et combien de fois (`game thread blocked in a flush by a full
+  job queue: X ms, N times`) : à mesurer sur la console. L'attente de fin de dessin du jeu lui-même (`GXDrawDone` et la boucle sur le
+  drapeau en fin de boucle) le garde au plus une frame devant le décodeur, donc plus de jobs ne lissent que les rafales à l'intérieur
+  d'une frame. `cpuprof_report.py` donne maintenant ses parts sur tous les échantillons (le log garde les n-uplets les plus comptés d'une
+  fenêtre, 57 à 91 % d'entre eux) et prend `--from` et `--to` (heures du log) pour regarder une fenêtre.
+  L'option de debug `keep_logs` (launcher, « Keep each run's log as fzerogx.log.N (always) » ; ou un fichier SD de ce nom) fait que
+  chaque démarrage renomme le `fzerogx.log` précédent en `fzerogx.log.1`, puis `.2`, `.3` et ainsi de suite (le plus petit numéro libre ;
+  40 gardés, le plus ancien part ensuite ; un log de moins de 8 Kio, une visite au menu qui n'a pas lancé le jeu, n'est pas gardé), pour
+  qu'une séance de tests laisse un fichier par run à copier d'un coup ; `make spec-keys LOGS="crash/fzerogx.log*"` (les motifs sont
+  acceptés) les fusionne tous. Elle est lue dans `config.ini` avant l'ouverture du log : la mettre sur `always` (un `once` est consommé
+  par le Start qui suit). Test hôte de la rotation (`test_log_rotate`) ; sur Ryujinx trois runs ont laissé `fzerogx.log`, `.1`, `.2` et `.3`
+  comme prévu.
   Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
   0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
   GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS
@@ -2163,7 +2186,7 @@ les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
 
 - Options de debug : la ligne « Debug options » du lanceur (A ouvre une vue, B revient) liste `trace_boot`,
   `capture_frames`, `gpu_profile`, `sync_decode`, `frame_uncached`, `no_draw_cache` (chaque draw décodé à neuf, un
-  interrupteur A/B pour un défaut de rendu), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats`, `cpu_profile` (plus bas) et `backlog_skip` (interrupteurs A/B pour les
+  interrupteur A/B pour un défaut de rendu), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats`, `cpu_profile` (plus bas), `keep_logs` (plus bas) et `backlog_skip` (interrupteurs A/B pour les
   formats de texture et les mip maps, cache de draws décodés coupé une fenêtre de 2 s sur deux (la ligne `vi:` dit `[draw cache: on]` ou `[draw cache: off]`, et son temps de décodage et le profil de décodage sont ceux de cette fenêtre), compte des changements d'état entre draws, et déclencheur par retard optionnel du saut de frames auto), chacune `off`, `once` (« next run only », au prochain
   lancement seulement) ou `always`, puis le compteur de FPS, le son et l'échelle de l'EFB, qui sont des réglages simples.
   Ce sont les clés `debug_<nom>` du `config.ini`. Au Start le lanceur passe au jeu les options à `once` ou `always`

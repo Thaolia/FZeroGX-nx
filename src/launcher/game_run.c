@@ -425,6 +425,9 @@ static void retrace(void)
         double dec_ms, dec_kib, dec_wait_ms;
         unsigned decodes;
         fzgx_gx_game_take_stats(&dec_ms, &decodes, &dec_kib, &dec_wait_ms);
+        double block_ms;
+        unsigned blocks;
+        fzgx_gx_game_take_flush_block(&block_ms, &blocks);
         unsigned n = 0;
         for (int i = 0; i < FZGX_VI_STAT_SLOTS; i++) n += th[i].calls;
         if (stat_t0 && n) {
@@ -438,8 +441,9 @@ static void retrace(void)
             unsigned ticks, skipped = fzgx_vi_take_skipped(&ticks);
             if (g_frame_skip) len += snprintf(line + len, sizeof line - (size_t)len, " frames not drawn: %u of %u;", skipped, ticks);
             fzgx_log("%s audio: %u callbacks, %.2f ms avg / %.1f ms worst, game threads blocked by them %.1f ms; "
-                     "gx decode (own thread unless sync_decode): %u flushes, %.0f ms in 2 s (%.0f of them waiting for the renderer), %.0f KiB",
-                     line, cbs, cb_avg, cb_max, irq_wait, decodes, dec_ms, dec_wait_ms, dec_kib);
+                     "gx decode (own thread unless sync_decode): %u flushes, %.0f ms in 2 s (%.0f of them waiting for the renderer), %.0f KiB; "
+                     "game thread blocked in a flush by a full job queue: %.0f ms, %u times",
+                     line, cbs, cb_avg, cb_max, irq_wait, decodes, dec_ms, dec_wait_ms, dec_kib, block_ms, blocks);
             char prof[1100];
             if (fzgx_gx_game_take_profile(prof, sizeof prof)) fzgx_log("%s", prof);
             if (stat_logs % MEM_LOG_EVERY == 0) log_memory();

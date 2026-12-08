@@ -662,6 +662,27 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   room left, which is why the render thread's savings did not show in the fps there. The game thread's 13.5 to 14.9 ms a tick
   (`vi:` thread 0, 31 to 46 of 120 frames not drawn) is still unexplained: work and blocking in a flush are mixed in it. 11 new TEV
   keys merged (1,502).
+  First console run of the CPU profile (`0be5d69`, 2026-12-08, debug mask 0x400, st09, st14, st10, 32 windows of 10 s at about
+  4,900 samples a thread): in the heavy st14 intro window (1,349 draws, 44 fps) the **game thread** spends 27.0 % of its samples
+  blocked in `flush_async` on a condition (`svcWaitProcessWideKeyAtomic <- ... <- flush_async`), 23.2 % asleep to the retrace
+  (`svcSleepThread <- VIWaitForRetrace`) and the rest, about half of its time, working, spread over many small functions (the biggest
+  1 % each: `fn_1_4EDAC`, `set_su_scale`...); in the st10 window (888 draws, 49 fps) 22.2 % blocked in `flush_async` and 38.1 % asleep.
+  The **decode thread** waits for work (`svcWaitProcessWideKeyAtomic <- ... <- decode_main`) 34.6 % and 53.8 % of the time, the **render
+  thread** 57.7 % and 69.6 % (its work: `hash_part` 7.9 %, `memcpy` 6.4 %, `render` 4.2 %, the cache flush 3.5 %). So no thread is busy
+  all the time at 44 to 49 fps: the game blocks while the decoder works through a burst of flushes (the job queue held 4, about one
+  frame's flushes), then the decoder starves while the game computes, which is a bubble in the pipeline and not a lack of CPU, and
+  the frame skip then reads the game's lateness. The queue now holds 16 jobs (`JOBS`, `gx_game.c`; `BACKLOG_JOBS` follows it) and the
+  `vi:` line says how long the game thread was blocked by a full queue and how many times
+  (`game thread blocked in a flush by a full job queue: X ms, N times`): to be measured on the console. The game's own draw-done wait
+  (`GXDrawDone` and the flag spin at the end of its loop) still keeps it at most a frame ahead of the decoder, so more jobs only smooth
+  the bursts within a frame. `cpuprof_report.py` now gives its shares of all the samples (the log keeps the most counted tuples of a
+  window, 57 to 91 % of them) and takes `--from` and `--to` log times to look at one window.
+  The debug option `keep_logs` (launcher, "Keep each run's log as fzerogx.log.N (always)"; or an SD file of that name) makes each
+  start rename the previous `fzerogx.log` to `fzerogx.log.1`, then `.2`, `.3` and so on (the lowest free number; 40 kept, the oldest goes
+  after that; a log under 8 KiB, a visit to the menu that never started the game, is not kept), so that a session of tests leaves one
+  file a run to copy at once; `make spec-keys LOGS="crash/fzerogx.log*"` (patterns are allowed) merges them all. It is read from
+  `config.ini` before the log is opened, so set it to `always` (a `once` is used up by the Start that follows). Host test of the
+  rotation (`test_log_rotate`); on Ryujinx three runs left `fzerogx.log`, `.1`, `.2` and `.3` as they should.
   First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
   negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
   29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the
@@ -1940,7 +1961,7 @@ Everything lives under `sdmc:/switch/fzerogx/`:
 
 - Debug options: the launcher's "Debug options" row (A opens a view, B returns) lists `trace_boot`, `capture_frames`,
   `gpu_profile`, `sync_decode`, `frame_uncached`, `no_draw_cache` (every draw decoded afresh, an A/B switch for a
-  rendering fault), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats`, `cpu_profile` (below) and `backlog_skip` (A/B switches for the texture formats and the mip maps, the
+  rendering fault), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats`, `cpu_profile` (below), `keep_logs` (below) and `backlog_skip` (A/B switches for the texture formats and the mip maps, the
   decoded draw cache off every other 2 s window (the `vi:` line says `[draw cache: on]` or `[draw cache: off]`, and its decode time and the
   decode profile are those of that window), the count of the state changes between draws, and the opt-in backlog trigger of the auto frame skip), each `off`, `once` ("next run only") or `always`, then the FPS counter,
   audio and EFB scale, which are plain settings. They are the config keys `debug_<name>`. At Start the launcher hands the

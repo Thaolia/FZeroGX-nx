@@ -22,6 +22,7 @@ typedef enum {
     FZGX_DBG_STATE_STATS,     /* per frame, how the bound state differs from the previous one (the perf lines gain a "state changes" line) */
     FZGX_DBG_CPU_PROFILE,     /* sample the game, decode and render threads' PC about 450 times a second each (cpuprof lines in the log; tools/cpuprof_report.py) */
     FZGX_DBG_BACKLOG_SKIP,    /* Frame skip auto also reacts to the decode queue backing up, not to lateness alone (off by default: console runs showed no gain) */
+    FZGX_DBG_KEEP_LOGS,       /* each start keeps the previous run's log as fzerogx.log.1, .2 ... (read at start from config.ini, so it takes effect from the next start) */
     FZGX_DBG_COUNT
 } fzgx_dbg_id;
 

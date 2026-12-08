@@ -46,6 +46,14 @@ static long long g_dec_ticks;
 static unsigned g_dec_calls;
 static size_t g_dec_bytes;
 static long long g_dec_wait_ticks; /* of the decode time, spent waiting for the renderer to free a frame */
+static long long g_block_ticks;    /* the game thread's time blocked in flush_async for a free job, and how many times */
+static unsigned g_block_count;
+
+void fzgx_gx_game_take_flush_block(double *ms, unsigned *times)
+{
+    *ms = (double)__atomic_exchange_n(&g_block_ticks, 0, __ATOMIC_RELAXED) * 1000.0 / (double)FZGX_TIME_BASE_HZ;
+    *times = __atomic_exchange_n(&g_block_count, 0, __ATOMIC_RELAXED);
+}
 
 void fzgx_gx_game_take_stats(double *decode_ms, unsigned *calls, double *kbytes, double *wait_ms)
 {
@@ -206,7 +214,7 @@ static size_t run_decoder(const uint8_t *data, size_t len)
 
 /* --- the decode thread --- */
 
-enum { JOBS = 4 };
+enum { JOBS = 16 };   /* about 5 flushes a frame in the heavy scenes: with 4 the game thread blocked in flush_async for a quarter of its time (cpu_profile, console) */
 typedef struct job {
     uint8_t *buf;
     size_t len, cap;
@@ -320,11 +328,14 @@ static void flush_async(unsigned events, uint16_t token)
         pthread_mutex_lock(&g_jl);
         if (g_count < JOBS) break;
         pthread_mutex_unlock(&g_jl);
+        long long tb = fzgx_platform_get_time_base();
         fzgx_os_block_begin();
         pthread_mutex_lock(&g_jl);
         while (g_count == JOBS) pthread_cond_wait(&g_space, &g_jl);
         pthread_mutex_unlock(&g_jl);
         fzgx_os_block_end();
+        __atomic_add_fetch(&g_block_ticks, fzgx_platform_get_time_base() - tb, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&g_block_count, 1, __ATOMIC_RELAXED);
     }
     pthread_mutex_unlock(&g_jl);
     size_t len;
@@ -400,7 +411,7 @@ void fzgx_gx_game_set_skip(int skip) { g_skip = skip != 0; }
 /* Jobs waiting for the decoder at which the pipeline counts as backed up: the decoder is behind by more than a frame
  * (a frame is a few flushes), waiting for a free frame while the render thread waits for the GPU, or just slow, and the
  * game thread is about to block at its next flush (the queue holds JOBS). One fewer than that is a lag of a moment. */
-#define BACKLOG_JOBS 3
+#define BACKLOG_JOBS (JOBS - 1)
 
 uint32_t fzgx_gx_game_decode_handle(void) { return g_async ? g_dthread.handle : INVALID_HANDLE; }
 
