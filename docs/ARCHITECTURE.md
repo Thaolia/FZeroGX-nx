@@ -599,6 +599,16 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   pack lacking the projective keys (1,008 keys and their variants): 112 unknown keys logged, no draw marked UBERSHADER in the
   draw profiles, A/B 52 of 100 pairs identical (47 of 100 before the word 94). `make` does not rebuild the pack when only
   the key file is older than it (a test build with another `TEV_KEYS` left a 2,016 shader pack in place): touch the keys file.
+  Console run of the build with the fallback (`543013b`, 2026-12-08, every debug option off, system clocks, EFB scale 1, 4:3
+  stretch; st09, st10 and st14, windows with 300 draws or more and 20,000 vertices or more): st10 57.2 fps and 7.0 ms of GPU a
+  frame (41 windows, 665 draws, 61 k vertices; 4.6 fps and 213 to 226 ms with the first flag, 6.5 to 8.8 fps with the corrected
+  flag), st14 56.3 fps and 7.9 ms (33 windows, 980 draws, 65 k vertices; 8.8 ms, 885 draws and 62 k vertices before the flag
+  changed, in a differently chosen set of windows), st09 49.1 fps and 9.7 ms (5 windows, 872 draws, 72 k vertices). The windows
+  below 54 fps are the fly-over intros (1,400 to 1,650 draws, 94 k to 103 k vertices): the render thread's recording takes 15 to
+  16 ms there against 9 to 10 ms of GPU, so they are bound by the recording, not the GPU. The log holds 220 unknown exact keys
+  (served by the all-divides variant: no sign of the ubershader in the frame times); the run ended without the closing line of
+  the pack (the count of states served by the variant). Merged with the 19 of a Ryujinx run: 1,426 TEV keys, 323 XF, a pack of 2,434
+  TEV shaders (8.1 MB of code) and 323 XF. Ryujinx with that pack: A/B 53 of 99 pairs identical, no fault.
   First console run with it (2026-12-06, boosted clocks, 4:3, build `3d72ce6`): the fit explains little (R2 0.06 to 0.5,
   negative draw and texture-set coefficients), so it does not apportion the GPU time; the per-thread figures do. In the
   29-bot race (1,340 to 1,450 draws, 114,000 to 117,000 vertices, steady 30 FPS) the GPU needs 16.3 ms, just under the

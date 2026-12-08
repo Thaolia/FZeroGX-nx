@@ -656,6 +656,17 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   112 clés inconnues loguées, aucun draw marqué UBERSHADER dans les profils de draws, A/B 52 paires identiques sur 100 (47 sur
   100 avant le mot 94). `make` ne reconstruit pas le pack quand seul le fichier de clés est plus vieux que lui (un build de
   test avec un autre `TEV_KEYS` a laissé en place un pack de 2 016 shaders) : toucher le fichier de clés.
+  Run console du build avec le repli (`543013b`, 2026-12-08, toutes les options de debug off, horloges système, EFB à 1, 4:3
+  étiré ; st09, st10 et st14, fenêtres de 300 draws ou plus et 20 000 sommets ou plus) : st10 57,2 fps et 7,0 ms de GPU par
+  frame (41 fenêtres, 665 draws, 61 k sommets ; 4,6 fps et 213 à 226 ms avec le premier drapeau, 6,5 à 8,8 fps avec le drapeau
+  corrigé), st14 56,3 fps et 7,9 ms (33 fenêtres, 980 draws, 65 k sommets ; 8,8 ms, 885 draws et 62 k sommets avant le
+  changement du drapeau, sur un ensemble de fenêtres choisi autrement), st09 49,1 fps et 9,7 ms (5 fenêtres, 872 draws, 72 k
+  sommets). Les fenêtres sous 54 fps sont les survols d'intro (1 400 à 1 650 draws, 94 k à 103 k sommets) : l'enregistrement du
+  thread de rendu y prend 15 à 16 ms contre 9 à 10 ms de GPU, elles sont donc limitées par l'enregistrement, pas par le GPU. Le
+  log contient 220 clés exactes inconnues (servies par la variante à toutes les divisions : aucune trace de l'ubershader dans les
+  temps de frame) ; le run s'est terminé sans la ligne de fin du pack (le compte des états servis par la variante). Fusionnées avec
+  les 19 d'un run Ryujinx : 1 426 clés TEV, 323 XF, un pack de 2 434 shaders TEV (8,1 Mo de code) et 323 XF. Ryujinx avec ce pack :
+  A/B 53 paires identiques sur 99, sans faute.
   Premier run console avec lui (2026-12-06, horloges boostées, 4:3, build `3d72ce6`) : l'ajustement explique peu (R2 de
   0,06 à 0,5, coefficients négatifs pour les draws et les changements de jeu de textures), il ne répartit donc pas le temps
   GPU ; les chiffres par thread, si. Dans la course à 29 bots (1 340 à 1 450 draws, 114 000 à 117 000 sommets, 30 FPS
