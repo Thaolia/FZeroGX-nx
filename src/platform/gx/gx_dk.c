@@ -1890,9 +1890,21 @@ static void trace_detail(const fzgx_frame *f, const fzgx_fr_cmd *k, const fzgx_f
  * quad: a frame holding such a state is probed and traced in full, a few times a second at the start (M-131: the planes
  * hold the picture on the console, and the screen shows black). Logs what the renderer sees: the maps, the bytes at their
  * middle (to compare with the game's own plane dump), the TEV words and colour registers. */
+static unsigned long long state_hash(const fzgx_fr_state *st)
+{
+    uint32_t key[FZGX_TEV_CFG_WORDS];
+    fzgx_tev_spec_key(&st->tev, key);
+    return fzgx_tev_spec_hash(key);
+}
+
 static bool movie_probe(const fzgx_frame *f, unsigned frame_no)
 {
-    static unsigned shown, last;
+    static unsigned shown, last, experiment_frame;
+    /* an experiment's draw filter lasts for its one frame */
+    if (experiment_frame && frame_no != experiment_frame) {
+        g.filter_on = 0;
+        experiment_frame = 0;
+    }
     if (shown >= 8 || (last && frame_no - last < 45)) return false;
     for (size_t i = 0; i < f->ns; i++) {
         const fzgx_fr_state *st = &f->s[i];
@@ -1901,6 +1913,16 @@ static bool movie_probe(const fzgx_frame *f, unsigned frame_no)
         shown++;
         last = frame_no;
         if (shown <= 3) snprintf(g.capture_path, sizeof g.capture_path, "sdmc:/switch/fzerogx/movie_%05u.ppm", frame_no);
+        /* M-131: the presented image is black while the model colours the quad. Probe 2 draws only the quad's state, probe 3
+         * everything but the last state (the fade): which of them brings the picture back is the one at fault. */
+        if (shown == 2 || shown == 3) {
+            const size_t other = f->ns - 1;
+            g.filter_hash = shown == 2 ? state_hash(st) : state_hash(&f->s[other]);
+            g.filter_only = shown == 2;
+            g.filter_on = shown == 2 || other != i;
+            experiment_frame = frame_no;
+            logf_("movie %u: experiment: %s", frame_no, shown == 2 ? "only the movie state is drawn" : "the last state (fade) is hidden");
+        }
         const size_t ysz = fzgx_tex_size(y->format, y->width, y->height), uvsz = fzgx_tex_size(uv->format, uv->width, uv->height);
         const uint8_t *py = resolve_readable(y->address, ysz), *pu = resolve_readable(uv->address, uvsz);
         logf_("movie %u: state %zu of %zu, Y 0x%08x %ux%u f%u wrap %u,%u mag %u min %u levels %u | UV 0x%08x %ux%u f%u wrap %u,%u mag %u min %u "
