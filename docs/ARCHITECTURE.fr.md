@@ -1330,7 +1330,9 @@ les coins du frustum sur les coins de la texture.
   enregistrement de tâche rendant le journal muet pendant 5 s).
   Le moteur de rendu sonde de lui-même le film de l'histoire (`movie_probe` dans `gx_dk.c`) : une image qui contient un état avec une carte I8 d'au moins 320
   pixels et une carte IA8 est tracée en entier, 8 images au plus espacées de 45, avec les deux cartes (adresse, taille, format, bouclage, filtre), les octets
-  au milieu (à comparer au dump des plans du jeu), les mots TEV et les registres de couleur et de constante (M-131 côté port).
+  au milieu (à comparer au dump des plans du jeu), les mots TEV et les registres de couleur et de constante, la couleur du modèle TEV de référence pour les
+  texels du milieu (ce que l'image devrait être) et une capture pleine résolution des trois premières images sondées (`movie_<image>.ppm` sur la SD) dont la ligne
+  de log donne la couleur moyenne de la moitié centrale et la part de pixels presque noirs (M-131 côté port).
   Le même parcours est maintenant partagé (`fzgx_frame_at`, `nx_abort.c`) par le gestionnaire d'exception CPU et par `diagAbortWithResult` : le
   parcours du gestionnaire suivait la chaîne du thread principal au-delà de sa fin, dans du bruit (`0xf9413c00f00018a8`), et prenait une seconde
   exception qui cachait la fin du rapport (console, 2026-12-08, le plantage de la mission 4 de l'histoire, M-147 : 24 lignes `frame` identiques, plus de registres).

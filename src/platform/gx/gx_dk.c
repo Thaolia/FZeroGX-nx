@@ -1499,7 +1499,24 @@ static void write_ppm(const char *path, int step)
         fwrite(row, 1, (size_t)w * 3, f);
     }
     fclose(f);
-    logf_("gx_dk: frame %u captured to %s", g.frames, path);
+    /* what the picture holds, for a log read without the image: the mean colour of the middle half, and the share of
+     * near-black pixels over the whole image */
+    uint64_t sum[3] = {0, 0, 0}, n = 0, dark = 0, total = 0;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            const uint8_t *px = p + ((size_t)y * step * SCREEN_W + (size_t)x * step) * 4;
+            total++;
+            if (px[0] < 8 && px[1] < 8 && px[2] < 8) dark++;
+            if (x >= w / 4 && x < w * 3 / 4 && y >= h / 4 && y < h * 3 / 4) {
+                sum[0] += px[0];
+                sum[1] += px[1];
+                sum[2] += px[2];
+                n++;
+            }
+        }
+    logf_("gx_dk: frame %u captured to %s: middle mean RGB %u %u %u, %u%% of the pixels below 8", g.frames, path,
+          n ? (unsigned)(sum[0] / n) : 0, n ? (unsigned)(sum[1] / n) : 0, n ? (unsigned)(sum[2] / n) : 0,
+          total ? (unsigned)(dark * 100 / total) : 0);
 }
 
 /* Outside g: fzgx_dk_start wipes g, and the launcher sets this once the game is up. */
@@ -1883,6 +1900,7 @@ static bool movie_probe(const fzgx_frame *f, unsigned frame_no)
         if ((st->tex_used & 3u) != 3u || y->format != FZGX_TF_I8 || y->width < 320 || uv->format != FZGX_TF_IA8) continue;
         shown++;
         last = frame_no;
+        if (shown <= 3) snprintf(g.capture_path, sizeof g.capture_path, "sdmc:/switch/fzerogx/movie_%05u.ppm", frame_no);
         const size_t ysz = fzgx_tex_size(y->format, y->width, y->height), uvsz = fzgx_tex_size(uv->format, uv->width, uv->height);
         const uint8_t *py = resolve_readable(y->address, ysz), *pu = resolve_readable(uv->address, uvsz);
         logf_("movie %u: state %zu of %zu, Y 0x%08x %ux%u f%u wrap %u,%u mag %u min %u levels %u | UV 0x%08x %ux%u f%u wrap %u,%u mag %u min %u "

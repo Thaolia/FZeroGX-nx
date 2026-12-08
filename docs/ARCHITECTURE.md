@@ -1204,7 +1204,9 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
   the first attempt with the Atmosphere GDB stub, a breakpoint on every task registration silencing the log for 5 s).
   The renderer probes the story movie by itself (`movie_probe` in `gx_dk.c`): a frame holding a state with an I8 map of 320 pixels or more and an
   IA8 map traces in full, up to 8 frames 45 apart, and logs the two maps (address, size, format, wrap, filter), the bytes at their middle (to compare with
-  the game's plane dump), the TEV words and the colour and konstant registers (M-131 on the port's side).
+  the game's plane dump), the TEV words and the colour and konstant registers, the reference TEV model's colour for the texels at the middle (what the
+  picture should be) and a full-resolution capture of the first three probed frames (`movie_<frame>.ppm` on the SD) whose log line gives the mean
+  colour of the middle half and the share of near-black pixels (M-131 on the port's side).
   The same walk is now shared (`fzgx_frame_at`, `nx_abort.c`) by the CPU exception handler and by `diagAbortWithResult`: the handler's own walk
   had followed the main thread's chain past its end into garbage (`0xf9413c00f00018a8`) and taken a second exception that hid the end of the
   report (console, 2026-12-08, the story mission 4 crash of M-147: 24 identical `frame` lines, no more registers).
