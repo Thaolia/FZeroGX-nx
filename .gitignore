@@ -17,3 +17,6 @@ __pycache__/
 *.dol
 *.rel
 .claude/settings.local.json
+
+# Console logs and crash dumps dropped here by the owner, never committed
+crash/
