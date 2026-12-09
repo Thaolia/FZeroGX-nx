@@ -2033,18 +2033,26 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
   - At `08f383034` (round r720 and the `mpv_umc.c` hoist: `fn_12_12564` becomes an asm function of the TU under `#ifdef __MWERKS__` and the host branch keeps the port's
     `fzgx_platform_set_gqr(4/3/5)` calls; the 27 remaining `__rlwnm` markers become plain comments; ABI declarations aligned; devices 794, MWCC output unchanged): probe
     3,859 of 3,861 on both targets (the same two failures; one `tu_split` unit becomes `collapsed`), abi-check 886 (five rows fewer: one `struct_by_value`, three `void_return`,
-    one `data`), link analysis without a strong duplicate (31 retail objects stored more than once, as before). The Ryujinx run with the heapcheck build no longer stops at
-    `GP WAIT Timeout`: it passes the loading screens, shows a race (Captain Falcon, lap 1/3) from 54 s and runs 303 s to frame 11,400 at 27 to 32 fps, with no fault and no
-    `decoder error`; the 40 `light frame` lines all fall before the race (20 to 50 s). Which commit removed the timeout is not known (not bisected, one run). The five
+    one `data`), link analysis without a strong duplicate (31 retail objects stored more than once, as before). The Ryujinx run with the heapcheck build did not stop at
+    `GP WAIT Timeout` (first written here as if r720 had removed it, as was the commit message of `5961f97`: the r730 runs showed it is intermittent, 2 of the 4 runs since r710): it passes the loading screens, shows a race (Captain Falcon, lap 1/3) from 54 s and runs 303 s to frame 11,400 at 27 to 32 fps, with no fault and no
+    `decoder error`; the 40 `light frame` lines all fall before the race (20 to 50 s). The five
     `OSCheckHeap: Failed 0 <= hd->size` lines fall on the seconds of the periodic `mem:` line, whose heap check runs from `retrace()` (`src/launcher/game_run.c`), possibly while
     the game thread is inside a heap operation; no `heapcheck: heap N corrupt` report was logged, and the console logs since 6 December show the same lines. No port source changed.
   - Console runs of `5961f97` (2026-12-09, the r720 build with the 855f06a diagnostic, EFB scale 1, `sync_decode` off in all three): two races with the same machine ended at load with
     `CRASH exception 0x101` in `strcpy` (`far 0x73746160`, `esr 0x92000006`, the same `pc`, `lr` and `x1` = the bytes `fats`): M-149, `fn_1_34E08` preloads the player's slot with car
     type 50 and `fn_1_7F518` indexes the 41-entry name table `lbl_1_data_1F4FC` out of range (the host's neighbour is a string; retail's is a code address). The decomp's side prepared a
-    host-only fix (`fzgx_car_name`, an empty name outside 0..40, MWCC bytes unchanged; not pushed). A test NRO with that patch applied in a scratch tree (`5961f97-dirty`, link 12:48Z)
+    host-only fix (`fzgx_car_name`, an empty name outside 0..40, MWCC bytes unchanged; pushed afterwards in `5d8b6a715`). A test NRO with that patch applied in a scratch tree (`5961f97-dirty`, link 12:48Z)
     ran a race on the console with no crash: the log carries `DVDConvertPathToEntrynum: no '_p.arc.lz'` (the empty name, the game goes on), the race ran about 80 s at 47 to 52 fps
     (1,300 draws, 140,000 vertices) and the run ended by the owner's Minus hold; no `decoder error`, no `GPU queue in error state` and no `light frame` in the race, and a 1.97 s
     interval just before the exit (not explained). The earlier crash (`92763ac`) is not tested by these runs, `sync_decode` having been off.
+  - At `5d8b6a715` (round r730: the commit fixes M-149 with the host-only `fzgx_car_name` in `car.c`, recuts `title.c` and `operation.c`, moves declarations from `cloth.h` to
+    `bg_common.h` and hoists three `movie_module` units, `mpv_lib.c`, `uty_ppc.c` and `dct_fsri.c`): probe 3,861 of 3,863 on both targets (the same two failures), abi-check 885 (one
+    `data` row fewer: the `movie_module` rodata unit is recut from `lbl_12_rodata_4E8` to `lbl_12_rodata_668`), link analysis without a strong duplicate (31 retail objects stored more
+    than once, as before). Two Ryujinx runs with the heapcheck build: run 1 hit the `GP WAIT Timeout` at 16.7 s, then the game's reset path and `Shutdown complete` at 18.5 s; run 2
+    passed the loading screens, entered a race at about 56 s and ran 303 s to frame 10,500 (292 s, about 1,093 textures), with no fault, no `GP WAIT`, no `decoder error` and no `light frame`
+    once the race had started. The timeout is therefore intermittent on Ryujinx (hit at r710 and r730 run 1, not at r720 and r730 run 2). The four `heap N failed its check` lines are those of
+    the periodic `mem:` check, and no `heapcheck: heap N corrupt` report was logged. M-149 is not exercised by Ryujinx (no custom machine there): only the console's log decides. No port
+    source changed.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

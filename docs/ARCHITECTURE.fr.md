@@ -2266,20 +2266,27 @@ les coins du frustum sur les coins de la texture.
   - À `08f383034` (ronde r720 et hoist de `mpv_umc.c` : `fn_12_12564` devient une fonction asm de la TU sous `#ifdef __MWERKS__` et la branche hôte garde les appels
     `fzgx_platform_set_gqr(4/3/5)` du port ; les 27 marqueurs `__rlwnm` restants deviennent des commentaires ; déclarations ABI alignées ; devices 794, sortie MWCC inchangée) :
     probe 3 859 sur 3 861 sur les deux cibles (les deux mêmes échecs ; une unité `tu_split` devient `collapsed`), abi-check 886 (cinq lignes de moins : une `struct_by_value`, trois
-    `void_return`, une `data`), analyse de liens sans doublon fort (31 objets retail stockés plusieurs fois, comme avant). Le run Ryujinx avec le build heapcheck ne s'arrête plus
-    au `GP WAIT Timeout` : il passe les écrans de chargement, affiche une course (Captain Falcon, tour 1/3) à partir de 54 s et tourne 303 s jusqu'à l'image 11 400 à 27 à 32 fps,
-    sans faute ni `decoder error` ; les 40 lignes `light frame` tombent toutes avant la course (20 à 50 s). Quel commit a supprimé le timeout n'est pas connu (pas de bissection, un
-    seul run). Les cinq lignes `OSCheckHeap: Failed 0 <= hd->size` tombent aux secondes de la ligne périodique `mem:`, dont le contrôle des heaps part de `retrace()`
+    `void_return`, une `data`), analyse de liens sans doublon fort (31 objets retail stockés plusieurs fois, comme avant). Le run Ryujinx avec le build heapcheck ne s'est pas arrêté
+    au `GP WAIT Timeout` (écrit d'abord ici comme si la r720 l'avait supprimé, comme le message du commit `5961f97` : les runs r730 ont montré qu'il est intermittent, 2 runs sur 4 depuis la r710) : il passe les écrans de chargement, affiche une course (Captain Falcon, tour 1/3) à partir de 54 s et tourne 303 s jusqu'à l'image 11 400 à 27 à 32 fps,
+    sans faute ni `decoder error` ; les 40 lignes `light frame` tombent toutes avant la course (20 à 50 s). Les cinq lignes `OSCheckHeap: Failed 0 <= hd->size` tombent aux secondes de la ligne périodique `mem:`, dont le contrôle des heaps part de `retrace()`
     (`src/launcher/game_run.c`), peut-être pendant que le thread du jeu est dans une opération de heap ; aucun rapport `heapcheck: heap N corrupt` n'a été loggé, et les logs
     console depuis le 6 décembre montrent les mêmes lignes. Aucune source du port n'a changé.
   - Runs console de `5961f97` (2026-12-09, le build r720 avec le diagnostic 855f06a, échelle EFB 1, `sync_decode` désactivé dans les trois) : deux courses avec la même machine se sont
     arrêtées au chargement par `CRASH exception 0x101` dans `strcpy` (`far 0x73746160`, `esr 0x92000006`, mêmes `pc`, `lr` et `x1` = les octets `fats`) : M-149, `fn_1_34E08`
     précharge le slot du joueur avec le type de voiture 50 et `fn_1_7F518` indexe hors bornes la table de 41 noms `lbl_1_data_1F4FC` (le voisin sur l'hôte est une chaîne ; en retail,
-    une adresse de code). Le côté décomp a préparé un correctif réservé à l'hôte (`fzgx_car_name`, nom vide hors de 0..40, octets MWCC inchangés ; non poussé). Un NRO de test avec ce
+    une adresse de code). Le côté décomp a préparé un correctif réservé à l'hôte (`fzgx_car_name`, nom vide hors de 0..40, octets MWCC inchangés ; poussé ensuite dans `5d8b6a715`). Un NRO de test avec ce
     patch appliqué dans un arbre jetable (`5961f97-dirty`, link 12:48Z) a fait une course sur la console sans crash : le log porte `DVDConvertPathToEntrynum: no '_p.arc.lz'` (le nom
     vide, le jeu continue), la course a duré environ 80 s à 47 à 52 fps (1 300 draws, 140 000 sommets) et s'est terminée par l'appui long sur Moins du propriétaire ; ni `decoder error`,
     ni `GPU queue in error state`, ni `light frame` dans la course, et un intervalle de 1,97 s juste avant la sortie (non expliqué). Le crash précédent (`92763ac`) n'est pas testé par
     ces runs, `sync_decode` étant désactivé.
+  - À `5d8b6a715` (ronde r730 : le commit corrige M-149 avec `fzgx_car_name`, réservé à l'hôte, dans `car.c`, recoupe `title.c` et `operation.c`, déplace des déclarations de `cloth.h`
+    vers `bg_common.h` et remonte trois unités de `movie_module`, `mpv_lib.c`, `uty_ppc.c` et `dct_fsri.c`) : probe 3 861 sur 3 863 sur les deux cibles (les deux mêmes échecs),
+    abi-check 885 (une ligne `data` de moins : l'unité de rodata de `movie_module` est recoupée de `lbl_12_rodata_4E8` à `lbl_12_rodata_668`), analyse de liens sans doublon fort (31
+    objets retail stockés plusieurs fois, comme avant). Deux runs Ryujinx avec le build heapcheck : le run 1 a touché le `GP WAIT Timeout` à 16,7 s, puis le chemin de reset du jeu et
+    `Shutdown complete` à 18,5 s ; le run 2 a passé les écrans de chargement, est entré en course vers 56 s et a tourné 303 s jusqu'à l'image 10 500 (292 s, environ 1 093 textures), sans
+    faute, sans `GP WAIT`, sans `decoder error` et sans `light frame` une fois la course commencée. Le timeout est donc intermittent sur Ryujinx (touché à la r710 et au run 1 de la r730,
+    pas à la r720 ni au run 2 de la r730). Les quatre lignes `heap N failed its check` sont celles du contrôle périodique `mem:`, et aucun rapport `heapcheck: heap N corrupt` n'a été loggé.
+    M-149 n'est pas exercé par Ryujinx (pas de machine personnalisée là-bas) : seul le log de la console tranche. Aucune source du port n'a changé.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
