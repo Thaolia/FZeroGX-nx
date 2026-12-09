@@ -2097,6 +2097,12 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     L (once), ZL, ZR, plus, minus and the D-pad, and never R (bit 7), although the owner pressed R in the menu and in the race: the Switch's R, which the map sends to the GameCube's Z, does not reach the app, so
     the map is not what drops it (the table was read back from the built ELF: R to Z). The owner then confirmed that the R button of that controller is the faulty one: no port bug. L, which the map leaves
     unused, could carry Z as well for such a controller.
+  - Console run of `a0ca2a3` (2026-12-09, 4:3 stretch, EFB scale 2, decode thread on, 718 s): no `decoder error`, no `GPU queue in error state`, no `ABORT`, and the owner saw no black screen, in two races on
+    the circuits that broke before: Green Plant: Intersection (76 s; five errors at `2a49ae4`, two at `92763ac`) and Dragon Slope (86 s; seven at `fa48ab3`). The display list line shows the copy at work in
+    those races: per 2 s about 62,500 lists copied into the stream (151 MB, 2.4 KB a list) and about 1,190 left as calls (29.6 MB, the lists above 16 KB), at 47.0 fps on average (22.6 at the worst), against
+    46.5 fps measured without the copy: it costs nothing visible. The 38 `light frame` lines all fall outside the races. The fix is confirmed on the console for these two circuits, each of which failed with
+    the code before it. The run ended with a crash in the garage's shop view, M-152 (below in `DECOMP_REQUESTS`): `fn_1_15BB34` stores a pointer into a 4-byte slot of retail whose two `u16` neighbours, at +4 and
+    +6, overwrite the host pointer's upper half; the first use faults at `far 0xfffff93bcf70`.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

@@ -2336,6 +2336,12 @@ les coins du frustum sur les coins de la texture.
     console a rapporté A, B, X, Y, L (une fois), ZL, ZR, plus, moins et la croix, et jamais R (bit 7), alors que le propriétaire a appuyé sur R au menu et en course : le R de la Switch, que la table envoie au Z de la
     GameCube, n'arrive pas à l'application, donc ce n'est pas la table qui le perd (elle a été relue dans l'ELF construit : R vers Z). Le propriétaire a ensuite confirmé que le bouton R de cette manette est
     celui qui est défectueux : pas de bug du port. L, que la table laisse inutilisé, pourrait porter Z aussi pour une telle manette.
+  - Run console de `a0ca2a3` (2026-12-09, 4:3 étiré, échelle EFB 2, thread de décodage actif, 718 s) : aucun `decoder error`, aucun `GPU queue in error state`, aucun `ABORT`, et le propriétaire n'a vu aucun
+    écran noir, dans deux courses sur les circuits qui cassaient avant : Green Plant: Intersection (76 s ; cinq erreurs à `2a49ae4`, deux à `92763ac`) et Dragon Slope (86 s ; sept à `fa48ab3`). La ligne des
+    display lists montre la copie à l'œuvre dans ces courses : par 2 s environ 62 500 listes copiées dans le flux (151 Mo, 2,4 Ko la liste) et environ 1 190 laissées en appels (29,6 Mo, les listes de plus de
+    16 Ko), à 47,0 fps en moyenne (22,6 au pire), contre 46,5 fps mesurés sans la copie : elle ne coûte rien de visible. Les 38 lignes `light frame` tombent toutes hors des courses. Le correctif est confirmé
+    sur la console pour ces deux circuits, dont chacun échouait avec le code d'avant. Le run s'est terminé par un crash dans la vue du shop du garage, M-152 (plus bas dans `DECOMP_REQUESTS`) : `fn_1_15BB34`
+    range un pointeur dans un emplacement de 4 octets du retail dont les deux voisins `u16`, à +4 et +6, écrasent la moitié haute du pointeur hôte ; le premier usage faute à `far 0xfffff93bcf70`.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
