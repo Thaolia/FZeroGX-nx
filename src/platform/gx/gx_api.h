@@ -52,4 +52,8 @@ void fn_8003887C(void *list, u32 size); /* GXBeginDisplayList */
 u32 fn_80038944(void);                  /* GXEndDisplayList: bytes recorded, 0 on overflow */
 void GXCallDisplayList(void *list, u32 size);
 
+/* The display list calls since the last call of this function, split into lists copied into the stream and lists called by
+ * address, with their bytes. Safe from any thread. */
+void fzgx_gx_dl_take_stats(unsigned *inline_calls, size_t *inline_bytes, unsigned *ref_calls, size_t *ref_bytes);
+
 #endif

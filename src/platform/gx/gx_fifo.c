@@ -67,6 +67,15 @@ void fzgx_platform_gx_write_f32(float v)
     fzgx_platform_gx_write_u32(u);
 }
 
+int fzgx_gx_fifo_write_bytes(const void *p, size_t n)
+{
+    if (g_list) return 0;
+    uint8_t *d = reserve(n);
+    if (!d) return 0;
+    memcpy(d, p, n);
+    return 1;
+}
+
 const uint8_t *fzgx_gx_fifo_data(size_t *len)
 {
     *len = g_len;

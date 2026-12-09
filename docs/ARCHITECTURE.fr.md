@@ -2311,6 +2311,21 @@ les coins du frustum sur les coins de la texture.
     chargement et de menu, aucune pendant une course. Sur le thread de décodage : à l'échelle 2 avec lui actif, `92763ac` a montré les erreurs de décodeur et l'abort (191 s) et `04b2d1e` rien en
     68 s (coupé par M-150) ; avec lui coupé, `04b2d1e` (150 s, coupé par M-150) et `aa99710` (227 s) n'ont rien montré. Cela désigne le thread sans rien prouver : un run à l'échelle 2 avec le thread
     actif, dans une course de plus de 3 minutes, départagera.
+  - Run console de `fa48ab3` (2026-12-09, 4:3 étiré, échelle EFB 2, thread de décodage actif, 210 s, une course de 72 s) : les écrans noirs sont revenus avec les erreurs de décodeur. La course compte
+    7 lignes `decoder error` (88519 à 88574 s), chacune suivie à moins de 0,1 s d'une `light frame` (79 à 102 draws pour une moyenne de 500 à 1 000), et le propriétaire a vu un écran noir environ 4 s avant de
+    quitter, c'est la dernière (88574,25 s, sortie à 88578,2 s), après plusieurs autres. Les 7 sont identiques : la première commande d'une display list appelée par le FIFO (`CALL_DL`, adresses GX comme
+    0x1297500, 0x128f1a0 et 0x1299e80, 1 056 à 1 184 octets) est du bruit (`32 f9 2a b9 ...`), donc le décodeur abandonne la fin de ce flush : le thread de décodage lit la liste après que le thread du jeu a
+    réutilisé sa mémoire. Le décompte par run : échelle 2 avec le thread actif, deux courses sur trois ont des erreurs (`92763ac`, `fa48ab3` ; pas `04b2d1e`, 68 s, coupé par M-150) ; échelle 2 avec le thread
+    coupé, aucune dans les deux runs (130 s de courses de `aa99710`) ; échelle 1 avec le thread actif, aucune dans trois courses (254 s). La course à l'échelle 2 fait 46,5 fps de moyenne avec le thread
+    (attente d'un slot 11,8 ms) contre 42,6 sans (5,9 ms) : décoder sur le thread du jeu coûte environ 8 %. La cause n'est plus une corrélation : l'entrée du décodeur est du bruit exactement quand le thread
+    prend du retard, et les octets faux sont ceux de la display list, jamais ceux du FIFO.
+  - Correctif de ces erreurs de décodeur (pas encore exécuté sur la console) : `GXCallDisplayList` (`gx_api.c`) copie une liste de 16 Ko au plus (`DL_INLINE_MAX`) dans le flux FIFO au moment de l'appel,
+    comme ses commandes, au lieu d'écrire un CALL_DL par adresse, si bien que le thread de décodage décode ce que la liste contenait à l'appel et non ce que le jeu y a écrit depuis ; les listes plus
+    grandes (maillages de circuits et de modèles) et celles appelées pendant l'enregistrement d'une autre restent des appels par adresse, comme une liste imbriquée dans une liste copiée. Le test de
+    régression (`tests/test_gx_api.c`) appelle une liste, écrase sa mémoire avec du bruit et vérifie que le décodeur voit toujours l'original : il échouait avant le changement. Le log périodique gagne
+    `gx display lists in 2 s: N copied into the stream at the call (X KiB), M called by address (Y KiB)`, qui donne le coût et ce que la limite de 16 Ko laisse de côté. Le backend manette journalise aussi
+    le mot de boutons propre à la Switch à chaque changement (`pad: port 1 Switch buttons 0x.. -> 0x..`, 400 lignes au plus), pour distinguer un bouton que la console n'a jamais vu d'un bouton que la table
+    abandonne : aucun log console depuis le 7 décembre ne contient un appui sur Z (le R de la Switch) alors que R et L (ZR et ZL) y sont.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

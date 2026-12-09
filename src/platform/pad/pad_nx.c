@@ -24,6 +24,9 @@ static const struct { u64 nx; uint32_t gc; } g_map[] = {
 };
 
 static PadState g_pad[FZGX_PAD_PORTS];
+static u64 g_last_raw[FZGX_PAD_PORTS];   /* the Switch's own button word at the last log line, to tell a button the console never saw from one the map drops */
+static unsigned g_raw_logs;
+#define RAW_LOG_MAX 400
 static bool g_started;
 static bool g_connected[FZGX_PAD_PORTS];
 static HidVibrationDeviceHandle g_vib[FZGX_PAD_PORTS][2];
@@ -58,6 +61,12 @@ void fzgx_pad_nx_sample(fzgx_pad_input in[FZGX_PAD_PORTS])
         if (!o->connected) continue;
         u64 held = padGetButtons(pad);
         minus |= (held & HidNpadButton_Minus) != 0;
+        u64 raw = held & 0xFFFF;   /* A B X Y, the stick clicks, L R ZL ZR, plus, minus and the D-pad: not the sticks' direction bits */
+        if (raw != g_last_raw[port] && g_raw_logs < RAW_LOG_MAX) {
+            OSReport("pad: port %d Switch buttons 0x%x -> 0x%x\n", port + 1, (unsigned)g_last_raw[port], (unsigned)raw);
+            g_raw_logs++;
+        }
+        g_last_raw[port] = raw;
         o->buttons = 0;
         for (size_t i = 0; i < sizeof g_map / sizeof g_map[0]; i++)
             if (held & g_map[i].nx) o->buttons |= g_map[i].gc;

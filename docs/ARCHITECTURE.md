@@ -2075,6 +2075,19 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     the owner reports no black frame. The 19 `light frame` lines all fall in loading and menu transitions, none during a race. On the decoding thread: at scale 2 with it on, `92763ac`
     showed the decoder errors and the abort (191 s) and `04b2d1e` showed nothing in 68 s (cut short by M-150); with it off, `04b2d1e` (150 s, cut short by M-150) and `aa99710` (227 s) showed
     nothing. That points at the thread but proves nothing yet: one run at scale 2 with the thread on, in a race longer than 3 minutes, will separate the two.
+  - Console run of `fa48ab3` (2026-12-09, 4:3 stretch, EFB scale 2, decoding thread on, 210 s, one race of 72 s): the black frames came back with the decoder errors. The race has 7 `decoder error`
+    lines (88519 to 88574 s), each followed within 0.1 s by a `light frame` (79 to 102 draws against an average of 500 to 1,000), and the owner saw a black frame about 4 s before quitting, which is the last
+    one (88574.25 s, quit at 88578.2 s), after several earlier ones. All 7 are the same: the first command of a display list that the FIFO calls (`CALL_DL`, GX addresses such as 0x1297500, 0x128f1a0
+    and 0x1299e80, 1,056 to 1,184 bytes) is noise (`32 f9 2a b9 ...`), so the decoder drops the rest of that flush: the decode thread reads the list after the game thread has reused its memory. The
+    count by run: scale 2 with the thread on, two of three races have errors (`92763ac`, `fa48ab3`; not `04b2d1e`, 68 s, cut short by M-150); scale 2 with the thread off, none in the two runs (130 s of
+    races of `aa99710`); scale 1 with the thread on, none in three races (254 s). The race at scale 2 averages 46.5 fps with the thread (slot wait 11.8 ms) against 42.6 without (5.9 ms): decoding on
+    the game thread costs about 8 %. The cause is no longer a correlation: the decoder's input is garbage exactly when the thread lags, and the bad bytes are the display list's, never the FIFO's.
+  - Fix for those decoder errors (not yet run on the console): `GXCallDisplayList` (`gx_api.c`) copies a list of up to 16 KB (`DL_INLINE_MAX`) into the FIFO stream at the call, as its commands, instead
+    of writing a CALL_DL by address, so the decode thread decodes what the list held at the call and not what the game wrote there since; bigger lists (course and model meshes) and lists called while
+    another is being recorded stay calls by address, and a list nested inside a copied one too. The regression test (`tests/test_gx_api.c`) calls a list, overwrites its memory with noise and checks the
+    decoder still sees the original: it failed before the change. The periodic log gains `gx display lists in 2 s: N copied into the stream at the call (X KiB), M called by address (Y KiB)`, which
+    gives the cost and what the 16 KB limit leaves out. The pad backend also logs the Switch's own button word on each change (`pad: port 1 Switch buttons 0x.. -> 0x..`, 400 lines at most), to tell a
+    button the console never saw from one the map drops: no console log since 7 December holds a Z press (the Switch's R) while R and L (ZR and ZL) are there.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

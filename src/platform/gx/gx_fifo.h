@@ -13,6 +13,10 @@ void fzgx_platform_gx_write_u16(uint16_t v);
 void fzgx_platform_gx_write_u32(uint32_t v);
 void fzgx_platform_gx_write_f32(float v);
 
+/* Appends n bytes to the stream as they are (the commands of a display list). Returns 0, writing nothing, while a
+ * display list is being recorded (its calls stay calls) or when the bytes did not fit. */
+int fzgx_gx_fifo_write_bytes(const void *p, size_t n);
+
 /* The bytes written and not yet consumed. */
 const uint8_t *fzgx_gx_fifo_data(size_t *len);
 /* Drops the first n bytes (what the decoder consumed); the rest stays for the next call. */

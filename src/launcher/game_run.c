@@ -285,6 +285,8 @@ struct game_mode_view {
 extern struct game_mode_view game_mode_state;
 extern int32_t lbl_1_bss_26C28;
 extern unsigned char live_camera_state[];
+/* gx_api.c (its header carries the decomp's types): the display list calls of the last period. */
+void fzgx_gx_dl_take_stats(unsigned *inline_calls, size_t *inline_bytes, unsigned *ref_calls, size_t *ref_bytes);
 extern uint32_t lbl_1_bss_6F5F0; /* prog.c: the video mode the game applied; 1 and 2 are its Wide Screen */
 _Static_assert((int)FZGX_SKIP_AUTO == (int)FZGX_VI_SKIP_AUTO && (int)FZGX_SKIP_HALF == (int)FZGX_VI_SKIP_HALF &&
                    (int)FZGX_SKIP_THIRD == (int)FZGX_VI_SKIP_THIRD,
@@ -457,6 +459,13 @@ static void retrace(void)
                      "gx decode (own thread unless sync_decode): %u flushes, %.0f ms in 2 s (%.0f of them waiting for the renderer), %.0f KiB; "
                      "game thread blocked in a flush by a full job queue: %.0f ms, %u times",
                      line, cbs, cb_avg, cb_max, irq_wait, decodes, dec_ms, dec_wait_ms, dec_kib, block_ms, blocks);
+            {
+                unsigned dl_inl, dl_ref;
+                size_t dl_inl_bytes, dl_ref_bytes;
+                fzgx_gx_dl_take_stats(&dl_inl, &dl_inl_bytes, &dl_ref, &dl_ref_bytes);
+                fzgx_log("gx display lists in 2 s: %u copied into the stream at the call (%.0f KiB), %u called by address (%.0f KiB)", dl_inl,
+                         (double)dl_inl_bytes / 1024.0, dl_ref, (double)dl_ref_bytes / 1024.0);
+            }
             if (g_audio) {
                 fzgx_ax_stats as;
                 fzgx_ax_take_stats(&as);

@@ -442,6 +442,19 @@ static void test_display_lists(void)
     run();
     CHECK(bp_of(0x94, 4) == 0x41000 >> 5 && bp_of(0x88, 4) == (7u | 7u << 10 | 1u << 20));
 
+    /* The game reuses a list's memory while the decoder is still behind (the decode thread runs up to a
+     * frame late): the call took the list's bytes, so the decoder sees what the list held at the call. */
+    GXTexObj obj2;
+    GXInitTexObj(&obj2, g_arena + 0x42000, 8, 8, (GXTexFmt)1, 0, 0, 0);
+    fn_8003887C(list, 64);
+    GXLoadTexObj(&obj2, GX_TEXMAP4);
+    u32 n2 = fn_80038944();
+    CHECK(n2 == 32);
+    GXCallDisplayList(list, n2);
+    memset(list, 0xA5, 64);                              /* noise, as the game's next frame writes */
+    run();
+    CHECK(bp_of(0x94, 4) == 0x42000 >> 5);
+
     /* overflow: 0, as the SDK's GXEndDisplayList */
     fn_8003887C(list, 16);
     GXLoadTexObj(&obj, GX_TEXMAP4);
