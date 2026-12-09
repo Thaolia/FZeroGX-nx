@@ -1,7 +1,12 @@
-# Nintendo Switch homebrew (libnx / devkitPro) — rules learned on Wormhole NX
+---
+description: Nintendo Switch homebrew rules (devkitPro/libnx, deko3d, NRO packaging, Ryujinx versus console verification), learned on Wormhole NX, BO-Zombies_switch and FZeroGX-nx
+paths: ["src/**", "tests/**", "docs/**", "Makefile*", ".claude/**"]
+---
 
-Rules for any Switch 1 homebrew project built with devkitPro + libnx, verified on this port
-(2026-10-20 to 2026-10-22). Each rule cost at least one build/test round trip to learn.
+# Nintendo Switch homebrew (libnx / devkitPro) — rules learned on Wormhole NX, BO-Zombies_switch and FZeroGX-nx
+
+Rules for any Switch 1 homebrew project built with devkitPro + libnx (2026-10-20 to 2026-12-08).
+Each rule cost at least one build/test round trip to learn.
 
 ## Toolchain and environment
 

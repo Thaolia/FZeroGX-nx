@@ -5,6 +5,12 @@ Native Switch port (libnx + deko3d) of F-Zero GX built from the decomp in
 `../FZeroGX-Switch` is the separate Dolphin-derived project; never mix the two.
 Remote: `git@github.com:Thaolia/FZeroGX-nx.git`. License: MIT.
 
+## Core Principles
+
+- Ryujinx proves boot, rendering and logs here, never pads, timing or memory; console results follow `~/.claude/rules/device-run-verification.md`.
+- Quote the decomp HEAD (short hash) with every number: probe, abi-check, link analysis.
+- Fix a bug at the layer that owns it: the port's platform code here, the decomp through `DECOMP_REQUESTS`, never a patch in the submodule.
+
 ## Always
 
 - Treat `third_party/fzero-gx-decomp` as read-only (`make check` fails otherwise). When a game
@@ -30,20 +36,65 @@ Remote: `git@github.com:Thaolia/FZeroGX-nx.git`. License: MIT.
   port does not convert asset files (`convert-le` only for a format a profile shows to be costly).
 - Build trees and probe checkouts on ext4 (`BUILD_DIR`, `FZGX_DECOMP`), not `/mnt/c`.
 - Run `make test` before declaring a change to `src/platform`, `src/compat` or `src/tools` done.
+
+## Routing & Delegation
+
+- A game source that is not portable, or a game bug the port cannot fix: `DECOMP_REQUESTS{,.fr}` entry first,
+  then a message to the peer session `port-decomp-requests-lp64` (`SendMessage`); the decomp is changed there only.
+- "The decomp is updated": run the `decomp-update` skill (`.claude/skills/decomp-update`), then the follow-up in Operational Protocols.
+- A diagnostic `.patch` from the peer: apply it in a scratch worktree, one Ryujinx run at a time, never in the submodule.
+- A console symptom: fetch `fzerogx.log` from the console, read its first line (build stamp) before anything else, then the lines the symptom names.
+- Ryujinx: one run per decomp round (up to three only for an unknown bug), killed after 10 minutes of wall-clock.
+
+## Operational Protocols
+
+### Decomp round follow-up (after the skill)
+1. `FINDINGS`, `ARCHITECTURE`, `DECOMP_REQUESTS` in English and French, `docs/{probe,probe_compat,link,abi}_<head>.md`; no `/home` path in any of them.
+2. `git add third_party/fzero-gx-decomp`, then `make test` and `make check`.
+3. Commit (no Claude co-author line) and push; relink with `make game-nro LTO=1 FZGX_DECOMP=$BUILD_DIR/decomp BUILD_DIR=$BUILD_DIR`
+   so the NRO's stamp is the pushed commit; copy the NRO to `build/handoff/fzerogx.nro`.
+
+### Console run
+1. List `/switch/fzerogx/` on the console and read `fzerogx.log` twice, a few seconds apart; if its size or time moves, the game runs: do not overwrite the NRO.
+2. Put `fzerogx.nro.new`, remove the old file, rename; read it back and compare its md5 with `build/handoff/fzerogx.nro`.
+3. Touch only the NRO and the logs, never the memory card or `disc/`. Credentials come from the owner in the conversation; never write them to a file in the tree.
+4. Keep each fetched log under `$BUILD_DIR/logs/`; resolve a crash with the ELF of the exact build named on the log's first line.
+5. If the console does not answer, say so and point the owner to `build/handoff/fzerogx.nro`; do not retry in a loop.
+
+## Coding Standards
+
 - Every decomp translation unit is compiled with `-include src/compat/mwcc_intrinsics.h` and
   `-Werror=implicit-function-declaration`: an implicit `int` truncates pointers on LP64. A new
   intrinsic gets the exact prototype the decomp declares locally, and a model test in
   `tests/test_compat.c`.
-
-## Language
-
+- AArch64 does not extend `s16`/`u16` arguments: a platform function the decomp calls with such a parameter casts it on entry (`(s16)value`), as `src/platform/ax/mix.c` does.
 - Code, comments, logs, launcher UI and commit messages: English.
 - Main docs exist in English and French with the same sections, updated in the same commit:
   `README`, `docs/ARCHITECTURE`, `docs/FINDINGS`, `docs/DECOMP_REQUESTS` (`X.md` + `X.fr.md`).
   English only: this file, `.claude/rules/*`, `docs/probe_<head>.md`.
 
-## Layout
+## Quality Gates
 
-`src/` platform layer, launcher and tools, `tests/` host tests, `docs/` findings and design
-(start with `docs/ARCHITECTURE.md`), `third_party/` decomp submodule, build output outside the
-tree (`BUILD_DIR`) or in `build/` (gitignored).
+- `make test` green for any change in `src/platform`, `src/compat`, `src/tools`; `make check` clean (`check_third_party: <head> clean`).
+- Heading counts equal between each `X.md` and `X.fr.md`: `diff <(grep -c '^#' docs/X.md) <(grep -c '^#' docs/X.fr.md)` prints nothing.
+- `grep -l /home docs/*_<head>.md` prints nothing.
+- `strings <nro> | grep` finds the new log string before the NRO is handed over; the deposited NRO's md5 matches the handoff copy.
+
+## Self-Improvement
+
+- A lasting hardware lesson goes to `.claude/rules/switch-homebrew.md` (Ryujinx/console behaviour, deko3d, libnx), then to the skill's catalogue with `/optimize-claude-md scan`.
+- A decision the owner makes ("do not ask again") goes to the auto-memory and, if it binds the code, to `## Always` with its date.
+- Re-run `/optimize-claude-md` after a change to this file's sections; keep it free of `@imports` and of inventories.
+- Personal preferences go to `CLAUDE.local.md`; add it to `.gitignore` before creating it, and do not copy its content here.
+
+## File References
+
+| Question | Document |
+|----------|----------|
+| How the port is built, what each platform file does, round-by-round results | `docs/ARCHITECTURE.md` (`.fr.md`) |
+| What the decomp's last probe, abi-check and link analysis measured | `docs/FINDINGS.md` (`.fr.md`), `docs/probe_<head>.md`, `docs/abi_<head>.md`, `docs/link_<head>.md` |
+| What must change in the decomp, with its status | `docs/DECOMP_REQUESTS.md` (`.fr.md`) |
+| libnx, deko3d, Ryujinx behaviour | `.claude/rules/switch-homebrew.md` |
+| A decomp update round | `.claude/skills/decomp-update/SKILL.md` |
+| Layout of `src/`, `tests/`, `docs/`, `third_party/` (build output goes outside the tree, in `BUILD_DIR`, or in the gitignored `build/`) | the file table of `docs/ARCHITECTURE.md` |
+| How to get the sources and run the port | `README.md` (`.fr.md`) |
