@@ -2263,6 +2263,15 @@ les coins du frustum sur les coins de la texture.
     l'acquisition de la copie d'affichage et logue `GPU queue in error state at the display copy of frame N` : le prochain abandon de ce genre dira si la file avait fauté. Le décodeur lit
     une liste d'affichage dans la mémoire du jeu au moment où il décode, sur son propre thread, pendant que le jeu construit la frame suivante : une liste que le jeu réécrit ou libère entre
     les deux donnerait exactement ces octets. L'option de debug `sync_decode` (décodage sur le thread du jeu) tranche : activée, une course ne doit loguer aucun `decoder error`. Ouvert.
+  - À `08f383034` (ronde r720 et hoist de `mpv_umc.c` : `fn_12_12564` devient une fonction asm de la TU sous `#ifdef __MWERKS__` et la branche hôte garde les appels
+    `fzgx_platform_set_gqr(4/3/5)` du port ; les 27 marqueurs `__rlwnm` restants deviennent des commentaires ; déclarations ABI alignées ; devices 794, sortie MWCC inchangée) :
+    probe 3 859 sur 3 861 sur les deux cibles (les deux mêmes échecs ; une unité `tu_split` devient `collapsed`), abi-check 886 (cinq lignes de moins : une `struct_by_value`, trois
+    `void_return`, une `data`), analyse de liens sans doublon fort (31 objets retail stockés plusieurs fois, comme avant). Le run Ryujinx avec le build heapcheck ne s'arrête plus
+    au `GP WAIT Timeout` : il passe les écrans de chargement, affiche une course (Captain Falcon, tour 1/3) à partir de 54 s et tourne 303 s jusqu'à l'image 11 400 à 27 à 32 fps,
+    sans faute ni `decoder error` ; les 40 lignes `light frame` tombent toutes avant la course (20 à 50 s). Quel commit a supprimé le timeout n'est pas connu (pas de bissection, un
+    seul run). Les cinq lignes `OSCheckHeap: Failed 0 <= hd->size` tombent aux secondes de la ligne périodique `mem:`, dont le contrôle des heaps part de `retrace()`
+    (`src/launcher/game_run.c`), peut-être pendant que le thread du jeu est dans une opération de heap ; aucun rapport `heapcheck: heap N corrupt` n'a été loggé, et les logs
+    console depuis le 6 décembre montrent les mêmes lignes. Aucune source du port n'a changé.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

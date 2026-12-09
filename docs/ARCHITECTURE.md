@@ -2030,6 +2030,14 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     display copy of frame N`, so the next such abort says whether the queue had faulted. The decoder reads a display list from game memory when it decodes, on its own thread, while the game
     builds the next frame: a display list the game rewrites or frees in between would give exactly these bytes. The debug option `sync_decode` (decoding on the game thread) tells: with it on,
     a race must log no `decoder error`. Open.
+  - At `08f383034` (round r720 and the `mpv_umc.c` hoist: `fn_12_12564` becomes an asm function of the TU under `#ifdef __MWERKS__` and the host branch keeps the port's
+    `fzgx_platform_set_gqr(4/3/5)` calls; the 27 remaining `__rlwnm` markers become plain comments; ABI declarations aligned; devices 794, MWCC output unchanged): probe
+    3,859 of 3,861 on both targets (the same two failures; one `tu_split` unit becomes `collapsed`), abi-check 886 (five rows fewer: one `struct_by_value`, three `void_return`,
+    one `data`), link analysis without a strong duplicate (31 retail objects stored more than once, as before). The Ryujinx run with the heapcheck build no longer stops at
+    `GP WAIT Timeout`: it passes the loading screens, shows a race (Captain Falcon, lap 1/3) from 54 s and runs 303 s to frame 11,400 at 27 to 32 fps, with no fault and no
+    `decoder error`; the 40 `light frame` lines all fall before the race (20 to 50 s). Which commit removed the timeout is not known (not bisected, one run). The five
+    `OSCheckHeap: Failed 0 <= hd->size` lines fall on the seconds of the periodic `mem:` line, whose heap check runs from `retrace()` (`src/launcher/game_run.c`), possibly while
+    the game thread is inside a heap operation; no `heapcheck: heap N corrupt` report was logged, and the console logs since 6 December show the same lines. No port source changed.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
