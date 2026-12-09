@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="820" viewBox="0 0 1100 820">
+<title>Switch controller to GameCube controller (F-Zero GX port)</title>
+<rect width="1100" height="820" fill="#ffffff"/>
+<text x="550.0" y="38" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="22" font-weight="bold" text-anchor="middle" fill="#222" >Switch controller to GameCube controller (F-Zero GX port)</text>
+<text x="270" y="82" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="16" font-weight="bold" text-anchor="middle" fill="#444" >Nintendo Switch (Pro Controller / Joy-Cons)</text>
+<rect x="80" y="332" width="112" height="150" rx="56" fill="#eef0f4" stroke="#8791a1" stroke-width="2.5"/><rect x="348" y="332" width="112" height="150" rx="56" fill="#eef0f4" stroke="#8791a1" stroke-width="2.5"/><rect x="70" y="182" width="400" height="214" rx="100" fill="#eef0f4" stroke="#8791a1" stroke-width="2.5"/><rect x="82" y="334" width="108" height="146" rx="54" fill="#eef0f4"/><rect x="350" y="334" width="108" height="146" rx="54" fill="#eef0f4"/><rect x="72" y="184" width="396" height="210" rx="98" fill="#eef0f4"/>
+<rect x="88" y="112" width="122" height="30" rx="12" fill="#15aabf26" stroke="#15aabf" stroke-width="3.5"/><text x="149.0" y="132.04" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="14" font-weight="bold" text-anchor="middle" fill="#222" >ZL</text>
+<rect x="88" y="148" width="122" height="28" rx="11" fill="#ffffff" stroke="#9aa3b0" stroke-width="3.5" stroke-dasharray="4 3"/><text x="149.0" y="167.04" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="14" font-weight="bold" text-anchor="middle" fill="#222" >L</text>
+<rect x="330" y="112" width="122" height="30" rx="12" fill="#0ca67826" stroke="#0ca678" stroke-width="3.5"/><text x="391.0" y="132.04" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="14" font-weight="bold" text-anchor="middle" fill="#222" >ZR</text>
+<rect x="330" y="148" width="122" height="28" rx="11" fill="#7048e826" stroke="#7048e8" stroke-width="3.5"/><text x="391.0" y="167.04" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="14" font-weight="bold" text-anchor="middle" fill="#222" >R</text>
+<circle cx="150" cy="250" r="32" fill="#cfd5de" stroke="#d6336c" stroke-width="3.5"/>
+<circle cx="150" cy="250" r="14" fill="#b7bfcb"/>
+<circle cx="335" cy="332" r="32" fill="#cfd5de" stroke="#e8a800" stroke-width="3.5"/>
+<circle cx="335" cy="332" r="14" fill="#b7bfcb"/>
+<polygon points="195.5,298 214.5,298 214.5,322.5 239,322.5 239,341.5 214.5,341.5 214.5,366 195.5,366 195.5,341.5 171,341.5 171,322.5 195.5,322.5" fill="#8d6e6326" stroke="#8d6e63" stroke-width="3.5" stroke-linejoin="round"/>
+<circle cx="385" cy="213" r="16" fill="#1c7ed626" stroke="#1c7ed6" stroke-width="3.5"/><text x="385" y="218.04" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="14" font-weight="bold" text-anchor="middle" fill="#222" >X</text>
+<circle cx="385" cy="277" r="16" fill="#e0313126" stroke="#e03131" stroke-width="3.5"/><text x="385" y="282.04" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="14" font-weight="bold" text-anchor="middle" fill="#222" >B</text>
+<circle cx="353" cy="245" r="16" fill="#f08c0026" stroke="#f08c00" stroke-width="3.5"/><text x="353" y="250.04" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="14" font-weight="bold" text-anchor="middle" fill="#222" >Y</text>
+<circle cx="417" cy="245" r="16" fill="#2f9e4426" stroke="#2f9e44" stroke-width="3.5"/><text x="417" y="250.04" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="14" font-weight="bold" text-anchor="middle" fill="#222" >A</text>
+<circle cx="232" cy="214" r="11" fill="#ffffff" stroke="#c92a2a" stroke-width="3.5"/><text x="232" y="219.76" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="16" font-weight="bold" text-anchor="middle" fill="#222" >−</text>
+<circle cx="308" cy="214" r="11" fill="#343a4026" stroke="#343a40" stroke-width="3.5"/><text x="308" y="219.76" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="16" font-weight="bold" text-anchor="middle" fill="#222" >+</text>
+<text x="232" y="199" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="11" font-weight="normal" text-anchor="middle" fill="#c92a2a" >hold 3 s: quit</text>
+<text x="150" y="207" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="11" font-weight="normal" text-anchor="middle" fill="#6b7482" >unused</text>
+<text x="150" y="300" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="11" font-weight="normal" text-anchor="middle" fill="#555" >left stick</text>
+<text x="335" y="378" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="11" font-weight="normal" text-anchor="middle" fill="#555" >right stick</text>
+<text x="205" y="378" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="11" font-weight="normal" text-anchor="middle" fill="#555" >D-pad</text>
+<polygon points="505,280 545,280 545,266 575,292 545,318 545,304 505,304" fill="#555"/>
+<text x="830" y="82" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="16" font-weight="bold" text-anchor="middle" fill="#444" >GameCube controller</text>
+<rect x="650" y="322" width="112" height="150" rx="56" fill="#eef0f4" stroke="#8791a1" stroke-width="2.5"/><rect x="918" y="322" width="112" height="150" rx="56" fill="#eef0f4" stroke="#8791a1" stroke-width="2.5"/><rect x="640" y="172" width="400" height="214" rx="100" fill="#eef0f4" stroke="#8791a1" stroke-width="2.5"/><rect x="652" y="324" width="108" height="146" rx="54" fill="#eef0f4"/><rect x="920" y="324" width="108" height="146" rx="54" fill="#eef0f4"/><rect x="642" y="174" width="396" height="210" rx="98" fill="#eef0f4"/>
+<rect x="668" y="112" width="124" height="34" rx="14" fill="#15aabf26" stroke="#15aabf" stroke-width="3.5"/><text x="730.0" y="134.4" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="bold" text-anchor="middle" fill="#222" >L</text>
+<rect x="888" y="112" width="124" height="34" rx="14" fill="#0ca67826" stroke="#0ca678" stroke-width="3.5"/><text x="950.0" y="134.4" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="bold" text-anchor="middle" fill="#222" >R</text>
+<rect x="900" y="150" width="100" height="18" rx="7" fill="#7048e826" stroke="#7048e8" stroke-width="3.5"/><text x="950.0" y="163.32" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="12" font-weight="bold" text-anchor="middle" fill="#222" >Z</text>
+<circle cx="710" cy="250" r="32" fill="#cfd5de" stroke="#d6336c" stroke-width="3.5"/>
+<circle cx="710" cy="250" r="14" fill="#b7bfcb"/>
+<polygon points="755.5,298 774.5,298 774.5,322.5 799,322.5 799,341.5 774.5,341.5 774.5,366 755.5,366 755.5,341.5 731,341.5 731,322.5 755.5,322.5" fill="#8d6e6326" stroke="#8d6e63" stroke-width="3.5" stroke-linejoin="round"/>
+<circle cx="830" cy="262" r="13" fill="#ffffff" stroke="#343a40" stroke-width="3.5"/>
+<text x="830" y="292" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="11" font-weight="bold" text-anchor="middle" fill="#555" >START</text>
+<circle cx="950" cy="262" r="29" fill="#2f9e4426" stroke="#2f9e44" stroke-width="3.5"/><text x="950" y="269.2" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="20" font-weight="bold" text-anchor="middle" fill="#222" >A</text>
+<circle cx="902" cy="303" r="16" fill="#e0313126" stroke="#e03131" stroke-width="3.5"/><text x="902" y="308.04" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="14" font-weight="bold" text-anchor="middle" fill="#222" >B</text>
+<circle cx="1004" cy="252" r="17" fill="#1c7ed626" stroke="#1c7ed6" stroke-width="3.5"/><text x="1004" y="257.04" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="14" font-weight="bold" text-anchor="middle" fill="#222" >X</text>
+<circle cx="944" cy="205" r="17" fill="#f08c0026" stroke="#f08c00" stroke-width="3.5"/><text x="944" y="210.04" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="14" font-weight="bold" text-anchor="middle" fill="#222" >Y</text>
+<circle cx="905" cy="355" r="25" fill="#e8a80026" stroke="#e8a800" stroke-width="3.5"/><text x="905" y="360.4" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="bold" text-anchor="middle" fill="#222" >C</text>
+<text x="710" y="300" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="11" font-weight="normal" text-anchor="middle" fill="#555" >main stick</text>
+<text x="765" y="378" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="11" font-weight="normal" text-anchor="middle" fill="#555" >D-pad</text>
+<line x1="60" y1="490" x2="1040" y2="490" stroke="#d0d4da" stroke-width="1.5"/>
+<text x="60" y="512" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="bold" text-anchor="start" fill="#444" >Switch  to  GameCube</text>
+<circle cx="69" cy="537" r="8" fill="#2f9e44"/>
+<text x="88" y="542" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="normal" text-anchor="start" fill="#222" >A to A</text>
+<circle cx="69" cy="563" r="8" fill="#e03131"/>
+<text x="88" y="568" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="normal" text-anchor="start" fill="#222" >B to B</text>
+<circle cx="69" cy="589" r="8" fill="#1c7ed6"/>
+<text x="88" y="594" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="normal" text-anchor="start" fill="#222" >X to X</text>
+<circle cx="69" cy="615" r="8" fill="#f08c00"/>
+<text x="88" y="620" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="normal" text-anchor="start" fill="#222" >Y to Y</text>
+<circle cx="69" cy="641" r="8" fill="#0ca678"/>
+<text x="88" y="646" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="normal" text-anchor="start" fill="#222" >ZR to R</text>
+<circle cx="69" cy="667" r="8" fill="#15aabf"/>
+<text x="88" y="672" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="normal" text-anchor="start" fill="#222" >ZL to L</text>
+<circle cx="569" cy="537" r="8" fill="#7048e8"/>
+<text x="588" y="542" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="normal" text-anchor="start" fill="#222" >R to Z</text>
+<circle cx="569" cy="563" r="8" fill="#343a40"/>
+<text x="588" y="568" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="normal" text-anchor="start" fill="#222" >+ to START</text>
+<circle cx="569" cy="589" r="8" fill="#8d6e63"/>
+<text x="588" y="594" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="normal" text-anchor="start" fill="#222" >D-pad to D-pad</text>
+<circle cx="569" cy="615" r="8" fill="#d6336c"/>
+<text x="588" y="620" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="normal" text-anchor="start" fill="#222" >Left stick to main stick</text>
+<circle cx="569" cy="641" r="8" fill="#e8a800"/>
+<text x="588" y="646" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="15" font-weight="normal" text-anchor="start" fill="#222" >Right stick to C stick</text>
+<text x="60" y="716" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#444" >ZL and ZR are digital on the Switch: pressed fully, they give the trigger at 255 plus its end-of-travel click.</text>
+<text x="60" y="737" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#444" >L is not used.</text>
+<text x="60" y="758" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#444" >Minus is not a GameCube button: hold it for 3 seconds, in the menus or in the game, to quit.</text>
+<text x="60" y="779" font-family="DejaVu Sans, Verdana, Arial, sans-serif" font-size="13" font-weight="normal" text-anchor="start" fill="#444" >HOME and Capture stay with the console.</text>
+</svg>

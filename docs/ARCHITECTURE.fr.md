@@ -1123,8 +1123,8 @@ Les bibliothèques PAD et SI du SDK. Un seul état de manette par port alimente 
   (`SIRegisterPollingHandler`, quatre places).
 - Chaque connexion et déconnexion est journalisée avec son heure ; le backend libnx ajoute le style
   de la manette et indique si elle est en mode portable.
-- Correspondance Switch (`pad_nx.c`), par étiquette imprimée, placée là où est celle de la
-  GameCube, sauf B et Y, échangés à la demande du propriétaire (2026-12-08) : A vers A, X vers X, le B de la Switch vers le Y de la GameCube et le Y de la Switch vers le B de la GameCube, Plus vers Start, R vers Z, ZR/ZL vers les gâchettes R/L
+- Correspondance Switch (`pad_nx.c`, dessinée dans [controls.fr.svg](controls.fr.svg)), par étiquette imprimée, placée là où est celle de la
+  GameCube : A vers A, B vers B, X vers X, Y vers Y (B et Y ont été échangés du 2026-12-08 au 2026-12-09 à la demande du propriétaire, puis remis), Plus vers Start, R vers Z, ZR/ZL vers les gâchettes R/L
   (numériques sur la Switch : analogique 255 plus le bit de clic de fin de course), croix vers
   croix, stick gauche vers le stick principal, stick droit vers le stick C ; L ne sert pas. Moins n'est pas un bouton de la
   GameCube : maintenu 3 secondes sur n'importe quelle manette (menus du lanceur comme jeu) il quitte l'application par le chemin de la

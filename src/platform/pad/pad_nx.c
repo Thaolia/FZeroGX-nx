@@ -1,11 +1,11 @@
 /*
  * libnx backend of the PAD layer: players 1-4 as GameCube ports 1-4, the handheld Joy-Cons on
  * player 1. Buttons follow their printed labels, which sit where the GameCube's do (A right,
- * B bottom, X top... on Nintendo's layout), except B and Y, swapped at the owner's request (2026-12-08): the Switch's B gives
- * the GameCube's Y and the Switch's Y the GameCube's B. A/X to A/X, Plus to Start, R to Z, ZR and ZL
+ * B bottom, X top... on Nintendo's layout): A/B/X/Y to A/B/X/Y (B and Y were swapped from 2026-12-08 to 2026-12-09 at the
+ * owner's request, then put back), Plus to Start, R to Z, ZR and ZL
  * to the R and L triggers (digital on the Switch: fully pressed, with the end-of-travel click),
  * D-pad to D-pad, left stick to the main stick, right stick to the C stick. L is unused, and Minus
- * is not a GameCube button: held for 5 seconds on any pad it quits the app (fzgx_minus_poll). Rumble is one fixed vibration, on or off; a controller that refuses it only logs.
+ * is not a GameCube button: held for 3 seconds on any pad it quits the app (fzgx_minus_poll). Rumble is one fixed vibration, on or off; a controller that refuses it only logs.
  */
 #include <switch.h>
 
@@ -15,8 +15,8 @@ void OSReport(const char *msg, ...);
 void fzgx_minus_poll(bool down);   /* the launcher (main.c): Minus held 3 s quits the app */
 
 static const struct { u64 nx; uint32_t gc; } g_map[] = {
-    { HidNpadButton_A, FZGX_PAD_IN_A },       { HidNpadButton_B, FZGX_PAD_IN_Y },
-    { HidNpadButton_X, FZGX_PAD_IN_X },       { HidNpadButton_Y, FZGX_PAD_IN_B },
+    { HidNpadButton_A, FZGX_PAD_IN_A },       { HidNpadButton_B, FZGX_PAD_IN_B },
+    { HidNpadButton_X, FZGX_PAD_IN_X },       { HidNpadButton_Y, FZGX_PAD_IN_Y },
     { HidNpadButton_Plus, FZGX_PAD_IN_START }, { HidNpadButton_R, FZGX_PAD_IN_Z },
     { HidNpadButton_ZL, FZGX_PAD_IN_L },      { HidNpadButton_ZR, FZGX_PAD_IN_R },
     { HidNpadButton_Up, FZGX_PAD_IN_UP },     { HidNpadButton_Down, FZGX_PAD_IN_DOWN },

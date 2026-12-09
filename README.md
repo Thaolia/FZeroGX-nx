@@ -80,6 +80,13 @@ image with the host tool `make /path/to/build/tools/gci_import` (the BUILD_DIR p
 (`--replace` overwrites the one of the same name; `--create MBITS` makes a missing card; `--serial HEX16` gives the card the serial number a save was written under: F-ZERO GX judges a save "corrupted" on a card with another one). Work on a copy
 of the card and put it back on the SD while the game is not running.
 
+### Controls
+
+![Switch controller to GameCube controller](docs/controls.svg)
+
+Buttons follow their printed labels: A, B, X and Y to the GameCube's A, B, X and Y, ZR and ZL to the R and L triggers, R to Z, plus to START, D-pad to D-pad, left stick to the
+main stick, right stick to the C stick. L is unused. Holding minus for 3 seconds quits, in the menus and in the game.
+
 ## License
 
 MIT for the code of this repository ([LICENSE](LICENSE)). The game, its code and its data are not

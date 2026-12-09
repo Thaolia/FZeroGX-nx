@@ -1022,8 +1022,8 @@ so the two paths always see the same controller.
   it takes a sample and runs the polling handlers (`SIRegisterPollingHandler`, four slots).
 - Each connection and disconnection is logged with its time; the libnx backend adds the
   controller's style and whether it is handheld.
-- Switch mapping (`pad_nx.c`), by printed label, which sits where the GameCube's does, except B and Y,
-  swapped at the owner's request (2026-12-08): A to A, X to X, the Switch's B to the GameCube's Y and the Switch's Y to the GameCube's B, Plus to Start, R to Z, ZR/ZL to the R/L triggers (digital on the Switch: analog 255 plus
+- Switch mapping (`pad_nx.c`, drawn in [controls.svg](controls.svg)), by printed label, which sits where the GameCube's does: A to A, B to B, X to X, Y to Y (B and Y were swapped from 2026-12-08
+  to 2026-12-09 at the owner's request and put back), Plus to Start, R to Z, ZR/ZL to the R/L triggers (digital on the Switch: analog 255 plus
   the end-of-travel click bit), D-pad to D-pad, left stick to the main stick, right stick to the C
   stick; L is unused. Minus is not a GameCube button: held for 3 seconds on any pad (launcher menus and game alike) it quits the app
   by the path HOME's close takes (`fzgx_minus_poll` in `main.c`, fed by the menus and by `pad_nx.c`'s poll; the pure timer is
