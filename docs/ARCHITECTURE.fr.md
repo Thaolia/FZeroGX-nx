@@ -2295,7 +2295,8 @@ les coins du frustum sur les coins de la texture.
     (le correctif de la table de noms marche sur le build officiel), a fait une course d'environ 12 s à 26 à 34 fps (1 400 draws) puis a planté dans `fn_1_A2E5C` à `far 0x6c0` (M-150 : un
     `Car::unk_3A0` nul lu par `data->unk_6C0`, la même machine personnalisée, 0,7 s après un changement de manette). Pas de `decoder error` (le décodage était sur le thread du jeu), pas
     de `GPU queue in error state`, pas d'`ABORT 0x367` et aucun écran noir signalé ; les 27 lignes `light frame` tombent toutes avant la course. Les 12 s de course ne testent pas l'abort de
-    `92763ac`, venu après 191 s.
+    `92763ac`, venu après 191 s. Un deuxième run du même build (17:12, 4:3 étiré, échelle EFB 2, thread de décodage actif, 68 s) a planté au même `pc` et `far 0x6c0` en course : M-150 est
+    reproductible ; le NRO suivant (`aa99710`) porte le correctif de la décomp (`3dd44ca44`).
   - À `3dd44ca44` (ronde r740, un seul commit : M-150, `sound.c` et `sound_regional.c` lisaient `Car::unk_3A0` par une vue privée dont le pointeur était à 0x3A0 alors que le `Car` de l'hôte
     l'a à 0x410 ; la branche hôte met désormais `SoundObject` en alias de `Car` et saute le son quand le pointeur de pièce est NULL, la branche `__MWERKS__` inchangée) : probe 3 861 sur
     3 863 sur les deux cibles (les deux mêmes échecs, tous les comptes inchangés), abi-check 885 (inchangé, seuls les numéros de ligne bougent), analyse de liens sans doublon fort (31

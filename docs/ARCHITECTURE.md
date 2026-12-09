@@ -2060,7 +2060,8 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
   - Console run of `04b2d1e` (2026-12-09, the official r730 build; 4:3 stretch, EFB scale 2, `sync_decode` on, 150 s): the game loaded the custom machine of M-149 without the crash (the
     name-table fix works on the official build), ran a race for about 12 s at 26 to 34 fps (1,400 draws) and then crashed in `fn_1_A2E5C` at `far 0x6c0` (M-150: a null `Car::unk_3A0` read
     through `data->unk_6C0`, the same custom machine, 0.7 s after a pad change). No `decoder error` (the decoding was on the game thread), no `GPU queue in error state`, no `ABORT 0x367` and
-    no black frame was reported; the 27 `light frame` lines all fall before the race. The 12 s of race do not test the `92763ac` abort, which came after 191 s.
+    no black frame was reported; the 27 `light frame` lines all fall before the race. The 12 s of race do not test the `92763ac` abort, which came after 191 s. A second run of the same build (17:12, 4:3 stretch, EFB scale 2, decoding thread on, 68 s) crashed at the same `pc` and `far 0x6c0` in a race, so M-150 is
+    reproducible; the next NRO (`aa99710`) carries the decomp's fix (`3dd44ca44`).
   - At `3dd44ca44` (round r740, one commit: M-150, `sound.c` and `sound_regional.c` read `Car::unk_3A0` through a private view whose pointer sat at 0x3A0 where the host's `Car` has it at
     0x410; the host branch now aliases `SoundObject` to `Car` and skips the sound when the part pointer is NULL, the `__MWERKS__` branch unchanged): probe 3,861 of 3,863 on both
     targets (the same two failures, every count unchanged), abi-check 885 (unchanged, only line numbers move), link analysis without a strong duplicate (31 retail objects stored more
