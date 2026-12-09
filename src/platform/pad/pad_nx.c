@@ -12,7 +12,7 @@
 #include "pad_port.h"
 
 void OSReport(const char *msg, ...);
-void fzgx_minus_poll(bool down);   /* the launcher (main.c): Minus held 5 s quits the app */
+void fzgx_minus_poll(bool down);   /* the launcher (main.c): Minus held 3 s quits the app */
 
 static const struct { u64 nx; uint32_t gc; } g_map[] = {
     { HidNpadButton_A, FZGX_PAD_IN_A },       { HidNpadButton_B, FZGX_PAD_IN_Y },

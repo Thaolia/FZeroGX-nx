@@ -99,7 +99,7 @@ static int card_create(const menu *m)
 
 /* Minus held for QUIT_HOLD_S seconds quits the app, from the menus and from the game. g_quit_left_ms is what is left of the
  * hold (-1 when Minus is up): the menus show it as a box on the text screen, the game as an overlay on the picture (gx_dk.c). */
-#define QUIT_HOLD_S 5
+#define QUIT_HOLD_S 3
 static volatile int g_quit_left_ms = -1;
 
 #define POPUP_ROW 31

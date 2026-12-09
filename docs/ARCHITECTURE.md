@@ -1024,9 +1024,9 @@ so the two paths always see the same controller.
 - Switch mapping (`pad_nx.c`), by printed label, which sits where the GameCube's does, except B and Y,
   swapped at the owner's request (2026-12-08): A to A, X to X, the Switch's B to the GameCube's Y and the Switch's Y to the GameCube's B, Plus to Start, R to Z, ZR/ZL to the R/L triggers (digital on the Switch: analog 255 plus
   the end-of-travel click bit), D-pad to D-pad, left stick to the main stick, right stick to the C
-  stick; L is unused. Minus is not a GameCube button: held for 5 seconds on any pad (launcher menus and game alike) it quits the app
+  stick; L is unused. Minus is not a GameCube button: held for 3 seconds on any pad (launcher menus and game alike) it quits the app
   by the path HOME's close takes (`fzgx_minus_poll` in `main.c`, fed by the menus and by `pad_nx.c`'s poll; the pure timer is
-  `quit_hold.c`, host-tested; the log says `pad: Minus held 5 s, quitting`; letting go earlier re-arms it). From the first instant of the hold a countdown popup shows how long is left
+  `quit_hold.c`, host-tested; the log says `pad: Minus held 3 s, quitting`; letting go earlier re-arms it). From the first instant of the hold a countdown popup shows how long is left
   (`fzgx_quit_hold_left_ms`, host-tested: whole delay at the press, 0 at the end, -1 when Minus is up): in the game, "QUIT IN N" with a bar that fills, drawn
   on the screen image after the blit like the FPS counter (`quit_overlay` in `gx_dk.c`, fed by `fzgx_dk_set_quit_countdown`; seen on Ryujinx in a capture
   series, the bar growing from frame 318 to 372); in the launcher menus a box of text under the menu, redrawn ten times a second

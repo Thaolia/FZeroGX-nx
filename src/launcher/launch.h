@@ -28,7 +28,7 @@ int fzgx_game_run(const fzgx_launch *launch);
  * background and another call would wait forever. Every loop of the process uses this. */
 bool fzgx_applet_running(void);
 
-/* Minus held 5 seconds quits the app (main.c): the menus feed it, and so does the game's pad poll (pad_nx.c). */
+/* Minus held 3 seconds quits the app (main.c): the menus feed it, and so does the game's pad poll (pad_nx.c). */
 void fzgx_minus_poll(bool down);
 
 /* GX self-test (gx_selftest.c): draws a synthetic scene through the whole render path for a
