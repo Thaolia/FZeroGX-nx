@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `3dd44ca44`
+- HEAD de la décomp : `6412a170a`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -739,7 +739,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   tableau dans `x0`).
   `make abi-check` du port (`src/tools/abi_check.py`) compile l'archive du jeu en `-flto` et laisse
   GCC comparer chaque déclaration à sa définition d'un fichier à l'autre : 2 476 incohérences sur
-  1 909 symboles à `6416ee51c` ([abi_6416ee51c.md](abi_6416ee51c.md)), par genre : structure par valeur contre
+  1 909 symboles à `6416ee51c` ([abi_6416ee51c.md](reports/abi_6416ee51c.md)), par genre : structure par valeur contre
   pointeur 62, pointeur contre entier 32 bits 486, f32 contre f64 3, flottant contre entier 27, moins
   de paramètres déclarés que définis 482, sans prototype 4, objets déclarés avec un autre type 864,
   non lues 33, bénignes 515 (largeurs, signe, enums). Chaque cas dangereux est un plantage ou une
@@ -751,12 +751,12 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ;
   `make abi-check` du port ne signale plus de structure par valeur, de pointeur, de flottant ni de
   nombre d'arguments.
-- Reste à `b58578e00` ([abi_b58578e00.md](abi_b58578e00.md)) : 1 724 incohérences sur 1 309 symboles ;
+- Reste à `b58578e00` ([abi_b58578e00.md](reports/abi_b58578e00.md)) : 1 724 incohérences sur 1 309 symboles ;
   structure par valeur contre pointeur 38, pointeur contre entier 32 bits 188, f32 contre f64 2,
   flottant contre entier 5, paramètres manquants 79, sans prototype 2. La passe a aussi changé des
   appels en casts d'entiers 32 bits vers des pointeurs : les 75 avertissements `ptr_int_cast` des
   entrées automatiques ci-dessous sont nouveaux à cette HEAD (aucun à `6416ee51c`).
-- Vérifiée à `b7653b012` ([abi_b7653b012.md](abi_b7653b012.md)) : 1 366 incohérences sur 1 038 symboles,
+- Vérifiée à `b7653b012` ([abi_b7653b012.md](reports/abi_b7653b012.md)) : 1 366 incohérences sur 1 038 symboles,
   plus aucune ligne structure par valeur, pointer_storage, flottant ou sans prototype. Il en reste
   deux, sans effet sur AArch64, à corriger à la prochaine retouche de ces fichiers :
   `dol/perf/perf.c:105` déclare `fn_80034378` (`GXSetDrawSyncCallback`) avec un callback,
@@ -776,7 +776,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   suivant, `lbl_801A6D30` (la table des frame buffers que `fn_80070774` lit aussitôt), avec la moitié
   haute du pointeur : 0. L'objet touché dépend de la disposition de l'édition de liens (un build
   tracé ne plantait pas), donc chacune de ces définitions est une corruption mémoire en attente.
-  `abi_b58578e00.md` en liste 34 (section `pointer_storage`) : un pointeur, ou un tableau de
+  `reports/abi_b58578e00.md` en liste 34 (section `pointer_storage`) : un pointeur, ou un tableau de
   pointeurs, déclaré sur un stockage `u32`/`s32`/`f32` ou `u8[4]`.
 - Correction proposée : donner à chacune de ces définitions le type pointeur déclaré (ou `uptr`),
   pour que l'objet ait la taille d'un pointeur ; `fzgx data-import` pourrait émettre `uptr` pour les
@@ -988,7 +988,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   zones mémoire différentes : ce que le chargeur d'archives enregistre n'est jamais vu par le
   lecteur, qui lit ce que contient sa propre copie. Plusieurs de ces copies utilisent en plus une
   vue d'emplacement de 0x10 octets, alors que `LoadEntry` fait 0x18 en LP64.
-- Ampleur : `docs/link_8e3151434.md`, section « Retail objects defined more than once », liste 489
+- Ampleur : `docs/reports/link_8e3151434.md`, section « Retail objects defined more than once », liste 489
   objets de données retail qui ont deux copies ou plus, sur les 3 876 objets compilés :
   - main_rel : 289 dans `.bss`, 20 dans `.data` ;
   - customize : 86 dans `.bss`, 11 dans `.data` ;
@@ -1112,7 +1112,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   bascule vers un contexte qui n'existe pas, `HeapArray` devient 0xFFFF0000FFFF0000 (la valeur du
   dump de registres de Ryujinx), et le log montre `OSCheckHeap: Failed HeapArray in 848` avant
   l'écriture à NULL.
-- Ampleur : `docs/abi_0c06854e3.md`, section `overflow`, liste 180 déclarations dont la taille
+- Ampleur : `docs/reports/abi_0c06854e3.md`, section `overflow`, liste 180 déclarations dont la taille
   déclarée, mesurée par une sonde `sizeof` compilée pour AArch64, dépasse celle de l'objet qui les
   définit :
   - movie_module : 86 ;
@@ -1126,7 +1126,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   qui couvrent plusieurs objets retail que l'unité de données définit séparément (`lbl_17_bss_0`,
   déclaré sur 0x100 octets pour une définition d'un octet) ; celles-là supposent que l'édition de
   liens les garde côte à côte et dans l'ordre.
-- Reste à `e40aa622b` (`docs/abi_e40aa622b.md`, section `overflow`) : `lbl_12_bss_7C64`
+- Reste à `e40aa622b` (`docs/reports/abi_e40aa622b.md`, section `overflow`) : `lbl_12_bss_7C64`
   (`sfd_set.c:9`, 0x448 sur 0x258), `lbl_17_bss_0` (interview), `lbl_1_bss_38460` (`game.c:5268`),
   `lbl_1_bss_7B180` (état des fantômes, 0x3BDC sur 0x8), `lbl_1_bss_8E518` (`sel_static_disp.h:11`),
   `lbl_1_rodata_6780` (`phys.c:320`) et `lbl_3_rodata_768` (`toolkit_b.c:9306`).
@@ -1194,7 +1194,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Ampleur : la fusion de types de GCC à l'édition de liens ne signale pas une déclaration qui ne
   diffère de sa définition que par un retour `void`. `abi_check.py` balaie donc aussi les sources du
   jeu à la recherche de valeurs utilisées depuis des fonctions définies `void`.
-  `docs/abi_cce01cffc.md`, section `void_return`, liste 105 utilisations de ce genre pour 86
+  `docs/reports/abi_cce01cffc.md`, section `void_return`, liste 105 utilisations de ce genre pour 86
   fonctions : 46 où les paramètres diffèrent aussi (lignes de GCC), 59 trouvées par le balayage. La
   plupart sont des enveloppes qui finissent par un appel (`fn_80041530`, `adx_sjd.c:262` : des
   accesseurs du décodeur ADX que lit le serveur du son ; `fn_1_12A32C`, `archive.c:427`, dont
@@ -1208,7 +1208,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
   code pour les enveloppes.
 - Vérification : `ninja` → `16 files OK` ; `mwcc_objs.py compare` → 0 objet différent ; sur le
   port, le décompte `void_return` de `make abi-check` tombe à 0 et le jeu dépasse `fn_8007785C`.
-- Reste à `ee372625b` (`docs/abi_ee372625b.md`) : `fn_1_407C` (utilisée par `option/_prolog.c:1539`),
+- Reste à `ee372625b` (`docs/reports/abi_ee372625b.md`) : `fn_1_407C` (utilisée par `option/_prolog.c:1539`),
   `fn_80046718` et `fn_80046738` (`adx_sje.c:355`, `:326`), `mathutil_mtxA_rotate_x`/`_y`/`_z`
   (`game.c:5441`, `driver.c:624`, `game.c:5443`). À regarder ; aucune n'est sur le chemin que le
   jeu prend aujourd'hui.
@@ -1236,7 +1236,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
     d'autres objets.
 - Ampleur : `link_game.py` ne voyait pas ces copies, nommées sans marqueur `fzgx`. Il les compte
   maintenant, et compte la définition retail comme une zone de plus : 254 objets de données retail
-  sont dédoublés à `ee372625b` (bss 142, data 99, rodata 13 ; [link_ee372625b.md](link_ee372625b.md)), dont 163 sous
+  sont dédoublés à `ee372625b` (bss 142, data 99, rodata 13 ; [link_ee372625b.md](reports/link_ee372625b.md)), dont 163 sous
   la forme d'une copie à côté de l'objet retail. Les copies en lecture seule sont sans effet.
 - Correction proposée : une seule définition pour l'état de mode, une structure des sept champs, que
   `fn_1_E9C`, `fn_1_ECC` et les autres utilisateurs atteignent par champ (ou faire des cinq copies
@@ -3301,7 +3301,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification (console) : la croix, Y et X et le frein aérien (M-141), puis l'écran de replay (enregistrement et pause), les menus du titre et de la carte mémoire (navigation aux boutons) et le garage.
 ### M-144 · course sur st38 (console) : `fn_1_DE9C4` passe `arg0->unk_16C` à `lbl_8006D7DC` et l'emplacement contient un flottant (`0x4591fc90`), accès mémoire invalide à `65a1dc000`
 
-- HEAD de la décomp : `65a1dc000` · Statut : **probablement corrigé à `c0e413359`** (`fn_1_DFBBC` écrivait `hit_vel` sur les cases pointeur de 8 octets `unk_168` / `unk_16C` des objets de type 2, `hit_vel` passe à +0x188 sur l'hôte. Run console au port `3a9677d` (2026-12-08) : st38 est la mission 2 de l'histoire, la course a duré 139 s à 60 images/s (le plantage ci-dessus venait 42 s après le chargement) avec 30 événements manette et s'est terminée par un abandon, sans faute. Le propriétaire n'a pas noté si la machine a touché les objets de type 2 : il reste ouvert pour un essai de plus)
+- HEAD de la décomp : `65a1dc000` · Statut : **probablement corrigé à `c0e413359`** (`fn_1_DFBBC` écrivait `hit_vel` sur les cases pointeur de 8 octets `unk_168` / `unk_16C` des objets de type 2, `hit_vel` passe à +0x188 sur l'hôte. Run console au port `3a9677d` (2026-12-08) : st38 est la mission 2 de l'histoire, la course a duré 139 s à 60 images/s (le plantage ci-dessus venait 42 s après le chargement) avec 30 événements manette et s'est terminée par un abandon, sans faute. Le propriétaire n'a pas noté si la machine a touché les objets de type 2 : il reste ouvert pour un essai de plus ; le `83efa46a5` de la décomp ajoute des contrôles de disposition sur `phys.c` pour lui, sans changement de comportement)
 - Catégorie : vue de structure aux offsets retail sur un objet dont les emplacements de pointeurs font 8 octets sur l'hôte (la classe de M-138 / M-142), ou objet que `fn_1_E2DCC` n'a pas rempli
 - Symptôme (console, 2026-12-08, build du port `85953e2`) : 42 s après le chargement de `st38`, en course, `esr 0x92000006` (faute de traduction, lecture) avec `far 0x4591fc90`, soit le flottant 4671,57 lu comme un pointeur. C'est `x0` à la première instruction de `lbl_8006D7DC` (`ldp s29, s31, [x0]` : le `Vec3 *` de `mathutil.c:2241`). Chaîne du journal, résolue sur l'ELF de ce build : `fn_1_E49D4` (`phys.c:2437`) -> `fn_1_E3C38` (`phys.c:2289`, le `fn_1_DE9C4(obj)` de la ligne 2252, pris quand `obj->unk_138 & 0x1000000000ULL`) -> `fn_1_DE9C4` (`bg_for.c:1279`, `lbl_8006D7DC(arg0->unk_16C)`). Le passage précédent sur console (`a0e8956`, même circuit, 90 s) n'a pas planté : cela dépend de ce que le circuit met en jeu.
 - Lecture du source : le seul écrivain de `unk_160`..`unk_16C` que j'ai trouvé est `fn_1_E2DCC` (`phys.c:1475-1478`, `obj->unk_16C = &story->unk_2C`, les objets de type 2 construits depuis la liste `Record38` du circuit). L'objet qui a planté a un flottant dans cet emplacement : soit ce n'est pas un de ces objets, soit ses emplacements ne sont pas où `fn_1_DE9C4` les lit. Pistes : (1) le bit `0x1000000000` (bit 36 de `unk_138`, bit 4 de sa moitié haute) est posé par du code passant par une vue 32 bits sur un objet de type 0/1, qui ne reçoit jamais les emplacements ; aucun `|= 0x1000000000ULL` n'existe dans `src/rel/main_rel`, donc le poseur est une vue des moitiés de `unk_138` ; (2) `Record38` (`phys.c:1372-1382`) porte `ColiAnim *unk_10` entre des champs de 4 octets : si un enregistrement est lu directement dans le fichier du circuit, ses `unk_14`..`unk_2C` sont 4 octets plus loin que dans le fichier et le pas n'est pas 0x38 (`CHECK_SIZE_FIXED` ne couvre que `E3C38Obj` et `E5CC4Obj`) ; (3) `E3C38Obj` (`pad_15C[0x24]` sur les emplacements, puis `PHYS_HIT_CAR_SLOT`), `fn_1_E2DCC_PhysObj` et `fn_1_DE9C4_Arg0` donnent trois vues différentes des quatre emplacements.
@@ -3351,7 +3351,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : une course avec la même machine atteint la première image de la course sur la console (le log continue sur des lignes `vehicle/` ou sur le `dvd: open` suivant) ; `ninja` -> `16 files OK`.
 ### M-150 · course (console) : `fn_1_A2E5C` lit `data->unk_6C0` par un `Car::unk_3A0` nul pour une machine personnalisée, data abort à `far 0x6c0`, à `5d8b6a715`
 
-- HEAD de la décomp : `3dd44ca44` · Statut : **corrigé dans `3dd44ca44`** (réponse du 2026-12-09, lecture (b) : sur l'hôte `offsetof(Car, unk_3A0)` vaut 0x410, pas 0x3A0 (`sizeof(Car)` 0x510), et `sound.c` / `sound_regional.c` le lisent par une vue privée `SoundObject { u8 unk_0[0x3A0]; void *unk_3A0; }` ; la branche hôte utilise maintenant `typedef Car SoundObject;` et garde `fn_1_14E9E4` et le son par `if (data != NULL)`, la branche `__MWERKS__` inchangée ; gate passée, 16 files OK sur GFZE01 et GFZP01 ; tiré à la ronde r740 (probe, abi-check et link inchangés). Confirmé sur la console : le log de `aa99710` montre deux courses (74 s et 56 s) avec la même machine personnalisée sans crash, là où `04b2d1e` avait planté deux fois ; ce que le retail joue pour une machine personnalisée dont le pointeur reste NULL n'est pas connu. Le côté décomp liste 35 autres vues « fantômes » à préfixe avec un membre pointeur (classe 48 de son `PORTABLE_BUG_CLASSES.md`), non triées)
+- HEAD de la décomp : `6412a170a` · Statut : **corrigé dans `3dd44ca44` ; une seconde vue fantôme de la même classe (M-150b : `fn_1_A2E5C_SoundData` contient `CarPart unk_0[2]` à la place de `u8 unk_0[0x6C0]`) corrigée dans `83efa46a5`** (réponse du 2026-12-09, lecture (b) : sur l'hôte `offsetof(Car, unk_3A0)` vaut 0x410, pas 0x3A0 (`sizeof(Car)` 0x510), et `sound.c` / `sound_regional.c` le lisent par une vue privée `SoundObject { u8 unk_0[0x3A0]; void *unk_3A0; }` ; la branche hôte utilise maintenant `typedef Car SoundObject;` et garde `fn_1_14E9E4` et le son par `if (data != NULL)`, la branche `__MWERKS__` inchangée ; gate passée, 16 files OK sur GFZE01 et GFZP01 ; tiré à la ronde r740 (probe, abi-check et link inchangés). Confirmé sur la console : le log de `aa99710` montre deux courses (74 s et 56 s) avec la même machine personnalisée sans crash, là où `04b2d1e` avait planté deux fois ; ce que le retail joue pour une machine personnalisée dont le pointeur reste NULL n'est pas connu. Le côté décomp liste 35 autres vues « fantômes » à préfixe avec un membre pointeur (classe 48 de son `PORTABLE_BUG_CLASSES.md`), non triées)
 - Catégorie : lecture par pointeur nul sur un chemin que seules les machines personnalisées atteignent (la même machine que M-149) ; ce que fait le retail à cet endroit n'est pas connu
 - Symptôme (console, 2026-12-09, port `04b2d1e` lié à 15:35Z, 4:3 stretch, échelle EFB 2, `sync_decode` activé, masque debug 0x1008 ; un deuxième run à 17:12 avec le thread de décodage actif a planté au même `pc` et `far 0x6c0`) : environ 12 s après le début d'une course (mode 2 sous-mode 36, 26 à 34 fps stables, 1 400 draws), 0,7 s après le passage de la manette de `0x1` à `0x9`, `CRASH exception 0x101: far 0x6c0 ... esr 0x92000006` (faute de traduction, lecture), `x0` = 0, `pc` et `lr` tous deux dans `fn_1_A2E5C` (`sound.c`, branche `#else`). Chaîne résolue contre l'ELF de ce build (`nx/fzerogx_game.elf` de la même heure de link) : `fn_1_A2E5C` <- `fn_1_68284` (`effect_car.c`, les appels de `effect_car.c:592` et `:596`, `fn_1_A2E5C(id, 1)` / `(id, 0)`) <- `fn_1_58694` <- `fn_1_407C` <- `fn_1_37AA8` <- `fn_1_ECC`. La course avait chargé la même machine personnalisée que pour M-149 (`vehicle_parts/parts_bdy20*`, `parts_cpt25*`, `parts_bst09*` et leurs fichiers `_emb`, puis `/bmp_e/bmp_rac.tpl.lz`).
 - Cause : dans la branche `fn_1_86690(arg0) > 0x28` (un type de machine au-dessus de 40, donc personnalisée), `data = (fn_1_A2E5C_SoundData *)fn_1_86854(fn_1_86690(arg0))->unk_3A0` est NULL et `fn_1_14E9E4(data->unk_6C0, local)` lit le `s16` au décalage 0x6C0 : `far 0x6c0` est exactement ce décalage depuis une base nulle. `fn_1_86854` a renvoyé un enregistrement (un retour NULL aurait fauté à 0x3A0), donc la `Car` a été trouvée et son `unk_3A0` (`CarPart *`) valait 0. Deux lectures que seul le côté décomp peut départager : (a) le pointeur n'est jamais posé pour une machine personnalisée, et le retail lit la mémoire basse à cet endroit ou n'y arrive jamais ; (b) le pointeur est posé en retail et la disposition hôte de `Car` le place ailleurs (élargissement LP64 d'un membre antérieur). Le port ne peut pas trancher.
@@ -3359,12 +3359,21 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : une course avec la même machine personnalisée passe le premier effet de contact ou d'accélération sur la console (le log continue après le changement de manette sans `CRASH`) ; `ninja` -> `16 files OK`.
 ### M-152 · shop du garage (console) : `fn_1_15BB34` range un pointeur dans l'objet de 8 octets `lbl_1_bss_8FD60`, et les deux champs `u16` à +4 et +6 en écrasent la moitié haute, data abort dans `fn_1_15BBC4` à `far 0xfffff93bcf70`, à `3dd44ca44`
 
-- HEAD de la décomp : `3dd44ca44` · Statut : **ouvert** (trouvé le 2026-12-09, signalé le jour même au côté décomp ; un seul run console)
+- HEAD de la décomp : `6412a170a` · Statut : **corrigé dans `83efa46a5`** (réponse du 2026-12-09 : les deux `u16` du curseur deviennent deux objets réservés à l'hôte, `bg_win_cursor_pos` et `bg_win_cursor_hold`, et un contrôle à la compilation vérifie que `lbl_1_bss_8FD60` contient un pointeur ; octets MWCC inchangés ; repris dans `6412a170a` ; pas encore exécuté sur la console)
 - Catégorie : un emplacement de pointeur de 4 octets du retail qui partage son objet avec deux champs `u16`, élargi en LP64 (le pointeur déborde sur ses voisins)
 - Symptôme (console, 2026-12-09, port `a0ca2a3` lié à 17:46Z, 4:3 étiré, échelle EFB 2, thread de décodage actif, 709 s) : dans la vue du shop du garage, juste après les deux `dvd: open /bmp_e/bmp_shop.tpl.lz`, `CRASH exception 0x101: far 0xfffff93bcf70 ... esr 0x92000004` (faute de traduction, lecture), `x0` = `0x0000fffff93bcf70`. Chaîne résolue contre l'ELF de ce build : `fn_1_15BBC4` (`bg_win.c`, la lecture du nombre d'éléments juste après sa boucle : `fn_1_15BE38` inlinée) <- `fn_3_6270` (module customize) <- `fn_1_ECC`.
 - Cause : `lbl_1_bss_8FD60` est un `u32[2]` (`bg_win.c:76`) : le retail y garde un pointeur de 4 octets, puis un `u16` à +4 et un `u16` à +6. `fn_1_15BB34` (`bg_win.c:421-423`) range `(uptr)value`, 8 octets sur l'hôte, à +0, puis écrit `0xFFFF` à +4 et 0 à +6 (ses `unk_484` et `unk_486`), ce qui écrase les 32 bits hauts du pointeur : un pointeur de tas hôte de la forme `0x1_f93bcf70` devient `0x0000ffff_f93bcf70`, exactement `x0`. `fn_1_15BE38` lit ensuite `(*(ItemList **)&lbl_1_bss_8FD60)->count` à travers lui.
 - Correctif à demander : sur l'hôte, donner à l'objet une disposition dont l'emplacement du pointeur fait 8 octets et mettre les deux `u16` derrière (+8 et +10), dans `fn_1_15BB34`, `fn_1_15BBC4` et chaque lecteur, sous `#ifndef __MWERKS__` (l'objet passe de 8 à 12 octets là-bas) ; MWCC inchangé. Même classe que M-148 (des décalages qui s'élargissent avec un pointeur) : un balayage des autres stockages `uptr` dans des objets `u32[N]` dont les champs suivants sont plus étroits vaut le coup.
 - Vérification : ouvrir la vue du shop du garage sur la console ne plante plus ; `ninja` -> `16 files OK`.
+### M-153 · écran Machine Settings en Practice (console) : la grille des machines de la sélection reste dessinée et le grand modèle de la machine manque, là où le Grand Prix montre le modèle seul, à `3dd44ca44`
+
+- HEAD de la décomp : `3dd44ca44` · Statut : **ouvert** (trouvé le 2026-12-09, signalé le jour même au côté décomp ; cause inconnue ; un seul run console, deux captures)
+- Catégorie : le même écran du module `sel` dessiné différemment selon le mode ; le retail l'affiche comme en Grand Prix dans les deux modes (propriétaire : « il devrait être comme celui du GP en Practice »), donc un défaut réservé à l'hôte est l'hypothèse de travail, non prouvée
+- Symptôme (console, 2026-12-09, port `a0ca2a3`, 4:3 étiré, échelle EFB 1, thread de décodage actif ; log `console_dec09_m.log` du run du propriétaire, captures `crash/2026120919452000_s.jpg` et `crash/2026120919454800_s.jpg`, à 28 s d'écart, jamais commitées) : sur la machine nommée ACRO CANNON-G4 avec la pilote Lily, l'en-tête dit MACHINE SETTINGS et le graphe d'équilibre et son curseur sont dessinés dans les deux cas. En Practice l'écran montre aussi la grille de toutes les machines derrière la pilote, les invites disent « Change Color / Return / Enter », le curseur est au bout côté vitesse maximale et le grand modèle de la machine est absent. En Grand Prix la grille a disparu, le grand modèle (la machine personnalisée du propriétaire : `parts_bdy20_02`, `parts_cpt03_02`, `parts_bst09_02` et leurs fichiers `_emb`, avec un emblème en cœur) est dessiné à côté de la pilote, les invites disent « Change Color / Enter » et le curseur est centré.
+- Ce que montre le log : les deux visites sont en mode 1 sous-mode 16 (Practice de 95967 à 95979 s, Grand Prix de 95989 à 95997 s), chacune précédée du chargement de `vehicle_parts/parts_bdy20_02`, `parts_cpt25_02` / `parts_cpt03_02`, `parts_bst09_02` et de leurs fichiers `_emb`. La visite en Practice charge `chara/arc/lily_sel.arc.lz` ; seul le chemin du Grand Prix continue avec `vehicle/*_e.arc.lz` (toutes les machines), `chara/lily_100.gma` et, à 95996,4 s, le `no '_p.arc.lz'` du nom vide de M-149. Pas d'erreur de décodeur, pas de crash. Le log ne dit pas quelle variable d'état diffère.
+- Cause : inconnue. Deux choses à comparer dans le module `sel` : l'état qui cache la grille des machines et dessine le grand modèle à l'entrée des réglages, dans ses branches Practice et Grand Prix (un drapeau lu à un décalage retail qui a bougé en LP64, comme dans M-148 et M-152, n'apparaîtrait que dans un mode), et ce que la branche Practice lit dans l'enregistrement de la machine personnalisée que celle du Grand Prix ne lit pas.
+- Correctif à demander : trouver la différence réservée à l'hôte entre les deux branches et la corriger sous `#ifndef __MWERKS__`. Ce que le propriétaire peut apporter : le même écran en Practice avec une machine de série, et en Time Attack.
+- Vérification : l'écran des réglages en Practice montre le grand modèle et pas de grille, comme en Grand Prix ; `ninja` -> `16 files OK`.
 <!-- manual:end -->
 
 ## Entrées automatiques

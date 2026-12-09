@@ -12,13 +12,48 @@ Ce dépôt ne contient ni code ni données du jeu. La décomp est un sous-module
 
 ## État
 
-| Étape | État |
-|---|---|
-| 0. Dépôt, sous-module de la décomp, probe LP64, demandes à la décomp | fait |
-| 1. Arborescence de build, outil disque (ISO/GCM/RVZ → fichiers) | fait |
-| 2. Launcher (menu deko3d : disque, 16:9 / 4:3 / 4:3 étiré, 60 / 50 Hz, carte mémoire) | fait : menu, création de carte et aller-retour vers le jeu vérifiés sur Ryujinx 1.1.1375 |
-| 3. Carte mémoire au format `.raw` de Dolphin | fait : bibliothèque d'image et API CARD (tests host) |
-| 4. Couche plateforme (OS, DVD, VI, GX → deko3d, PAD, AX) | commencée : `src/compat` (intrinsics MWCC, hooks de la décomp) cœur de l'OS (arène, heure, reports) threads (ordonnancement par priorité de la GameCube) modules REL, fenêtres MMU, DVD (dossier ou ISO, thread d'E/S) VI (cadence des retraces), décodage GX (flux de commandes, textures), ubershaders TEV et XF (sommets) thread de rendu deko3d, brouillard, lignes et points, copies vers texture, 16:9, texturage indirect, z texturing, texgens bump, formats des copies vers texture et copies de profondeur faits (auto-test GX vérifié sur Ryujinx 1.1.1375) ; objets texture, palettes et listes d'affichage GX avec une carte d'adresses façon MEM1, PAD/SI (HID libnx), ARAM/ARQ et le mixeur audio AX/MIX/AXFX (audout) faits, testés sur hôte seulement ; la bibliothèque MTX du SDK et la synchronisation GX ensuite |
+Le portage fait tourner F-Zero GX sur une Nintendo Switch de série, à partir du disque de l'utilisateur, avec le code
+du jeu lui-même compilé pour AArch64. Tout ce qui suit a été vu sur une console par le propriétaire (Ryujinx 1.1.1375
+ne prouve que le démarrage, le rendu et les logs).
+
+### Ce qui fonctionne
+
+- **Launcher.** Un menu deko3d avant le jeu : disque (un dossier extrait, ou une image `.iso` / `.gcm`), format d'image (16:9,
+  4:3, 4:3 étiré), 60 ou 50 Hz, la carte mémoire (création, taille), l'échelle de l'EFB, le compteur de FPS, le son, les
+  horloges, le saut d'images et les options de débogage. Il lance le jeu et reprend la main quand le jeu quitte ; maintenir
+  moins pendant 3 secondes quitte.
+- **Le jeu, du logo à la ligne d'arrivée.** Démarrage, écran titre, menu principal, Grand Prix, Practice, le garage avec
+  les réglages de la machine et l'éditeur de machine personnalisée, les sélections de pilote et de circuit, les écrans de
+  chargement, les courses (circuits joués sur la console : Mute City, Green Plant, Dragon Slope et Big Blue) et
+  les résultats. Les fichiers sont lus sur le disque à l'exécution ; rien du jeu n'est stocké dans ce dépôt.
+- **Image.** Le pipeline GX tourne sur deko3d : les ubershaders TEV et de sommets (spécialisés d'après les clés qu'un run
+  journalise), le brouillard, les lignes et les points, le texturage indirect, le bump mapping, les copies vers texture et
+  les copies de profondeur. Le 16:9 élargit la perspective à tout l'écran ; le 4:3 centre l'image ; le 4:3 étiré l'étire et
+  fait lire au jeu sa propre option Wide Screen comme activée, donc le jeu dessine sa mise en page large.
+- **Son.** Le mixeur AX du jeu (voix, effets, réverbérations AXFX) sort par l'audio de la console.
+- **Commandes.** La manette GameCube sur les manettes de la Switch (voir Commandes plus bas), les sticks, les gâchettes, les vibrations.
+- **Sauvegardes.** Une image de carte mémoire `.raw` de Dolphin sur la carte SD : le jeu lit et écrit ses sauvegardes
+  (records, options, machines personnalisées) et le même fichier passe de Dolphin à la console.
+- **Formats de disque.** Dossiers extraits et images `.iso` / `.gcm` ; RVZ, WIA et GCZ par l'outil disque. GFZE01 est le
+  disque de référence ; GFZP01 et GFZJ01 sont pris en charge.
+
+### Performances
+
+La course tient **60 images par seconde à l'échelle EFB 1 avec les horloges d'origine** (sans overclock), sur tous les
+circuits que le propriétaire a joués : le jeu a ses 60 ticks par seconde et l'image est dessinée à la même cadence (run
+console du build `a0ca2a3` sur la décomp `3dd44ca44`). L'échelle EFB 2, que le launcher choisit par défaut, dessine quatre
+fois plus de pixels et est plus lente ; les options d'overclock et de saut d'images sont désactivées par défaut et ne sont
+plus nécessaires. Quelques écrans restent sous 60 : les écrans de chargement, et l'écran Machine Settings avec sa grille de
+1 500 draws par image (environ 50 fps).
+
+### Problèmes connus
+
+- Machine Settings en Practice montre la grille des machines et pas le grand modèle, là où le Grand Prix montre le modèle
+  seul (ouvert, M-153 dans [docs/DECOMP_REQUESTS.fr.md](docs/DECOMP_REQUESTS.fr.md)).
+- La boutique du garage plantait sur une exception de données (M-152) : la décomp l'a corrigé (décomp `6412a170a`, reprise), et le correctif n'a pas encore
+  tourné sur la console.
+- Une course sur le circuit st38 s'arrête (M-144, ouvert).
+- Le reste du travail du portage, avec les mesures de chaque point, est dans [docs/ARCHITECTURE.fr.md](docs/ARCHITECTURE.fr.md).
 
 Résultats du probe : [docs/FINDINGS.fr.md](docs/FINDINGS.fr.md). Ce que la décomp doit changer :
 [docs/DECOMP_REQUESTS.fr.md](docs/DECOMP_REQUESTS.fr.md). Conception : [docs/ARCHITECTURE.fr.md](docs/ARCHITECTURE.fr.md).

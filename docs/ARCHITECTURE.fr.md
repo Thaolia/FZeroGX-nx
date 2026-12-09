@@ -33,6 +33,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/probe_build.py` | probe LP64 de la décomp, écrit `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | tests host (`make test`) |
 | `docs/` | constats, demandes à la décomp, ce fichier |
+| `docs/reports/` | un `probe_<head>.md`, `probe_compat_<head>.md`, `link_<head>.md` et `abi_<head>.md` par ronde de la décomp (chiffres bruts de `make probe`, `link-game` et `abi-check`), liés depuis `FINDINGS.fr.md` |
 
 Prévu : lier le jeu dans le NRO. Son démarrage appelle `fzgx_os_init`, puis
 `fzgx_gx_addr_set_arena` sur la même arène, `fzgx_ax_start`, et une fois par retrace sur le
@@ -2342,6 +2343,18 @@ les coins du frustum sur les coins de la texture.
     16 Ko), à 47,0 fps en moyenne (22,6 au pire), contre 46,5 fps mesurés sans la copie : elle ne coûte rien de visible. Les 38 lignes `light frame` tombent toutes hors des courses. Le correctif est confirmé
     sur la console pour ces deux circuits, dont chacun échouait avec le code d'avant. Le run s'est terminé par un crash dans la vue du shop du garage, M-152 (plus bas dans `DECOMP_REQUESTS`) : `fn_1_15BB34`
     range un pointeur dans un emplacement de 4 octets du retail dont les deux voisins `u16`, à +4 et +6, écrasent la moitié haute du pointeur hôte ; le premier usage faute à `far 0xfffff93bcf70`.
+  - À `6412a170a` (ronde r740 de la décomp, deux commits, `83efa46a5` et `6412a170a`) : M-152, les deux `u16` du curseur de la boutique du garage (`fn_1_15BB34`, `fn_1_15BBC4`) deviennent deux
+    objets réservés à l'hôte, `bg_win_cursor_pos` et `bg_win_cursor_hold`, au lieu de vivre à +4 et +6 de l'objet de 8 octets `lbl_1_bss_8FD60` qui contient maintenant tout le pointeur, avec
+    un contrôle à la compilation que l'objet contient un pointeur ; M-150b, une seconde vue fantôme de la famille de M-150 trouvée par les nouveaux audits, `fn_1_A2E5C_SoundData` contient
+    `CarPart unk_0[2]` à la place de `u8 unk_0[0x6C0]` (un contrôle en disposition retail que `sizeof(CarPart)` vaut 0x360) ; contrôles de disposition sur `phys.c` pour M-144 (aucun
+    changement de comportement, M-144 reste ouvert) ; `cloth.c` et `bg_common.c` recoupés à `fn_1_102FD0` ; hoists de configuration seule de `effect`, `accessory` et `font` ; quatre audits
+    ajoutés à la décomp (shadowpad, slotwalk, idxext, ownerwide : classes 45, 48, 49, 50). Le second commit n'ajoute que M-152 et la classe 50 aux docs de la décomp. Probe 3 861 sur 3 863 sur les
+    deux cibles (les deux mêmes échecs ; `collapsed` 308 sur 309 et `tu_split` 79 sur 79 après le recoupage, 305 sur 306 et 82 sur 82 avant), abi-check 885 (inchangé : 463 `data`, 398 `benign`,
+    20 `unparsed`, 3 `void_return`, 1 `struct_by_value`), analyse de liens sans doublon fort (31 objets retail stockés plusieurs fois, comme avant). Un run Ryujinx avec le build heapcheck
+    (`5f0c6b8-dirty`, 16:9, la carte de Ryujinx a l'option activée dans son propre fichier, donc `wide mode` vaut 1 une fois la carte lue) : le `GP WAIT Timeout` à l'image 374 (16,5 s), le chemin
+    de reset du jeu et `Shutdown complete` à 17,1 s, sans faute, sans `decoder error`, sans `light frame`, sans `heap N failed its check`. Le timeout a maintenant touché 4 des 6 runs Ryujinx depuis
+    la r710 (r710, r730 run 1, r740, r750 ; pas r720 ni r730 run 2). Ryujinx ne dessine ni la boutique du garage ni une machine personnalisée, donc M-152 et M-150b ne sont pas exercés : la
+    console tranche. Aucune source du port n'a changé par la ronde elle-même.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

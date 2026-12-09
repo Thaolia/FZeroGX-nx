@@ -25,7 +25,7 @@ Remote: `git@github.com:Thaolia/FZeroGX-nx.git`. License: MIT.
   (decomp `include/fzgx_ppcfp.h`, `fzgx_frsqrte`) is admitted, and only that: `__frsqrte` calls it.
   Nothing else from Dolphin.
 - After a decomp update: `make probe`, then refresh `docs/FINDINGS{,.fr}.md` and add
-  `docs/probe_<head>.md` in the same session; quote the decomp HEAD with every number.
+  `docs/reports/probe_<head>.md` in the same session; quote the decomp HEAD with every number.
 - Graphics target is deko3d (owner decision, 2026-11-28); no OpenGL backend. Follow
   `.claude/rules/switch-homebrew.md` for libnx/deko3d/Ryujinx rules.
 - Defaults decided by the owner: 16:9 output, 60 Hz, saves in Dolphin's `.raw` card format,
@@ -49,7 +49,7 @@ Remote: `git@github.com:Thaolia/FZeroGX-nx.git`. License: MIT.
 ## Operational Protocols
 
 ### Decomp round follow-up (after the skill)
-1. `FINDINGS`, `ARCHITECTURE`, `DECOMP_REQUESTS` in English and French, `docs/{probe,probe_compat,link,abi}_<head>.md`; no `/home` path in any of them.
+1. `FINDINGS`, `ARCHITECTURE`, `DECOMP_REQUESTS` in English and French, `docs/reports/{probe,probe_compat,link,abi}_<head>.md`; no `/home` path in any of them.
 2. `git add third_party/fzero-gx-decomp`, then `make test` and `make check`.
 3. Commit (no Claude co-author line) and push; relink with `make game-nro LTO=1 FZGX_DECOMP=$BUILD_DIR/decomp BUILD_DIR=$BUILD_DIR`
    so the NRO's stamp is the pushed commit; copy the NRO to `build/handoff/fzerogx.nro`.
@@ -71,13 +71,13 @@ Remote: `git@github.com:Thaolia/FZeroGX-nx.git`. License: MIT.
 - Code, comments, logs, launcher UI and commit messages: English.
 - Main docs exist in English and French with the same sections, updated in the same commit:
   `README`, `docs/ARCHITECTURE`, `docs/FINDINGS`, `docs/DECOMP_REQUESTS` (`X.md` + `X.fr.md`).
-  English only: this file, `.claude/rules/*`, `docs/probe_<head>.md`.
+  English only: this file, `.claude/rules/*`, `docs/reports/*_<head>.md`.
 
 ## Quality Gates
 
 - `make test` green for any change in `src/platform`, `src/compat`, `src/tools`; `make check` clean (`check_third_party: <head> clean`).
 - Heading counts equal between each `X.md` and `X.fr.md`: `diff <(grep -c '^#' docs/X.md) <(grep -c '^#' docs/X.fr.md)` prints nothing.
-- `grep -l /home docs/*_<head>.md` prints nothing.
+- `grep -l /home docs/reports/*_<head>.md` prints nothing.
 - `strings <nro> | grep` finds the new log string before the NRO is handed over; the deposited NRO's md5 matches the handoff copy.
 
 ## Self-Improvement
@@ -92,7 +92,7 @@ Remote: `git@github.com:Thaolia/FZeroGX-nx.git`. License: MIT.
 | Question | Document |
 |----------|----------|
 | How the port is built, what each platform file does, round-by-round results | `docs/ARCHITECTURE.md` (`.fr.md`) |
-| What the decomp's last probe, abi-check and link analysis measured | `docs/FINDINGS.md` (`.fr.md`), `docs/probe_<head>.md`, `docs/abi_<head>.md`, `docs/link_<head>.md` |
+| What the decomp's last probe, abi-check and link analysis measured | `docs/FINDINGS.md` (`.fr.md`), `docs/reports/{probe,abi,link}_<head>.md` |
 | What must change in the decomp, with its status | `docs/DECOMP_REQUESTS.md` (`.fr.md`) |
 | libnx, deko3d, Ryujinx behaviour | `.claude/rules/switch-homebrew.md` |
 | A decomp update round | `.claude/skills/decomp-update/SKILL.md` |

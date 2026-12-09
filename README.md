@@ -12,13 +12,45 @@ This repository contains no game code and no game data. The decomp is a git subm
 
 ## Status
 
-| Step | State |
-|---|---|
-| 0. Repository, decomp submodule, LP64 probe, requests to the decomp | done |
-| 1. Build tree, disc tool (ISO/GCM/RVZ → files) | done |
-| 2. Launcher (deko3d menu: disc, 16:9 / 4:3 / 4:3 stretch, 60 / 50 Hz, memory card) | done: menu, card creation and launch-and-return checked on Ryujinx 1.1.1375 |
-| 3. Memory card in Dolphin's `.raw` format | done: image library and CARD API (host tests) |
-| 4. Platform layer (OS, DVD, VI, GX → deko3d, PAD, AX) | started: `src/compat` (MWCC intrinsics, decomp hooks) OS core (arena, time, reports) threads (GameCube priority scheduling) REL modules, MMU windows, DVD (folder or ISO, I/O thread) VI (retrace pacing), GX decoding (command stream, textures), the TEV and XF (vertex) ubershaders the deko3d render thread, fog, lines and points, texture copies, 16:9, indirect texturing, z texturing, bump texgens, texture copy formats and depth copies done (GX self-test checked on Ryujinx 1.1.1375); GX texture objects, palettes and display lists with a MEM1-style address map, PAD/SI (libnx HID), ARAM/ARQ and the AX/MIX/AXFX audio mixer (audout) done, host-tested only; the SDK's MTX library and GX sync next |
+The port runs F-Zero GX on a retail Nintendo Switch, from the user's own disc, with the game's own code compiled for
+AArch64. Everything below was seen on a console run by the owner (Ryujinx 1.1.1375 only proves boot, rendering and logs).
+
+### What works
+
+- **Launcher.** A deko3d menu before the game: disc (an extracted folder, or an `.iso` / `.gcm` image), aspect (16:9, 4:3,
+  4:3 stretch), 60 or 50 Hz, the memory card (creation, size), EFB scale, the FPS counter, audio, clocks, frame skip and the
+  debug options. It launches the game and takes the console back when the game quits; holding minus for 3 seconds quits.
+- **The game, from the logo to the finish line.** Boot, title screen, main menu, Grand Prix, Practice, the garage with the
+  machine settings and the custom machine editor, the pilot and circuit selections, the loading screens, the races
+  (circuits played on the console include Mute City, Green Plant, Dragon Slope and Big Blue), the
+  results. Files are read from the disc at run time; nothing of the game is stored in this repository.
+- **Picture.** The GX pipeline runs on deko3d: the TEV and vertex ubershaders (specialised from the keys a run logs),
+  fog, lines and points, indirect texturing, bump mapping, texture copies and depth copies. 16:9 widens the perspective
+  to the whole screen; 4:3 centres the picture; 4:3 stretch stretches it and makes the game read its own Wide Screen
+  option as on, so the game draws its wide layout.
+- **Sound.** The game's AX mixer (voices, effects, the AXFX reverbs) plays through the console's audio output.
+- **Controls.** The GameCube pad on the Switch's controllers (see Controls below), the sticks, the triggers, rumble.
+- **Saves.** A Dolphin `.raw` memory card image on the SD card: the game reads and writes its saves (records, options,
+  custom machines) and the same file moves between Dolphin and the console.
+- **Disc formats.** Extracted folders and `.iso` / `.gcm` images; RVZ, WIA and GCZ through the disc tool. GFZE01 is the
+  reference disc; GFZP01 and GFZJ01 are supported.
+
+### Performance
+
+The race holds **60 frames a second at EFB scale 1 with the system's stock clocks** (no overclock), on every circuit the
+owner has played: the game gets its 60 ticks a second and the picture is drawn at the same rate (console run of build
+`a0ca2a3` on decomp `3dd44ca44`). EFB scale 2, which the launcher selects by default, draws four times the pixels and is
+slower; the overclock and frame skip options are off by default and no longer needed. A few screens are still below 60:
+the loading screens, and the Machine Settings screen with its grid of 1,500 draws a frame (about 50 fps).
+
+### Known issues
+
+- Machine Settings in Practice shows the grid of machines and no big model, where the Grand Prix shows the model alone
+  (open, M-153 in [docs/DECOMP_REQUESTS.md](docs/DECOMP_REQUESTS.md)).
+- The garage shop crashed in a data abort (M-152): the decomp fixed it (decomp `6412a170a`, pulled), and the fix has not run
+  on the console yet.
+- A race on circuit st38 aborts (M-144, open).
+- The port's own remaining work, with the measurements behind each item, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 Probe findings: [docs/FINDINGS.md](docs/FINDINGS.md). What the decomp has to change:
 [docs/DECOMP_REQUESTS.md](docs/DECOMP_REQUESTS.md). Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
