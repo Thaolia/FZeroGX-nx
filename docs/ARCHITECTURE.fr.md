@@ -2304,6 +2304,13 @@ les coins du frustum sur les coins de la texture.
     donc `wide mode` vaut 1 une fois la carte lue, sans le forçage du 4:3 étiré) : le `GP WAIT Timeout` de l'image 374 (18,7 s), le chemin de reset du jeu et `Shutdown complete` à
     19,2 s, aucune faute, aucun `decoder error`, aucun rapport de heap. Le timeout a donc touché 3 des 5 runs Ryujinx depuis la r710 (r710, r730 run 1, r740 ; pas r720 ni r730 run 2).
     Ryujinx n'a pas de machine personnalisée : M-150 n'y est pas exercé, c'est la console qui tranche. Aucune source du port n'a changé du fait de la ronde elle-même.
+  - Run console de `aa99710` (2026-12-09, le build officiel r740 ; 4:3 étiré, échelle EFB 2, `sync_decode` activé, 227 s) : aucun crash et une sortie propre (`left main (0)`, `Shutdown
+    complete`). Le log porte la ligne de forçage et l'option a été lue comme wide (`wide mode` 1). La machine personnalisée de M-149 et M-150 s'est chargée et deux courses ont tourné, 74 s et
+    56 s, à 22 à 60 fps (42,6 en moyenne, jusqu'à 1 500 draws par image, pire intervalle 604 ms), là où `04b2d1e` avait planté dans M-150 12 s et 68 s après le début d'une course. Pas de
+    `decoder error`, pas de `GPU queue in error state`, pas d'`ABORT 0x367`, et le propriétaire ne signale aucun écran noir. Les 19 lignes `light frame` tombent toutes dans des transitions de
+    chargement et de menu, aucune pendant une course. Sur le thread de décodage : à l'échelle 2 avec lui actif, `92763ac` a montré les erreurs de décodeur et l'abort (191 s) et `04b2d1e` rien en
+    68 s (coupé par M-150) ; avec lui coupé, `04b2d1e` (150 s, coupé par M-150) et `aa99710` (227 s) n'ont rien montré. Cela désigne le thread sans rien prouver : un run à l'échelle 2 avec le thread
+    actif, dans une course de plus de 3 minutes, départagera.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
@@ -2428,7 +2435,7 @@ numéro, renommage.
   CRC-16 du fichier (2 octets à l'offset 0, polynôme 0x8408, valeur initiale et xor final 0xFFFF, sur le reste du fichier) recalculé, si bien que le contrôle du jeu passe. L'image
   de carte n'est pas modifiée, un fichier dont la somme est déjà fausse ou trop court est rendu tel quel, et choisir normal dans le menu d'options ne vaut que pour la session. Le CRC
   a été vérifié sur les deux vraies sauvegardes ; sur Ryujinx avec la vraie carte de la console (`04b2d1e-dirty`, option coupée dans le fichier) le champ `wide mode` du log
-  vaut 0 jusqu'à la lecture de la sauvegarde puis 1, tous les appels CARD à 0. Non exécuté sur la console. Les données après l'offset 0x2260 sont chiffrées et ne sont pas touchées.
+  vaut 0 jusqu'à la lecture de la sauvegarde puis 1, tous les appels CARD à 0. Sur la console (log de `aa99710`, 4:3 étiré) le log porte la ligne de forçage et `wide mode` vaut 1 dès la première ligne `state:` après la lecture de la carte. Les données après l'offset 0x2260 sont chiffrées et ne sont pas touchées.
 - Chaque changement est réécrit tout de suite dans le fichier (`gcmc_save`).
 - `CARDProbeEx` sur une carte non montée lit l'image une fois et garde sa taille (le jeu sonde à
   chaque image) ; une sauvegarde par cette couche l'oublie, une nouvelle configuration aussi.

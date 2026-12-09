@@ -2069,6 +2069,12 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     loaded without the 4:3 stretch forcing): the `GP WAIT Timeout` at frame 374 (18.7 s), the game's reset path and `Shutdown complete` at 19.2 s, no fault, no `decoder error`, no heap
     report. The timeout has now hit 3 of the 5 Ryujinx runs since r710 (r710, r730 run 1, r740; not r720 or r730 run 2). Ryujinx has no custom machine, so M-150 is not exercised: the
     console decides. No port source changed by the round itself.
+  - Console run of `aa99710` (2026-12-09, the official r740 build; 4:3 stretch, EFB scale 2, `sync_decode` on, 227 s): no crash and a clean exit (`left main (0)`, `Shutdown complete`). The log
+    carries the forcing line and the option was read as wide (`wide mode` 1). The custom machine of M-149 and M-150 loaded and two races ran, 74 s and 56 s, at 22 to 60 fps (42.6 on average,
+    up to 1,500 draws a frame, worst interval 604 ms), where `04b2d1e` had crashed in M-150 12 s and 68 s into a race. No `decoder error`, no `GPU queue in error state`, no `ABORT 0x367`, and
+    the owner reports no black frame. The 19 `light frame` lines all fall in loading and menu transitions, none during a race. On the decoding thread: at scale 2 with it on, `92763ac`
+    showed the decoder errors and the abort (191 s) and `04b2d1e` showed nothing in 68 s (cut short by M-150); with it off, `04b2d1e` (150 s, cut short by M-150) and `aa99710` (227 s) showed
+    nothing. That points at the thread but proves nothing yet: one run at scale 2 with the thread on, in a race longer than 3 minutes, will separate the two.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
@@ -2189,7 +2195,7 @@ name or number, rename.
   (2 bytes at offset 0, polynomial 0x8408, initial value and final xor 0xFFFF, over the rest of the file) recomputed, so the game's own check passes. The card image is not
   changed, a file whose checksum is already wrong or that is too short is returned as it is, and choosing normal in the options menu holds for that session only. The CRC
   was checked against both real saves; on Ryujinx with the real console card (`04b2d1e-dirty`, the option off in the file) the log's `wide mode` field reads 0 until the
-  save is read and 1 after it, with every card call at 0. Not run on the console. The data after offset 0x2260 is encrypted and is not touched.
+  save is read and 1 after it, with every card call at 0. On the console (log of `aa99710`, 4:3 stretch) the log carries the forcing line and `wide mode` reads 1 from the first `state:` line after the card is read. The data after offset 0x2260 is encrypted and is not touched.
 - Every change is written back to the file at once (`gcmc_save`).
 - `CARDProbeEx` on a card that is not mounted reads the image once and keeps its size (the game
   probes every frame); a save through this layer forgets it, and so does a new configuration.
