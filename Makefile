@@ -90,12 +90,12 @@ $(BUILD_DIR)/tests/test_os_mmu: src/platform/os/os_mmu.c src/platform/os/os_core
 		src/platform/gx/gx_addr.c tests/test_os_mmu.c -lpthread -o $@
 
 $(BUILD_DIR)/tests/test_pad: src/platform/pad/pad.c src/platform/pad/pad_port.h src/platform/pad/pad_script.c \
-                             src/platform/pad/pad_script.h src/platform/os/os_core.c src/compat/fzgx_platform.c \
-                             tests/test_pad.c
+                             src/platform/pad/pad_script.h src/platform/pad/pad_joycon.c src/platform/pad/pad_joycon.h \
+                             src/platform/os/os_core.c src/compat/fzgx_platform.c tests/test_pad.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_GNU_CFLAGS) -include src/compat/mwcc_intrinsics.h -Isrc/compat -Isrc/platform/os -Isrc/platform/pad \
 		$(DECOMP_INC) src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/pad/pad.c src/platform/pad/pad_script.c \
-		tests/test_pad.c -o $@
+		src/platform/pad/pad_joycon.c tests/test_pad.c -o $@
 
 # ARAM and audio. ARQ serves requests on the posting thread; the AX test runs its output thread.
 AR_SRC := src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/ar/ar.c
@@ -338,7 +338,7 @@ NX_SRC    := $(filter-out src/launcher/game_run.c,$(wildcard src/launcher/*.c)) 
              src/platform/os/os_module.c src/platform/os/os_mmu.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
              src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
              src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c src/platform/gx/gx_dk.c \
-             src/platform/gx/gx_addr.c src/platform/gx/gx_platform.c src/platform/pad/pad.c src/platform/pad/pad_script.c src/platform/pad/pad_nx.c src/platform/ar/ar.c src/platform/ax/ax.c \
+             src/platform/gx/gx_addr.c src/platform/gx/gx_platform.c src/platform/pad/pad.c src/platform/pad/pad_script.c src/platform/pad/pad_joycon.c src/platform/pad/pad_nx.c src/platform/ar/ar.c src/platform/ax/ax.c \
              src/platform/ax/mix.c src/platform/ax/axfx.c src/platform/ax/ax_out.c src/platform/mtx/mtx.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_SRC))
 # What the game-nro link adds: the code that calls into the game or into the decomp's GX library.

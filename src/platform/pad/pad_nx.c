@@ -4,11 +4,13 @@
  * B bottom, X top... on Nintendo's layout): A/B/X/Y to A/B/X/Y (B and Y were swapped from 2026-12-08 to 2026-12-09 at the
  * owner's request, then put back), Plus to Start, R to Z, ZR and ZL
  * to the R and L triggers (digital on the Switch: fully pressed, with the end-of-travel click),
- * D-pad to D-pad, left stick to the main stick, right stick to the C stick. L is unused, and Minus
+ * D-pad to D-pad, left stick to the main stick, right stick to the C stick. L is unused. A player holding a single Joy-Con
+ * sideways gets pad_joycon.c's layout instead (the stick and the buttons turned, SL and SR as the triggers). Minus
  * is not a GameCube button: held for 3 seconds on any pad it quits the app (fzgx_minus_poll). Rumble is one fixed vibration, on or off; a controller that refuses it only logs.
  */
 #include <switch.h>
 
+#include "pad_joycon.h"
 #include "pad_port.h"
 
 void OSReport(const char *msg, ...);
@@ -22,6 +24,25 @@ static const struct { u64 nx; uint32_t gc; } g_map[] = {
     { HidNpadButton_Up, FZGX_PAD_IN_UP },     { HidNpadButton_Down, FZGX_PAD_IN_DOWN },
     { HidNpadButton_Left, FZGX_PAD_IN_LEFT }, { HidNpadButton_Right, FZGX_PAD_IN_RIGHT },
 };
+
+#define JC_SAME(a, b) _Static_assert((unsigned long long)(a) == (unsigned long long)(b), "pad_joycon.h bit " #a " is libnx's " #b)
+JC_SAME(FZGX_JC_A, HidNpadButton_A);
+JC_SAME(FZGX_JC_B, HidNpadButton_B);
+JC_SAME(FZGX_JC_X, HidNpadButton_X);
+JC_SAME(FZGX_JC_Y, HidNpadButton_Y);
+JC_SAME(FZGX_JC_STICK_L, HidNpadButton_StickL);
+JC_SAME(FZGX_JC_STICK_R, HidNpadButton_StickR);
+JC_SAME(FZGX_JC_PLUS, HidNpadButton_Plus);
+JC_SAME(FZGX_JC_MINUS, HidNpadButton_Minus);
+JC_SAME(FZGX_JC_LEFT, HidNpadButton_Left);
+JC_SAME(FZGX_JC_UP, HidNpadButton_Up);
+JC_SAME(FZGX_JC_RIGHT, HidNpadButton_Right);
+JC_SAME(FZGX_JC_DOWN, HidNpadButton_Down);
+JC_SAME(FZGX_JC_LEFT_SL, HidNpadButton_LeftSL);
+JC_SAME(FZGX_JC_LEFT_SR, HidNpadButton_LeftSR);
+JC_SAME(FZGX_JC_RIGHT_SL, HidNpadButton_RightSL);
+JC_SAME(FZGX_JC_RIGHT_SR, HidNpadButton_RightSR);
+#undef JC_SAME
 
 static PadState g_pad[FZGX_PAD_PORTS];
 static u64 g_last_raw[FZGX_PAD_PORTS];   /* the Switch's own button word at the last log line, to tell a button the console never saw from one the map drops */
@@ -67,6 +88,17 @@ void fzgx_pad_nx_sample(fzgx_pad_input in[FZGX_PAD_PORTS])
             g_raw_logs++;
         }
         g_last_raw[port] = raw;
+        u32 style = padGetStyleSet(pad);
+        bool lone_left = (style & HidNpadStyleTag_NpadJoyLeft) && !(style & (HidNpadStyleTag_NpadFullKey | HidNpadStyleTag_NpadHandheld | HidNpadStyleTag_NpadJoyDual));
+        bool lone_right = (style & HidNpadStyleTag_NpadJoyRight) && !(style & (HidNpadStyleTag_NpadFullKey | HidNpadStyleTag_NpadHandheld | HidNpadStyleTag_NpadJoyDual));
+        if (lone_left || lone_right) {
+            /* one Joy-Con held sideways by its own player: libnx gives its upright frame, pad_joycon.c turns it.
+             * The stick of a right Joy-Con is the right one; if that slot reads zero, take the other. */
+            HidAnalogStickState s = padGetStickPos(pad, lone_right ? 1 : 0);
+            if (!s.x && !s.y) s = padGetStickPos(pad, lone_right ? 0 : 1);
+            fzgx_pad_map_joycon(lone_right, held, (int16_t)s.x, (int16_t)s.y, o);
+            continue;
+        }
         o->buttons = 0;
         for (size_t i = 0; i < sizeof g_map / sizeof g_map[0]; i++)
             if (held & g_map[i].nx) o->buttons |= g_map[i].gc;

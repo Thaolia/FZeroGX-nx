@@ -18,7 +18,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/platform/dvd/` | bibliothèque DVD du SDK : FST et chemins, lectures depuis un dossier extrait ou une ISO, thread d'E/S (`dvd_fs.c`, `dvd.c`) |
 | `src/platform/vi/` | bibliothèque VI du SDK : cadence des retraces, état du frame buffer pour le renderer (`vi.c`) |
 | `src/platform/gx/` | GX : réceptacle FIFO, décodeur du flux de commandes, décodeur de textures, ubershaders TEV et XF, enregistreur et file de frames, thread de rendu deko3d, carte des adresses GX et vues MEM1, objets texture, palettes et listes d'affichage (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `gx_xf.c`, `gx_frame.c`, `gx_dk.c`, `gx_addr.c`, `gx_api.c`, synchronisation et PE (`gx_misc.c`), chemin de rendu du jeu (`gx_game.c`), `shaders/`) |
-| `src/platform/pad/` | bibliothèques PAD et SI du SDK : un état de manette par port, lu par PADRead et par les appels SI bruts (`pad.c`), backend libnx (`pad_nx.c`) |
+| `src/platform/pad/` | bibliothèques PAD et SI du SDK : un état de manette par port, lu par PADRead et par les appels SI bruts (`pad.c`), backend libnx (`pad_nx.c`), un Joy-Con seul tenu à l'horizontale (`pad_joycon.c`) |
 | `src/platform/ar/` | bibliothèques AR et ARQ du SDK : l'ARAM en tampon hôte de 16 Mio, allocateur en pile, ARQ synchrone (`ar.c`) |
 | `src/platform/ax/` | AX, MIX, AXFX et AI du SDK : mixeur de voix en C (`ax.c`), niveaux MIX (`mix.c`), API des effets (`axfx.c`), thread de sortie et rééchantillonnage 32→48 kHz (`ax_out.c`) |
 | `src/platform/mtx/` | les fonctions MTX du SDK que la décomp n'a qu'en assembleur paired-single : identité, échelle, quaternion, projections de lumière (`mtx.c`) |
@@ -1137,6 +1137,21 @@ Les bibliothèques PAD et SI du SDK. Un seul état de manette par port alimente 
   (`draw_quit_popup`, `main.c` ; pas encore vu à l'écran : la fenêtre de l'émulateur ne se capture pas). La sortie a besoin que le sondage de la manette du jeu tourne : un
   thread de jeu bloqué dans un long arrêt (un `GP WAIT` d'1 s) la retarde. Les joueurs 1-4 sont les ports 1-4, les Joy-Con en mode portable sont le joueur 1. La
   vibration est fixe ; une manette qui la refuse ne fait que journaliser.
+- Deux à quatre joueurs (écrit le 2026-12-09, **non exécuté sur la console** : le propriétaire n'a pas encore de log). Le backend lisait déjà les joueurs 1-4 comme
+  les ports 1-4 ; il manquait le moyen de donner une manette à chaque joueur et la disposition d'un Joy-Con qui est un joueur à lui seul.
+  La ligne **Controllers** du launcher (`main.c`) liste ce que chaque joueur tient (`P1 Pro  P2 Joy-Con pair  P3 Joy-Con L ...`, redessinée quand une manette
+  arrive ou part, journalisée en `controllers: ...`) et A ouvre l'applet Manettes de la console (`hidLaShowControllerSupport`, 1 à 4 joueurs, paires et Joy-Con
+  seuls permis, connexions existantes gardées ; son résultat est journalisé en `controllers: the Controller applet closed, N player(s)`, un échec en
+  `controllers: the Controller applet failed (0x...)` avec un message sous le menu). Le launcher configure maintenant quatre joueurs (`padConfigureInput(4, ...)`
+  au lieu de 1, ce dont l'applet et les lectures des joueurs 2-4 ont besoin) et règle le maintien des Joy-Con sur horizontal.
+  Le `padUpdate` de libnx donne l'état d'un Joy-Con seul dans le repère du Joy-Con debout (il ne lit jamais le type de maintien), donc `pad_joycon.c`
+  (`fzgx_pad_map_joycon`, testé sur hôte, ses valeurs de bits vérifiées contre `HidNpadButton` de libnx par des `_Static_assert` dans `pad_nx.c`) le tourne vers le
+  repère du joueur quand le jeu de styles ne contient qu'un Joy-Con gauche ou droit (ni Pro Controller, ni portable, ni paire) : un Joy-Con gauche se tient rail en haut,
+  tourné dans le sens horaire (stick (x, y) vers (y, -x) ; Haut, Droite, Gauche, Bas vers A, B, X, Y ; SL vers L, SR vers R ; Moins vers Start ; le clic du stick vers Z),
+  un droit tourné dans le sens antihoraire (stick vers (-y, x) ; B, Y, A, X vers A, B, X, Y ; SL vers L, SR vers R ; Plus vers Start ; clic vers Z) ; SL et SR enfoncent
+  les gâchettes à fond. L'emplacement de stick d'un Joy-Con droit est le droit, avec le gauche en repli s'il lit zéro. Moins sur un Joy-Con gauche est donc Start, et
+  maintenu 3 s il quitte encore. L'orientation, les côtés de SL/SR et l'emplacement de stick que la console remplit sont déduits, pas vus : les lignes de log
+  `pad: port N style ...` et `pad: port N Switch buttons ...` d'un run avec deux Joy-Con ou plus tranchent.
 
 ## ARAM (`src/platform/ar/`)
 

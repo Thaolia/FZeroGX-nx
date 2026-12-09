@@ -31,7 +31,7 @@
 #define GC_TICKS_PER_SEC 40500000ull  /* GameCube OS timer: bus clock / 4 */
 #define SECS_1970_TO_2000 946684800ull
 
-enum { ROW_DISC, ROW_ASPECT, ROW_REFRESH, ROW_CARD_SIZE, ROW_CLOCKS, ROW_FRAME_SKIP, ROW_DEBUG, ROW_START, ROW_COUNT };
+enum { ROW_DISC, ROW_ASPECT, ROW_REFRESH, ROW_CARD_SIZE, ROW_CLOCKS, ROW_FRAME_SKIP, ROW_CONTROLLERS, ROW_DEBUG, ROW_START, ROW_COUNT };
 /* The debug view: one row per option with a state of its own (fzgx_debug.h), then the settings that only
  * matter when looking for a fault, then the way back. */
 enum { DROW_FPS = FZGX_DBG_COUNT, DROW_AUDIO, DROW_EFB, DROW_BACK, DROW_COUNT };
@@ -52,7 +52,65 @@ typedef struct menu {
     int card_state;     /* 1 present and valid, 0 missing, <0 GCMC_E_* */
     int card_blocks, card_free;
     char message[160];
+    char players[200];  /* the controllers of players 1 to 4 as the console reports them (players_text) */
 } menu;
+
+/* The four players the game reads (pad_nx.c has the same ids): what each one holds now. */
+static PadState g_players[4];
+
+static void players_init(void)
+{
+    padInitialize(&g_players[0], HidNpadIdType_No1, HidNpadIdType_Handheld);
+    padInitialize(&g_players[1], HidNpadIdType_No2);
+    padInitialize(&g_players[2], HidNpadIdType_No3);
+    padInitialize(&g_players[3], HidNpadIdType_No4);
+}
+
+static const char *controller_name(u32 style)
+{
+    if (style & HidNpadStyleTag_NpadFullKey) return "Pro";
+    if (style & HidNpadStyleTag_NpadHandheld) return "handheld";
+    if (style & HidNpadStyleTag_NpadJoyDual) return "Joy-Con pair";
+    if (style & HidNpadStyleTag_NpadJoyLeft) return "Joy-Con L";
+    if (style & HidNpadStyleTag_NpadJoyRight) return "Joy-Con R";
+    if (style & HidNpadStyleTag_NpadGc) return "GC pad";
+    return "pad";
+}
+
+static void players_text(char *buf, size_t size)
+{
+    size_t n = 0;
+    buf[0] = 0;
+    for (int i = 0; i < 4 && n < size; i++) {
+        padUpdate(&g_players[i]);
+        n += (size_t)snprintf(buf + n, size - n, "%sP%d %s", i ? "   " : "", i + 1,
+                              padIsConnected(&g_players[i]) ? controller_name(padGetStyleSet(&g_players[i])) : "-");
+    }
+}
+
+/* The console's own Controller applet: it connects and pairs the controllers and gives each player one (a pair of
+ * Joy-Cons, or one Joy-Con each). The game's players 2 to 4 are the ones it assigns. */
+static void open_controller_applet(menu *m)
+{
+    HidLaControllerSupportArg arg;
+    hidLaCreateControllerSupportArg(&arg);
+    arg.hdr.player_count_min = 1;
+    arg.hdr.player_count_max = 4;
+    arg.hdr.enable_take_over_connection = 1;
+    arg.hdr.enable_left_justify = 1;
+    arg.hdr.enable_permit_joy_dual = 1;
+    HidLaControllerSupportResultInfo info;
+    memset(&info, 0, sizeof info);
+    Result rc = hidLaShowControllerSupport(&info, &arg);
+    if (R_FAILED(rc)) {
+        fzgx_log("controllers: the Controller applet failed (0x%x)", (unsigned)rc);
+        snprintf(m->message, sizeof m->message, "The Controller applet did not open (error 0x%x).", (unsigned)rc);
+    } else {
+        fzgx_log("controllers: the Controller applet closed, %d player(s)", (int)info.player_count);
+    }
+    players_text(m->players, sizeof m->players);
+    fzgx_log("controllers: %s", m->players);
+}
 
 /* Both buffers are FZGX_PATH_MAX long; a plain bounded copy keeps gcc's -Wrestrict quiet when
  * source and destination are fields of the same struct. */
@@ -142,7 +200,7 @@ static void draw(const menu *m)
     printf(CONSOLE_ESC(2;3H) CONSOLE_WHITE "FZeroGX-nx" CONSOLE_RESET "  native port launcher");
     printf(CONSOLE_ESC(3;3H) "Up/Down: select   Left/Right: change   A: confirm   +: quit");
 
-    const char *labels[ROW_COUNT] = { "Disc", "Aspect", "Refresh", "New card size", "Clocks", "Frame skip", "Debug options", "Start" };
+    const char *labels[ROW_COUNT] = { "Disc", "Aspect", "Refresh", "New card size", "Clocks", "Frame skip", "Controllers", "Debug options", "Start" };
     char value[ROW_COUNT][200];
     if (m->ndiscs == 0) {
         snprintf(value[ROW_DISC], sizeof value[0], "none found in " ROOT);
@@ -167,6 +225,7 @@ static void draw(const menu *m)
         "half (draws 1 frame of 2: 30 images/s)",
         "third (draws 1 frame of 3: 20 images/s)" };
     snprintf(value[ROW_FRAME_SKIP], sizeof value[0], "%s", SKIP_TEXT[m->cfg.frame_skip]);
+    snprintf(value[ROW_CONTROLLERS], sizeof value[0], "%s", m->players);
     int dbg_on = 0;
     for (int i = 0; i < FZGX_DBG_COUNT; i++) dbg_on += m->cfg.debug[i] != FZGX_DBG_OFF;
     snprintf(value[ROW_DEBUG], sizeof value[0], "press A to open (%d on)", dbg_on);
@@ -185,6 +244,7 @@ static void draw(const menu *m)
     else if (m->card_state == 0) printf("%s  missing, created at start", m->card_path);
     else printf(CONSOLE_RED "%s  unreadable (error %d), not touched" CONSOLE_RESET, m->card_path, m->card_state);
 
+    printf(CONSOLE_ESC(24;3H) "Controllers: A opens the console's own screen to give each player (2 to 4) a pad or a Joy-Con.");
     printf(CONSOLE_ESC(25;3H) "Discs: " ROOT "/disc/<ID>/ (fzgx_disc.py extract) or *.iso / *.gcm");
     if (m->message[0]) printf(CONSOLE_ESC(28;3H) CONSOLE_YELLOW "%s" CONSOLE_RESET, m->message);
     if (g_quit_left_ms >= 0) draw_quit_popup();
@@ -267,6 +327,7 @@ static void change(menu *m, int dir)
     case ROW_FRAME_SKIP:
         m->cfg.frame_skip = (m->cfg.frame_skip + dir + FZGX_SKIP_COUNT) % FZGX_SKIP_COUNT;
         break;
+    case ROW_CONTROLLERS:  /* opened with A only (the main loop) */
     case ROW_DEBUG:        /* opened with A only (the main loop) */
         break;
     default:
@@ -409,9 +470,11 @@ int main(int argc, char **argv)
     bool romfs = R_SUCCEEDED(romfsInit());
     log_build();
 
-    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    padConfigureInput(4, HidNpadStyleSet_NpadStandard);
+    hidSetNpadJoyHoldType(HidNpadJoyHoldType_Horizontal);   /* a single Joy-Con is held sideways, as the game's pad layout assumes */
     PadState pad;
     padInitializeDefault(&pad);
+    players_init();
 
     if (!fzgx_ui_open()) {
         fzgx_log("fatal: no display");
@@ -463,7 +526,18 @@ int main(int argc, char **argv)
 
     bool dirty = true;
     int popup_shown = -1;
+    players_text(m.players, sizeof m.players);
+    fzgx_log("controllers: %s", m.players);
     while (fzgx_applet_running() && !g_game_ran) {
+        {   /* a controller that comes or goes while the menu is open */
+            char now[sizeof m.players];
+            players_text(now, sizeof now);
+            if (strcmp(now, m.players)) {
+                memcpy(m.players, now, sizeof m.players);
+                fzgx_log("controllers: %s", m.players);
+                dirty = true;
+            }
+        }
         padUpdate(&pad);
         fzgx_minus_poll((padGetButtons(&pad) & HidNpadButton_Minus) != 0);
         if (quit_popup_key() != popup_shown) {
@@ -487,6 +561,7 @@ int main(int argc, char **argv)
                 m.message[0] = 0;
                 if (m.row == ROW_START) start(&m);
                 else if (m.row == ROW_DEBUG) { m.view = VIEW_DEBUG; m.drow = 0; }
+                else if (m.row == ROW_CONTROLLERS) open_controller_applet(&m);
                 else change(&m, 1);
                 dirty = true;
             }
