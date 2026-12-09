@@ -29,6 +29,13 @@ static int unchanged(uptr va)
     return fzgx_platform_mmu_address(va) == (void *)va;
 }
 
+/* gx_addr.c tells the GX FIFO which pointer an address stands for (gx_fifo.c is not part of this test). */
+void fzgx_gx_fifo_note_address(const void *p, uint32_t gx_address)
+{
+    (void)p;
+    (void)gx_address;
+}
+
 int main(void)
 {
     static u8 cars[0x6000], other[0x6000], small[100];

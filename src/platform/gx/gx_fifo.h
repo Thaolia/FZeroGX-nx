@@ -13,9 +13,15 @@ void fzgx_platform_gx_write_u16(uint16_t v);
 void fzgx_platform_gx_write_u32(uint32_t v);
 void fzgx_platform_gx_write_f32(float v);
 
-/* Appends n bytes to the stream as they are (the commands of a display list). Returns 0, writing nothing, while a
- * display list is being recorded (its calls stay calls) or when the bytes did not fit. */
-int fzgx_gx_fifo_write_bytes(const void *p, size_t n);
+/* Display list calls. A CALL_DL (a 0x40 byte, the list's GX address, its size) names the list's memory, and the decoder reads it
+ * when it reaches the command: on its own thread, up to a frame behind the game, by which time the game may have rewritten the
+ * list (the console's GP is never that late). So when the stream the game writes is exactly that, a 0x40 byte, then the mapping of
+ * a pointer to a GX address (fzgx_gx_fifo_note_address, called by the address map), then that address, then a size of 16 KB or
+ * less, the command is replaced by the list's own bytes, copied at the call. Bigger lists, calls made while a list is being
+ * recorded and anything else stay as they were written. */
+void fzgx_gx_fifo_note_address(const void *p, uint32_t gx_address);
+/* The calls since the last call of this function: lists copied into the stream and lists left as calls, with their bytes. Any thread. */
+void fzgx_gx_dl_take_stats(unsigned *copied_calls, size_t *copied_bytes, unsigned *ref_calls, size_t *ref_bytes);
 
 /* The bytes written and not yet consumed. */
 const uint8_t *fzgx_gx_fifo_data(size_t *len);

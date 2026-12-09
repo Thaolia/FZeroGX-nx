@@ -357,34 +357,11 @@ u32 fn_80038944(void)
 }
 
 /* The SDK also sends a flush primitive here when no vertex was sent since the last state change:
- * it drains the console's vertex cache, which the decoder does not have. */
-/* A list up to this size goes into the stream as its commands, copied at the call: the decoder runs on its own thread, up to
- * a frame behind the game, and a list that the game rewrites meanwhile (the effects' small lists, 1,056 to 1,184 bytes in the
- * seven console decoder errors of 2026-12-09, each reading as noise) would be decoded as whatever it holds by then. The
- * console's GP is never that late. Bigger lists (course and model meshes) stay calls by address. */
-#define DL_INLINE_MAX 16384u
-
-static unsigned g_dl_inline_calls, g_dl_ref_calls;
-static size_t g_dl_inline_bytes, g_dl_ref_bytes;
-
-void fzgx_gx_dl_take_stats(unsigned *inline_calls, size_t *inline_bytes, unsigned *ref_calls, size_t *ref_bytes)
-{
-    *inline_calls = __atomic_exchange_n(&g_dl_inline_calls, 0, __ATOMIC_RELAXED);
-    *inline_bytes = __atomic_exchange_n(&g_dl_inline_bytes, 0, __ATOMIC_RELAXED);
-    *ref_calls = __atomic_exchange_n(&g_dl_ref_calls, 0, __ATOMIC_RELAXED);
-    *ref_bytes = __atomic_exchange_n(&g_dl_ref_bytes, 0, __ATOMIC_RELAXED);
-}
-
+ * it drains the console's vertex cache, which the decoder does not have. The stream written here is the one
+ * gx_fifo.c recognises and replaces by the list's own commands (the game's fn_80078344 writes the same one). */
 void GXCallDisplayList(void *list, u32 size)
 {
     if (gx->dirtyState) fn_8003458C();
-    if (size && size <= DL_INLINE_MAX && fzgx_gx_fifo_write_bytes(list, size)) {
-        __atomic_add_fetch(&g_dl_inline_calls, 1, __ATOMIC_RELAXED);
-        __atomic_add_fetch(&g_dl_inline_bytes, size, __ATOMIC_RELAXED);
-        return;
-    }
-    __atomic_add_fetch(&g_dl_ref_calls, 1, __ATOMIC_RELAXED);
-    __atomic_add_fetch(&g_dl_ref_bytes, size, __ATOMIC_RELAXED);
     fzgx_platform_gx_write_u8(GX_FIFO_CMD_CALL_DL);
     fzgx_platform_gx_write_u32(fzgx_gx_addr(list, size));
     fzgx_platform_gx_write_u32(size);

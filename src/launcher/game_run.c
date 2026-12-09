@@ -285,7 +285,7 @@ struct game_mode_view {
 extern struct game_mode_view game_mode_state;
 extern int32_t lbl_1_bss_26C28;
 extern unsigned char live_camera_state[];
-/* gx_api.c (its header carries the decomp's types): the display list calls of the last period. */
+/* gx_fifo.c: the display list calls of the last period (copied into the stream, or left as calls). */
 void fzgx_gx_dl_take_stats(unsigned *inline_calls, size_t *inline_bytes, unsigned *ref_calls, size_t *ref_bytes);
 extern uint32_t lbl_1_bss_6F5F0; /* prog.c: the video mode the game applied; 1 and 2 are its Wide Screen */
 _Static_assert((int)FZGX_SKIP_AUTO == (int)FZGX_VI_SKIP_AUTO && (int)FZGX_SKIP_HALF == (int)FZGX_VI_SKIP_HALF &&

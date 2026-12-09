@@ -1,4 +1,5 @@
 #include "gx_addr.h"
+#include "gx_fifo.h"
 
 #include <pthread.h>
 #include <string.h>
@@ -147,6 +148,7 @@ fail:
     g_failures++;
 out:
     pthread_mutex_unlock(&g_lock);
+    if (address) fzgx_gx_fifo_note_address(p, address);   /* a display list call is recognised by it (gx_fifo.h) */
     return address;
 }
 

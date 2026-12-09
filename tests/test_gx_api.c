@@ -455,6 +455,32 @@ static void test_display_lists(void)
     run();
     CHECK(bp_of(0x94, 4) == 0x42000 >> 5);
 
+    /* The game's own display code (fn_80078344 of avdisp_mat.c) writes the command itself, a 0x40 byte, the list's GX address
+     * from FZGX_GX_POINTER and the size: the stream is recognised there too. */
+    GXTexObj obj3;
+    GXInitTexObj(&obj3, g_arena + 0x43000, 8, 8, (GXTexFmt)1, 0, 0, 0);
+    fn_8003887C(list, 64);
+    GXLoadTexObj(&obj3, GX_TEXMAP4);
+    u32 n3 = fn_80038944();
+    CHECK(n3 == 32);
+    fzgx_platform_gx_write_u8(0x40);
+    fzgx_platform_gx_write_u32(fzgx_platform_gx_address(list));
+    fzgx_platform_gx_write_u32(n3);
+    memset(list, 0x5A, 64);
+    run();
+    CHECK(bp_of(0x94, 4) == 0x43000 >> 5);
+    /* a 0x40 data byte followed by an address that is not a list call is left alone */
+    size_t len_before;
+    fzgx_gx_fifo_data(&len_before);
+    fzgx_platform_gx_write_u8(0x40);
+    fzgx_platform_gx_write_u8(0x00);
+    (void)fzgx_platform_gx_address(list);
+    fzgx_platform_gx_write_u8(0x00);
+    size_t len_after;
+    fzgx_gx_fifo_data(&len_after);
+    CHECK(len_after == len_before + 3);
+    fzgx_gx_fifo_consume(len_after);
+
     /* overflow: 0, as the SDK's GXEndDisplayList */
     fn_8003887C(list, 16);
     GXLoadTexObj(&obj, GX_TEXMAP4);

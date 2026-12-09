@@ -2319,13 +2319,23 @@ les coins du frustum sur les coins de la texture.
     coupé, aucune dans les deux runs (130 s de courses de `aa99710`) ; échelle 1 avec le thread actif, aucune dans trois courses (254 s). La course à l'échelle 2 fait 46,5 fps de moyenne avec le thread
     (attente d'un slot 11,8 ms) contre 42,6 sans (5,9 ms) : décoder sur le thread du jeu coûte environ 8 %. La cause n'est plus une corrélation : l'entrée du décodeur est du bruit exactement quand le thread
     prend du retard, et les octets faux sont ceux de la display list, jamais ceux du FIFO.
-  - Correctif de ces erreurs de décodeur (pas encore exécuté sur la console) : `GXCallDisplayList` (`gx_api.c`) copie une liste de 16 Ko au plus (`DL_INLINE_MAX`) dans le flux FIFO au moment de l'appel,
-    comme ses commandes, au lieu d'écrire un CALL_DL par adresse, si bien que le thread de décodage décode ce que la liste contenait à l'appel et non ce que le jeu y a écrit depuis ; les listes plus
-    grandes (maillages de circuits et de modèles) et celles appelées pendant l'enregistrement d'une autre restent des appels par adresse, comme une liste imbriquée dans une liste copiée. Le test de
-    régression (`tests/test_gx_api.c`) appelle une liste, écrase sa mémoire avec du bruit et vérifie que le décodeur voit toujours l'original : il échouait avant le changement. Le log périodique gagne
-    `gx display lists in 2 s: N copied into the stream at the call (X KiB), M called by address (Y KiB)`, qui donne le coût et ce que la limite de 16 Ko laisse de côté. Le backend manette journalise aussi
-    le mot de boutons propre à la Switch à chaque changement (`pad: port 1 Switch buttons 0x.. -> 0x..`, 400 lignes au plus), pour distinguer un bouton que la console n'a jamais vu d'un bouton que la table
-    abandonne : aucun log console depuis le 7 décembre ne contient un appui sur Z (le R de la Switch) alors que R et L (ZR et ZL) y sont.
+  - Run console de `2a49ae4` (2026-12-09, 4:3 étiré, échelle EFB 2, thread de décodage actif, 150 s) : le correctif de la ligne précédente n'a rien fait, et le log dit pourquoi : `gx display lists in 2 s` affiche
+    0 et 0 à chaque ligne, parce que le jeu n'appelle jamais `GXCallDisplayList` : ses listes passent par `fn_80078344` (`avdisp_mat.c`, appelée depuis `avdisp_mat.c` et `avdisp_tail.c`), qui écrit lui-même la
+    commande CALL_DL. La dernière course (Green Plant: Intersection, `st10`) compte 5 lignes `decoder error` (91660 à 91668 s), toutes du même type (la première commande d'une liste de 512 à 3 104 octets est du
+    bruit), et le propriétaire a vu des écrans noirs juste avant de quitter et pendant l'appui de 3 secondes sur Moins. Par circuit, avec le thread de décodage actif : Mute City (`st01`) n'a aucune erreur en quatre
+    courses de trois runs (`04b2d1e`, `fa48ab3`, `2a49ae4`), Green Plant: Intersection (`st10`) en a dans deux courses sur trois (`92763ac`, `2a49ae4`), Dragon Slope (`st21`, `fa48ab3`) 7 dans sa course ; avec
+    le thread coupé, aucune sur Mute City ni sur Green Plant (`aa99710`). Le propriétaire confirme : pas d'écran noir sur Mute City. Les listes qui cassent viennent du code d'affichage propre au circuit, pas des
+    machines ni du HUD.
+  - Le prochain correctif (pas encore exécuté sur la console) se place là où passe tout appel de liste, l'écrivain FIFO du port (`gx_fifo.c`) : un octet 0x40, puis la correspondance d'un pointeur avec une adresse GX
+    (`fzgx_gx_fifo_note_address`, appelée par `fzgx_gx_addr`), puis cette même adresse, puis une taille de 16 Ko au plus, c'est le CALL_DL écrit par le code du jeu ou par `GXCallDisplayList`, et l'écrivain le remplace
+    par les octets de la liste, copiés à l'appel, si bien que le thread de décodage ne lit plus une mémoire que le jeu a réutilisée. Tout le reste, les listes plus grandes et les appels faits pendant l'enregistrement
+    d'une liste restent tels qu'écrits. Les tests (`tests/test_gx_api.c`, sous ASan, UBSan et TSan) vérifient les deux écrivains avec la mémoire de la liste écrasée de bruit après l'appel, et un octet de donnée 0x40
+    suivi d'une correspondance d'adresse qui n'est pas un appel ; celui de la séquence brute échouait avant le changement. La ligne de log `gx display lists in 2 s` compte les listes copiées et celles laissées en
+    appels, ce qui montre le coût et ce que la limite de 16 Ko laisse de côté.
+  - Le bouton Z : le backend manette journalise maintenant le mot de boutons propre à la Switch à chaque changement (`pad: port 1 Switch buttons 0x.. -> 0x..`, 400 lignes au plus). Dans le run de `2a49ae4`, la
+    console a rapporté A, B, X, Y, L (une fois), ZL, ZR, plus, moins et la croix, et jamais R (bit 7), alors que le propriétaire a appuyé sur R au menu et en course : le R de la Switch, que la table envoie au Z de la
+    GameCube, n'arrive pas à l'application, donc ce n'est pas la table qui le perd (elle a été relue dans l'ELF construit : R vers Z). Le propriétaire a ensuite confirmé que le bouton R de cette manette est
+    celui qui est défectueux : pas de bug du port. L, que la table laisse inutilisé, pourrait porter Z aussi pour une telle manette.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

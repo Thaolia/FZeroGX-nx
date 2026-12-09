@@ -2082,12 +2082,21 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     count by run: scale 2 with the thread on, two of three races have errors (`92763ac`, `fa48ab3`; not `04b2d1e`, 68 s, cut short by M-150); scale 2 with the thread off, none in the two runs (130 s of
     races of `aa99710`); scale 1 with the thread on, none in three races (254 s). The race at scale 2 averages 46.5 fps with the thread (slot wait 11.8 ms) against 42.6 without (5.9 ms): decoding on
     the game thread costs about 8 %. The cause is no longer a correlation: the decoder's input is garbage exactly when the thread lags, and the bad bytes are the display list's, never the FIFO's.
-  - Fix for those decoder errors (not yet run on the console): `GXCallDisplayList` (`gx_api.c`) copies a list of up to 16 KB (`DL_INLINE_MAX`) into the FIFO stream at the call, as its commands, instead
-    of writing a CALL_DL by address, so the decode thread decodes what the list held at the call and not what the game wrote there since; bigger lists (course and model meshes) and lists called while
-    another is being recorded stay calls by address, and a list nested inside a copied one too. The regression test (`tests/test_gx_api.c`) calls a list, overwrites its memory with noise and checks the
-    decoder still sees the original: it failed before the change. The periodic log gains `gx display lists in 2 s: N copied into the stream at the call (X KiB), M called by address (Y KiB)`, which
-    gives the cost and what the 16 KB limit leaves out. The pad backend also logs the Switch's own button word on each change (`pad: port 1 Switch buttons 0x.. -> 0x..`, 400 lines at most), to tell a
-    button the console never saw from one the map drops: no console log since 7 December holds a Z press (the Switch's R) while R and L (ZR and ZL) are there.
+  - Console run of `2a49ae4` (2026-12-09, 4:3 stretch, EFB scale 2, decode thread on, 150 s): the fix of the line before did nothing, and the log says why: `gx display lists in 2 s` reads 0 and 0 on every
+    line, because the game never calls `GXCallDisplayList`: its lists go through `fn_80078344` (`avdisp_mat.c`, called from `avdisp_mat.c` and `avdisp_tail.c`), which writes the CALL_DL command itself.
+    The last race (Green Plant: Intersection, `st10`) has 5 `decoder error` lines (91660 to 91668 s), all of the same kind (the first command of a list of 512 to 3,104 bytes reads as noise), and the owner saw
+    black screens just before quitting and during the 3-second Minus hold. By circuit, with the decode thread on: Mute City (`st01`) has no error in four races of three runs (`04b2d1e`, `fa48ab3`,
+    `2a49ae4`), Green Plant: Intersection (`st10`) has them in two of three races (`92763ac`, `2a49ae4`), Dragon Slope (`st21`, `fa48ab3`) 7 in its race; with the thread off, none on Mute City or on Green
+    Plant (`aa99710`). The owner confirms: no black screen on Mute City. The lists that break belong to the circuit's own display code, not to the machines or the HUD.
+  - The next fix (not yet run on the console) sits where every list call passes, the port's FIFO writer (`gx_fifo.c`): a 0x40 byte, then the mapping of a pointer to a GX address (`fzgx_gx_fifo_note_address`,
+    called by `fzgx_gx_addr`), then that same address, then a size of 16 KB or less, is the CALL_DL written by the game's own code or by `GXCallDisplayList`, and the writer replaces it by the list's bytes, copied
+    at the call, so the decode thread no longer reads memory the game has reused. Anything else, bigger lists and calls made while a list is being recorded stay as written. The tests (`tests/test_gx_api.c`, run
+    under ASan, UBSan and TSan) check both writers with the list's memory overwritten with noise after the call, and a 0x40 data byte followed by an address mapping that is not a call; the raw-sequence one failed
+    before the change. The log line `gx display lists in 2 s` counts the lists copied and the ones left as calls, which shows the cost and what the 16 KB limit leaves out.
+  - The Z button: the pad backend now logs the Switch's own button word on each change (`pad: port 1 Switch buttons 0x.. -> 0x..`, 400 lines at most). In the run of `2a49ae4` the console reported A, B, X, Y,
+    L (once), ZL, ZR, plus, minus and the D-pad, and never R (bit 7), although the owner pressed R in the menu and in the race: the Switch's R, which the map sends to the GameCube's Z, does not reach the app, so
+    the map is not what drops it (the table was read back from the built ELF: R to Z). The owner then confirmed that the R button of that controller is the faulty one: no port bug. L, which the map leaves
+    unused, could carry Z as well for such a controller.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
