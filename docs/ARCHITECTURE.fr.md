@@ -2296,6 +2296,13 @@ les coins du frustum sur les coins de la texture.
     `Car::unk_3A0` nul lu par `data->unk_6C0`, la même machine personnalisée, 0,7 s après un changement de manette). Pas de `decoder error` (le décodage était sur le thread du jeu), pas
     de `GPU queue in error state`, pas d'`ABORT 0x367` et aucun écran noir signalé ; les 27 lignes `light frame` tombent toutes avant la course. Les 12 s de course ne testent pas l'abort de
     `92763ac`, venu après 191 s.
+  - À `3dd44ca44` (ronde r740, un seul commit : M-150, `sound.c` et `sound_regional.c` lisaient `Car::unk_3A0` par une vue privée dont le pointeur était à 0x3A0 alors que le `Car` de l'hôte
+    l'a à 0x410 ; la branche hôte met désormais `SoundObject` en alias de `Car` et saute le son quand le pointeur de pièce est NULL, la branche `__MWERKS__` inchangée) : probe 3 861 sur
+    3 863 sur les deux cibles (les deux mêmes échecs, tous les comptes inchangés), abi-check 885 (inchangé, seuls les numéros de ligne bougent), analyse de liens sans doublon fort (31
+    objets retail stockés plusieurs fois, comme avant). Un run Ryujinx avec le build heapcheck (`8cc4d51-dirty`, 16:9, la carte de Ryujinx a l'option activée dans son propre fichier,
+    donc `wide mode` vaut 1 une fois la carte lue, sans le forçage du 4:3 étiré) : le `GP WAIT Timeout` de l'image 374 (18,7 s), le chemin de reset du jeu et `Shutdown complete` à
+    19,2 s, aucune faute, aucun `decoder error`, aucun rapport de heap. Le timeout a donc touché 3 des 5 runs Ryujinx depuis la r710 (r710, r730 run 1, r740 ; pas r720 ni r730 run 2).
+    Ryujinx n'a pas de machine personnalisée : M-150 n'y est pas exercé, c'est la console qui tranche. Aucune source du port n'a changé du fait de la ronde elle-même.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse

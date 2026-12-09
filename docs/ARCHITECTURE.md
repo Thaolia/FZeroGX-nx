@@ -2061,6 +2061,13 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     name-table fix works on the official build), ran a race for about 12 s at 26 to 34 fps (1,400 draws) and then crashed in `fn_1_A2E5C` at `far 0x6c0` (M-150: a null `Car::unk_3A0` read
     through `data->unk_6C0`, the same custom machine, 0.7 s after a pad change). No `decoder error` (the decoding was on the game thread), no `GPU queue in error state`, no `ABORT 0x367` and
     no black frame was reported; the 27 `light frame` lines all fall before the race. The 12 s of race do not test the `92763ac` abort, which came after 191 s.
+  - At `3dd44ca44` (round r740, one commit: M-150, `sound.c` and `sound_regional.c` read `Car::unk_3A0` through a private view whose pointer sat at 0x3A0 where the host's `Car` has it at
+    0x410; the host branch now aliases `SoundObject` to `Car` and skips the sound when the part pointer is NULL, the `__MWERKS__` branch unchanged): probe 3,861 of 3,863 on both
+    targets (the same two failures, every count unchanged), abi-check 885 (unchanged, only line numbers move), link analysis without a strong duplicate (31 retail objects stored more
+    than once, as before). One Ryujinx run with the heapcheck build (`8cc4d51-dirty`, 16:9, the Ryujinx card has the option on in its own file, so `wide mode` reads 1 once it is
+    loaded without the 4:3 stretch forcing): the `GP WAIT Timeout` at frame 374 (18.7 s), the game's reset path and `Shutdown complete` at 19.2 s, no fault, no `decoder error`, no heap
+    report. The timeout has now hit 3 of the 5 Ryujinx runs since r710 (r710, r730 run 1, r740; not r720 or r730 run 2). Ryujinx has no custom machine, so M-150 is not exercised: the
+    console decides. No port source changed by the round itself.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
