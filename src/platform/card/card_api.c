@@ -554,6 +554,51 @@ static s32 io_check(const CARDFileInfo *fi, s32 length, s32 offset, s32 align, s
     return FZGX_CARD_RESULT_READY;
 }
 
+/* --- the game's Wide Screen option, forced on in 4:3 stretch --------------------------------- */
+
+#define SAVE_NAME "f_zero.dat"
+#define SAVE_WIDE_OFFSET 0x2063u   /* lbl_1_bss_718E0.unk_3 of the decomp: 0 normal, 1 wide */
+#define SAVE_VIEW_MAX 0x10000u     /* the save is 4 blocks; anything bigger is not it */
+
+static int g_force_wide;
+
+void fzgx_card_force_wide(int on) { g_force_wide = on != 0; }
+
+/* CRC-16 of the save: polynomial 0x8408, initial value and final xor 0xFFFF. */
+static uint16_t save_crc(const uint8_t *p, uint32_t n)
+{
+    uint16_t c = 0xFFFF;
+    for (uint32_t i = 0; i < n; i++) {
+        c ^= p[i];
+        for (int b = 0; b < 8; b++) c = (c & 1) ? (uint16_t)((c >> 1) ^ 0x8408) : (uint16_t)(c >> 1);
+    }
+    return (uint16_t)(c ^ 0xFFFF);
+}
+
+/* With the option forced, serves [offset, offset + length) of a valid save with the option set to wide
+ * and the checksum recomputed. Returns false, having written nothing, when the file is not such a save
+ * (another name, too short, unreadable or a checksum that is already wrong): the caller then reads the
+ * image as usual. The view is rebuilt on every call, so a save the game writes is seen at once. */
+static bool wide_save_view(const slot *s, int file, void *buf, u32 offset, u32 length)
+{
+    static uint8_t view[SAVE_VIEW_MAX];
+    gcmc_entry e;
+    if (!g_force_wide || gcmc_get(&s->mc, file, &e) != GCMC_OK) return false;
+    if (strncmp(e.name, SAVE_NAME, GCMC_NAME_LEN) != 0) return false;
+    u32 size = (u32)e.block_count * FZGX_CARD_SECTOR_SIZE;
+    if (size <= SAVE_WIDE_OFFSET || size > SAVE_VIEW_MAX) return false;
+    if (gcmc_read(&s->mc, file, 0, view, size) != GCMC_OK) return false;
+    if ((uint16_t)((view[0] << 8) | view[1]) != save_crc(view + 2, size - 2)) return false;
+    if (view[SAVE_WIDE_OFFSET] != 1) {
+        view[SAVE_WIDE_OFFSET] = 1;
+        uint16_t c = save_crc(view + 2, size - 2);
+        view[0] = (uint8_t)(c >> 8);
+        view[1] = (uint8_t)c;
+    }
+    memcpy(buf, view + offset, length);
+    return true;
+}
+
 s32 CARDReadAsync(CARDFileInfo *fileInfo, void *buf, s32 length, s32 offset, CARDCallback callback)
 {
     slot *s;
@@ -562,7 +607,8 @@ s32 CARDReadAsync(CARDFileInfo *fileInfo, void *buf, s32 length, s32 offset, CAR
         trace_call(__func__, r);
         return r;
     }
-    r = from_gcmc(gcmc_read(&s->mc, fileInfo->fileNo, (u32)offset, buf, (u32)length));
+    if (wide_save_view(s, fileInfo->fileNo, buf, (u32)offset, (u32)length)) r = FZGX_CARD_RESULT_READY;
+    else r = from_gcmc(gcmc_read(&s->mc, fileInfo->fileNo, (u32)offset, buf, (u32)length));
     if (r == FZGX_CARD_RESULT_READY) {
         fileInfo->offset = offset + length;
         s->xferred = length;

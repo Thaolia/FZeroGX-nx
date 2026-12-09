@@ -261,6 +261,107 @@ static void test_probe_cache(const char *dir)
     EQ(CARDProbeEx(0, &mem, NULL), FZGX_CARD_RESULT_NOCARD);
 }
 
+/* The game's save file keeps its Wide Screen option at offset 0x2063 and a CRC-16 (0x8408, init and final
+ * xor 0xFFFF) of everything after its first two bytes at offset 0. Written here independently of the
+ * port's code, and checked against two real saves (one with the option on, one off). */
+static uint16_t save_crc(const uint8_t *p, size_t n)
+{
+    uint16_t c = 0xFFFF;
+    for (size_t i = 0; i < n; i++) {
+        c ^= p[i];
+        for (int b = 0; b < 8; b++) c = (c & 1) ? (uint16_t)((c >> 1) ^ 0x8408) : (uint16_t)(c >> 1);
+    }
+    return (uint16_t)(c ^ 0xFFFF);
+}
+
+static void make_save(uint8_t *save, uint8_t wide)
+{
+    for (size_t i = 0; i < 4 * 0x2000; i++) save[i] = (uint8_t)(i * 31 + 7);
+    save[0x2063] = wide;
+    uint16_t c = save_crc(save + 2, 4 * 0x2000 - 2);
+    save[0] = (uint8_t)(c >> 8);
+    save[1] = (uint8_t)c;
+}
+
+static s32 read_all(CARDFileInfo *fi, uint8_t *out, int chunk)
+{
+    for (int off = 0; off < 4 * 0x2000; off += chunk) {
+        s32 r = run(CARDReadAsync(fi, out + off, chunk, off, cb));
+        if (r != READY) return r;
+    }
+    return READY;
+}
+
+static void test_force_wide(const char *dir)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/card_wide.raw", dir);
+    new_card(path, 16, 0);
+    fzgx_card_force_wide(0);
+    fzgx_card_set_clock(fixed_clock);
+    fzgx_card_configure(0, path, "GFZE", "8P", 0);
+    EQ(run(CARDMountAsync(0, NULL, NULL, cb)), READY);
+
+    static uint8_t save[4 * 0x2000], got[4 * 0x2000], other[4 * 0x2000];
+    make_save(save, 0);
+    CARDFileInfo fi, fo;
+    EQ(run(CARDCreateAsync(0, "f_zero.dat", 4 * 0x2000, &fi, cb)), READY);
+    EQ(run(CARDWriteAsync(&fi, save, 4 * 0x2000, 0, cb)), READY);
+    /* a file of another name with the same bytes, and a save whose checksum is wrong */
+    EQ(run(CARDCreateAsync(0, "fzc.dat", 4 * 0x2000, &fo, cb)), READY);
+    EQ(run(CARDWriteAsync(&fo, save, 4 * 0x2000, 0, cb)), READY);
+
+    /* off by default: the bytes come back as written */
+    EQ(read_all(&fi, got, 0x2000), READY);
+    CHECK(memcmp(got, save, sizeof save) == 0);
+
+    fzgx_card_force_wide(1);
+    EQ(read_all(&fi, got, 0x2000), READY);
+    EQ(got[0x2063], 1);
+    EQ(((got[0] << 8) | got[1]), save_crc(got + 2, sizeof got - 2));
+    size_t diffs = 0;
+    for (size_t i = 0; i < sizeof got; i++) if (got[i] != save[i]) diffs++;
+    EQ(diffs, 3); /* the option byte and the two checksum bytes, nothing else */
+
+    /* any way of cutting the reads gives the same file */
+    static uint8_t cut[4 * 0x2000];
+    EQ(read_all(&fi, cut, 0x200), READY);
+    CHECK(memcmp(cut, got, sizeof got) == 0);
+    EQ(run(CARDReadAsync(&fi, cut, 0x200, 0x2000, cb)), READY);
+    EQ(cut[0x63], 1);
+
+    /* only that file is touched */
+    EQ(read_all(&fo, other, 0x2000), READY);
+    CHECK(memcmp(other, save, sizeof save) == 0);
+
+    /* the card image keeps what was written: switching the option off gives it back */
+    fzgx_card_force_wide(0);
+    EQ(read_all(&fi, got, 0x2000), READY);
+    CHECK(memcmp(got, save, sizeof save) == 0);
+
+    /* an option already wide is left alone, bytes and checksum */
+    make_save(save, 1);
+    EQ(run(CARDWriteAsync(&fi, save, 4 * 0x2000, 0, cb)), READY);
+    fzgx_card_force_wide(1);
+    EQ(read_all(&fi, got, 0x2000), READY);
+    CHECK(memcmp(got, save, sizeof save) == 0);
+
+    /* a file whose checksum is already wrong is not a save to fix up: returned as it is */
+    make_save(save, 0);
+    save[0x100] ^= 0x55;
+    EQ(run(CARDWriteAsync(&fi, save, 4 * 0x2000, 0, cb)), READY);
+    EQ(read_all(&fi, got, 0x2000), READY);
+    CHECK(memcmp(got, save, sizeof save) == 0);
+
+    /* a file too short to hold the option is not touched either */
+    CARDFileInfo fs;
+    EQ(run(CARDCreateAsync(0, "short.dat", 0x2000, &fs, cb)), READY);
+    EQ(run(CARDWriteAsync(&fs, save, 0x2000, 0, cb)), READY);
+    EQ(run(CARDReadAsync(&fs, got, 0x2000, 0, cb)), READY);
+    CHECK(memcmp(got, save, 0x2000) == 0);
+    fzgx_card_force_wide(0);
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : ".";
@@ -268,6 +369,7 @@ int main(int argc, char **argv)
     test_files(dir);
     test_broken(dir);
     test_probe_cache(dir);
+    test_force_wide(dir);
     if (failures) {
         fprintf(stderr, "test_card_api: %d failure(s)\n", failures);
         return 1;

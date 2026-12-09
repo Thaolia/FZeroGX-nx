@@ -285,6 +285,7 @@ struct game_mode_view {
 extern struct game_mode_view game_mode_state;
 extern int32_t lbl_1_bss_26C28;
 extern unsigned char live_camera_state[];
+extern uint32_t lbl_1_bss_6F5F0; /* prog.c: the video mode the game applied; 1 and 2 are its Wide Screen */
 _Static_assert((int)FZGX_SKIP_AUTO == (int)FZGX_VI_SKIP_AUTO && (int)FZGX_SKIP_HALF == (int)FZGX_VI_SKIP_HALF &&
                    (int)FZGX_SKIP_THIRD == (int)FZGX_VI_SKIP_THIRD,
                "the config's frame skip values are the VI layer's");
@@ -484,9 +485,9 @@ static void retrace(void)
             }
             uint32_t cam668;
             memcpy(&cam668, live_camera_state + 0x668, sizeof cam668);
-            fzgx_log("state: mode %d submode %d (next %d/%d, previous %d/%d), lbl_1_bss_26C28 %d, live camera word 0x668 0x%x",
+            fzgx_log("state: mode %d submode %d (next %d/%d, previous %d/%d), lbl_1_bss_26C28 %d, live camera word 0x668 0x%x, wide mode %u",
                      game_mode_state.mode, game_mode_state.submode, game_mode_state.next_mode, game_mode_state.next_submode,
-                     game_mode_state.prev_mode, game_mode_state.prev_submode, (int)lbl_1_bss_26C28, (unsigned)cam668);
+                     game_mode_state.prev_mode, game_mode_state.prev_submode, (int)lbl_1_bss_26C28, (unsigned)cam668, (unsigned)lbl_1_bss_6F5F0);
             char prof[1100];
             if (fzgx_gx_game_take_profile(prof, sizeof prof)) fzgx_log("%s", prof);
             if (stat_logs % MEM_LOG_EVERY == 0) log_memory();
@@ -551,6 +552,11 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_os_init_low_memory(disk_id, __OSTVMode);
     fzgx_card_trace = log_card_call;
     fzgx_card_configure(0, launch->memcard_a, d->game_id, d->game_id + 4, d->game_id[3] == 'J' ? 1 : 0);
+    /* 4:3 stretch stretches the game's 4:3 picture over the screen, which only looks right with the game's own Wide
+     * Screen option on (it draws 16:9 into that picture): the save is read with the option set, the card image is not
+     * changed. Choosing normal in the options menu holds for the session only. */
+    fzgx_card_force_wide(launch->aspect == FZGX_ASPECT_4_3_STRETCH);
+    if (launch->aspect == FZGX_ASPECT_4_3_STRETCH) fzgx_log("game: 4:3 stretch: the Wide Screen option of f_zero.dat is read as on");
 
     for (size_t i = 0; i < sizeof MODULES / sizeof MODULES[0]; i++)
         if (fzgx_os_register_module(&MODULES[i]) != 0) fzgx_log("game: module %s not registered", MODULES[i].name);

@@ -894,7 +894,8 @@ includes it as the reference (`fzgx_xf_eval`), the build appends it to `shaders/
   widens without stretching. Orthographic drawing (HUD, menus) is stretched to 16:9. 4:3 blits
   the copy centred, at 960x720. 4:3 stretch (`FZGX_DK_ASPECT_4_3_STRETCH`, config `aspect = 4:3 stretch`) leaves the
   perspective projections as the game made them and blits the 4:3 copy over the whole 1280x720 screen, so the picture
-  is stretched horizontally by a third and shows no more than the console did (the self-test's `_stretch` image).
+  is stretched horizontally by a third and shows no more than the console did (the self-test's `_stretch` image). That picture only looks right with the
+  game's own Wide Screen option on (the game then draws 16:9 into the 4:3 copy), so in this mode the card layer returns the save with that option set (see CARD API).
 - Clip space: deko3d (device defaults: depth 0..1, origin upper left) puts NDC +1 at the top row,
   as GX does, and measures winding with the same orientation: no Y flip, front face clockwise.
   The vertex shader only maps GX's NDC depth -1..0 to 0..1 (`z + w`).
@@ -2045,6 +2046,9 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     ran a race on the console with no crash: the log carries `DVDConvertPathToEntrynum: no '_p.arc.lz'` (the empty name, the game goes on), the race ran about 80 s at 47 to 52 fps
     (1,300 draws, 140,000 vertices) and the run ended by the owner's Minus hold; no `decoder error`, no `GPU queue in error state` and no `light frame` in the race, and a 1.97 s
     interval just before the exit (not explained). The earlier crash (`92763ac`) is not tested by these runs, `sync_decode` having been off.
+    The owner reports that the screen going black for a few frames was seen only at EFB scale 2. Of the four console logs of 9 December, the `92763ac` run is the only one at scale 2, and
+    the only one with `decoder error` (two) and `ABORT result 0x367`; the three later runs are at scale 1 and have neither. A correlation: the cause is not proved. The `light frame`
+    lines (33 to 41 a run, 1 draw and 6 vertices, all before the race) appear at both scales, so they do not mark the black frames.
   - At `5d8b6a715` (round r730: the commit fixes M-149 with the host-only `fzgx_car_name` in `car.c`, recuts `title.c` and `operation.c`, moves declarations from `cloth.h` to
     `bg_common.h` and hoists three `movie_module` units, `mpv_lib.c`, `uty_ppc.c` and `dct_fsri.c`): probe 3,861 of 3,863 on both targets (the same two failures), abi-check 885 (one
     `data` row fewer: the `movie_module` rodata unit is recut from `lbl_12_rodata_4E8` to `lbl_12_rodata_668`), link analysis without a strong duplicate (31 retail objects stored more
@@ -2053,6 +2057,10 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     once the race had started. The timeout is therefore intermittent on Ryujinx (hit at r710 and r730 run 1, not at r720 and r730 run 2). The four `heap N failed its check` lines are those of
     the periodic `mem:` check, and no `heapcheck: heap N corrupt` report was logged. M-149 is not exercised by Ryujinx (no custom machine there): only the console's log decides. No port
     source changed.
+  - Console run of `04b2d1e` (2026-12-09, the official r730 build; 4:3 stretch, EFB scale 2, `sync_decode` on, 150 s): the game loaded the custom machine of M-149 without the crash (the
+    name-table fix works on the official build), ran a race for about 12 s at 26 to 34 fps (1,400 draws) and then crashed in `fn_1_A2E5C` at `far 0x6c0` (M-150: a null `Car::unk_3A0` read
+    through `data->unk_6C0`, the same custom machine, 0.7 s after a pad change). No `decoder error` (the decoding was on the game thread), no `GPU queue in error state`, no `ABORT 0x367` and
+    no black frame was reported; the 27 `light frame` lines all fall before the race. The 12 s of race do not test the `92763ac` abort, which came after 191 s.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
@@ -2168,6 +2176,12 @@ name or number, rename.
 - `fzgx_card_configure(chan, path, game, maker, encoding)` plugs an image into slot A or B
   (`card_port.h`); the game's files are those of the disc's game and maker codes. Another game's
   file is visible to `CARDGetStatus` only if public, and never opened or deleted.
+- `fzgx_card_force_wide(on)`: with `on` (the launcher sets it when the aspect is 4:3 stretch), a read of `f_zero.dat` returns the save with the game's Wide Screen option set
+  (`lbl_1_bss_718E0.unk_3`, file offset 0x2063: 0 normal, 1 wide, found on 2026-12-09 by diffing two console cards saved with the option on and off) and the file's CRC-16
+  (2 bytes at offset 0, polynomial 0x8408, initial value and final xor 0xFFFF, over the rest of the file) recomputed, so the game's own check passes. The card image is not
+  changed, a file whose checksum is already wrong or that is too short is returned as it is, and choosing normal in the options menu holds for that session only. The CRC
+  was checked against both real saves; on Ryujinx with the real console card (`04b2d1e-dirty`, the option off in the file) the log's `wide mode` field reads 0 until the
+  save is read and 1 after it, with every card call at 0. Not run on the console. The data after offset 0x2260 is encrypted and is not touched.
 - Every change is written back to the file at once (`gcmc_save`).
 - `CARDProbeEx` on a card that is not mounted reads the image once and keeps its size (the game
   probes every frame); a save through this layer forgets it, and so does a new configuration.

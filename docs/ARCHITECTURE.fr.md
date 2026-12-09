@@ -982,7 +982,8 @@ Même construction que le TEV : `gx_xf_core.inc` est écrit dans le sous-ensembl
   étiré en 16:9. En 4:3 la copie est blittée centrée, en 960x720. Le 4:3 étiré (`FZGX_DK_ASPECT_4_3_STRETCH`, config
   `aspect = 4:3 stretch`) laisse les projections perspective telles que le jeu les a faites et blitte la copie 4:3 sur tout
   l'écran 1280x720 : l'image est étirée d'un tiers en largeur et ne montre pas plus que la console (l'image `_stretch` du
-  selftest).
+  selftest). Cette image n'a l'air juste qu'avec l'option Wide Screen du jeu activée (le jeu dessine alors du 16:9 dans la copie 4:3) : dans ce mode la couche carte
+  rend la sauvegarde avec cette option activée (voir API CARD).
 - Espace de clipping : deko3d (valeurs par défaut du device : profondeur 0..1, origine en haut à
   gauche) met le NDC +1 sur la ligne du haut, comme GX, et mesure le sens des triangles avec la
   même orientation : pas d'inversion de Y, face avant dans le sens horaire. Le vertex shader ne
@@ -2279,6 +2280,9 @@ les coins du frustum sur les coins de la texture.
     vide, le jeu continue), la course a duré environ 80 s à 47 à 52 fps (1 300 draws, 140 000 sommets) et s'est terminée par l'appui long sur Moins du propriétaire ; ni `decoder error`,
     ni `GPU queue in error state`, ni `light frame` dans la course, et un intervalle de 1,97 s juste avant la sortie (non expliqué). Le crash précédent (`92763ac`) n'est pas testé par
     ces runs, `sync_decode` étant désactivé.
+    Le propriétaire signale que l'écran qui devient noir quelques images n'a été vu qu'à l'échelle EFB 2. Des quatre logs console du 9 décembre, le run `92763ac` est le seul à l'échelle 2, et
+    le seul avec des `decoder error` (deux) et `ABORT result 0x367` ; les trois runs suivants sont à l'échelle 1 et n'ont ni l'un ni l'autre. Une corrélation : la cause n'est pas prouvée. Les
+    lignes `light frame` (33 à 41 par run, 1 draw et 6 sommets, toutes avant la course) existent aux deux échelles : elles ne marquent donc pas les écrans noirs.
   - À `5d8b6a715` (ronde r730 : le commit corrige M-149 avec `fzgx_car_name`, réservé à l'hôte, dans `car.c`, recoupe `title.c` et `operation.c`, déplace des déclarations de `cloth.h`
     vers `bg_common.h` et remonte trois unités de `movie_module`, `mpv_lib.c`, `uty_ppc.c` et `dct_fsri.c`) : probe 3 861 sur 3 863 sur les deux cibles (les deux mêmes échecs),
     abi-check 885 (une ligne `data` de moins : l'unité de rodata de `movie_module` est recoupée de `lbl_12_rodata_4E8` à `lbl_12_rodata_668`), analyse de liens sans doublon fort (31
@@ -2287,6 +2291,11 @@ les coins du frustum sur les coins de la texture.
     faute, sans `GP WAIT`, sans `decoder error` et sans `light frame` une fois la course commencée. Le timeout est donc intermittent sur Ryujinx (touché à la r710 et au run 1 de la r730,
     pas à la r720 ni au run 2 de la r730). Les quatre lignes `heap N failed its check` sont celles du contrôle périodique `mem:`, et aucun rapport `heapcheck: heap N corrupt` n'a été loggé.
     M-149 n'est pas exercé par Ryujinx (pas de machine personnalisée là-bas) : seul le log de la console tranche. Aucune source du port n'a changé.
+  - Run console de `04b2d1e` (2026-12-09, le build officiel r730 ; 4:3 stretch, échelle EFB 2, `sync_decode` activé, 150 s) : le jeu a chargé la machine personnalisée de M-149 sans le crash
+    (le correctif de la table de noms marche sur le build officiel), a fait une course d'environ 12 s à 26 à 34 fps (1 400 draws) puis a planté dans `fn_1_A2E5C` à `far 0x6c0` (M-150 : un
+    `Car::unk_3A0` nul lu par `data->unk_6C0`, la même machine personnalisée, 0,7 s après un changement de manette). Pas de `decoder error` (le décodage était sur le thread du jeu), pas
+    de `GPU queue in error state`, pas d'`ABORT 0x367` et aucun écran noir signalé ; les 27 lignes `light frame` tombent toutes avant la course. Les 12 s de course ne testent pas l'abort de
+    `92763ac`, venu après 191 s.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
@@ -2406,6 +2415,12 @@ numéro, renommage.
   B (`card_port.h`) ; les fichiers du jeu sont ceux des codes jeu et éditeur du disque. Le fichier
   d'un autre jeu n'est visible par `CARDGetStatus` que s'il est public, et n'est jamais ouvert ni
   supprimé.
+- `fzgx_card_force_wide(on)` : avec `on` (le lanceur l'active quand l'aspect est 4:3 étiré), une lecture de `f_zero.dat` rend la sauvegarde avec l'option Wide Screen du jeu activée
+  (`lbl_1_bss_718E0.unk_3`, offset 0x2063 du fichier : 0 normal, 1 wide, trouvé le 2026-12-09 en comparant deux cartes de la console enregistrées option activée puis coupée) et le
+  CRC-16 du fichier (2 octets à l'offset 0, polynôme 0x8408, valeur initiale et xor final 0xFFFF, sur le reste du fichier) recalculé, si bien que le contrôle du jeu passe. L'image
+  de carte n'est pas modifiée, un fichier dont la somme est déjà fausse ou trop court est rendu tel quel, et choisir normal dans le menu d'options ne vaut que pour la session. Le CRC
+  a été vérifié sur les deux vraies sauvegardes ; sur Ryujinx avec la vraie carte de la console (`04b2d1e-dirty`, option coupée dans le fichier) le champ `wide mode` du log
+  vaut 0 jusqu'à la lecture de la sauvegarde puis 1, tous les appels CARD à 0. Non exécuté sur la console. Les données après l'offset 0x2260 sont chiffrées et ne sont pas touchées.
 - Chaque changement est réécrit tout de suite dans le fichier (`gcmc_save`).
 - `CARDProbeEx` sur une carte non montée lit l'image une fois et garde sa taille (le jeu sonde à
   chaque image) ; une sauvegarde par cette couche l'oublie, une nouvelle configuration aussi.

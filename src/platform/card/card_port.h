@@ -43,6 +43,13 @@ void fzgx_card_pump(void);
 /* Seconds since 2000-01-01, the clock written into directory entries. Settable for tests. */
 void fzgx_card_set_clock(uint32_t (*now)(void));
 
+/* The 4:3 stretch mode shows the game's own Wide Screen option on (the picture is stretched back to
+ * the screen), so with `on` set every read of the game's save file `f_zero.dat` returns it with that
+ * option set to wide, at file offset 0x2063, and with the file's checksum (2 bytes at offset 0, CRC-16
+ * 0x8408 over the rest of the file) recomputed to match. The card image itself is not changed, and a
+ * file whose checksum is already wrong is returned as it is. Off by default. */
+void fzgx_card_force_wide(int on);
+
 /* Called with the name and result of each CARD call that finishes (NULL: no trace). The launcher logs
  * the first few hundred, which tells what the game was told when it calls a save corrupted. */
 extern void (*fzgx_card_trace)(const char *call, int result);
