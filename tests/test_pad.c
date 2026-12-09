@@ -2,7 +2,6 @@
  * sticks, triggers, errors), resets, rumble through both paths, the SI calls the SDK's steering
  * driver makes, the polling handlers, and scripted input (pad_script.c). */
 #include "os_port.h"
-#include "pad_joycon.h"
 #include "pad_port.h"
 #include "pad_script.h"
 
@@ -492,67 +491,6 @@ static void test_polling_handlers(void)
 }
 
 
-/* A Joy-Con held sideways: the stick and the buttons turn to the player's frame (pad_joycon.c). */
-static fzgx_pad_input joycon(bool right, uint64_t held, int x, int y)
-{
-    fzgx_pad_input o;
-    memset(&o, 0xAA, sizeof o);   /* nothing may be left from before */
-    fzgx_pad_map_joycon(right, held, (int16_t)x, (int16_t)y, &o);
-    return o;
-}
-
-static void test_joycon(void)
-{
-    fzgx_pad_input o = joycon(false, 0, 0, 0);
-    EQ(o.buttons, 0); EQ(o.stick_x, 0); EQ(o.stick_y, 0); EQ(o.substick_x, 0); EQ(o.substick_y, 0);
-    EQ(o.trigger_l, 0); EQ(o.trigger_r, 0);
-
-    /* left Joy-Con, turned clockwise: its top is the player's right, its right the player's bottom */
-    o = joycon(false, 0, 0, 20000);
-    EQ(o.stick_x, 20000); EQ(o.stick_y, 0);
-    o = joycon(false, 0, 20000, 0);
-    EQ(o.stick_x, 0); EQ(o.stick_y, -20000);
-    o = joycon(false, 0, -32768, -32768);
-    EQ(o.stick_x, -32768); EQ(o.stick_y, 32767);   /* -(-32768) saturates */
-    /* right Joy-Con, turned counter-clockwise: its top is the player's left, its right the player's top */
-    o = joycon(true, 0, 0, 20000);
-    EQ(o.stick_x, -20000); EQ(o.stick_y, 0);
-    o = joycon(true, 0, 20000, 0);
-    EQ(o.stick_x, 0); EQ(o.stick_y, 20000);
-    o = joycon(true, 0, -32768, -32768);
-    EQ(o.stick_x, 32767); EQ(o.stick_y, -32768);
-
-    EQ(joycon(false, FZGX_JC_UP, 0, 0).buttons, FZGX_PAD_IN_A);
-    EQ(joycon(false, FZGX_JC_RIGHT, 0, 0).buttons, FZGX_PAD_IN_B);
-    EQ(joycon(false, FZGX_JC_LEFT, 0, 0).buttons, FZGX_PAD_IN_X);
-    EQ(joycon(false, FZGX_JC_DOWN, 0, 0).buttons, FZGX_PAD_IN_Y);
-    EQ(joycon(false, FZGX_JC_MINUS, 0, 0).buttons, FZGX_PAD_IN_START);
-    EQ(joycon(false, FZGX_JC_STICK_L, 0, 0).buttons, FZGX_PAD_IN_Z);
-    EQ(joycon(true, FZGX_JC_B, 0, 0).buttons, FZGX_PAD_IN_A);
-    EQ(joycon(true, FZGX_JC_Y, 0, 0).buttons, FZGX_PAD_IN_B);
-    EQ(joycon(true, FZGX_JC_A, 0, 0).buttons, FZGX_PAD_IN_X);
-    EQ(joycon(true, FZGX_JC_X, 0, 0).buttons, FZGX_PAD_IN_Y);
-    EQ(joycon(true, FZGX_JC_PLUS, 0, 0).buttons, FZGX_PAD_IN_START);
-    EQ(joycon(true, FZGX_JC_STICK_R, 0, 0).buttons, FZGX_PAD_IN_Z);
-
-    /* the shoulders: SL and SR of the Joy-Con itself, with the triggers fully pressed */
-    o = joycon(false, FZGX_JC_LEFT_SL, 0, 0);
-    EQ(o.buttons, FZGX_PAD_IN_L); EQ(o.trigger_l, 255); EQ(o.trigger_r, 0);
-    o = joycon(false, FZGX_JC_LEFT_SR, 0, 0);
-    EQ(o.buttons, FZGX_PAD_IN_R); EQ(o.trigger_l, 0); EQ(o.trigger_r, 255);
-    o = joycon(true, FZGX_JC_RIGHT_SL, 0, 0);
-    EQ(o.buttons, FZGX_PAD_IN_L); EQ(o.trigger_l, 255);
-    o = joycon(true, FZGX_JC_RIGHT_SR, 0, 0);
-    EQ(o.buttons, FZGX_PAD_IN_R); EQ(o.trigger_r, 255);
-
-    /* the other Joy-Con's buttons and the bits that are not buttons do nothing */
-    EQ(joycon(false, FZGX_JC_A | FZGX_JC_B | FZGX_JC_X | FZGX_JC_Y | FZGX_JC_PLUS | FZGX_JC_STICK_R | FZGX_JC_RIGHT_SL | FZGX_JC_RIGHT_SR | (1ull << 16) | (1ull << 40), 0, 0).buttons, 0);
-    EQ(joycon(true, FZGX_JC_UP | FZGX_JC_DOWN | FZGX_JC_LEFT | FZGX_JC_RIGHT | FZGX_JC_MINUS | FZGX_JC_STICK_L | FZGX_JC_LEFT_SL | FZGX_JC_LEFT_SR | (1ull << 17), 0, 0).buttons, 0);
-
-    /* several at once */
-    EQ(joycon(true, FZGX_JC_B | FZGX_JC_Y | FZGX_JC_PLUS, 0, 0).buttons, FZGX_PAD_IN_A | FZGX_PAD_IN_B | FZGX_PAD_IN_START);
-}
-
 int main(void)
 {
     static u8 arena[1 << 12];
@@ -572,7 +510,6 @@ int main(void)
     test_script_play();
     test_script_every();
     test_script_pad();
-    test_joycon();
 
     /* no backend: nothing connected anywhere */
     fzgx_pad_set_backend(NULL, NULL);

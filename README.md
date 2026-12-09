@@ -119,9 +119,8 @@ of the card and put it back on the SD while the game is not running.
 Buttons follow their printed labels: A, B, X and Y to the GameCube's A, B, X and Y, ZR and ZL to the R and L triggers, R to Z, plus to START, D-pad to D-pad, left stick to the
 main stick, right stick to the C stick. L is unused. Holding minus for 3 seconds quits, in the menus and in the game.
 
-Two to four players: the launcher's Controllers row shows what each player holds and opens the console's own Controller screen, where each player gets a pad or a Joy-Con
-(pairs and single Joy-Cons both work). A single Joy-Con is held sideways: its stick is the main stick, its four buttons (the D-pad of a left Joy-Con) are A, B, X and Y,
-SL and SR are the L and R triggers, plus (right Joy-Con) or minus (left) is START and the stick's click is Z. Not run on the console yet.
+Two to four players: the launcher's Controllers row shows what each player holds and opens the console's own Controller screen, where each player gets a Pro Controller or a
+pair of Joy-Cons (a Joy-Con on its own is not accepted). Not run on the console yet.
 
 ## License
 

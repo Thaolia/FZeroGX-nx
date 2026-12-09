@@ -51,6 +51,8 @@ void fzgx_pad_poll(void);
 /* libnx backend (pad_nx.c): players 1-4, the handheld Joy-Cons on player 1. */
 void fzgx_pad_nx_sample(fzgx_pad_input in[FZGX_PAD_PORTS]);
 void fzgx_pad_nx_motor(int port, bool on);
+/* The four players and the styles they may use (whole controllers only); the launcher calls it too, before its Controller screen. */
+void fzgx_pad_nx_configure(void);
 #endif
 
 #endif

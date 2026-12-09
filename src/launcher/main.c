@@ -16,6 +16,7 @@
 #include "launch.h"
 #include "log.h"
 #include "log_rotate.h"
+#include "pad_port.h"
 #include "quit_hold.h"
 #include "ui.h"
 
@@ -71,8 +72,6 @@ static const char *controller_name(u32 style)
     if (style & HidNpadStyleTag_NpadFullKey) return "Pro";
     if (style & HidNpadStyleTag_NpadHandheld) return "handheld";
     if (style & HidNpadStyleTag_NpadJoyDual) return "Joy-Con pair";
-    if (style & HidNpadStyleTag_NpadJoyLeft) return "Joy-Con L";
-    if (style & HidNpadStyleTag_NpadJoyRight) return "Joy-Con R";
     if (style & HidNpadStyleTag_NpadGc) return "GC pad";
     return "pad";
 }
@@ -88,8 +87,8 @@ static void players_text(char *buf, size_t size)
     }
 }
 
-/* The console's own Controller applet: it connects and pairs the controllers and gives each player one (a pair of
- * Joy-Cons, or one Joy-Con each). The game's players 2 to 4 are the ones it assigns. */
+/* The console's own Controller applet: it connects and pairs the controllers and gives each player one (a Pro
+ * Controller or a pair of Joy-Cons). The game's players 2 to 4 are the ones it assigns. */
 static void open_controller_applet(menu *m)
 {
     HidLaControllerSupportArg arg;
@@ -244,7 +243,7 @@ static void draw(const menu *m)
     else if (m->card_state == 0) printf("%s  missing, created at start", m->card_path);
     else printf(CONSOLE_RED "%s  unreadable (error %d), not touched" CONSOLE_RESET, m->card_path, m->card_state);
 
-    printf(CONSOLE_ESC(24;3H) "Controllers: A opens the console's own screen to give each player (2 to 4) a pad or a Joy-Con.");
+    printf(CONSOLE_ESC(24;3H) "Controllers: A opens the console's own screen to give each player (2 to 4) a pad or a pair of Joy-Cons.");
     printf(CONSOLE_ESC(25;3H) "Discs: " ROOT "/disc/<ID>/ (fzgx_disc.py extract) or *.iso / *.gcm");
     if (m->message[0]) printf(CONSOLE_ESC(28;3H) CONSOLE_YELLOW "%s" CONSOLE_RESET, m->message);
     if (g_quit_left_ms >= 0) draw_quit_popup();
@@ -470,8 +469,7 @@ int main(int argc, char **argv)
     bool romfs = R_SUCCEEDED(romfsInit());
     log_build();
 
-    padConfigureInput(4, HidNpadStyleSet_NpadStandard);
-    hidSetNpadJoyHoldType(HidNpadJoyHoldType_Horizontal);   /* a single Joy-Con is held sideways, as the game's pad layout assumes */
+    fzgx_pad_nx_configure();
     PadState pad;
     padInitializeDefault(&pad);
     players_init();

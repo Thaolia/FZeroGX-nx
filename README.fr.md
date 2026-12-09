@@ -124,9 +124,8 @@ tourne pas.
 Les boutons suivent leur étiquette imprimée : A, B, X et Y vers A, B, X et Y de la GameCube, ZR et ZL vers les gâchettes R et L, R vers Z, plus vers START, croix vers croix, stick gauche vers le
 stick principal, stick droit vers le stick C. L ne sert pas. Maintenir moins 3 secondes quitte, dans les menus comme en jeu.
 
-Deux à quatre joueurs : la ligne Controllers du launcher montre ce que tient chaque joueur et ouvre l'écran Manettes de la console, où chaque joueur reçoit une manette ou
-un Joy-Con (les paires et les Joy-Con seuls fonctionnent). Un Joy-Con seul se tient à l'horizontale : son stick est le stick principal, ses quatre boutons (la croix d'un
-Joy-Con gauche) sont A, B, X et Y, SL et SR sont les gâchettes L et R, plus (Joy-Con droit) ou moins (gauche) est START et le clic du stick est Z. Pas encore exécuté sur la console.
+Deux à quatre joueurs : la ligne Controllers du launcher montre ce que tient chaque joueur et ouvre l'écran Manettes de la console, où chaque joueur reçoit une Pro Controller ou
+une paire de Joy-Con (un Joy-Con seul n'est pas accepté). Pas encore exécuté sur la console.
 
 ## Licence
 

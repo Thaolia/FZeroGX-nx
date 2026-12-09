@@ -18,7 +18,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/platform/dvd/` | SDK DVD library: FST and paths, reads from an extracted folder or an ISO, I/O thread (`dvd_fs.c`, `dvd.c`) |
 | `src/platform/vi/` | SDK VI library: retrace pacing, frame buffer state for the renderer (`vi.c`) |
 | `src/platform/gx/` | GX: FIFO sink, command stream decoder, texture decoder, TEV and XF ubershaders, frame recorder and queue, deko3d render thread, GX address map and MEM1 views, texture objects, palettes and display lists (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `gx_xf.c`, `gx_frame.c`, `gx_dk.c`, `gx_addr.c`, `gx_api.c`, sync and PE (`gx_misc.c`), the game's render path (`gx_game.c`), `shaders/`) |
-| `src/platform/pad/` | SDK PAD and SI libraries: one controller state per port feeding PADRead and the raw SI calls (`pad.c`), libnx backend (`pad_nx.c`), a single Joy-Con held sideways (`pad_joycon.c`) |
+| `src/platform/pad/` | SDK PAD and SI libraries: one controller state per port feeding PADRead and the raw SI calls (`pad.c`), libnx backend (`pad_nx.c`) |
 | `src/platform/ar/` | SDK AR and ARQ libraries: ARAM as a 16 MiB host buffer, stack allocator, synchronous ARQ (`ar.c`) |
 | `src/platform/ax/` | SDK AX, MIX, AXFX and AI: voice mixer in C (`ax.c`), MIX levels (`mix.c`), effects API (`axfx.c`), output thread and 32→48 kHz resampler (`ax_out.c`) |
 | `src/platform/mtx/` | the SDK's MTX functions the decomp has only in paired-single assembly: identity, scale, quaternion, light projections (`mtx.c`) |
@@ -1036,20 +1036,15 @@ so the two paths always see the same controller.
   game thread stuck in a long stall (a 1 s `GP WAIT`) delays it. Players 1-4 are ports 1-4, the handheld Joy-Cons are player 1.
   Rumble is one fixed vibration; a controller that refuses it only logs.
 - Two to four players (written 2026-12-09, **not run on the console**: the owner has no log of it yet). The backend already read players 1-4 as ports 1-4;
-  what was missing is the way to give each player a controller and the layout of a Joy-Con that is a player on its own.
-  The launcher's **Controllers** row (`main.c`) lists what each player holds (`P1 Pro  P2 Joy-Con pair  P3 Joy-Con L ...`, redrawn when a controller
-  comes or goes, logged as `controllers: ...`) and A opens the console's own Controller applet (`hidLaShowControllerSupport`, 1 to 4 players, pairs and
-  single Joy-Cons allowed, existing connections kept; its result is logged as `controllers: the Controller applet closed, N player(s)`, a failure as
-  `controllers: the Controller applet failed (0x...)` and a message under the menu). The launcher now configures four players (`padConfigureInput(4, ...)`
-  instead of 1, which the applet and the pad reads of players 2-4 need) and sets the Joy-Con hold type to horizontal.
-  libnx's `padUpdate` gives a single Joy-Con's state in the Joy-Con's own upright frame (it never reads the hold type), so `pad_joycon.c`
-  (`fzgx_pad_map_joycon`, host-tested, its bit values checked against libnx's `HidNpadButton` by `_Static_assert`s in `pad_nx.c`) turns it to the player's frame
-  when the style set holds only a left or a right Joy-Con (no Pro Controller, handheld or pair): a left Joy-Con is held with its rail up, turned clockwise
-  (stick (x, y) to (y, -x); Up, Right, Left, Down to A, B, X, Y; SL to L, SR to R; Minus to Start; the stick's click to Z), a right one turned counter-clockwise
-  (stick to (-y, x); B, Y, A, X to A, B, X, Y; SL to L, SR to R; Plus to Start; click to Z); SL and SR press the triggers fully. The stick slot of a right
-  Joy-Con is the right one, with the left slot as a fallback when it reads zero. Minus on a left Joy-Con is therefore Start, and held 3 s it still quits. The
-  orientation, the SL/SR sides and which stick slot the console fills are derived, not seen: the `pad: port N style ...` and `pad: port N Switch buttons ...`
-  log lines of a run with two or more Joy-Cons decide.
+  what was missing is the way to give each player a controller. The owner does not want a Joy-Con on its own as a player (decision of 2026-12-09), so the port
+  accepts whole controllers only: `fzgx_pad_nx_configure` (`pad_nx.c`, called by the game's pad start and by the launcher) configures four players with
+  the Pro Controller, handheld and Joy-Con pair styles, without `JoyLeft` and `JoyRight`, which makes the console's Controller screen offer pairs of Joy-Cons
+  and Pro Controllers only. The launcher's **Controllers** row (`main.c`) lists what each player holds (`P1 Pro  P2 Joy-Con pair  P3 -  P4 -`, redrawn
+  when a controller comes or goes, logged as `controllers: ...`) and A opens that screen (`hidLaShowControllerSupport`, 1 to 4 players, existing connections
+  kept; its result is logged as `controllers: the Controller applet closed, N player(s)`, a failure as `controllers: the Controller applet failed (0x...)` with
+  a message under the menu). The launcher used to configure one player (`padConfigureInput(1, ...)`), which the applet and the reads of players 2-4 do not
+  accept. A first version of this section (`f6142cf`) turned a lone Joy-Con to the player's frame (`pad_joycon.c`); it was removed the same day.
+
 
 ## ARAM (`src/platform/ar/`)
 
