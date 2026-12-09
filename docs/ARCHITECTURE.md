@@ -2038,6 +2038,13 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
     `decoder error`; the 40 `light frame` lines all fall before the race (20 to 50 s). Which commit removed the timeout is not known (not bisected, one run). The five
     `OSCheckHeap: Failed 0 <= hd->size` lines fall on the seconds of the periodic `mem:` line, whose heap check runs from `retrace()` (`src/launcher/game_run.c`), possibly while
     the game thread is inside a heap operation; no `heapcheck: heap N corrupt` report was logged, and the console logs since 6 December show the same lines. No port source changed.
+  - Console runs of `5961f97` (2026-12-09, the r720 build with the 855f06a diagnostic, EFB scale 1, `sync_decode` off in all three): two races with the same machine ended at load with
+    `CRASH exception 0x101` in `strcpy` (`far 0x73746160`, `esr 0x92000006`, the same `pc`, `lr` and `x1` = the bytes `fats`): M-149, `fn_1_34E08` preloads the player's slot with car
+    type 50 and `fn_1_7F518` indexes the 41-entry name table `lbl_1_data_1F4FC` out of range (the host's neighbour is a string; retail's is a code address). The decomp's side prepared a
+    host-only fix (`fzgx_car_name`, an empty name outside 0..40, MWCC bytes unchanged; not pushed). A test NRO with that patch applied in a scratch tree (`5961f97-dirty`, link 12:48Z)
+    ran a race on the console with no crash: the log carries `DVDConvertPathToEntrynum: no '_p.arc.lz'` (the empty name, the game goes on), the race ran about 80 s at 47 to 52 fps
+    (1,300 draws, 140,000 vertices) and the run ended by the owner's Minus hold; no `decoder error`, no `GPU queue in error state` and no `light frame` in the race, and a 1.97 s
+    interval just before the exit (not explained). The earlier crash (`92763ac`) is not tested by these runs, `sync_decode` having been off.
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis

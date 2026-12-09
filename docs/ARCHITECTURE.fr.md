@@ -2272,6 +2272,14 @@ les coins du frustum sur les coins de la texture.
     seul run). Les cinq lignes `OSCheckHeap: Failed 0 <= hd->size` tombent aux secondes de la ligne périodique `mem:`, dont le contrôle des heaps part de `retrace()`
     (`src/launcher/game_run.c`), peut-être pendant que le thread du jeu est dans une opération de heap ; aucun rapport `heapcheck: heap N corrupt` n'a été loggé, et les logs
     console depuis le 6 décembre montrent les mêmes lignes. Aucune source du port n'a changé.
+  - Runs console de `5961f97` (2026-12-09, le build r720 avec le diagnostic 855f06a, échelle EFB 1, `sync_decode` désactivé dans les trois) : deux courses avec la même machine se sont
+    arrêtées au chargement par `CRASH exception 0x101` dans `strcpy` (`far 0x73746160`, `esr 0x92000006`, mêmes `pc`, `lr` et `x1` = les octets `fats`) : M-149, `fn_1_34E08`
+    précharge le slot du joueur avec le type de voiture 50 et `fn_1_7F518` indexe hors bornes la table de 41 noms `lbl_1_data_1F4FC` (le voisin sur l'hôte est une chaîne ; en retail,
+    une adresse de code). Le côté décomp a préparé un correctif réservé à l'hôte (`fzgx_car_name`, nom vide hors de 0..40, octets MWCC inchangés ; non poussé). Un NRO de test avec ce
+    patch appliqué dans un arbre jetable (`5961f97-dirty`, link 12:48Z) a fait une course sur la console sans crash : le log porte `DVDConvertPathToEntrynum: no '_p.arc.lz'` (le nom
+    vide, le jeu continue), la course a duré environ 80 s à 47 à 52 fps (1 300 draws, 140 000 sommets) et s'est terminée par l'appui long sur Moins du propriétaire ; ni `decoder error`,
+    ni `GPU queue in error state`, ni `light frame` dans la course, et un intervalle de 1,97 s juste avant la sortie (non expliqué). Le crash précédent (`92763ac`) n'est pas testé par
+    ces runs, `sync_decode` étant désactivé.
   - Les nouveaux hooks plateforme de la décomp, `fzgx_platform_init_context` (pc et sp en `uptr`)
     et `fzgx_platform_set_context_entry`, ne sont appelés que par `dol/os/OSContext.c` et
     `dol/os/OSThread.c`, que le port remplace (`src/platform/os/os_thread.c`) : l'analyse
