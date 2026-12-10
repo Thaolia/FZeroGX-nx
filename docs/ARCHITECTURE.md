@@ -2160,6 +2160,8 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
   - Console run of the diag v7 build (2026-12-10, `46249c6-dirty` linked 21:02Z, log `console_dec10_h.log`): the `[cf]` budget (240 lines) was spent on the Practice visit, so there is no Grand Prix line to compare
     (see M-153). The diag v8 build (linked 21:09Z) writes a `[cf]` line only when a copy or a read changes (a fingerprint of its values) and adds a `[cf] summary` line every 120 frames per big copy image
     (copies and reads since the last summary, last copy and read command), so the second visit shows even when it equals the first.
+  - Decomp round 746026a3a (pulled on the owner's "go ronde"): one docs-only commit of the decomp's side on top of r770 (`docs/PORTABLE_TYPES.md`: M-153 closed, the cause was the port's, no decomp change). Probe, probe_compat, link and
+    abi reports identical to `e58bb25f4` (3,861 of 3,863 files; 882 abi declarations); `game-nro` and `heapcheck-nro` build; one Ryujinx run hit the known `GP WAIT Timeout` at 18.8 s (9 of 11 runs since r710).
   - Decomp round r770 (`e58bb25f4`, pulled on the owner's "go ronde"): no host-side source change. Three translation-unit cuts move (`fn_1_D123C` from `enemy_ctrl_c` to `face`, `fn_1_A5AA0` from `sound` to `relocation`,
     `MWSST_StartSj` to `mwsfdsst`, the unit `MWSST_StartSj.c` renamed `cftyp422_ppc.c`), with the function bodies byte for byte; two new audits in the decomp's `auditall` (`uidx`, class 53 of M-155; `aliasarm`, class 52 of M-154).
     `make probe`: 3,861 of 3,863 files on both targets, the probe and probe_compat reports identical to `b0bbc69ae`; the link report identical; `abi-check`: 882 declarations (885 before: one `data`, one `benign` and one
