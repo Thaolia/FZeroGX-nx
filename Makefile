@@ -337,7 +337,7 @@ NX_SRC    := $(filter-out src/launcher/game_run.c,$(wildcard src/launcher/*.c)) 
              src/compat/fzgx_platform.c src/compat/fzgx_debug.c src/platform/os/os_core.c src/platform/os/os_thread.c \
              src/platform/os/os_module.c src/platform/os/os_mmu.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
              src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
-             src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c src/platform/gx/gx_dk.c \
+             src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c src/platform/gx/gx_dk.c src/platform/gx/gx_copy.c \
              src/platform/gx/gx_addr.c src/platform/gx/gx_platform.c src/platform/pad/pad.c src/platform/pad/pad_script.c src/platform/pad/pad_nx.c src/platform/ar/ar.c src/platform/ax/ax.c \
              src/platform/ax/mix.c src/platform/ax/axfx.c src/platform/ax/ax_out.c src/platform/mtx/mtx.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_SRC))
@@ -349,6 +349,8 @@ $(NX_OBJ) $(NX_GAME_OBJ): | $(SDK_ADDR)
 APP_TITLE   := FZeroGX-nx
 APP_AUTHOR  := FZeroGX-nx contributors
 APP_VERSION := 0.1.0
+# The icon is drawn by src/tools/make_icon.py (python3 -I src/tools/make_icon.py assets/icon.jpg).
+APP_ICON    := assets/icon.jpg
 
 $(NX_OBJ_DIR)/%.o: src/%.c
 	@mkdir -p $(@D)
@@ -486,17 +488,17 @@ $(NX_DIR)/fzerogx.nacp:
 	@mkdir -p $(@D)
 	$(DEVKITPRO)/tools/bin/nacptool --create "$(APP_TITLE)" "$(APP_AUTHOR)" "$(APP_VERSION)" $@
 
-$(NX_DIR)/fzerogx.nro: $(NX_DIR)/fzerogx.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt \
+$(NX_DIR)/fzerogx.nro: $(NX_DIR)/fzerogx.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt $(APP_ICON) \
                        $(ROMFS_SHADERS)
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(NX_DIR)/fzerogx.nacp --romfsdir=$(NX_DIR)/romfs \
-		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
+		--icon=$(APP_ICON)
 
 nro: check $(NX_DIR)/fzerogx.nro
 
-$(NX_DIR)/fzerogx_game.nro: $(NX_DIR)/fzerogx_game.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt \
+$(NX_DIR)/fzerogx_game.nro: $(NX_DIR)/fzerogx_game.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt $(APP_ICON) \
                             $(ROMFS_SHADERS)
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(NX_DIR)/fzerogx.nacp --romfsdir=$(NX_DIR)/romfs \
-		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
+		--icon=$(APP_ICON)
 
 game-nro: check $(NX_DIR)/fzerogx_game.nro
 
@@ -515,10 +517,10 @@ $(NX_DIR)/fzerogx_trace.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB) $(NX_DIR)/trac
 	$(GAME_LD_ENV) $(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_trace.map) $(NX_OBJ) $(NX_GAME_OBJ) $(NX_DIR)/trace_wrap.o \
 		$(foreach f,$(TRACE_FUNCS),-Wl,--wrap=$(f) -Wl,-u,$(f)) $(GAME_LIB) $(NX_LIBS) -o $@
 
-$(NX_DIR)/fzerogx_trace.nro: $(NX_DIR)/fzerogx_trace.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt \
+$(NX_DIR)/fzerogx_trace.nro: $(NX_DIR)/fzerogx_trace.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt $(APP_ICON) \
                              $(ROMFS_SHADERS)
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(NX_DIR)/fzerogx.nacp --romfsdir=$(NX_DIR)/romfs \
-		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
+		--icon=$(APP_ICON)
 
 trace-nro: check $(NX_DIR)/fzerogx_trace.nro
 
@@ -532,10 +534,10 @@ $(NX_DIR)/fzerogx_heapcheck.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB) $(NX_OBJ_D
 		$(NX_OBJ_DIR)/debug/heap_check.o $(HEAP_CHECK_TRACE) \
 		$(foreach f,$(HEAP_CHECK_FUNCS) $(TRACE_FUNCS),-Wl,--wrap=$(f)) $(GAME_LIB) $(NX_LIBS) -o $@
 
-$(NX_DIR)/fzerogx_heapcheck.nro: $(NX_DIR)/fzerogx_heapcheck.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt \
+$(NX_DIR)/fzerogx_heapcheck.nro: $(NX_DIR)/fzerogx_heapcheck.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt $(APP_ICON) \
                                  $(ROMFS_SHADERS)
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(NX_DIR)/fzerogx.nacp --romfsdir=$(NX_DIR)/romfs \
-		--icon=$(DEVKITPRO)/libnx/default_icon.jpg
+		--icon=$(APP_ICON)
 
 heapcheck-nro: check $(NX_DIR)/fzerogx_heapcheck.nro
 

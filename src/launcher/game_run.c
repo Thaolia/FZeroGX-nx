@@ -175,7 +175,8 @@ static void start_draw_filter(void)
     if (remove(DRAW_FILTER_PATH) == 0) fzgx_log("game: draw_filter removed: it applies to this run only");
 }
 
-#define CARD_LOG_MAX 300
+/* 300 ran out in the middle of a ghost save's 127-file scan and looked like a stall in the log (M-154) */
+#define CARD_LOG_MAX 3000
 static unsigned g_card_logs;
 
 static void log_card_call(const char *call, int result)
@@ -391,6 +392,12 @@ static void log_memory(void)
     int len = 0;
     int nheaps = lbl_801A6744 ? lbl_801A6740 : 0;
     for (int h = 0; h < nheaps && h < 4 && len < (int)sizeof heaps - 40; h++) {
+        /* A heap the game has not created yet, or has destroyed (size -1), is not a failed check, and
+         * OSCheckHeap would print "Failed 0 <= hd->size" for it. */
+        if (lbl_801A6744[h].size < 0) {
+            len += snprintf(heaps + len, sizeof heaps - (size_t)len, " heap %d not created;", h);
+            continue;
+        }
         long freeb = fn_800090A4(h);
         if (freeb < 0)
             len += snprintf(heaps + len, sizeof heaps - (size_t)len, " heap %d failed its check;", h);

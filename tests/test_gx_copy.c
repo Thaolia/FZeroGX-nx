@@ -29,6 +29,43 @@ static void check(int line, uint32_t control, unsigned pe, int r, int g, int b, 
 
 enum { PE_RGB8 = 0, PE_RGBA6 = 1, PE_RGB565 = 2, PE_Z24 = 3 };
 
+/* M-153 (console 2026-12-10): in Practice the screen of mode 1 submode 18 copies the EFB at 560x400 to the address
+ * (0x00b98f40) where the grid screen's 640x480 copy of the frame before sits. The map of 560x400 read the stale 640x480
+ * image (first copy image of that address) and the new image was never read. The values are the log's. */
+static void check_pick(void)
+{
+    const fzgx_copy_key keys[] = {
+        {0x00cc4f80u, 320, 224, 1029}, /* the ship window of the grid screen */
+        {0x00b98f40u, 640, 480, 1029}, /* the grid screen's snapshot, copied for the last time in frame 1029 */
+        {0x00c73b80u, 640, 396, 1031},
+        {0x00b98f40u, 560, 400, 1031}, /* the submode 18 copy of frame 1031 */
+    };
+    int got = fzgx_copy_pick(keys, 4, 0x00b98f40u, 560, 400);
+    if (got != 3) {
+        fprintf(stderr, "%s: map 560x400 at 0x00b98f40 picked image %d, want 3\n", __FILE__, got);
+        g_fail = 1;
+    }
+    got = fzgx_copy_pick(keys, 4, 0x00b98f40u, 640, 480);
+    if (got != 1) {
+        fprintf(stderr, "%s: map 640x480 at 0x00b98f40 picked image %d, want 1\n", __FILE__, got);
+        g_fail = 1;
+    }
+    /* no image of the exact size: the most recently copied one at that address */
+    got = fzgx_copy_pick(keys, 4, 0x00b98f40u, 320, 200);
+    if (got != 3) {
+        fprintf(stderr, "%s: map 320x200 at 0x00b98f40 picked image %d, want the newest, 3\n", __FILE__, got);
+        g_fail = 1;
+    }
+    if (fzgx_copy_pick(keys, 4, 0x00123400u, 320, 224) != -1) {
+        fprintf(stderr, "%s: an address no copy went to picked an image\n", __FILE__);
+        g_fail = 1;
+    }
+    if (fzgx_copy_pick(keys, 0, 0x00b98f40u, 640, 480) != -1) {
+        fprintf(stderr, "%s: no copy images picked one\n", __FILE__);
+        g_fail = 1;
+    }
+}
+
 int main(void)
 {
     /* EFB pixel (200, 100, 50, 77). Y = ((66 * 200 + 129 * 100 + 25 * 50 + 128) >> 8) + 16 = 123;
@@ -67,6 +104,7 @@ int main(void)
     CHECK_COPY(ctl(11, 0), PE_Z24, 0xCD, 0xCD, 0xCD, 0xAB);    /* Z16 (code 0xB) as IA8 */
     CHECK_COPY(ctl(12, 0), PE_Z24, 0xEF, 0xEF, 0xEF, 0xCD);    /* Z16L as IA8 */
     CHECK_COPY(ctl(6, 0), PE_Z24, 0xAB, 0xCD, 0xEF, 0xFF);     /* Z24X8 as RGBA8 */
+    check_pick();
     if (g_fail) return 1;
     puts("test_gx_copy: OK");
     return 0;

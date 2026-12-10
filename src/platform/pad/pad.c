@@ -82,7 +82,7 @@ static bool g_pad_on;                     /* PADInit done: the PAD library reads
 static bool g_ready[FZGX_PAD_PORTS];      /* origin read since the controller came or was reset */
 static bool g_fresh[FZGX_PAD_PORTS];      /* SI response not read yet */
 static bool g_motor[FZGX_PAD_PORTS];
-#define BUTTON_LOG_MAX 400 /* a console run's log shows whether the player's presses reach the game */
+#define BUTTON_LOG_MAX 3000 /* a console run's log shows whether the player's presses reach the game; 400 ran out before the saves of a Time Attack run */
 static unsigned g_button_logs;
 static u32 g_poll;                        /* SI polling mask, 0x80000000 >> chan */
 static u32 g_cmd[FZGX_PAD_PORTS];

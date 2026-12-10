@@ -45,8 +45,10 @@ the loading screens, and the Machine Settings screen with its grid of 1,500 draw
 
 ### Known issues
 
-- Machine Settings in Practice shows the grid of machines and no big model, where the Grand Prix shows the model alone
-  (open, M-153 in [docs/DECOMP_REQUESTS.md](docs/DECOMP_REQUESTS.md)).
+- Machine Settings in Practice showed the grid of machines and no big model: the port took a stale screen snapshot for the model's image (M-153, fixed in
+  the port and confirmed on the console on 2026-12-10, see [docs/DECOMP_REQUESTS.md](docs/DECOMP_REQUESTS.md)); the same screen in Time Attack has not been run again.
+- Saving a ghost in Time Attack works on the console since decomp `5e648b9c5` (M-154, a wrong handler table; log of 2026-12-10); saving a replay works too.
+- Machine Settings opened from the Grand Prix ends the game on a GPU fault (`GPU queue in error state`, `ABORT 0x367`, seen once on 2026-12-10 and not repeated on the next run, so intermittent; open, cause not known, M-153's entry in [docs/DECOMP_REQUESTS.md](docs/DECOMP_REQUESTS.md)).
 - The garage shop crashed in a data abort (M-152): the decomp fixed it (decomp `6412a170a`, pulled), and the fix has not run
   on the console yet.
 - A race on circuit st38 aborts (M-144, open).

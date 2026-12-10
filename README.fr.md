@@ -48,8 +48,10 @@ plus nécessaires. Quelques écrans restent sous 60 : les écrans de chargement,
 
 ### Problèmes connus
 
-- Machine Settings en Practice montre la grille des machines et pas le grand modèle, là où le Grand Prix montre le modèle
-  seul (ouvert, M-153 dans [docs/DECOMP_REQUESTS.fr.md](docs/DECOMP_REQUESTS.fr.md)).
+- Machine Settings en Practice montrait la grille des machines et pas le grand modèle : le port prenait un instantané périmé de l'écran pour l'image du modèle
+  (M-153, corrigé dans le port et confirmé sur la console le 2026-12-10, voir [docs/DECOMP_REQUESTS.fr.md](docs/DECOMP_REQUESTS.fr.md)) ; le même écran en Time Attack n'a pas été relancé.
+- La sauvegarde d'un ghost en Time Attack fonctionne sur la console depuis la décomp `5e648b9c5` (M-154, une table de gestionnaires fausse ; log du 2026-12-10) ; la sauvegarde d'un replay aussi.
+- Machine Settings ouvert depuis le Grand Prix termine le jeu sur une faute du GPU (`GPU queue in error state`, `ABORT 0x367`, vue une fois le 2026-12-10 et non répétée au run suivant, donc intermittente ; ouverte, cause inconnue, entrée M-153 de [docs/DECOMP_REQUESTS.fr.md](docs/DECOMP_REQUESTS.fr.md)).
 - La boutique du garage plantait sur une exception de données (M-152) : la décomp l'a corrigé (décomp `6412a170a`, reprise), et le correctif n'a pas encore
   tourné sur la console.
 - Une course sur le circuit st38 s'arrête (M-144, ouvert).

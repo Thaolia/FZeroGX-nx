@@ -19,6 +19,7 @@
 
 #include "fzgx_debug.h"
 #include "gx_addr.h"
+#include "gx_copy.h"
 #include "gx_gp.h"
 #include "gx_texture.h"
 
@@ -187,6 +188,7 @@ static struct {
     slot slots[SLOTS];
     uint32_t desc_off, readback_off, ts_off, tex_pool_off, tex_pool_used, copy_pool_off, copy_pool_used;
     unsigned ncopy;              /* copies at COPY_BASE .. COPY_BASE + ncopy - 1 */
+    fzgx_copy_key copy_key[DEPTH_DESC - COPY_BASE]; /* what identifies each copy image, in the same order (fzgx_copy_pick) */
     unsigned tex_resets, copy_resets;
     unsigned cur_frame;          /* frame being recorded */
     int reuse_barrier;           /* this frame already waits before overwriting a texture */
@@ -1156,6 +1158,14 @@ static void tex_index_add(unsigned id, unsigned bucket)
     while (g.tex[i].next) i = g.tex[i].next;
     g.tex[i].next = (uint16_t)id;
 }
+/* The copy image a map reads: the one of its own address and size, else the most recently copied one at that address
+ * (two copies of different sizes can share an address, the older of them stale); 0 when none. */
+static unsigned copy_lookup(const fzgx_fr_texture *t)
+{
+    const int i = fzgx_copy_pick(g.copy_key, g.ncopy, t->address, t->width, t->height);
+    return i < 0 ? 0 : COPY_BASE + (unsigned)i;
+}
+
 /* Texture handle of a recorded texture map, decoding and uploading it on first use; descriptor 0
  * (white) when its memory cannot be resolved or decoded. A decoded texture has its own sampler
  * at its descriptor id; an EFB copy's image is shared by every map that reads it, each through
@@ -1178,8 +1188,8 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
     const uint8_t key = sampler_key(t);
     const uint32_t lod = lod_key_of(t);
     /* memory the game copied the EFB into: the copy's image, whatever format the map reads */
-    for (unsigned i = COPY_BASE; i < COPY_BASE + g.ncopy; i++)
-        if (g.tex[i].address == t->address) return dkMakeTextureHandle(i, MAX_TEX + (key & 0x3Fu));
+    const unsigned copy_id = copy_lookup(t);
+    if (copy_id) return dkMakeTextureHandle(copy_id, MAX_TEX + (key & 0x3Fu));
     const DkResHandle white = dkMakeTextureHandle(0, 0);
     const size_t chain = fzgx_tex_chain_size(t->format, t->width, t->height, t->levels);
     const size_t tlut_size = (size_t)t->tlut_entries * 2u;
@@ -1368,6 +1378,7 @@ static unsigned copy_target(uint32_t dest, unsigned w, unsigned h)
     e->width = (uint16_t)w;
     e->height = (uint16_t)h;
     e->efb_copy = 1;
+    g.copy_key[id - COPY_BASE] = (fzgx_copy_key){dest, (uint16_t)w, (uint16_t)h, 0};
     g.ncopy++;
     if (g.ncopy == 1 || g.ncopy % 32 == 0)
         logf_("gx_dk: %u EFB copy images, %u KB", g.ncopy, g.copy_pool_used >> 10);
@@ -1678,6 +1689,7 @@ static void texture_copy(DkCmdBuf cmd, const fzgx_fr_copy *k, uint8_t *ucpu, DkG
     unsigned w = copy_size(k->w, k->control), h = copy_size(k->h, k->control);
     unsigned id = 0;
     id = find_copy(k->dest, w, h);
+    if (id) g.copy_key[id - COPY_BASE].copy_frame = g.cur_frame;
     bool seen = false;
     for (unsigned i = 0; i < g.nlogged_copy_controls; i++) seen |= g.logged_copy_controls[i] == k->control;
     if (!seen && g.nlogged_copy_controls < 8) {
