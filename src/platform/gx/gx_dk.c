@@ -204,6 +204,8 @@ static struct {
     uint16_t tex_bucket[TEX_BUCKETS]; /* first decoded slot of each lookup bucket (0: none) */
     unsigned ntex;
     int no_native, no_mips;      /* debug options no_native_tex, no_mips */
+    uint8_t *src_snap;           /* the texture source being decoded, copied while it is mapped (texture_handle) */
+    size_t src_snap_cap;
     uint8_t *tex_scratch;        /* the levels of the texture being decoded, in upload layout (render thread only) */
     size_t tex_scratch_cap;
     unsigned tex_kind[4];        /* textures uploaded as each FZGX_NT_* since start */
@@ -995,6 +997,9 @@ static void gpu_fini(void)
     free(g.tex_scratch);
     g.tex_scratch = NULL;
     g.tex_scratch_cap = 0;
+    free(g.src_snap);
+    g.src_snap = NULL;
+    g.src_snap_cap = 0;
     dkSwapchainDestroy(g.swapchain);
     dkMemBlockDestroy(g.cmd_mem);
     dkMemBlockDestroy(g.code_mem);
@@ -1234,6 +1239,27 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
     }
     const uint8_t *tlut = indexed ? resolve_readable(t->tlut_address, tlut_size) : NULL;
     if (!src) return white;
+
+    /* The game frees the memory of a short-lived object while this thread still draws the frame that named it (a data abort
+     * in the hash, 2026-12-11, 0.004 s after the game began loading the next module; earlier logs hold "not mapped memory" lines
+     * for 62,208-byte sources). readable() above holds at one instant only, so the bytes are copied now and the decode and the
+     * hash read the copy. */
+    {
+        const size_t pal_at = align_up((uint32_t)src_bytes, 16);
+        const size_t snap = pal_at + (tlut ? tlut_size : 0);
+        if (snap > g.src_snap_cap) {
+            uint8_t *grown = realloc(g.src_snap, snap);
+            if (!grown) return white;
+            g.src_snap = grown;
+            g.src_snap_cap = snap;
+        }
+        memcpy(g.src_snap, src, src_bytes);
+        src = g.src_snap;
+        if (tlut) {
+            memcpy(g.src_snap + pal_at, tlut, tlut_size);
+            tlut = g.src_snap + pal_at;
+        }
+    }
 
     /* where each level starts in the source, and the levels in the format the texture is uploaded in: BC1 can fail
      * on a transparent entry, and the whole texture is then decoded again as RGBA8 */

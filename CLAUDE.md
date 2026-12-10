@@ -58,7 +58,7 @@ Remote: `git@github.com:Thaolia/FZeroGX-nx.git`. License: MIT.
 1. List `/switch/fzerogx/` on the console and read `fzerogx.log` twice, a few seconds apart; if its size or time moves, the game runs: do not overwrite the NRO.
 2. Put `fzerogx.nro.new`, remove the old file, rename; read it back and compare its md5 with `build/handoff/fzerogx.nro`.
 3. Touch only the NRO and the logs, never the memory card or `disc/`. Credentials come from the owner in the conversation; never write them to a file in the tree.
-4. Keep each fetched log under `$BUILD_DIR/logs/`; resolve a crash with the ELF of the exact build named on the log's first line.
+4. Keep each fetched log under `$BUILD_DIR/logs/`; resolve a crash with the ELF of the exact build named on the log's first line. Copy the ELF of every NRO you deposit to `$BUILD_DIR/elf/<commit>.elf` first: the next link overwrites it.
 5. If the console does not answer, say so and point the owner to `build/handoff/fzerogx.nro`; do not retry in a loop.
 
 ## Coding Standards
