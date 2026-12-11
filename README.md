@@ -2,6 +2,8 @@
 
 # FZeroGX-nx
 
+![The port running on a Switch: the home menu, the launcher, the Nintendo and Sega logos, the title screen and the mode selection](assets/demo.gif)
+
 Native Nintendo Switch port (libnx, deko3d) of F-Zero GX, built from the
 [fzero-gx-decomp](https://github.com/Thaolia/fzero-gx-decomp) decompilation (branch
 `port/portable-types`). No emulator is involved: the decompiled game C is compiled for AArch64

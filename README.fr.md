@@ -2,6 +2,8 @@
 
 # FZeroGX-nx
 
+![Le portage tournant sur une Switch : le menu d'accueil, le lanceur, les logos Nintendo et Sega, l'écran titre et le choix du mode](assets/demo.gif)
+
 Portage natif Nintendo Switch (libnx, deko3d) de F-Zero GX, construit à partir de la
 décompilation [fzero-gx-decomp](https://github.com/Thaolia/fzero-gx-decomp) (branche
 `port/portable-types`). Aucun émulateur : le C décompilé du jeu est compilé pour AArch64
