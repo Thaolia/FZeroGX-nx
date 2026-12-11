@@ -103,6 +103,7 @@ typedef struct spec_set {
 /* GPU profile (debug option gpu_profile): a timestamp and the GPU's counts of fragment and vertex shader runs every few
  * draws, and what each group of draws did, so a least-squares fit over a perf window tells what the GPU time of a frame is
  * made of. */
+#define EV_FRAMES 96   /* the frames the GPU error report remembers: about 1.6 s at 60 fps */
 #define PROF_GROUPS 96
 #define PROF_REGS 6 /* draws, 1000 vertex shader runs, 1M fragment shader runs, shader switches, texture-set changes, EFB copies */
 #define PROF_STRIDE 48 /* a boundary between groups: three 16-byte reports (timestamp, fragment shader runs, vertex shader runs) */
@@ -179,6 +180,20 @@ static struct {
     uint32_t pd_off;             /* the draw-by-draw boundaries of each slot */
     bool fr_cached;              /* fr_mem is CPU-cached (default); the debug option frame_uncached makes it uncached */
     unsigned last_frame, last_draws; /* the last frame submitted, for a GPU error report */
+    /* What each of the last EV_FRAMES frames submitted did, for a GPU error report (the fault comes from one of them, the abort
+     * some frames later). All fields are 32-bit so that two records compare with memcmp. */
+    struct frame_sig {
+        unsigned draws, copies, shaders, tex_new, tex_reuse, pool_kb, ncopy, copy_kb;   /* ncopy, copy_kb: the EFB copy images and their pool, after the frame */
+        unsigned nre;            /* textures rewritten in place this frame, of which the first two follow */
+        struct { unsigned id, w, h; } re[2];
+        unsigned ncp;            /* EFB copies this frame (not the display copy), of which the first three follow */
+        struct { unsigned dest, w, h, flags; } cp[3];   /* flags: 1 clears the EFB afterwards, bits 4-7 the pixel format (3: depth) */
+    } cur;
+    struct frame_events {
+        unsigned frame, ms;
+        struct frame_sig sig;
+    } ev[EV_FRAMES];
+    unsigned ev_count;           /* frames recorded so far */
     DkImage screen[SCREEN_IMAGES], efb, depth;
     DkSwapchain swapchain;
     DkShader vsh, fsh, zfsh, copy_vsh, copy_fsh, dbg_vsh, dbg_vsh2, dbg_fsh, dbg_ubo_fsh, dbg_tex_fsh;   /* dbg_vsh2: a second copy of dbg_vsh, for the cost experiment */
@@ -218,6 +233,7 @@ static struct {
     volatile int capture_ab;     /* each periodic capture also drawn with the ubershader first; 2: both
                                   * passes with the ubershader (the method's own differences) */
     bool force_uber;             /* this pass draws every state with the ubershader */
+    bool uber_only;              /* debug option uber_only: every pass does */
     bool ab_first;               /* this pass is the first of an A/B capture (frame_N_uber.ppm) */
     volatile int cull_override;            /* fzgx_dk_cull_override */
     volatile unsigned scissor_div;         /* fzgx_dk_scissor_experiment: 0 off */
@@ -252,6 +268,34 @@ static void logf_(const char *fmt, ...)
 }
 
 static uint32_t align_up(uint32_t v, uint32_t a) { return (v + a - 1) & ~(a - 1); }
+
+/* The release deko3d says nothing about a GPU fault but its abort, some frames after it: the events of the last EV_FRAMES frames
+ * say what the screen was doing. Consecutive frames that did the same are one line. */
+static void log_frame_events(void)
+{
+    const unsigned n = g.ev_count < EV_FRAMES ? g.ev_count : EV_FRAMES;
+    const unsigned now = (unsigned)(armTicksToNs(armGetSystemTick()) / 1000000u);
+    for (unsigned i = 0; i < n;) {
+        const struct frame_events *a = &g.ev[(g.ev_count - n + i) % EV_FRAMES];
+        unsigned k = i + 1;
+        while (k < n && !memcmp(&g.ev[(g.ev_count - n + k) % EV_FRAMES].sig, &a->sig, sizeof a->sig)) k++;
+        const struct frame_events *z = &g.ev[(g.ev_count - n + k - 1) % EV_FRAMES];
+        const struct frame_sig *s = &a->sig;
+        char line[360];
+        int w = snprintf(line, sizeof line,
+                         "gx_dk: frames %u to %u (%d to %d ms before the report): %u draws, %u shader modules loaded, %u textures new and %u rewritten, "
+                         "pool %u KB, %u EFB copy images in %u KB, %u EFB copies",
+                         a->frame, z->frame, (int)(now - a->ms), (int)(now - z->ms), s->draws, s->shaders, s->tex_new, s->nre, s->pool_kb,
+                         s->ncopy, s->copy_kb, s->ncp);
+        for (unsigned r = 0; r < s->nre && r < 2 && w > 0 && (size_t)w < sizeof line; r++)
+            w += snprintf(line + w, sizeof line - (size_t)w, "; rewrote %u (%ux%u)", s->re[r].id, s->re[r].w, s->re[r].h);
+        for (unsigned c = 0; c < s->ncp && c < 3 && w > 0 && (size_t)w < sizeof line; c++)
+            w += snprintf(line + w, sizeof line - (size_t)w, "; copy to 0x%x %ux%u flags 0x%x", s->cp[c].dest, s->cp[c].w, s->cp[c].h,
+                          s->cp[c].flags);
+        logf_("%s", line);
+        i = k;
+    }
+}
 
 static void wait_slot(slot *s)
 {
@@ -781,7 +825,7 @@ static void free_spec_pack(spec_set *p)
  * is set when a module was copied into code memory for this call. */
 static const DkShader *spec_shader(spec_set *p, const uint32_t *key, uint64_t h, const DkShader *uber, bool *loaded, bool quiet)
 {
-    if (!p->cache || g.force_uber) return uber;
+    if (!p->cache || g.force_uber || g.uber_only) return uber;
     spec_cache_slot *c = NULL;
     for (unsigned i = 0, at = (unsigned)h & (SPEC_CACHE - 1); i < SPEC_CACHE; i++, at = (at + 1) & (SPEC_CACHE - 1)) {
         if (!p->cache[at].used || p->cache[at].hash == h) {
@@ -941,6 +985,8 @@ static int gpu_init(void)
     g.no_mips = fzgx_dbg_on(FZGX_DBG_NO_MIPS);
     if (g.no_native) logf_("gx_dk: every texture uploaded as RGBA8 (debug option no_native_tex)");
     if (g.no_mips) logf_("gx_dk: textures without mip maps (debug option no_mips)");
+    g.uber_only = fzgx_dbg_on(FZGX_DBG_UBER_ONLY);
+    if (g.uber_only) logf_("gx_dk: every state drawn with the ubershader (debug option uber_only)");
     mm.flags = (g.fr_cached ? DkMemBlockFlags_CpuCached : DkMemBlockFlags_CpuUncached) | DkMemBlockFlags_GpuCached;
     g.fr_mem = dkMemBlockCreate(&mm);
     if (g.prof) {
@@ -1069,11 +1115,13 @@ static int upload(DkCmdBuf cmd, slot *s, unsigned id, const uint8_t *blob, const
         if (o + size > TEX_POOL_SIZE) return -2;
         dkImageInitialize(&g.tex_img[id], &l, g.image_mem, g.tex_pool_off + o);
         g.tex_pool_used = o + size;
+        g.cur.tex_new++;
     } else if (!g.reuse_barrier) {
         /* frames still in flight may sample the old texels */
         dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
         g.reuse_barrier = 1;
     }
+    if (reuse) g.cur.tex_reuse++;
 
     uint32_t stage = s->data_off + g.stage_used;
     memcpy((uint8_t *)dkMemBlockGetCpuAddr(g.data_mem) + stage, blob, blob_bytes);
@@ -1315,6 +1363,8 @@ static DkResHandle texture_handle(DkCmdBuf cmd, slot *s, const fzgx_fr_texture *
     int rc;
     if (stale) {
         id = stale;
+        if (g.cur.nre < 2) g.cur.re[g.cur.nre] = (typeof(g.cur.re[0])){id, t->width, t->height};
+        g.cur.nre++;
         rc = upload(cmd, s, id, g.tex_scratch, off, bytes, kind, nl, t->width, t->height, key, lod, 1);
     } else {
         if (g.ntex == COPY_BASE) reset_textures();
@@ -2077,9 +2127,11 @@ static void render(const fzgx_frame *f, unsigned frame_no)
 {
     slot *s = &g.slots[frame_no % SLOTS];
     uint64_t t0 = armGetSystemTick();
-    if (dkQueueIsInErrorState(g.queue))
+    if (dkQueueIsInErrorState(g.queue)) {
         logf_("gx_dk: GPU queue already in error state before frame %u (last submitted: frame %u, %u draws)", frame_no,
               g.last_frame, g.last_draws);
+        log_frame_events();
+    }
     wait_slot(s);
     uint64_t t1 = armGetSystemTick();
     perf_gpu(s);
@@ -2264,7 +2316,10 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                     fsh = &g.dbg_fsh;
                 }
                 /* new code in code_mem: drop whatever the GPU's shader caches hold of that range */
-                if (loaded) dkCmdBufBarrier(cmd, DkBarrier_None, DkInvalidateFlags_Shader);
+                if (loaded) {
+                    dkCmdBufBarrier(cmd, DkBarrier_None, DkInvalidateFlags_Shader);
+                    g.cur.shaders++;
+                }
                 if (vsh != vbound || fsh != fbound) {
                     cur.shader_sw++;
                     g.perf.shader_binds++;
@@ -2330,9 +2385,11 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 uint64_t ta = armGetSystemTick();
                 if (screen < 0) {
                     /* The release library aborts inside the acquire when the GPU faulted since the frame's start: say so first. */
-                    if (dkQueueIsInErrorState(g.queue))
+                    if (dkQueueIsInErrorState(g.queue)) {
                         logf_("gx_dk: GPU queue in error state at the display copy of frame %u, %u draws recorded (last submitted: frame %u, %u draws)",
                               frame_no, draws, g.last_frame, g.last_draws);
+                        log_frame_events();
+                    }
                     screen = dkQueueAcquireImage(g.queue, g.swapchain);
                 }
                 g.perf.t_acquire += ns_since(ta);
@@ -2344,6 +2401,11 @@ static void render(const fzgx_frame *f, unsigned frame_no)
                 uint32_t uoff = copy_base + copy_no * COPY_UBO_SIZE;
                 uint64_t tc = armGetSystemTick();
                 texture_copy(cmd, &k->copy, fcpu + uoff, fgpu + uoff);
+                if (g.cur.ncp < 3)
+                    g.cur.cp[g.cur.ncp] = (typeof(g.cur.cp[0])){k->copy.dest, copy_size(k->copy.w, k->copy.control),
+                                                               copy_size(k->copy.h, k->copy.control),
+                                                               (k->copy.clear ? 1u : 0u) | (unsigned)k->copy.pe_format << 4};
+                g.cur.ncp++;
                 copy_no++;
                 cur.efb++;
                 bind_fixed(cmd, debug);
@@ -2386,9 +2448,18 @@ static void render(const fzgx_frame *f, unsigned frame_no)
     s->pending = true;
     if (screen >= 0) dkQueuePresentImage(g.queue, g.swapchain, screen);
     dkQueueFlush(g.queue);
-    if (dkQueueIsInErrorState(g.queue))
+    g.cur.draws = draws;
+    g.cur.copies = copy_no;
+    g.cur.pool_kb = g.tex_pool_used >> 10;
+    g.cur.ncopy = g.ncopy;
+    g.cur.copy_kb = g.copy_pool_used >> 10;
+    g.ev[g.ev_count++ % EV_FRAMES] = (struct frame_events){frame_no, (unsigned)(armTicksToNs(armGetSystemTick()) / 1000000u), g.cur};
+    memset(&g.cur, 0, sizeof g.cur);
+    if (dkQueueIsInErrorState(g.queue)) {
         logf_("gx_dk: GPU queue in error state after submitting frame %u (%u draws, %zu vertices, %zu states, %u EFB copies, "
               "previous frame %u with %u draws)", frame_no, draws, f->nv, f->ns, copy_no, g.last_frame, g.last_draws);
+        log_frame_events();
+    }
     g.last_frame = frame_no;
     g.last_draws = draws;
     g.perf.t_submit += ns_since(tm);

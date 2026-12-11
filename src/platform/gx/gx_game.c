@@ -92,14 +92,14 @@ int fzgx_gx_game_take_profile(char *buf, size_t size)
              "gather %.1f, cache lookup %.1f, cache hit copy %.1f, vertex decode %.1f, triangulate %.1f, state build %.1f, "
              "state compare+copy %.1f, pack %.1f, cache insert %.1f, BP %.1f (%.0f writes), XF %.1f (%.0f), CP %.1f (%.0f), "
              "other %.1f; FIFO copy %.1f ms outside the run; %.0f draws (%.0f cache hits, %.0f on the s16 path), %.0f vertices decoded, "
-             "%.0f packed, %.0f state builds (%.0f new states); BP writes that changed nothing %.0f, XF words written %.0f (%.0f unchanged); "
+             "%.0f packed, %.0f state builds (%.0f new states); %.0f vertex formats kept; BP writes that changed nothing %.0f, XF words written %.0f (%.0f unchanged); "
              "timers cost %.1f ms of these figures (%.0f ns a begin+end)",
              fr, ms[FZGX_DP_RUN], ms[FZGX_DP_WAIT], ms[FZGX_DP_SWEEP], ms[FZGX_DP_FORMAT], ms[FZGX_DP_GATHER],
              ms[FZGX_DP_LOOKUP], ms[FZGX_DP_HIT], ms[FZGX_DP_VERTEX], ms[FZGX_DP_TRI], ms[FZGX_DP_STATE_BUILD],
              ms[FZGX_DP_STATE_CMP], ms[FZGX_DP_PACK], ms[FZGX_DP_INSERT], ms[FZGX_DP_BP], (double)dp.calls[FZGX_DP_BP] / fr,
              ms[FZGX_DP_XF], (double)dp.calls[FZGX_DP_XF] / fr, ms[FZGX_DP_CP], (double)dp.calls[FZGX_DP_CP] / fr,
              ms[FZGX_DP_RUN] - leaves, ms[FZGX_DP_FIFO_COPY], (double)dp.draws / fr, (double)dp.hits / fr, (double)dp.s16_draws / fr,
-             (double)dp.vin / fr, (double)dp.vout / fr, (double)dp.calls[FZGX_DP_STATE_BUILD] / fr, (double)dp.states_new / fr,
+             (double)dp.vin / fr, (double)dp.vout / fr, (double)dp.calls[FZGX_DP_STATE_BUILD] / fr, (double)dp.states_new / fr, (double)dp.fmt_reused / fr,
              (double)dp.bp_same / fr, (double)dp.xf_words / fr, (double)dp.xf_same / fr, overhead,
              dp.pair_ticks * 1e9 / hz);
     return 1;
@@ -113,11 +113,16 @@ unsigned fzgx_gx_game_take_formats(char (*lines)[300], unsigned max)
     const double ns = 1e9 / fzgx_dp_hz();
     for (unsigned i = 0; i < n; i++) {
         const fzgx_dp_format *f = &fmts[i];
-        snprintf(lines[i], 300,
+        char full[3000]; /* GCC bounds each %f at its widest value; the line is cut to 300 below */
+        snprintf(full, sizeof full,
                  "gx vertex format %u: %llu draws, %llu vertices (%.1f a draw), vertex decode %.0f ns a draw and %.0f ns a vertex%s: %s",
                  i + 1, (unsigned long long)f->draws, (unsigned long long)f->vertices,
                  f->draws ? (double)f->vertices / (double)f->draws : 0.0, f->draws ? (double)f->ticks * ns / (double)f->draws : 0.0,
                  f->vertices ? (double)f->ticks * ns / (double)f->vertices : 0.0, f->complex ? " [complex path]" : "", f->text);
+        size_t len = strlen(full);
+        if (len > 299) len = 299;
+        memcpy(lines[i], full, len);
+        lines[i][len] = 0;
     }
     return n;
 }
@@ -156,6 +161,8 @@ int fzgx_gx_game_start(int wide, int efb_scale, void (*log)(const char *fmt, ...
         g_gp.draw_cached = NULL;   /* no lookup, so no draw is ever offered to the cache either */
         log("gx: draw cache off (debug option no_draw_cache)");
     }
+    fzgx_gp_no_fmt_reuse = fzgx_dbg_on(FZGX_DBG_NO_FMT_REUSE);
+    if (fzgx_gp_no_fmt_reuse) log("gx: vertex format key compared at every draw (debug option no_fmt_reuse)");
     if (fzgx_dbg_on(FZGX_DBG_SYNC_DECODE)) {
         log("gx: decoding on the game thread (debug option sync_decode)");
     } else if (R_FAILED(threadCreate(&g_dthread, decode_main, NULL, NULL, 0x100000, 0x2C, 2)) ||

@@ -504,7 +504,7 @@ static void retrace(void)
             fzgx_log("state: mode %d submode %d (next %d/%d, previous %d/%d), lbl_1_bss_26C28 %d, live camera word 0x668 0x%x, wide mode %u",
                      game_mode_state.mode, game_mode_state.submode, game_mode_state.next_mode, game_mode_state.next_submode,
                      game_mode_state.prev_mode, game_mode_state.prev_submode, (int)lbl_1_bss_26C28, (unsigned)cam668, (unsigned)lbl_1_bss_6F5F0);
-            char prof[1100];
+            char prof[1500];
             if (fzgx_gx_game_take_profile(prof, sizeof prof)) fzgx_log("%s", prof);
             char fmt_lines[6][300];
             const unsigned nfmt = fzgx_gx_game_take_formats(fmt_lines, 6);

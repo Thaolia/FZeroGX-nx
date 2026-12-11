@@ -57,6 +57,8 @@ struct fzgx_gp {
     uint32_t bp_mask;         /* applies to the next BP write (register 0xFE sets it) */
     uint32_t state_serial;    /* changes with every BP, XF or CP register write that changes the register's value: a draw with
                                * the same serial as the previous one runs with the same state */
+    uint32_t cp_serial;       /* changes with every CP register write that changes the register's value: the vertex formats built from the
+                               * CP registers are the same while it is */
     uint32_t xf_serial;       /* changes with every XF write and every write of CP VCD low that changes a value (the XF block holds it): the
                                * packed XF words of two draws with the same serial are alike */
     uint32_t xf_dirty_lo, xf_dirty_hi; /* [lo, hi): the XF words (gp->xf indices) whose value changed since the recorder
@@ -152,6 +154,9 @@ enum {
     FZGX_DP_COUNT
 };
 
+/* 1: vfmt_get compares the format's key with the CP registers at every draw instead of trusting cp_serial (debug option no_fmt_reuse). */
+extern int fzgx_gp_no_fmt_reuse;
+
 typedef struct fzgx_dp {
     int on;
     uint64_t ticks[FZGX_DP_COUNT], calls[FZGX_DP_COUNT];
@@ -159,6 +164,7 @@ typedef struct fzgx_dp {
     uint64_t draws, hits, vin, vout, frames;
     uint64_t states_new;  /* state records a state build added (the others equalled the previous one) */
     uint64_t s16_draws;   /* draws decoded by the selection screens' s16 path (decode_draw_s16) */
+    uint64_t fmt_reused;   /* draws whose vertex format was the one of the last draw with this VAT (no CP write since) */
     uint64_t bp_same, xf_words, xf_same; /* BP writes that rewrote the register's value; XF words written, and those that did */
     double pair_ticks;  /* measured cost of one begin + end */
 } fzgx_dp;

@@ -478,6 +478,8 @@ static cvt_fn cvt_pick_color(unsigned fmt)
     }
 }
 
+int fzgx_gp_no_fmt_reuse;
+
 typedef struct vfmt_entry {
     uint32_t key[7];             /* CP 0x30 0x40 0x50 0x60 and the VAT's three words when this was built */
     int valid;
@@ -493,6 +495,7 @@ typedef struct vfmt_entry {
     fzgx_gp_pvertex pproto;      /* proto, packed */
     unsigned npop;
     pop pprog[VOP_MAX];          /* the same operations, each with its converter and where it writes in the packed vertex */
+    uint32_t serial;             /* gp->cp_serial when key was last checked against the registers */
     unsigned s16_ntex;           /* the format of the selection screens: direct s16 position (x3) and normal (x3), then this many (1 to 3)
                                   * direct s16x2 texture coordinates, nothing else: decoded by decode_draw_s16; 0 for any other format */
 } vfmt_entry;
@@ -581,12 +584,20 @@ static vfmt_entry *vfmt_get(fzgx_gp *gp, unsigned vat)
         if (!gp->vfmt) return NULL;
     }
     vfmt_entry *e = &((vfmt_entry *)gp->vfmt)[vat];
+    if (e->valid && e->serial == gp->cp_serial && !fzgx_gp_no_fmt_reuse) {   /* no CP register changed since the key was checked */
+        fzgx_dp_stats.fmt_reused += fzgx_dp_stats.on;
+        return e;
+    }
     const uint32_t key[7] = { gp->cp[0x30], gp->cp[0x40], gp->cp[CP_VCD_LO], gp->cp[CP_VCD_HI], gp->cp[CP_VAT_A + vat],
                               gp->cp[CP_VAT_B + vat], gp->cp[CP_VAT_C + vat] };
-    if (e->valid && memcmp(e->key, key, sizeof key) == 0) return e;
+    if (e->valid && memcmp(e->key, key, sizeof key) == 0) {
+        e->serial = gp->cp_serial;
+        return e;
+    }
     vfmt_build(gp, vat, e);
     memcpy(e->key, key, sizeof key);
     e->valid = 1;
+    e->serial = gp->cp_serial;
     return e;
 }
 
@@ -912,6 +923,7 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             if (gp->cp[reg] != cpv) {
                 gp->cp[reg] = cpv;
                 gp->state_serial++;
+                gp->cp_serial++;
                 if (reg == CP_VCD_LO) gp->xf_serial++;
             }
             /* array registers carry GX addresses (GXSetArray): with a resolver they set the arrays */

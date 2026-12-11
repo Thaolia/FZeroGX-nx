@@ -23,6 +23,8 @@ typedef enum {
     FZGX_DBG_CPU_PROFILE,     /* sample the game, decode and render threads' PC about 450 times a second each (cpuprof lines in the log; tools/cpuprof_report.py) */
     FZGX_DBG_BACKLOG_SKIP,    /* Frame skip auto also reacts to the decode queue backing up, not to lateness alone (off by default: console runs showed no gain) */
     FZGX_DBG_KEEP_LOGS,       /* each start keeps the previous run's log as fzerogx.log.1, .2 ... (read at start from config.ini, so it takes effect from the next start) */
+    FZGX_DBG_UBER_ONLY,       /* every state drawn with the ubershader, no specialised module (an A/B switch for the GPU fault) */
+    FZGX_DBG_NO_FMT_REUSE,    /* the vertex format's key compared with the CP registers at every draw, as before cp_serial (an A/B switch for the GPU fault) */
     FZGX_DBG_COUNT
 } fzgx_dbg_id;
 

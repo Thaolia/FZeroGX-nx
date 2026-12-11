@@ -4,7 +4,8 @@
  * decode profile's buckets), matrix_every (a position matrix load every N draws, default 1) and prim (the draw opcode,
  * default 0x90 triangles, 0x80 quads). The console's Machine Settings screen is about 10800 4 50 0 1 7 0x80: 10,800 quads a
  * frame with 1,500 state changes. fmt 1 draws the console's selection-screen format instead: direct s16 position and
- * normal (x3 each) and two s16x2 texture coordinates (a list of draws of 4 vertices: 10800 4 50 0 1 7 0x80 1). */
+ * normal (x3 each) and two s16x2 texture coordinates (a list of draws of 4 vertices: 10800 4 50 0 1 7 0x80 1). The last argument is the period of the texture register
+ * writes (default 3, 0 none). */
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,6 +55,7 @@ int main(int argc, char **argv)
     unsigned matrix_every = argc > 6 ? (unsigned)atoi(argv[6]) : 1;
     unsigned prim = argc > 7 ? (unsigned)strtoul(argv[7], NULL, 0) : 0x90;
     int s16fmt = argc > 8 && atoi(argv[8]);
+    unsigned bp_every = argc > 9 ? (unsigned)atoi(argv[9]) : 3; /* a texture register write every N draws (0: none) */
     if (!matrix_every) matrix_every = 1;
     /* position, normal, colour 0 and texture 0: f32 x3, f32 x3, RGBA8, f32 x2; direct, or 16-bit indices
      * into arrays as the game's models do */
@@ -78,7 +80,7 @@ int main(int argc, char **argv)
         clr_a[i] = 0x80808080u;
     }
     for (unsigned d = 0; d < draws; d++) {
-        if (d % 3 == 0) bp(0x80, d);            /* a texture state change now and then */
+        if (bp_every && d % bp_every == 0) bp(0x80, d);   /* a texture state change now and then */
         if (d % matrix_every == 0) {
             put8(0x10);                         /* a position matrix: the state changes */
             put32(11u << 16 | 0);

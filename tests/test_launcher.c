@@ -68,7 +68,7 @@ static void test_config(const char *dir)
         snprintf(line, sizeof line, "aspect = %s\n", fzgx_aspect_name((fzgx_aspect)a));
         EQ(fzgx_config_parse(&d, line), 0);
         EQ(d.aspect, a);
-        char text[512];
+        char text[1024];
         CHECK(fzgx_config_format(&d, text, sizeof text) > 0 && strstr(text, line + 0) != NULL);
     }
     for (int m = 0; m < FZGX_SKIP_COUNT; m++) {
@@ -94,6 +94,8 @@ static void test_config(const char *dir)
     EQ(fzgx_config_debug_take(&d), 1u << FZGX_DBG_GPU_PROFILE);      /* the once option is gone from the next launch */
     CHECK(!strcmp(fzgx_dbg_name(FZGX_DBG_CAPTURE_FRAMES), "capture_frames"));
     EQ(fzgx_dbg_id_from("sync_decode"), FZGX_DBG_SYNC_DECODE);
+    EQ(fzgx_dbg_id_from("uber_only"), FZGX_DBG_UBER_ONLY);
+    EQ(fzgx_dbg_id_from("no_fmt_reuse"), FZGX_DBG_NO_FMT_REUSE);
     EQ(fzgx_dbg_id_from("nothing"), -1);
     EQ(fzgx_dbg_mode_from("always"), FZGX_DBG_ALWAYS);
     EQ(fzgx_dbg_mode_from("1"), -1);

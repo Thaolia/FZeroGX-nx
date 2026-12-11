@@ -419,11 +419,25 @@ static void test_s16_path(fzgx_gp *gp)
         run_fifo(gp);
         CHECK(g_draws == 1 && !gp->error && g_count == 3);
         CHECK(fzgx_dp_stats.s16_draws == before + 1);
+        CHECK(fzgx_dp_stats.fmt_reused > 0);                    /* the second pass of run_fifo found the CP registers as they were */
         NEAR(g_v[1].pos[0], 93.0f / 64.0f); NEAR(g_v[1].pos[1], 32767.0f / 64.0f); NEAR(g_v[1].pos[2], -32768.0f / 64.0f);
         NEAR(g_v[1].nrm[0], 1000.0f / 16384.0f); NEAR(g_v[1].nrm[2], 1.0f); /* the normal's s16 has 14 fraction bits */
         NEAR(g_v[2].tex[0][0], 302.0f / 512.0f); NEAR(g_v[2].tex[0][1], -300.0f / 512.0f);
         if (nt >= 2) { NEAR(g_v[2].tex[1][0], 14.0f / 128.0f); NEAR(g_v[2].tex[1][1], 255.0f / 128.0f); }
         if (nt >= 3) { NEAR(g_v[2].tex[2][0], -1.0f / 32.0f); NEAR(g_v[2].tex[2][1], 0x0104 / 32.0f); }
+    }
+    /* the debug option no_fmt_reuse: the key is compared at every draw, so nothing counts as reused and the draw decodes as before */
+    {
+        fzgx_gp_no_fmt_reuse = 1;
+        const uint64_t reused = fzgx_dp_stats.fmt_reused;
+        fzgx_platform_gx_write_u8(0x90 | 2);
+        fzgx_platform_gx_write_u16(3);
+        for (unsigned i = 0; i < 3 * 12; i++) fzgx_platform_gx_write_u16((uint16_t)i);
+        g_draws = 0;
+        run_fifo(gp);
+        CHECK(g_draws == 1 && !gp->error && g_count == 3);
+        CHECK(fzgx_dp_stats.fmt_reused == reused);
+        fzgx_gp_no_fmt_reuse = 0;
     }
     /* a colour, a matrix index or a fourth coordinate set takes the generic path */
     cp(0x50, (1u << 9) | (1u << 11) | (1u << 13));

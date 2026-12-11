@@ -19,6 +19,8 @@ static const struct { const char *name, *label; } DEFS[FZGX_DBG_COUNT] = {
     { "cpu_profile", "CPU profile: sample the game, decode, render threads" },
     { "backlog_skip", "Frame skip auto: also when decode backs up" },
     { "keep_logs", "Keep each run's log as fzerogx.log.N (always)" },
+    { "uber_only", "Ubershader only (no specialised shaders)" },
+    { "no_fmt_reuse", "Vertex format key compared at every draw" },
 };
 
 static const char *const MODES[FZGX_DBG_MODES] = { "off", "once", "always" };
