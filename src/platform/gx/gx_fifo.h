@@ -23,6 +23,20 @@ void fzgx_gx_fifo_note_address(const void *p, uint32_t gx_address);
 /* The calls since the last call of this function: lists copied into the stream and lists left as calls, with their bytes. Any thread. */
 void fzgx_gx_dl_take_stats(unsigned *copied_calls, size_t *copied_bytes, unsigned *ref_calls, size_t *ref_bytes);
 
+/* The detector of lists rewritten under the decoder, for the lists left as calls. With a resolver set (the address map's, the game thread
+ * and the decoder use the same), each such call is fingerprinted at the call (a hash of each block of the list, at most 64 blocks of 1 KB
+ * or more); fzgx_gx_dl_check, set as fzgx_gp.dl_check, finds the call's record when the decoder reaches the command and hashes the memory
+ * again: a block that differs is a list the game rewrote or freed between the two. Counted, and the first changes reported as text. */
+typedef const uint8_t *(*fzgx_gx_fifo_resolver)(uint32_t address, uint32_t size);
+void fzgx_gx_fifo_set_resolver(fzgx_gx_fifo_resolver resolver);
+void fzgx_gx_dl_check(void *user, uint32_t address, uint32_t size, const uint8_t *list);
+/* Since the last call: lists checked, found changed, calls the decoder reached that had no record, calls not recorded (record ring full). */
+void fzgx_gx_dl_take_check_stats(unsigned *checked, unsigned *changed, unsigned *unmatched, unsigned *dropped);
+/* The reports of changed lists made since the last call, one text line each (at most max, 240 bytes a line). */
+unsigned fzgx_gx_dl_take_reports(char (*lines)[240], unsigned max);
+/* Debug option dl_copy_all: every list up to 1 MiB is copied into the stream at its call, not only those of 16 KB or less. */
+void fzgx_gx_fifo_copy_all(int on);
+
 /* The bytes written and not yet consumed. */
 const uint8_t *fzgx_gx_fifo_data(size_t *len);
 /* Drops the first n bytes (what the decoder consumed); the rest stays for the next call. */

@@ -966,6 +966,7 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
                 fail(gp, FZGX_GP_ERR_DISPLAY_LIST, address);
                 break;
             }
+            if (gp->depth == 0 && gp->dl_check) gp->dl_check(gp->user, address, size, list);
             if (gp->depth == 0) {
                 gp->dl_address = address;
                 gp->dl_size = size;

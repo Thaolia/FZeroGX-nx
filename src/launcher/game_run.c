@@ -288,6 +288,8 @@ extern int32_t lbl_1_bss_26C28;
 extern unsigned char live_camera_state[];
 /* gx_fifo.c: the display list calls of the last period (copied into the stream, or left as calls). */
 void fzgx_gx_dl_take_stats(unsigned *inline_calls, size_t *inline_bytes, unsigned *ref_calls, size_t *ref_bytes);
+void fzgx_gx_dl_take_check_stats(unsigned *checked, unsigned *changed, unsigned *unmatched, unsigned *dropped);
+unsigned fzgx_gx_dl_take_reports(char (*lines)[240], unsigned max);
 extern uint32_t lbl_1_bss_6F5F0; /* prog.c: the video mode the game applied; 1 and 2 are its Wide Screen */
 _Static_assert((int)FZGX_SKIP_AUTO == (int)FZGX_VI_SKIP_AUTO && (int)FZGX_SKIP_HALF == (int)FZGX_VI_SKIP_HALF &&
                    (int)FZGX_SKIP_THIRD == (int)FZGX_VI_SKIP_THIRD,
@@ -470,8 +472,14 @@ static void retrace(void)
                 unsigned dl_inl, dl_ref;
                 size_t dl_inl_bytes, dl_ref_bytes;
                 fzgx_gx_dl_take_stats(&dl_inl, &dl_inl_bytes, &dl_ref, &dl_ref_bytes);
-                fzgx_log("gx display lists in 2 s: %u copied into the stream at the call (%.0f KiB), %u called by address (%.0f KiB)", dl_inl,
-                         (double)dl_inl_bytes / 1024.0, dl_ref, (double)dl_ref_bytes / 1024.0);
+                unsigned chk, chg, unm, drp;
+                fzgx_gx_dl_take_check_stats(&chk, &chg, &unm, &drp);
+                fzgx_log("gx display lists in 2 s: %u copied into the stream at the call (%.0f KiB), %u called by address (%.0f KiB; %u read by the "
+                         "decoder and compared with the call, %u changed, %u without a record, %u not recorded)", dl_inl,
+                         (double)dl_inl_bytes / 1024.0, dl_ref, (double)dl_ref_bytes / 1024.0, chk, chg, unm, drp);
+                char dl_reports[4][240];
+                const unsigned ndl = fzgx_gx_dl_take_reports(dl_reports, 4);
+                for (unsigned i = 0; i < ndl; i++) fzgx_log("%s", dl_reports[i]);
             }
             if (g_audio) {
                 fzgx_ax_stats as;

@@ -184,6 +184,7 @@ static struct {
      * some frames later). All fields are 32-bit so that two records compare with memcmp. */
     struct frame_sig {
         unsigned draws, copies, shaders, tex_new, tex_reuse, pool_kb, ncopy, copy_kb;   /* ncopy, copy_kb: the EFB copy images and their pool, after the frame */
+        unsigned desc_written, desc_same;   /* descriptors (an image and a sampler) written, and rewrites skipped because the bytes were already there */
         unsigned nre;            /* textures rewritten in place this frame, of which the first two follow */
         struct { unsigned id, w, h; } re[2];
         unsigned ncp;            /* EFB copies this frame (not the display copy), of which the first three follow */
@@ -234,6 +235,8 @@ static struct {
                                   * passes with the ubershader (the method's own differences) */
     bool force_uber;             /* this pass draws every state with the ubershader */
     bool uber_only;              /* debug option uber_only: every pass does */
+    bool desc_rewrite;           /* debug option desc_rewrite: a descriptor is written again even when identical */
+    bool desc_inplace;           /* debug option desc_inplace: the initialisers write straight into the set (the code before the skip) */
     bool ab_first;               /* this pass is the first of an A/B capture (frame_N_uber.ppm) */
     volatile int cull_override;            /* fzgx_dk_cull_override */
     volatile unsigned scissor_div;         /* fzgx_dk_scissor_experiment: 0 off */
@@ -284,9 +287,9 @@ static void log_frame_events(void)
         char line[360];
         int w = snprintf(line, sizeof line,
                          "gx_dk: frames %u to %u (%d to %d ms before the report): %u draws, %u shader modules loaded, %u textures new and %u rewritten, "
-                         "pool %u KB, %u EFB copy images in %u KB, %u EFB copies",
+                         "pool %u KB, %u EFB copy images in %u KB, %u EFB copies, %u descriptors written and %u identical rewrites skipped",
                          a->frame, z->frame, (int)(now - a->ms), (int)(now - z->ms), s->draws, s->shaders, s->tex_new, s->nre, s->pool_kb,
-                         s->ncopy, s->copy_kb, s->ncp);
+                         s->ncopy, s->copy_kb, s->ncp, s->desc_written, s->desc_same);
         for (unsigned r = 0; r < s->nre && r < 2 && w > 0 && (size_t)w < sizeof line; r++)
             w += snprintf(line + w, sizeof line - (size_t)w, "; rewrote %u (%ux%u)", s->re[r].id, s->re[r].w, s->re[r].h);
         for (unsigned c = 0; c < s->ncp && c < 3 && w > 0 && (size_t)w < sizeof line; c++)
@@ -913,9 +916,28 @@ static void write_descriptor(unsigned id, const DkImage *img, const DkSampler *s
         view.swizzle[0] = view.swizzle[1] = view.swizzle[2] = DkImageSwizzle_Red;
         view.swizzle[3] = kind == FZGX_NT_R8 ? DkImageSwizzle_Red : DkImageSwizzle_Green;
     }
-    dkImageDescriptorInitialize((DkImageDescriptor *)(base + id * sizeof(DkImageDescriptor)), &view, false, false);
-    dkSamplerDescriptorInitialize((DkSamplerDescriptor *)(base + MAX_TEX * sizeof(DkImageDescriptor) +
-                                                         id * sizeof(DkSamplerDescriptor)), smp);
+    /* One descriptor set serves every frame in flight: a texture rewritten in place every frame (the heavy screen's) used to have
+     * its descriptors written again each time, while the previous frame's GPU could be fetching them. The bytes are built apart and
+     * written only when they differ from those there. */
+    uint8_t *ip = base + id * sizeof(DkImageDescriptor);
+    uint8_t *sp = base + MAX_TEX * sizeof(DkImageDescriptor) + id * sizeof(DkSamplerDescriptor);
+    if (g.desc_inplace) { /* the old calls: the initialisers write the set the GPU reads, field by field */
+        dkImageDescriptorInitialize((DkImageDescriptor *)ip, &view, false, false);
+        dkSamplerDescriptorInitialize((DkSamplerDescriptor *)sp, smp);
+        g.cur.desc_written++;
+        return;
+    }
+    DkImageDescriptor idesc;
+    DkSamplerDescriptor sdesc;
+    dkImageDescriptorInitialize(&idesc, &view, false, false);
+    dkSamplerDescriptorInitialize(&sdesc, smp);
+    if (!g.desc_rewrite && !memcmp(ip, &idesc, sizeof idesc) && !memcmp(sp, &sdesc, sizeof sdesc)) {
+        g.cur.desc_same++;
+        return;
+    }
+    memcpy(ip, &idesc, sizeof idesc);
+    memcpy(sp, &sdesc, sizeof sdesc);
+    g.cur.desc_written++;
 }
 
 static int gpu_init(void)
@@ -985,6 +1007,10 @@ static int gpu_init(void)
     g.no_mips = fzgx_dbg_on(FZGX_DBG_NO_MIPS);
     if (g.no_native) logf_("gx_dk: every texture uploaded as RGBA8 (debug option no_native_tex)");
     if (g.no_mips) logf_("gx_dk: textures without mip maps (debug option no_mips)");
+    g.desc_rewrite = fzgx_dbg_on(FZGX_DBG_DESC_REWRITE);
+    if (g.desc_rewrite) logf_("gx_dk: identical descriptors written again (debug option desc_rewrite)");
+    g.desc_inplace = fzgx_dbg_on(FZGX_DBG_DESC_INPLACE);
+    if (g.desc_inplace) logf_("gx_dk: descriptors initialised in place in the set the GPU reads (debug option desc_inplace)");
     g.uber_only = fzgx_dbg_on(FZGX_DBG_UBER_ONLY);
     if (g.uber_only) logf_("gx_dk: every state drawn with the ubershader (debug option uber_only)");
     mm.flags = (g.fr_cached ? DkMemBlockFlags_CpuCached : DkMemBlockFlags_CpuUncached) | DkMemBlockFlags_GpuCached;

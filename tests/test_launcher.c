@@ -96,6 +96,9 @@ static void test_config(const char *dir)
     EQ(fzgx_dbg_id_from("sync_decode"), FZGX_DBG_SYNC_DECODE);
     EQ(fzgx_dbg_id_from("uber_only"), FZGX_DBG_UBER_ONLY);
     EQ(fzgx_dbg_id_from("no_fmt_reuse"), FZGX_DBG_NO_FMT_REUSE);
+    EQ(fzgx_dbg_id_from("dl_copy_all"), FZGX_DBG_DL_COPY_ALL);
+    EQ(fzgx_dbg_id_from("desc_rewrite"), FZGX_DBG_DESC_REWRITE);
+    EQ(fzgx_dbg_id_from("desc_inplace"), FZGX_DBG_DESC_INPLACE);
     EQ(fzgx_dbg_id_from("nothing"), -1);
     EQ(fzgx_dbg_mode_from("always"), FZGX_DBG_ALWAYS);
     EQ(fzgx_dbg_mode_from("1"), -1);

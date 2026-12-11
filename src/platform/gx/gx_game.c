@@ -127,6 +127,12 @@ unsigned fzgx_gx_game_take_formats(char (*lines)[300], unsigned max)
     return n;
 }
 
+/* Where the display list calls the game leaves as calls are read, for the detector of lists rewritten before the decoder reads them. */
+static const uint8_t *dl_resolver(uint32_t address, uint32_t size)
+{
+    return fzgx_gx_addr_resolve(NULL, address, size);
+}
+
 static fzgx_frame *frame_done(void *user, fzgx_frame *finished)
 {
     (void)user;
@@ -156,6 +162,12 @@ int fzgx_gx_game_start(int wide, int efb_scale, void (*log)(const char *fmt, ...
     /* CALL_DL targets and indexed vertex arrays carry GX addresses: without the map the decoder
      * stops at the first display list (the menu's models were the first to call one). */
     g_gp.resolve = fzgx_gx_addr_resolve;
+    g_gp.dl_check = fzgx_gx_dl_check;
+    fzgx_gx_fifo_set_resolver(dl_resolver);
+    if (fzgx_dbg_on(FZGX_DBG_DL_COPY_ALL)) {
+        fzgx_gx_fifo_copy_all(1);
+        log("gx: every display list up to 1 MiB copied at its call (debug option dl_copy_all)");
+    }
     fzgx_recorder_init(&g_rec, &g_gp, fzgx_fq_acquire(&g_q), frame_done, NULL);
     if (fzgx_dbg_on(FZGX_DBG_NO_DRAW_CACHE)) {
         g_gp.draw_cached = NULL;   /* no lookup, so no draw is ever offered to the cache either */

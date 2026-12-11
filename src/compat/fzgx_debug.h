@@ -25,6 +25,9 @@ typedef enum {
     FZGX_DBG_KEEP_LOGS,       /* each start keeps the previous run's log as fzerogx.log.1, .2 ... (read at start from config.ini, so it takes effect from the next start) */
     FZGX_DBG_UBER_ONLY,       /* every state drawn with the ubershader, no specialised module (an A/B switch for the GPU fault) */
     FZGX_DBG_NO_FMT_REUSE,    /* the vertex format's key compared with the CP registers at every draw, as before cp_serial (an A/B switch for the GPU fault) */
+    FZGX_DBG_DESC_REWRITE,    /* every descriptor written again even when its bytes are the ones already there, as before the skip (an A/B switch for the GPU fault) */
+    FZGX_DBG_DL_COPY_ALL,     /* every display list up to 1 MiB copied into the stream at its call, not only those of 16 KB or less (an A/B switch for the GPU fault) */
+    FZGX_DBG_DESC_INPLACE,    /* the descriptor initialisers called on the set the GPU reads, as before the skip: the real old code (an A/B switch for the GPU fault) */
     FZGX_DBG_COUNT
 } fzgx_dbg_id;
 

@@ -516,6 +516,83 @@ static void test_decode_profile(fzgx_gp *gp)
     g_cross = 1;
 }
 
+/* Display lists left as calls: the detector of lists rewritten between the call and the decoding, and the dl_copy_all switch. */
+static uint8_t g_dl_mem[20480];
+static const uint8_t *dl_test_resolve(uint32_t address, uint32_t size)
+{
+    return address == 0x80100000u && size <= sizeof g_dl_mem ? g_dl_mem : NULL;
+}
+static const uint8_t *dl_test_gp_resolve(void *user, uint32_t address, uint32_t size)
+{
+    (void)user;
+    return dl_test_resolve(address, size);
+}
+static void call_list(void)
+{
+    fzgx_platform_gx_write_u8(0x40);
+    fzgx_gx_fifo_note_address(g_dl_mem, 0x80100000u);
+    fzgx_platform_gx_write_u32(0x80100000u);
+    fzgx_platform_gx_write_u32(sizeof g_dl_mem);
+}
+static void drop_stream(fzgx_gp *gp)
+{
+    size_t left;
+    fzgx_gx_fifo_data(&left);
+    fzgx_gx_fifo_consume(left);
+    gp->error = 0;
+    gp->depth = 0;
+}
+
+static void test_dl_check(fzgx_gp *gp)
+{
+    unsigned chk, chg, unm, drp;
+    char lines[2][240];
+    memset(g_dl_mem, 0, sizeof g_dl_mem);               /* NOPs */
+    gp->resolve = dl_test_gp_resolve;
+    gp->dl_check = fzgx_gx_dl_check;
+    fzgx_gx_fifo_set_resolver(dl_test_resolve);
+    g_cross = 0;                                        /* run_fifo would decode the call twice: the second has no record */
+    fzgx_gx_dl_take_check_stats(&chk, &chg, &unm, &drp);
+    fzgx_gx_dl_take_reports(lines, 2);
+
+    call_list();                                        /* 20 KB: left as a call (the stream holds the 9 bytes) */
+    size_t len;
+    fzgx_gx_fifo_data(&len);
+    CHECK(len == 9);
+    run_fifo(gp);
+    fzgx_gx_dl_take_check_stats(&chk, &chg, &unm, &drp);
+    CHECK(chk == 1 && chg == 0 && unm == 0 && drp == 0 && !gp->error);
+
+    call_list();                                        /* the game rewrites a byte of the list after the call, before the decoder */
+    g_dl_mem[9000] = 0x02;                              /* (an opcode the decoder rejects: the check comes before the decoding) */
+    run_fifo(gp);
+    fzgx_gx_dl_take_check_stats(&chk, &chg, &unm, &drp);
+    CHECK(chk == 1 && chg == 1 && unm == 0);
+    CHECK(fzgx_gx_dl_take_reports(lines, 2) == 1);
+    CHECK(strstr(lines[0], "0x80100000") && strstr(lines[0], "1 of 20 blocks of 1024 bytes") && strstr(lines[0], "the first 8, the last 8"));
+    drop_stream(gp);
+    g_dl_mem[9000] = 0;
+
+    fzgx_gx_fifo_set_resolver(NULL);                    /* no resolver: a call the decoder reaches has no record */
+    call_list();
+    run_fifo(gp);
+    fzgx_gx_dl_take_check_stats(&chk, &chg, &unm, &drp);
+    CHECK(chk == 0 && chg == 0 && unm == 1 && !gp->error);
+    fzgx_gx_fifo_set_resolver(dl_test_resolve);
+
+    fzgx_gx_fifo_copy_all(1);                           /* dl_copy_all: the 20 KB list is in the stream, no call */
+    call_list();
+    fzgx_gx_fifo_data(&len);
+    CHECK(len == sizeof g_dl_mem);
+    fzgx_gx_fifo_copy_all(0);
+    drop_stream(gp);
+
+    gp->resolve = NULL;
+    gp->dl_check = NULL;
+    fzgx_gx_fifo_set_resolver(NULL);
+    g_cross = 1;
+}
+
 int main(void)
 {
     fzgx_gp gp;
@@ -532,6 +609,7 @@ int main(void)
     test_matrix_indices_and_xf_index(&gp);
     test_display_list(&gp);
     test_s16_path(&gp);
+    test_dl_check(&gp);
     test_decode_profile(&gp);
     CHECK(!fzgx_gx_fifo_overflowed());
     fzgx_gp_free(&gp);

@@ -89,6 +89,9 @@ struct fzgx_gp {
     /* Optional: host memory behind a GX address of the stream (CALL_DL list, CP array base), or
      * NULL; fzgx_gx_addr_resolve for the port's address map. size 0: the address alone. */
     const uint8_t *(*resolve)(void *user, uint32_t address, uint32_t size);
+    /* Optional: called with a display list the stream calls (not one called from another list) and the memory resolve gave for it, just before
+     * the list is decoded (the detector of lists rewritten between their call and their decoding, fzgx_gx_dl_check). */
+    void (*dl_check)(void *user, uint32_t address, uint32_t size, const uint8_t *list);
     void *user;
 
     int error;                /* FZGX_GP_ERR_*, set once; decoding stops */

@@ -21,6 +21,9 @@ static const struct { const char *name, *label; } DEFS[FZGX_DBG_COUNT] = {
     { "keep_logs", "Keep each run's log as fzerogx.log.N (always)" },
     { "uber_only", "Ubershader only (no specialised shaders)" },
     { "no_fmt_reuse", "Vertex format key compared at every draw" },
+    { "desc_rewrite", "Rewrite identical descriptors (old behaviour)" },
+    { "dl_copy_all", "Copy every display list at its call" },
+    { "desc_inplace", "Initialise descriptors in place (old code)" },
 };
 
 static const char *const MODES[FZGX_DBG_MODES] = { "off", "once", "always" };
