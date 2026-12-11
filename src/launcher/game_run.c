@@ -506,6 +506,9 @@ static void retrace(void)
                      game_mode_state.prev_mode, game_mode_state.prev_submode, (int)lbl_1_bss_26C28, (unsigned)cam668, (unsigned)lbl_1_bss_6F5F0);
             char prof[1100];
             if (fzgx_gx_game_take_profile(prof, sizeof prof)) fzgx_log("%s", prof);
+            char fmt_lines[6][300];
+            const unsigned nfmt = fzgx_gx_game_take_formats(fmt_lines, 6);
+            for (unsigned i = 0; i < nfmt; i++) fzgx_log("%s", fmt_lines[i]);
             if (stat_logs % MEM_LOG_EVERY == 0) log_memory();
             stat_logs++;
             if (ab_cache) fzgx_gx_game_set_draw_cache(cache_on = !cache_on);   /* the next window runs the other way */

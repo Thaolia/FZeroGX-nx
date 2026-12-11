@@ -158,6 +158,7 @@ typedef struct fzgx_dp {
     uint64_t nested;    /* time of buckets that run inside a BP write, to leave out of it */
     uint64_t draws, hits, vin, vout, frames;
     uint64_t states_new;  /* state records a state build added (the others equalled the previous one) */
+    uint64_t s16_draws;   /* draws decoded by the selection screens' s16 path (decode_draw_s16) */
     uint64_t bp_same, xf_words, xf_same; /* BP writes that rewrote the register's value; XF words written, and those that did */
     double pair_ticks;  /* measured cost of one begin + end */
 } fzgx_dp;
@@ -168,6 +169,16 @@ uint64_t fzgx_dp_now(void);       /* the profile's clock */
 double fzgx_dp_hz(void);          /* its ticks a second */
 void fzgx_dp_enable(void);        /* turns the profile on and measures the cost of one begin + end */
 void fzgx_dp_take(fzgx_dp *out);  /* the counters since the last call, which restart from zero */
+
+/* The vertex formats of the draws decoded while the profile is on (one record for each distinct format), to say what a screen
+ * is made of: how many draws and vertices each format took and the time its vertex decode took. */
+typedef struct fzgx_dp_format {
+    char text[176];          /* the attributes: type (D direct, i8 or i16 indexed), component format and count */
+    int complex;             /* NBT with three indices: the slow decode */
+    uint64_t draws, vertices, ticks;
+} fzgx_dp_format;
+/* Up to max records, the most drawn first, since the last call; the table restarts from empty. Returns how many. */
+unsigned fzgx_dp_formats_take(fzgx_dp_format *out, unsigned max);
 
 static inline uint64_t fzgx_dp_begin(void) { return fzgx_dp_stats.on ? fzgx_dp_now() : 0; }
 

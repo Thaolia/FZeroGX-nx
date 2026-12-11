@@ -51,6 +51,9 @@ void fzgx_gx_game_take_flush_block(double *ms, unsigned *times);
 void fzgx_gx_game_set_draw_cache(int on);
 /* The decode profile (SD file gpu_profile) since the last call as one log line; 0 when off or empty. */
 int fzgx_gx_game_take_profile(char *buf, size_t size);
+/* The vertex formats the draws of the profiled window used, one log line each (most drawn first, at most max); 0 when the
+ * profile is off. */
+unsigned fzgx_gx_game_take_formats(char (*lines)[300], unsigned max);
 
 /* Stops the renderer; the decoder's last unfinished frame is dropped. */
 void fzgx_gx_game_stop(void);

@@ -1,7 +1,10 @@
 /* Not part of make test: times the game thread's GX decode (gx_gp.c + the recorder in gx_frame.c) on a
  * synthetic frame shaped like a console race frame (about 1,400 draws, 140,000 vertices), to see where
  * the time goes. Build: make bench-gx-decode. Arguments: draws vertices frames indexed profile (profile 1 prints the
- * decode profile's buckets). */
+ * decode profile's buckets), matrix_every (a position matrix load every N draws, default 1) and prim (the draw opcode,
+ * default 0x90 triangles, 0x80 quads). The console's Machine Settings screen is about 10800 4 50 0 1 7 0x80: 10,800 quads a
+ * frame with 1,500 state changes. fmt 1 draws the console's selection-screen format instead: direct s16 position and
+ * normal (x3 each) and two s16x2 texture coordinates (a list of draws of 4 vertices: 10800 4 50 0 1 7 0x80 1). */
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,12 +51,24 @@ int main(int argc, char **argv)
     unsigned frames = argc > 3 ? (unsigned)atoi(argv[3]) : 20;
     int indexed = argc > 4 && atoi(argv[4]);
     int profile = argc > 5 && atoi(argv[5]); /* time the decode's buckets (fzgx_dp) */
+    unsigned matrix_every = argc > 6 ? (unsigned)atoi(argv[6]) : 1;
+    unsigned prim = argc > 7 ? (unsigned)strtoul(argv[7], NULL, 0) : 0x90;
+    int s16fmt = argc > 8 && atoi(argv[8]);
+    if (!matrix_every) matrix_every = 1;
     /* position, normal, colour 0 and texture 0: f32 x3, f32 x3, RGBA8, f32 x2; direct, or 16-bit indices
      * into arrays as the game's models do */
     unsigned mode = indexed ? 3u : 1u;
-    cp(0x50, mode << 9 | mode << 11 | mode << 13);
-    cp(0x60, mode);
-    cp(0x70, 1u | 4u << 1 | 4u << 10 | 1u << 13 | 5u << 14 | 1u << 21 | 4u << 22);
+    if (s16fmt) {
+        indexed = 0;
+        cp(0x50, 1u << 9 | 1u << 11);
+        cp(0x60, 1u | 1u << 2);
+        cp(0x70, 1u | 3u << 1 | 8u << 4 | 3u << 10 | 1u << 21 | 3u << 22 | 8u << 25);
+        cp(0x80, 1u | 3u << 1 | 8u << 4);
+    } else {
+        cp(0x50, mode << 9 | mode << 11 | mode << 13);
+        cp(0x60, mode);
+        cp(0x70, 1u | 4u << 1 | 4u << 10 | 1u << 13 | 5u << 14 | 1u << 21 | 4u << 22);
+    }
     enum { ARR = 4096 };
     static float pos_a[ARR][3], nrm_a[ARR][3], tex_a[ARR][2];
     static uint32_t clr_a[ARR];
@@ -64,15 +79,24 @@ int main(int argc, char **argv)
     }
     for (unsigned d = 0; d < draws; d++) {
         if (d % 3 == 0) bp(0x80, d);            /* a texture state change now and then */
-        put8(0x10);                             /* a position matrix at every draw: the state changes */
-        put32(11u << 16 | 0);
-        for (unsigned k = 0; k < 12; k++) putf((float)(d + k));
-        put8(0x90);
+        if (d % matrix_every == 0) {
+            put8(0x10);                         /* a position matrix: the state changes */
+            put32(11u << 16 | 0);
+            for (unsigned k = 0; k < 12; k++) putf((float)(d + k));
+        }
+        put8(prim);
         put16(verts);
         for (unsigned i = 0; i < verts; i++) {
             if (indexed) {
                 unsigned ix = (d * 37 + i) % ARR;
                 put16(ix); put16(ix); put16(ix); put16(ix);
+                continue;
+            }
+            if (s16fmt) {
+                put16(i * 256 + 17); put16(d * 3 + 5); put16(0x4000);
+                put16(0); put16(0x2000); put16(0xC000 + i);
+                put16(0x0100 + d); put16(0x0080 + i);
+                put16(0x0040 + i); put16(0x0180 + d);
                 continue;
             }
             putf((float)i); putf((float)d); putf(1);

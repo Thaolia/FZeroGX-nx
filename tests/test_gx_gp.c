@@ -388,6 +388,64 @@ static void test_nbt(fzgx_gp *gp)
     fzgx_gp_set_array(gp, 1, NULL, 0);
 }
 
+/* The selection screens' format: direct s16 position and normal and one to three direct s16x2 texture coordinates, all with
+ * their own fraction bits. run_fifo checks the packed vertices against the reference decode, bit for bit. A speed change
+ * with the same output: this test passes on the generic path too, and says so by the counter of the fast path. */
+static void test_s16_path(fzgx_gp *gp)
+{
+    g_cross = 1;
+    size_t left;
+    fzgx_gx_fifo_data(&left);                               /* the bad command the last test left behind */
+    fzgx_gx_fifo_consume(left);
+    gp->error = 0;
+    gp->depth = 0;
+    fzgx_dp_enable();
+    for (unsigned nt = 1; nt <= 3; nt++) {
+        cp(0x50, (1u << 9) | (1u << 11));
+        cp(0x60, (nt >= 1 ? 1u : 0) | (nt >= 2 ? 1u << 2 : 0) | (nt >= 3 ? 1u << 4 : 0));
+        cp(0x72, 1u | (3u << 1) | (6u << 4) | (3u << 10) | (1u << 21) | (3u << 22) | (9u << 25)); /* pos xyz s16 frac 6, nrm xyz s16, tex0 st s16 frac 9 */
+        cp(0x82, 1u | (3u << 1) | (7u << 4) | (1u << 9) | (3u << 10) | (5u << 13) | (1u << 18) | (3u << 19) | (8u << 22)); /* tex1 frac 7, tex2 frac 5, tex3 (no data) */
+        run_fifo(gp);
+        CHECK(fzgx_gp_vertex_size(gp, 2) == 12 + 4 * nt);
+        fzgx_platform_gx_write_u8(0x90 | 2);
+        fzgx_platform_gx_write_u16(3);
+        for (unsigned i = 0; i < 3; i++) {
+            const int16_t v[3 + 3 + 6] = { (int16_t)(100 * (int)i - 7), 32767, -32768, 1000, (int16_t)(-16384 + (int)i), 0x4000,
+                                          (int16_t)(300 + (int)i), -300, (int16_t)(7 * (int)i), 255, -1, (int16_t)(0x0102 + (int)i) };
+            for (unsigned k = 0; k < 6 + 2 * nt; k++) fzgx_platform_gx_write_u16((uint16_t)v[k]);
+        }
+        g_draws = 0;
+        const uint64_t before = fzgx_dp_stats.s16_draws;
+        run_fifo(gp);
+        CHECK(g_draws == 1 && !gp->error && g_count == 3);
+        CHECK(fzgx_dp_stats.s16_draws == before + 1);
+        NEAR(g_v[1].pos[0], 93.0f / 64.0f); NEAR(g_v[1].pos[1], 32767.0f / 64.0f); NEAR(g_v[1].pos[2], -32768.0f / 64.0f);
+        NEAR(g_v[1].nrm[0], 1000.0f / 16384.0f); NEAR(g_v[1].nrm[2], 1.0f); /* the normal's s16 has 14 fraction bits */
+        NEAR(g_v[2].tex[0][0], 302.0f / 512.0f); NEAR(g_v[2].tex[0][1], -300.0f / 512.0f);
+        if (nt >= 2) { NEAR(g_v[2].tex[1][0], 14.0f / 128.0f); NEAR(g_v[2].tex[1][1], 255.0f / 128.0f); }
+        if (nt >= 3) { NEAR(g_v[2].tex[2][0], -1.0f / 32.0f); NEAR(g_v[2].tex[2][1], 0x0104 / 32.0f); }
+    }
+    /* a colour, a matrix index or a fourth coordinate set takes the generic path */
+    cp(0x50, (1u << 9) | (1u << 11) | (1u << 13));
+    cp(0x60, 1u);
+    cp(0x72, 1u | (3u << 1) | (6u << 4) | (3u << 10) | (1u << 13) | (5u << 14) | (1u << 21) | (3u << 22) | (9u << 25));
+    run_fifo(gp);
+    fzgx_platform_gx_write_u8(0x90 | 2);
+    fzgx_platform_gx_write_u16(1);
+    for (unsigned k = 0; k < 6; k++) fzgx_platform_gx_write_u16(0x0100);
+    fzgx_platform_gx_write_u32(0x11223344u);
+    fzgx_platform_gx_write_u16(0x0200); fzgx_platform_gx_write_u16(0x0300);
+    const uint64_t before = fzgx_dp_stats.s16_draws;
+    g_draws = 0;
+    run_fifo(gp);
+    CHECK(g_draws == 1 && !gp->error && fzgx_dp_stats.s16_draws == before);
+    fzgx_dp_format fmts[8];
+    CHECK(fzgx_dp_formats_take(fmts, 8) == 4);              /* the three s16 formats and the one with a colour */
+    fzgx_dp dp;
+    fzgx_dp_take(&dp);
+    fzgx_dp_stats.on = 0;
+}
+
 /* The decode profile: off it counts nothing; on it counts the commands and the draws, a nested bucket is left
  * out of the BP time, and fzgx_dp_take restarts the counters. */
 static void test_decode_profile(fzgx_gp *gp)
@@ -417,6 +475,13 @@ static void test_decode_profile(fzgx_gp *gp)
     CHECK(fzgx_dp_stats.calls[FZGX_DP_CP] == 1 && fzgx_dp_stats.calls[FZGX_DP_BP] == 2);
     CHECK(fzgx_dp_stats.calls[FZGX_DP_FORMAT] == 1 && fzgx_dp_stats.calls[FZGX_DP_VERTEX] == 1);
     CHECK(fzgx_dp_stats.draws == 1 && fzgx_dp_stats.vin == 3);
+
+    /* the format mix: the draw above is one record, "pos direct f32 x3", and taking it restarts the table */
+    fzgx_dp_format fm[4];
+    CHECK(fzgx_dp_formats_take(fm, 4) == 1);
+    CHECK(fm[0].draws == 1 && fm[0].vertices == 3 && !fm[0].complex);
+    CHECK(strcmp(fm[0].text, "pnmtx 0 texmtx 0x00; pos D f32x3") == 0);
+    CHECK(fzgx_dp_formats_take(fm, 4) == 0);
 
     /* what a display copy runs inside a BP write is not counted twice */
     uint64_t t0 = fzgx_dp_begin(), n0 = fzgx_dp_stats.nested;
@@ -452,6 +517,7 @@ int main(void)
     test_nbt(&gp);
     test_matrix_indices_and_xf_index(&gp);
     test_display_list(&gp);
+    test_s16_path(&gp);
     test_decode_profile(&gp);
     CHECK(!fzgx_gx_fifo_overflowed());
     fzgx_gp_free(&gp);

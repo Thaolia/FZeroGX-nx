@@ -1,6 +1,7 @@
 #include "gx_gp.h"
 
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 
@@ -492,6 +493,8 @@ typedef struct vfmt_entry {
     fzgx_gp_pvertex pproto;      /* proto, packed */
     unsigned npop;
     pop pprog[VOP_MAX];          /* the same operations, each with its converter and where it writes in the packed vertex */
+    unsigned s16_ntex;           /* the format of the selection screens: direct s16 position (x3) and normal (x3), then this many (1 to 3)
+                                  * direct s16x2 texture coordinates, nothing else: decoded by decode_draw_s16; 0 for any other format */
 } vfmt_entry;
 
 /* The program writes the normal's nine components as one run of floats. */
@@ -558,6 +561,16 @@ static void vfmt_build(fzgx_gp *gp, unsigned vat, vfmt_entry *e)
                                    (uint16_t)(offsetof(fzgx_gp_pvertex, tex) + 8 * t), f->tex[t].scale };
         }
     e->npop = m;
+
+    e->s16_ntex = 0;
+    if (!e->complex && !f->pnmtx && f->pos.type == ATTR_DIRECT && f->pos.fmt == CF_S16 && f->pos.count == 3 &&
+        f->nrm.type == ATTR_DIRECT && f->nrm.fmt == CF_S16 && f->nrm.count == 3 && !f->clr[0].type && !f->clr[1].type) {
+        unsigned nt = 0, other = 0;
+        for (unsigned i = 0; i < 8; i++) other |= f->texmtx[i];
+        while (nt < 3 && f->tex[nt].type == ATTR_DIRECT && f->tex[nt].fmt == CF_S16 && f->tex[nt].count == 2) nt++;
+        for (unsigned t = nt; t < 8; t++) other |= f->tex[t].type;
+        if (nt && !other) e->s16_ntex = nt;
+    }
 }
 
 /* The decode state of VAT vat for the current registers, rebuilt when one of them changed. */
@@ -575,6 +588,82 @@ static vfmt_entry *vfmt_get(fzgx_gp *gp, unsigned vat)
     memcpy(e->key, key, sizeof key);
     e->valid = 1;
     return e;
+}
+
+/* --- vertex format mix (profile only) ---------------------------------------------------------- */
+
+enum { FS_MAX = 24 };
+typedef struct fs_entry {
+    uint32_t key[7];
+    vtx_fmt f;
+    int complex;
+    uint64_t draws, vertices, ticks;
+} fs_entry;
+static fs_entry g_fs[FS_MAX];
+static unsigned g_nfs;
+
+static void fs_note(const vfmt_entry *e, unsigned count, uint64_t ticks)
+{
+    unsigned i = 0;
+    while (i < g_nfs && memcmp(g_fs[i].key, e->key, sizeof e->key) != 0) i++;
+    if (i == g_nfs) {
+        if (g_nfs == FS_MAX) return;
+        memset(&g_fs[i], 0, sizeof g_fs[i]);
+        memcpy(g_fs[i].key, e->key, sizeof e->key);
+        g_fs[i].f = e->f;
+        g_fs[i].complex = e->complex;
+        g_nfs++;
+    }
+    g_fs[i].draws++;
+    g_fs[i].vertices += count;
+    g_fs[i].ticks += ticks;
+}
+
+static int fs_attr(char *b, size_t n, const char *name, const attr_fmt *a, int color)
+{
+    static const char *const T[4] = {"-", "D", "i8", "i16"};
+    static const char *const C[5] = {"u8", "s8", "u16", "s16", "f32"};
+    static const char *const K[6] = {"565", "888", "888x", "4444", "6666", "8888"};
+    if (a->type == ATTR_NONE) return 0;
+    if (color) return snprintf(b, n, " %s %s %s", name, T[a->type & 3], K[a->fmt < 6 ? a->fmt : 5]);
+    return snprintf(b, n, " %s %s %sx%u", name, T[a->type & 3], C[a->fmt < 5 ? a->fmt : 4], a->count);
+}
+
+unsigned fzgx_dp_formats_take(fzgx_dp_format *out, unsigned max)
+{
+    unsigned order[FS_MAX], n = g_nfs;
+    for (unsigned i = 0; i < n; i++) order[i] = i;
+    for (unsigned i = 1; i < n; i++) { /* insertion sort, most draws first */
+        unsigned v = order[i], j = i;
+        while (j && g_fs[order[j - 1]].draws < g_fs[v].draws) { order[j] = order[j - 1]; j--; }
+        order[j] = v;
+    }
+    unsigned m = n < max ? n : max;
+    for (unsigned k = 0; k < m; k++) {
+        const fs_entry *e = &g_fs[order[k]];
+        const vtx_fmt *f = &e->f;
+        char *b = out[k].text;
+        size_t sz = sizeof out[k].text;
+        int w = 0;
+        unsigned tm = 0;
+        for (unsigned i = 0; i < 8; i++) tm |= f->texmtx[i] << i;
+        w += snprintf(b + w, sz - (size_t)w, "pnmtx %u texmtx 0x%02x;", f->pnmtx, tm);
+        w += fs_attr(b + w, sz - (size_t)w, "pos", &f->pos, 0);
+        w += fs_attr(b + w, sz - (size_t)w, "nrm", &f->nrm, 0);
+        w += fs_attr(b + w, sz - (size_t)w, "clr0", &f->clr[0], 1);
+        w += fs_attr(b + w, sz - (size_t)w, "clr1", &f->clr[1], 1);
+        for (unsigned t = 0; t < 8 && (size_t)w < sz; t++) {
+            char name[8];
+            snprintf(name, sizeof name, "tex%u", t);
+            w += fs_attr(b + w, sz - (size_t)w, name, &f->tex[t], 0);
+        }
+        out[k].complex = e->complex;
+        out[k].draws = e->draws;
+        out[k].vertices = e->vertices;
+        out[k].ticks = e->ticks;
+    }
+    g_nfs = 0;
+    return m;
 }
 
 static void convert(float *dst, const uint8_t *p, unsigned n, unsigned fmt, float scale)
@@ -638,11 +727,41 @@ static int decode_vertex_fast(fzgx_gp *gp, const vfmt_entry *e, const uint8_t **
     return 0;
 }
 
+/* The format of the selection screens (vfmt_entry.s16_ntex): every component is a direct big-endian s16 converted as convert() does
+ * (the integer to float, then the scale), written straight into the vertex, without a converter call for each attribute. */
+static void decode_draw_s16(const vfmt_entry *e, const uint8_t *cur, unsigned count, fzgx_gp_pvertex *out)
+{
+    const float ps = e->f.pos.scale, ns = e->f.nrm.scale;
+    const unsigned nt = e->s16_ntex, stride = e->stream;
+    float ts[3];
+    for (unsigned t = 0; t < nt; t++) ts[t] = e->f.tex[t].scale;
+    for (unsigned i = 0; i < count; i++, cur += stride) {
+        fzgx_gp_pvertex *v = &out[i];
+        *v = e->pproto;
+        v->pos[0] = (int16_t)rd16(cur) * ps;
+        v->pos[1] = (int16_t)rd16(cur + 2) * ps;
+        v->pos[2] = (int16_t)rd16(cur + 4) * ps;
+        v->nrm[0] = (int16_t)rd16(cur + 6) * ns;
+        v->nrm[1] = (int16_t)rd16(cur + 8) * ns;
+        v->nrm[2] = (int16_t)rd16(cur + 10) * ns;
+        const uint8_t *tp = cur + 12;
+        for (unsigned t = 0; t < nt; t++, tp += 4) {
+            v->tex[t][0] = (int16_t)rd16(tp) * ts[t];
+            v->tex[t][1] = (int16_t)rd16(tp + 2) * ts[t];
+        }
+    }
+}
+
 /* Decodes count vertices of a draw straight into packed vertices; -1 with the error set when an array is missing.
  * The arrays an indexed attribute reads are looked up once for the draw. */
 static int decode_draw_packed(fzgx_gp *gp, const vfmt_entry *e, const uint8_t *cur, unsigned count, fzgx_gp_pvertex *out)
 {
     if (!count) return 0;
+    if (e->s16_ntex) {
+        fzgx_dp_stats.s16_draws += fzgx_dp_stats.on;
+        decode_draw_s16(e, cur, count, out);
+        return 0;
+    }
     const uint8_t *base[VOP_MAX];
     uint32_t stride[VOP_MAX];
     for (unsigned k = 0; k < e->npop; k++) {
@@ -934,6 +1053,7 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
                     if (!gp->error && c2 != cur + (size_t)fe->stream * count) fail(gp, FZGX_GP_ERR_ARRAY, 0xFC);
                 }
 #endif
+                if (tv) fs_note(fe, count, fzgx_dp_now() - tv);
                 fzgx_dp_end(FZGX_DP_VERTEX, tv);
                 fzgx_dp_stats.vin += fzgx_dp_stats.on ? count : 0;
                 if (gp->error) break;
@@ -968,6 +1088,7 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
                 }
 #endif
             }
+            if (tv) fs_note(fe, count, fzgx_dp_now() - tv);
             fzgx_dp_end(FZGX_DP_VERTEX, tv);
             fzgx_dp_stats.vin += fzgx_dp_stats.on ? count : 0;
             if (gp->error) break;
