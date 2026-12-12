@@ -78,41 +78,74 @@ static void players_log(const menu *m)
     fzgx_log("controllers: P1 %s   P2 %s   P3 %s   P4 %s", m->players[0], m->players[1], m->players[2], m->players[3]);
 }
 
+/* The Controller applet started the way libnx's hidLaShowControllerSupport does, but keeping what that call folds into one
+ * LibAppletBadExit: how the applet ended (0 normal, 1 cancelled, 2 abnormal, 10 unexpected) and the res word of its reply. */
+static Result controller_applet(const HidLaControllerSupportArg *arg, HidLaControllerSupportResultInfo *info, int *reason, u32 *res)
+{
+    *reason = -1;
+    *res = 0;
+    if (hosversionBefore(8, 0, 0)) return hidLaShowControllerSupport(info, arg);   /* an older argument layout: libnx converts it */
+    HidLaControllerSupportArgPrivate priv = { .private_size = sizeof priv, .arg_size = sizeof *arg,
+                                              .mode = HidLaControllerSupportMode_ShowControllerSupport };
+    u32 styles = 0;
+    HidNpadJoyHoldType hold = HidNpadJoyHoldType_Vertical;
+    Result rc = hidGetSupportedNpadStyleSet(&styles);
+    if (R_SUCCEEDED(rc)) rc = hidGetNpadJoyHoldType(&hold);
+    if (R_FAILED(rc)) return rc;
+    priv.npad_style_set = styles;
+    priv.npad_joy_hold_type = hold;
+    AppletHolder holder;
+    rc = appletCreateLibraryApplet(&holder, AppletId_LibraryAppletController, LibAppletMode_AllForeground);
+    if (R_FAILED(rc)) return rc;
+    LibAppletArgs common;
+    libappletArgsCreate(&common, hosversionAtLeast(11, 0, 0) ? 0x8 : 0x7);
+    libappletArgsSetPlayStartupSound(&common, false);
+    rc = libappletArgsPush(&common, &holder);
+    if (R_SUCCEEDED(rc)) rc = libappletPushInData(&holder, &priv, sizeof priv);
+    if (R_SUCCEEDED(rc)) rc = libappletPushInData(&holder, arg, sizeof *arg);
+    if (R_SUCCEEDED(rc)) rc = appletHolderStart(&holder);
+    if (R_SUCCEEDED(rc)) {
+        appletHolderJoin(&holder);
+        *reason = (int)appletHolderGetExitReason(&holder);
+        HidLaControllerSupportResultInfoInternal out;
+        memset(&out, 0, sizeof out);
+        libappletPopOutData(&holder, &out, sizeof out, NULL);
+        *info = out.info;
+        *res = out.res;
+        if (*reason != LibAppletExitReason_Normal || out.res != 0) rc = MAKERESULT(Module_Libnx, LibnxError_LibAppletBadExit);
+    }
+    appletHolderClose(&holder);
+    return rc;
+}
+
 /* The console's own Controller applet: it connects and pairs the controllers and gives each player one (a Pro
  * Controller or a pair of Joy-Cons). The game's players 2 to 4 are the ones it assigns. */
 static void open_controller_applet(menu *m)
 {
-    /* The console refuses it with LibAppletBadExit (0x5d59) after 0.9 s and shows nothing, whatever the arguments (three
-     * forms tried on 2026-12-12). Cause not known. Two more questions for the log: does the applet open when the lone
-     * Joy-Con styles are supported while it runs (the game's set has whole controllers only), and does another library
-     * applet (the error dialog) open at all from here. */
-    static const char *const FORM[] = { "the game's styles", "every standard style" };
+    /* On the console the applet ended after 0.9 s with nothing shown, whatever its arguments and the styles supported,
+     * while the error applet opened (2026-12-12). libnx's header says the handheld mode is not allowed without
+     * enableSingleMode, and the owner plays handheld: the second form asks for it. The log keeps how each form ended. */
+    static const char *const FORM[] = { "up to four players", "single mode" };
     Result rc = 0;
     HidLaControllerSupportResultInfo info;
+    u32 ver = hosversionGet();
     for (int form = 0; form < 2; form++) {
         HidLaControllerSupportArg arg;
         hidLaCreateControllerSupportArg(&arg);
         arg.hdr.player_count_min = 1;
         arg.hdr.player_count_max = 4;
         arg.hdr.enable_permit_joy_dual = 1;
-        if (form == 1) padConfigureInput(4, HidNpadStyleSet_NpadStandard);
+        arg.hdr.enable_single_mode = form == 1;
+        int reason;
+        u32 res;
         memset(&info, 0, sizeof info);
-        rc = hidLaShowControllerSupport(&info, &arg);
-        if (form == 1) fzgx_pad_nx_configure();
-        if (R_SUCCEEDED(rc)) {
-            fzgx_log("controllers: the Controller applet closed, %d player(s) (with %s)", (int)info.player_count, FORM[form]);
-            break;
-        }
-        fzgx_log("controllers: the Controller applet failed (0x%x) (with %s)", (unsigned)rc, FORM[form]);
+        rc = controller_applet(&arg, &info, &reason, &res);
+        fzgx_log("controllers: the Controller applet (%s, system %u.%u.%u): rc 0x%x, exit reason %d, res %u, %d player(s), selected id %u",
+                 FORM[form], (unsigned)HOSVER_MAJOR(ver), (unsigned)HOSVER_MINOR(ver), (unsigned)HOSVER_MICRO(ver), (unsigned)rc, reason,
+                 (unsigned)res, (int)info.player_count, (unsigned)info.selected_id);
+        if (R_SUCCEEDED(rc)) break;
     }
-    if (R_FAILED(rc)) {
-        snprintf(m->message, sizeof m->message, "The Controller applet did not open (error 0x%x).", (unsigned)rc);
-        ErrorApplicationConfig err;
-        Result erc = errorApplicationCreate(&err, "The console's Controller screen did not open.",
-                                            "This message is a test: it tells whether the console opens another of its screens for this program.");
-        if (R_SUCCEEDED(erc)) erc = errorApplicationShow(&err);
-        fzgx_log("controllers: control, the error applet: 0x%x", (unsigned)erc);
-    }
+    if (R_FAILED(rc)) snprintf(m->message, sizeof m->message, "The Controller applet did not open (error 0x%x).", (unsigned)rc);
     players_read(m);
     players_log(m);
 }
