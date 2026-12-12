@@ -19,7 +19,8 @@ Remote: `git@github.com:Thaolia/FZeroGX-nx.git`. License: MIT.
   `ninja` → `16 files OK`.
 - Never commit game code, game data, disc images, saves or anything copied from `orig/` or
   `build/` of the decomp. Assets are loaded at run time from the user's own disc. In
-  `DECOMP_REQUESTS`, cite `path:line` and at most a one-line excerpt.
+  `DECOMP_REQUESTS`, cite `path:line` and at most a one-line excerpt. One exception, owner decision 2026-12-12: the shader key
+  lists `assets/shader_keys/{tev,xf}_keys.txt` (render state words) are committed; merge new keys into them with `make spec-keys`.
 - Never copy Dolphin source (GPL) into this MIT repository; DolphinTool is only called as an
   external program. One exception, owner decision 2026-12-05: the Gekko `frsqrte` estimate table
   (decomp `include/fzgx_ppcfp.h`, `fzgx_frsqrte`) is admitted, and only that: `__frsqrte` calls it.

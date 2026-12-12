@@ -513,10 +513,11 @@ $(NX_DIR)/romfs/shaders/%.dksh: $(SHADER_DIR)/%.dksh
 shaders: $(addprefix $(SHADER_DIR)/,$(SHADERS))
 
 # Specialised shaders, one per key a run logged ("gx_dk: tev key", "gx_dk: xf key"): TEV fragment
-# and XF vertex. The keys come from the game's own states, so they stay outside the repository, in
-# TEV_KEYS and XF_KEYS; without them a pack is empty and the renderer draws with the ubershaders.
-TEV_KEYS ?= $(BUILD_DIR)/tev_keys.txt
-XF_KEYS  ?= $(BUILD_DIR)/xf_keys.txt
+# and XF vertex. The keys are lists of render state words (no game code, no game data); they are in the
+# repository since 2026-12-12 (owner decision), so that a clone builds every shader known so far. Without
+# them a pack is empty and the renderer draws with the ubershaders.
+TEV_KEYS ?= assets/shader_keys/tev_keys.txt
+XF_KEYS  ?= assets/shader_keys/xf_keys.txt
 LOGS     ?=
 SPEC_TOOL_DEPS := src/tools/tev_spec.py src/tools/dksh_mesa_schedule.py src/tools/dksh_info.py
 $(NX_DIR)/romfs/shaders/tev_spec.pack: $(wildcard $(TEV_KEYS)) $(TEV_GLSL) src/platform/gx/gx_tev_spec_mask.inc \

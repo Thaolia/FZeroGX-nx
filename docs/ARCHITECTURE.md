@@ -37,6 +37,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/tools/spec_build_host.c` | host front end of `gx_spec_build.c`, which `tests/test_spec_build.py` holds to the Python tools byte for byte |
 | `src/tools/uam_switch.cross`, `uam_cflags.py`, `meson_shim/` | the Switch build of uam: meson's cross file, the include and define flags of its build for the wrapper, and a stand-in for the `distutils` module uam's build file asks for (gone from Python 3.12) |
 | `src/tools/ui_preview.c` | host tool (`make ui-preview`): draws the launcher's screens into PPM files with the code the console runs |
+| `assets/shader_keys/` | the TEV and XF keys the specialised shader packs are built from (`make spec-keys` adds the keys of logs and of a console's `*_keys_new.txt` files) |
 | `assets/demo.gif` | the illustration at the top of the READMEs: a 24 s phone recording of the port on a Switch (home menu, launcher, logos, title screen, mode selection), made from the unrotated pixels of the video (its rotation tag made players show it sideways), 480 px wide, 10 fps, 64 colours, 9.2 MB |
 | `src/debug/heap_check.c` | `make heapcheck-nro`: the game's `OSCheckHeap` before and after every heap operation |
 | `src/debug/cri_error.c` | in `game-nro` (`-Wl,--wrap=fn_800595A4`): logs every error text of the CRI libraries (ADX, Sofdec) as `cri error N: …` |
@@ -1182,8 +1183,8 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
   stage with no KONST input and the swap tables no active stage names are cleared (`fzgx_tev_spec_key`, same
   rule in `tev_spec.py`, which normalises every key it reads: one shader per state that draws alike,
   checked on 4000 random states by `tests/test_gx_tev.c`); `make spec-keys LOGS="..."` merges logged
-  keys into `TEV_KEYS` and `XF_KEYS` (`$BUILD_DIR/tev_keys.txt`, `xf_keys.txt`, outside the
-  repository: the keys come from the game's states), and the NRO build compiles one module per key
+  keys into `TEV_KEYS` and `XF_KEYS` (`assets/shader_keys/tev_keys.txt`, `xf_keys.txt`; in the
+  repository since 2026-12-12 by the owner's decision: a key is a list of render state words, no game code and no game data, and a clone then builds every shader known so far; 2,511 tev and 354 xf keys at that date, the last 13 from the console's own `tev_keys_new.txt`), and the NRO build compiles one module per key
   (cached by source) into `romfs:/shaders/tev_spec.pack` and `xf_spec.pack`, loaded at start-up; a
   module goes into the code block on first use, behind a shader-cache invalidation. The XF vertex
   ubershader (62 registers, 67 KB) is specialised the same way (`fzgx_xf_spec_key`,

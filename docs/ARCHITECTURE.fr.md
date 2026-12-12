@@ -37,6 +37,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/tools/spec_build_host.c` | frontal hôte de `gx_spec_build.c`, que `tests/test_spec_build.py` tient aux outils Python octet pour octet |
 | `src/tools/uam_switch.cross`, `uam_cflags.py`, `meson_shim/` | le build Switch d'uam : le fichier cross de meson, les options d'inclusion et de définition de son build pour l'enveloppe, et un remplaçant du module `distutils` que demande le fichier de build d'uam (disparu de Python 3.12) |
 | `src/tools/ui_preview.c` | outil hôte (`make ui-preview`) : dessine les écrans du launcher en fichiers PPM avec le code que la console exécute |
+| `assets/shader_keys/` | les clés TEV et XF dont sont construits les packs de shaders spécialisés (`make spec-keys` ajoute les clés des logs et des fichiers `*_keys_new.txt` d'une console) |
 | `assets/demo.gif` | l'illustration en haut des README : un enregistrement de 24 s au téléphone du portage sur une Switch (menu d'accueil, lanceur, logos, écran titre, choix du mode), fait depuis les pixels non tournés de la vidéo (sa balise de rotation la faisait afficher couchée par les lecteurs), 480 px de large, 10 fps, 64 couleurs, 9,2 Mo |
 | `src/debug/heap_check.c` | `make heapcheck-nro` : l'`OSCheckHeap` du jeu avant et après chaque opération de tas |
 | `src/debug/cri_error.c` | dans `game-nro` (`-Wl,--wrap=fn_800595A4`) : écrit chaque texte d'erreur des bibliothèques CRI (ADX, Sofdec) sous la forme `cri error N: …` |
@@ -1299,8 +1300,8 @@ les coins du frustum sur les coins de la texture.
   étage sans entrée KONST et les tables de swap qu'aucun étage actif ne nomme sont effacés
   (`fzgx_tev_spec_key`, même règle dans `tev_spec.py`, qui normalise chaque clé lue : un shader par état
   qui dessine pareil, vérifié sur 4000 états aléatoires par `tests/test_gx_tev.c`) ; `make spec-keys LOGS="..."` fusionne les clés loguées
-  dans `TEV_KEYS` et `XF_KEYS` (`$BUILD_DIR/tev_keys.txt`, `xf_keys.txt`, hors du dépôt : les clés
-  viennent des états du jeu), et le build du NRO compile un module par clé (en cache selon la
+  dans `TEV_KEYS` et `XF_KEYS` (`assets/shader_keys/tev_keys.txt`, `xf_keys.txt` ; dans le
+  dépôt depuis le 2026-12-12 par décision du propriétaire : une clé est une liste de mots d'état de rendu, sans code ni donnée du jeu, et un clone construit ainsi tous les shaders connus ; 2 511 clés tev et 354 clés xf à cette date, les 13 dernières venues du `tev_keys_new.txt` de la console), et le build du NRO compile un module par clé (en cache selon la
   source) dans `romfs:/shaders/tev_spec.pack` et `xf_spec.pack`, chargés au démarrage ; un module
   entre dans le bloc de code à sa première utilisation, derrière une invalidation du cache de
   shaders. L'ubershader de sommets XF (62 registres, 67 Ko) est spécialisé de la même façon
