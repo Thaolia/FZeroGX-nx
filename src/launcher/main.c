@@ -80,10 +80,12 @@ static void players_log(const menu *m)
 
 /* The Controller applet started the way libnx's hidLaShowControllerSupport does, but keeping what that call folds into one
  * LibAppletBadExit: how the applet ended (0 normal, 1 cancelled, 2 abnormal, 10 unexpected) and the res word of its reply. */
-static Result controller_applet(const HidLaControllerSupportArg *arg, HidLaControllerSupportResultInfo *info, int *reason, u32 *res)
+static Result controller_applet(const HidLaControllerSupportArg *arg, bool for_system, HidLaControllerSupportResultInfo *info, int *reason,
+                                 u32 *res, u32 *styles_out)
 {
     *reason = -1;
     *res = 0;
+    *styles_out = 0;
     if (hosversionBefore(8, 0, 0)) return hidLaShowControllerSupport(info, arg);   /* an older argument layout: libnx converts it */
     HidLaControllerSupportArgPrivate priv = { .private_size = sizeof priv, .arg_size = sizeof *arg,
                                               .mode = HidLaControllerSupportMode_ShowControllerSupport };
@@ -94,6 +96,8 @@ static Result controller_applet(const HidLaControllerSupportArg *arg, HidLaContr
     if (R_FAILED(rc)) return rc;
     priv.npad_style_set = styles;
     priv.npad_joy_hold_type = hold;
+    priv.flag1 = for_system;   /* the ForSystem call of the SDK: the applet then shows its screen even when it judges it unneeded */
+    *styles_out = styles;
     AppletHolder holder;
     rc = appletCreateLibraryApplet(&holder, AppletId_LibraryAppletController, LibAppletMode_AllForeground);
     if (R_FAILED(rc)) return rc;
@@ -122,10 +126,10 @@ static Result controller_applet(const HidLaControllerSupportArg *arg, HidLaContr
  * Controller or a pair of Joy-Cons). The game's players 2 to 4 are the ones it assigns. */
 static void open_controller_applet(menu *m)
 {
-    /* On the console the applet ended after 0.9 s with nothing shown, whatever its arguments and the styles supported,
-     * while the error applet opened (2026-12-12). libnx's header says the handheld mode is not allowed without
-     * enableSingleMode, and the owner plays handheld: the second form asks for it. The log keeps how each form ended. */
-    static const char *const FORM[] = { "up to four players", "single mode" };
+    /* On the console (system 21.2.0, handheld) the applet ends normally after 0.9 s with nothing shown and res 2 in its reply,
+     * with up to four players and in single mode alike (2026-12-12). The SDK's plain call is documented as showing the screen
+     * only when it is needed; its ForSystem form always shows it. The second form asks that way. */
+    static const char *const FORM[] = { "application", "for system" };
     Result rc = 0;
     HidLaControllerSupportResultInfo info;
     u32 ver = hosversionGet();
@@ -135,14 +139,13 @@ static void open_controller_applet(menu *m)
         arg.hdr.player_count_min = 1;
         arg.hdr.player_count_max = 4;
         arg.hdr.enable_permit_joy_dual = 1;
-        arg.hdr.enable_single_mode = form == 1;
         int reason;
-        u32 res;
+        u32 res, styles;
         memset(&info, 0, sizeof info);
-        rc = controller_applet(&arg, &info, &reason, &res);
-        fzgx_log("controllers: the Controller applet (%s, system %u.%u.%u): rc 0x%x, exit reason %d, res %u, %d player(s), selected id %u",
-                 FORM[form], (unsigned)HOSVER_MAJOR(ver), (unsigned)HOSVER_MINOR(ver), (unsigned)HOSVER_MICRO(ver), (unsigned)rc, reason,
-                 (unsigned)res, (int)info.player_count, (unsigned)info.selected_id);
+        rc = controller_applet(&arg, form == 1, &info, &reason, &res, &styles);
+        fzgx_log("controllers: the Controller applet (%s, system %u.%u.%u, styles 0x%x): rc 0x%x, exit reason %d, res %u, %d player(s), selected id %u",
+                 FORM[form], (unsigned)HOSVER_MAJOR(ver), (unsigned)HOSVER_MINOR(ver), (unsigned)HOSVER_MICRO(ver), (unsigned)styles,
+                 (unsigned)rc, reason, (unsigned)res, (int)info.player_count, (unsigned)info.selected_id);
         if (R_SUCCEEDED(rc)) break;
     }
     if (R_FAILED(rc)) snprintf(m->message, sizeof m->message, "The Controller applet did not open (error 0x%x).", (unsigned)rc);
