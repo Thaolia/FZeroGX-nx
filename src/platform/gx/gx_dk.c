@@ -861,15 +861,89 @@ static void free_spec_pack(spec_set *p)
     else if (p->logged) logf_("gx_dk: %u unknown %s keys logged", p->logged, p->kind);
     if (p->new_keys.appended) logf_("gx_dk: %u new %s keys appended to %s (%u there in all)", p->new_keys.appended, p->kind,
                                     p->new_keys.path, p->new_keys.n);
+    if (p->new_keys.dropped) logf_("gx_dk: %u new %s keys not written (more than %u waiting at once)", p->new_keys.dropped, p->kind,
+                                   (unsigned)FZGX_SPEC_KEYS_QUEUE);
     for (int k = 0; k < SPEC_PACKS; k++) drop_pack(&p->pack[k]);
     free(p->cache);
     fzgx_spec_keys_close(&p->new_keys);
     memset(p, 0, sizeof *p);
 }
 
-/* The specialised shader for a key, or `uber` when no pack has it. Such a key is logged once (unless `quiet`), in lines of
- * up to 24 words, and appended to the SD card's keys file; `make spec-keys` collects either. *loaded is set when a module
- * was copied into code memory for this call. */
+/* What a key no pack has costs outside the draw loop: its line in the SD card's keys file (an open, a write and a close)
+ * and its log lines, of up to 24 words each. */
+static void write_new_key(spec_set *p, uint64_t h, const uint32_t *key)
+{
+    fzgx_spec_keys_add(&p->new_keys, h, key, SPEC_SD_DIR);
+    unsigned parts = (p->words + 23) / 24;
+    for (unsigned part = 0; part < parts; part++) {
+        char line[24 * 9 + 1];
+        size_t n = 0;
+        for (unsigned w = part * 24; w < p->words && w < part * 24 + 24; w++)
+            n += (size_t)snprintf(line + n, sizeof line - n, " %x", (unsigned)key[w]);
+        logf_("gx_dk: %s key %016llx %u/%u:%s", p->kind, (unsigned long long)h, part + 1, parts, line);
+    }
+}
+
+/* The thread that writes them: the render thread only queues a key (fzgx_spec_keys_queue) and goes on drawing. */
+static struct {
+    Thread th;
+    pthread_mutex_t lock;
+    pthread_cond_t wake;
+    bool started, quit;
+} s_kw;
+
+static void keys_writer_main(void *arg)
+{
+    (void)arg;
+    spec_set *const sets[2] = { &g.tev_spec, &g.xf_spec };
+    pthread_mutex_lock(&s_kw.lock);
+    for (;;) {
+        bool any = false;
+        for (int i = 0; i < 2; i++) {
+            uint64_t h;
+            uint32_t key[FZGX_TEV_CFG_WORDS];
+            while (fzgx_spec_keys_take(&sets[i]->new_keys, &h, key)) {
+                pthread_mutex_unlock(&s_kw.lock);
+                write_new_key(sets[i], h, key);
+                pthread_mutex_lock(&s_kw.lock);
+                any = true;
+            }
+        }
+        if (any) continue;
+        if (s_kw.quit) break;
+        pthread_cond_wait(&s_kw.wake, &s_kw.lock);
+    }
+    pthread_mutex_unlock(&s_kw.lock);
+}
+
+static void keys_writer_start(void)
+{
+    memset(&s_kw, 0, sizeof s_kw);
+    pthread_mutex_init(&s_kw.lock, NULL);
+    pthread_cond_init(&s_kw.wake, NULL);
+    if (R_FAILED(threadCreate(&s_kw.th, keys_writer_main, NULL, NULL, 0x8000, 0x2B, 0)) || R_FAILED(threadStart(&s_kw.th))) {
+        logf_("gx_dk: cannot start the keys thread, the render thread writes new shader keys itself");
+        return;
+    }
+    s_kw.started = true;
+}
+
+/* Writes what still waits, then ends the thread. */
+static void keys_writer_stop(void)
+{
+    if (!s_kw.started) return;
+    pthread_mutex_lock(&s_kw.lock);
+    s_kw.quit = true;
+    pthread_cond_signal(&s_kw.wake);
+    pthread_mutex_unlock(&s_kw.lock);
+    threadWaitForExit(&s_kw.th);
+    threadClose(&s_kw.th);
+    s_kw.started = false;
+}
+
+/* The specialised shader for a key, or `uber` when no pack has it. Such a key is logged once (unless `quiet`) and appended
+ * to the SD card's keys file, by the keys thread; `make spec-keys` collects either. *loaded is set when a module was copied
+ * into code memory for this call. */
 static const DkShader *spec_shader(spec_set *p, const uint32_t *key, uint64_t h, const DkShader *uber, bool *loaded, bool quiet)
 {
     if (!p->cache || g.force_uber || g.uber_only) return uber;
@@ -898,14 +972,13 @@ static const DkShader *spec_shader(spec_set *p, const uint32_t *key, uint64_t h,
         }
         if (c->entry < 0 && !quiet && p->logged < SPEC_LOG_MAX) {
             p->logged++;
-            fzgx_spec_keys_add(&p->new_keys, h, key, SPEC_SD_DIR);
-            unsigned parts = (p->words + 23) / 24;
-            for (unsigned part = 0; part < parts; part++) {
-                char line[24 * 9 + 1];
-                size_t n = 0;
-                for (unsigned w = part * 24; w < p->words && w < part * 24 + 24; w++)
-                    n += (size_t)snprintf(line + n, sizeof line - n, " %x", (unsigned)key[w]);
-                logf_("gx_dk: %s key %016llx %u/%u:%s", p->kind, (unsigned long long)h, part + 1, parts, line);
+            if (s_kw.started) {
+                pthread_mutex_lock(&s_kw.lock);
+                fzgx_spec_keys_queue(&p->new_keys, h, key);
+                pthread_cond_signal(&s_kw.wake);
+                pthread_mutex_unlock(&s_kw.lock);
+            } else {
+                write_new_key(p, h, key);
             }
         }
     }
@@ -1074,6 +1147,7 @@ static int gpu_init(void)
 
     uint32_t spec_code = load_spec_pack(&g.tev_spec, "tev", FZGX_TEV_CFG_WORDS);
     spec_code += load_spec_pack(&g.xf_spec, "xf", FZGX_XF_KEY_WORDS);
+    keys_writer_start();
     dkMemBlockMakerDefaults(&mm, g.device,
                             align_up(BASE_CODE_SIZE + spec_code + DK_SHADER_CODE_UNUSABLE_SIZE, DK_MEMBLOCK_ALIGNMENT));
     mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code;
@@ -1124,6 +1198,7 @@ static void gpu_fini(void)
     dkSwapchainDestroy(g.swapchain);
     dkMemBlockDestroy(g.cmd_mem);
     dkMemBlockDestroy(g.code_mem);
+    keys_writer_stop();
     free_spec_pack(&g.tev_spec);
     free_spec_pack(&g.xf_spec);
     dkMemBlockDestroy(g.fr_mem);

@@ -103,8 +103,37 @@ bool fzgx_spec_keys_add(fzgx_spec_keys *k, uint64_t hash, const uint32_t *key, c
     return ok;
 }
 
+bool fzgx_spec_keys_queue(fzgx_spec_keys *k, uint64_t hash, const uint32_t *key)
+{
+    if (!k->path[0]) return false;
+    size_t stride = 2 + (size_t)k->words;
+    if (!k->queue) k->queue = malloc(FZGX_SPEC_KEYS_QUEUE * stride * sizeof *k->queue);
+    if (!k->queue || k->qcount == FZGX_SPEC_KEYS_QUEUE) {
+        k->dropped++;
+        return false;
+    }
+    uint32_t *e = k->queue + ((k->qhead + k->qcount) % FZGX_SPEC_KEYS_QUEUE) * stride;
+    e[0] = (uint32_t)hash;
+    e[1] = (uint32_t)(hash >> 32);
+    memcpy(e + 2, key, k->words * sizeof *key);
+    k->qcount++;
+    return true;
+}
+
+bool fzgx_spec_keys_take(fzgx_spec_keys *k, uint64_t *hash, uint32_t *key)
+{
+    if (!k->qcount) return false;
+    const uint32_t *e = k->queue + (size_t)k->qhead * (2 + (size_t)k->words);
+    *hash = e[0] | (uint64_t)e[1] << 32;
+    memcpy(key, e + 2, k->words * sizeof *key);
+    k->qhead = (k->qhead + 1) % FZGX_SPEC_KEYS_QUEUE;
+    k->qcount--;
+    return true;
+}
+
 void fzgx_spec_keys_close(fzgx_spec_keys *k)
 {
+    free(k->queue);
     free(k->hash);
     memset(k, 0, sizeof *k);
 }

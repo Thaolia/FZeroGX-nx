@@ -100,6 +100,44 @@ int main(int argc, char **argv)
 
     remove(path);
     rmdir(dir);
+    /* The waiting list: the renderer queues a key it has no shader for without touching the file, another thread takes the
+     * keys out in the order they came and writes them. */
+    snprintf(path, sizeof path, "%s/queue_keys_new.txt", dir);
+    remove(path);
+    fzgx_spec_keys_open(&k, path, WORDS);
+    uint64_t h;
+    uint32_t got[WORDS];
+    CHECK(!fzgx_spec_keys_take(&k, &h, got));
+    CHECK(fzgx_spec_keys_queue(&k, 0x1111, a) && fzgx_spec_keys_queue(&k, 0x2222, b));
+    CHECK(count_lines(path) == -1 && k.appended == 0);                   /* queued: nothing written yet */
+    CHECK(fzgx_spec_keys_take(&k, &h, got) && h == 0x1111 && !memcmp(got, a, sizeof a));
+    CHECK(fzgx_spec_keys_add(&k, h, got, dir));
+    CHECK(fzgx_spec_keys_take(&k, &h, got) && h == 0x2222 && !memcmp(got, b, sizeof b));
+    CHECK(fzgx_spec_keys_add(&k, h, got, dir));
+    CHECK(!fzgx_spec_keys_take(&k, &h, got) && count_lines(path) == 2);
+    /* Full: the key is refused and counted, the ones waiting are kept; the list wraps around. */
+    for (int round = 0; round < 3; round++) {
+        for (uint32_t i = 0; i < FZGX_SPEC_KEYS_QUEUE; i++) {
+            uint32_t w[WORDS] = { i, (uint32_t)round, 3, 4, 5, 6 };
+            CHECK(fzgx_spec_keys_queue(&k, 0x5000 + i, w));
+        }
+        CHECK(!fzgx_spec_keys_queue(&k, 0x9999, a) && k.dropped == (unsigned)round + 1);
+        for (uint32_t i = 0; i < FZGX_SPEC_KEYS_QUEUE; i++)
+            CHECK(fzgx_spec_keys_take(&k, &h, got) && h == 0x5000 + i && got[0] == i && got[1] == (uint32_t)round);
+        CHECK(!fzgx_spec_keys_take(&k, &h, got));
+        CHECK(fzgx_spec_keys_queue(&k, 0x7000, a) && fzgx_spec_keys_take(&k, &h, got) && h == 0x7000);   /* moves the start */
+    }
+    fzgx_spec_keys_close(&k);
+    /* A file that is not used (path too long) queues nothing. */
+    char longpath[300];
+    memset(longpath, 'x', sizeof longpath - 1);
+    longpath[sizeof longpath - 1] = 0;
+    fzgx_spec_keys_open(&k, longpath, WORDS);
+    CHECK(!fzgx_spec_keys_queue(&k, 0x1, a) && !fzgx_spec_keys_take(&k, &h, got) && k.dropped == 0);
+    fzgx_spec_keys_close(&k);
+    remove(path);
+    rmdir(dir);
+
     if (g_fail) return 1;
     puts("test_spec_keys: OK");
     return 0;
