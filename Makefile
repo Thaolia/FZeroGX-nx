@@ -444,9 +444,10 @@ $(GAME_LIB): link-game src/tools/game_archive.py
 		--linker-script $(DEVKITPRO)/libnx/switch.ld
 
 # src/debug/tev_stages.c wraps fn_80073678 (the stage-count setter) to log a count above 8 with its caller.
-$(NX_DIR)/fzerogx_game.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(NX_OBJ_DIR)/debug/tev_stages.o $(GAME_LIB)
+# src/debug/cri_error.c wraps fn_800595A4 (the CRI libraries' error sink) to log each error text.
+$(NX_DIR)/fzerogx_game.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(NX_OBJ_DIR)/debug/tev_stages.o $(NX_OBJ_DIR)/debug/cri_error.o $(GAME_LIB)
 	$(GAME_LD_ENV) $(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_game.map) $(NX_OBJ) $(NX_GAME_OBJ) $(NX_OBJ_DIR)/debug/tev_stages.o \
-		-Wl,--wrap=fn_80073678 $(GAME_LIB) $(NX_LIBS) -o $@
+		$(NX_OBJ_DIR)/debug/cri_error.o -Wl,--wrap=fn_80073678 -Wl,--wrap=fn_800595A4 $(GAME_LIB) $(NX_LIBS) -o $@
 	@if $(NX_PREFIX)objdump -d $@ | grep -q cntvct_el0; then echo "error: cntvct_el0 traps on the console" >&2; exit 1; fi
 
 # The build stamp lives in romfs, never in a compile definition (it would defeat ccache).

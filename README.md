@@ -35,8 +35,8 @@ AArch64. Everything below was seen on a console run by the owner (Ryujinx 1.1.13
 - **Controls.** The GameCube pad on the Switch's controllers (see Controls below), the sticks, the triggers, rumble.
 - **Saves.** A Dolphin `.raw` memory card image on the SD card: the game reads and writes its saves (records, options,
   custom machines) and the same file moves between Dolphin and the console.
-- **Disc formats.** Extracted folders and `.iso` / `.gcm` images; RVZ, WIA and GCZ through the disc tool. GFZE01 is the
-  reference disc; GFZP01 and GFZJ01 are supported.
+- **Disc formats.** Extracted folders and `.iso` / `.gcm` images; RVZ, WIA and GCZ through the disc tool. Only GFZE01 (USA), the disc the
+  game code is built from, starts: the European disc GFZP01 is recognised but stays on a black screen (console run), and GFZJ01 was not tried.
 
 ### Performance
 
@@ -97,8 +97,8 @@ python3 -I src/tools/fzgx_disc.py convert-le ~/fzgx-disc/GFZE01
 ```
 
 RVZ, WIA and GCZ images need Dolphin's `DolphinTool` (on `PATH`, or `FZGX_DOLPHINTOOL=/path`).
-Copy the result to `sdmc:/switch/fzerogx/disc/GFZE01/`. Supported discs: GFZE01 (reference),
-GFZP01, GFZJ01.
+Copy the result to `sdmc:/switch/fzerogx/disc/GFZE01/`. Supported disc: GFZE01 (USA). GFZP01
+does not start (the USA code asks for files a European disc names differently); GFZJ01 was not tried.
 
 An `.iso` or `.gcm` image can also be put straight into `sdmc:/switch/fzerogx/`: the launcher's Disc row lists the
 folders and the images, and the Debug options row holds the switches for tracing a fault (off, next run only, or always).

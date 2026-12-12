@@ -37,8 +37,8 @@ ne prouve que le démarrage, le rendu et les logs).
 - **Commandes.** La manette GameCube sur les manettes de la Switch (voir Commandes plus bas), les sticks, les gâchettes, les vibrations.
 - **Sauvegardes.** Une image de carte mémoire `.raw` de Dolphin sur la carte SD : le jeu lit et écrit ses sauvegardes
   (records, options, machines personnalisées) et le même fichier passe de Dolphin à la console.
-- **Formats de disque.** Dossiers extraits et images `.iso` / `.gcm` ; RVZ, WIA et GCZ par l'outil disque. GFZE01 est le
-  disque de référence ; GFZP01 et GFZJ01 sont pris en charge.
+- **Formats de disque.** Dossiers extraits et images `.iso` / `.gcm` ; RVZ, WIA et GCZ par l'outil disque. Seul GFZE01 (USA), le disque dont
+  le code du jeu est issu, démarre : le disque européen GFZP01 est reconnu mais reste sur un écran noir (run console), et GFZJ01 n'a pas été essayé.
 
 ### Performances
 
@@ -100,8 +100,8 @@ python3 -I src/tools/fzgx_disc.py convert-le ~/fzgx-disc/GFZE01
 ```
 
 Les images RVZ, WIA et GCZ demandent `DolphinTool` de Dolphin (dans le `PATH`, ou
-`FZGX_DOLPHINTOOL=/chemin`). Copier le résultat dans `sdmc:/switch/fzerogx/disc/GFZE01/`. Disques
-pris en charge : GFZE01 (référence), GFZP01, GFZJ01.
+`FZGX_DOLPHINTOOL=/chemin`). Copier le résultat dans `sdmc:/switch/fzerogx/disc/GFZE01/`. Disque
+pris en charge : GFZE01 (USA). GFZP01 ne démarre pas (le code USA demande des fichiers qu'un disque européen nomme autrement) ; GFZJ01 n'a pas été essayé.
 
 Une image `.iso` ou `.gcm` peut aussi être posée directement dans `sdmc:/switch/fzerogx/` : la ligne Disc du lanceur
 liste les dossiers et les images, et la ligne Debug options contient les interrupteurs pour traquer une faute (off, au
