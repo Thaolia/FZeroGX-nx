@@ -3419,6 +3419,16 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Correctif à demander : dans le pool hôte, les cinq doubles à 0x558 que cette fonction lit en `f32` doivent garder l'ordre de mots retail en flottants : remplacer `f64 v_558[5]` par `f32 v_558[10]` contenant `3.66015625f, 0.0f, 32.0f, 484.0f, 424.0f, 588.0f, 443.0f, 480.0f, 430.0f, 0.0f` (mot haut d'abord, comme dans le tableau ci-dessus), en gardant le tableau `f64` `lbl_1_rodata_558` que les autres utilisateurs de ces constantes lisent comme des doubles. Les offsets de tous les membres suivants du pool ne bougent pas (les mêmes 40 octets).
 - À balayer aussi côté décomp : toute autre vue `f32` ou `u32` dont les octets tombent dans un membre `f64` d'un pool hôte (le même échange), et toute lecture `f64` dont les octets sont, côté retail, deux mots `f32`.
 - Vérification : le replay montre le nom de la caméra en haut et la valeur et les icônes en bas à droite, comme l'original ; `ninja` -> `16 files OK` ; le replay du propriétaire sur la console.
+### M-157 · Films du mode Story (console) : la création Sofdec `fn_12_2BCF4` renvoie 0, `sPlayer` reste nul et `fn_5_20FC` plante à `far 0`, à `f0e1b64db`
+
+- HEAD de la décomp : `f0e1b64db` · Statut : **ouvert** (l'appel en échec est établi par les textes d'erreur de la bibliothèque ; le test qui échoue à l'intérieur ne l'est pas) (trouvé le 2026-12-12)
+- Catégorie : création du handle de film (Sofdec) ; une régression depuis `76e9d1059`, où la console jouait `movie/story04A.sfd` (2026-12-09).
+- Symptôme (console, 2026-12-12, NRO `c670672` et `c4b65cc`, trois runs) : l'entrée dans le film du chapitre 1 ou du chapitre 6 du mode Story (`/movie/story01Ae.txt`, `/movie/story06Ae.txt` ouverts) finit par un data abort, `far 0x0`, dans `fn_5_20FC` à `src/rel/movie/movie.c:1205` (`sPlayer->vtbl->start`) : `sPlayer` est nul.
+- Établi : avec l'enveloppe du port autour de `fn_800595A4` (le puits d'erreurs CRI), le log de `c4b65cc` dit `cri error 1: E20010703C mwPlyCreateSofdec: create error` puis `cri error 2: E2012 mwPlyCreate:can't create SFD`, juste avant la faute. Donc `fn_12_2BCF4` (`src/rel/movie_module/sfd_ply.c:652`) a renvoyé 0 à `fn_12_3763C` (`mwsfdcre.c`), `fn_12_364CC` a renvoyé 0 à `movie.c:1039`, et rien ne le vérifie.
+- Non établi : quel chemin de `fn_12_2BCF4` / `fn_12_2BAE0` renvoie 0 (le test `handle_memory_size < SFD_MOVIE_SIZEOF + 0x20`, une table de handles pleine, `fn_12_22954 != 0`, ou `fn_12_2F264(movie, 3) != 0`). Aucun texte E ne le nomme.
+- Piste : trois commits ont touché `src/rel/movie_module` entre les deux têtes : `08f383034` (`mpv_umc.c` hissé), `5d8b6a715` (r730 : `mpv_lib`, `uty_ppc`, `dct_fsri` hissés) et `f0e1b64db` (r800).
+- Demande : trouver le chemin qui renvoie 0 en LP64 et le corriger ; un patch de trace pour un run console ou Ryujinx est bienvenu si la source ne le dit pas.
+- Vérification : le film d'un chapitre du mode Story se joue sur la console (run du propriétaire) ; aucune ligne `cri error` ; `ninja` -> `16 files OK`.
 <!-- manual:end -->
 
 ## Entrées automatiques

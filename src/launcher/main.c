@@ -82,22 +82,32 @@ static void players_log(const menu *m)
  * Controller or a pair of Joy-Cons). The game's players 2 to 4 are the ones it assigns. */
 static void open_controller_applet(menu *m)
 {
-    HidLaControllerSupportArg arg;
-    hidLaCreateControllerSupportArg(&arg);
-    arg.hdr.player_count_min = 1;
-    arg.hdr.player_count_max = 4;
-    arg.hdr.enable_take_over_connection = 1;
-    arg.hdr.enable_left_justify = 1;
-    arg.hdr.enable_permit_joy_dual = 1;
+    /* The console refused the first form with LibAppletBadExit (0x5d59) and showed nothing (2026-12-12): the cause is not
+     * known, so the plainer forms are tried after it and the log says which one the applet accepts. */
+    static const char *const FORM[] = { "four players, take over, left justify", "four players", "libnx defaults" };
+    Result rc = 0;
     HidLaControllerSupportResultInfo info;
-    memset(&info, 0, sizeof info);
-    Result rc = hidLaShowControllerSupport(&info, &arg);
-    if (R_FAILED(rc)) {
-        fzgx_log("controllers: the Controller applet failed (0x%x)", (unsigned)rc);
-        snprintf(m->message, sizeof m->message, "The Controller applet did not open (error 0x%x).", (unsigned)rc);
-    } else {
-        fzgx_log("controllers: the Controller applet closed, %d player(s)", (int)info.player_count);
+    for (int form = 0; form < 3; form++) {
+        HidLaControllerSupportArg arg;
+        hidLaCreateControllerSupportArg(&arg);
+        if (form < 2) {
+            arg.hdr.player_count_min = 1;
+            arg.hdr.player_count_max = 4;
+            arg.hdr.enable_permit_joy_dual = 1;
+        }
+        if (form == 0) {
+            arg.hdr.enable_take_over_connection = 1;
+            arg.hdr.enable_left_justify = 1;
+        }
+        memset(&info, 0, sizeof info);
+        rc = hidLaShowControllerSupport(&info, &arg);
+        if (R_SUCCEEDED(rc)) {
+            fzgx_log("controllers: the Controller applet closed, %d player(s) (form: %s)", (int)info.player_count, FORM[form]);
+            break;
+        }
+        fzgx_log("controllers: the Controller applet failed (0x%x) (form: %s)", (unsigned)rc, FORM[form]);
     }
+    if (R_FAILED(rc)) snprintf(m->message, sizeof m->message, "The Controller applet did not open (error 0x%x).", (unsigned)rc);
     players_read(m);
     players_log(m);
 }

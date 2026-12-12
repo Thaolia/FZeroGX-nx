@@ -89,7 +89,7 @@ de fichiers Linux : sur `/mnt/c` le travail est plusieurs fois plus lent.
 Le NRO contient un shader compilé pour chaque état de dessin connu à sa construction. Un état qu'il ne connaît pas est dessiné par un shader
 général, plus lent (l'image est la même), et le jeu le note dans `sdmc:/switch/fzerogx/shaders/`. La ligne Shaders du launcher indique alors
 combien attendent : A les compile sur la console (de 2 à 35 secondes chacun, maintenir B arrête après celui en cours) et le jeu les utilise à
-son prochain démarrage. Rien n'est à envoyer à personne, et aucun PC n'est nécessaire. Pas encore exécuté sur la console.
+son prochain démarrage. Rien n'est à envoyer à personne, et aucun PC n'est nécessaire. Exécuté sur la console : dix shaders compilés en 1,4 à 5,6 secondes chacun.
 
 ### Préparer le disque
 
