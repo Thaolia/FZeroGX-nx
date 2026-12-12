@@ -32,14 +32,14 @@ static void test_config(const char *dir)
 {
     fzgx_config c;
     fzgx_config_defaults(&c);
-    EQ(c.aspect, FZGX_ASPECT_16_9);
+    EQ(c.aspect, FZGX_ASPECT_4_3_STRETCH);   /* the owner's defaults of 2026-12-12: 4:3 stretch, EFB scale 1, frame skip auto */
     EQ(c.refresh_hz, 60);
     EQ(c.memcard_blocks, 251);
-    EQ(c.efb_scale, 2);
+    EQ(c.efb_scale, 1);
     EQ(c.show_fps, 1);
     EQ(c.audio, 1);
     EQ(c.overclock, 0);
-    EQ(c.frame_skip, FZGX_SKIP_OFF);
+    EQ(c.frame_skip, FZGX_SKIP_AUTO);
 
     EQ(fzgx_config_parse(&c, "aspect = 4:3\r\nrefresh=50\n# comment\n\n  memcard_blocks = 2043  \ndisc = sdmc:/x y\nefb_scale = 1\nshow_fps = 0\naudio = 0\noverclock = 1\nframe_skip = half\n"), 0);
     EQ(c.aspect, FZGX_ASPECT_4_3);
@@ -55,14 +55,14 @@ static void test_config(const char *dir)
     fzgx_config d;
     fzgx_config_defaults(&d);
     EQ(fzgx_config_parse(&d, "aspect = 21:9\nrefresh = 75\nmemcard_blocks = 250\nbogus\nunknown = 1\nrefresh = 6x\nefb_scale = 3\nshow_fps = 2\naudio = 2\noverclock = 2\nframe_skip = 2\n"), 11);
-    EQ(d.aspect, FZGX_ASPECT_16_9);
+    EQ(d.aspect, FZGX_ASPECT_4_3_STRETCH);
     EQ(d.refresh_hz, 60);
     EQ(d.memcard_blocks, 251);
-    EQ(d.efb_scale, 2);
+    EQ(d.efb_scale, 1);
     EQ(d.show_fps, 1);
     EQ(d.audio, 1);
     EQ(d.overclock, 0);
-    EQ(d.frame_skip, FZGX_SKIP_OFF);
+    EQ(d.frame_skip, FZGX_SKIP_AUTO);
     for (int a = 0; a < FZGX_ASPECT_COUNT; a++) {   /* every aspect parses back from its own name, "4:3 stretch" included */
         char line[40];
         snprintf(line, sizeof line, "aspect = %s\n", fzgx_aspect_name((fzgx_aspect)a));

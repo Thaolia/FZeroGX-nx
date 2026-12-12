@@ -12,7 +12,7 @@
 
 #define FZGX_ROOT "sdmc:/switch/fzerogx"
 
-enum { ROW_DISC, ROW_ASPECT, ROW_REFRESH, ROW_CARD_SIZE, ROW_CLOCKS, ROW_FRAME_SKIP, ROW_CONTROLLERS, ROW_DEBUG, ROW_START, ROW_COUNT };
+enum { ROW_DISC, ROW_ASPECT, ROW_REFRESH, ROW_CARD_SIZE, ROW_CLOCKS, ROW_FRAME_SKIP, ROW_CONTROLLERS, ROW_SHADERS, ROW_DEBUG, ROW_START, ROW_COUNT };
 /* The debug view: one row per option with a state of its own (fzgx_debug.h), then the settings that only
  * matter when looking for a fault, then the way back. */
 enum { DROW_FPS = FZGX_DBG_COUNT, DROW_AUDIO, DROW_EFB, DROW_BACK, DROW_COUNT };
@@ -31,6 +31,7 @@ typedef struct menu {
     int card_blocks, card_free;
     char message[160];
     char build[64];     /* the build line of the log */
+    int shaders_pending;   /* shader keys the game found in no pack, waiting to be compiled (shader_build.h) */
     bool player_on[4];  /* the controllers of players 1 to 4 as the console reports them */
     char players[4][32];
 } menu;
@@ -47,5 +48,8 @@ void menu_change_debug(menu *m, int dir);
 void menu_build_view(const menu *m, int quit_left_ms, int quit_total_ms, fzgx_view *v);
 /* A screen of lines under the title, for the refusal to run outside application mode. */
 void menu_build_notice(const char *build, const char *const *lines, int nlines, int quit_left_ms, int quit_total_ms, fzgx_view *v);
+/* The screen shown while the launcher compiles shaders: done of total, how long the last one took and the whole run so far. */
+void menu_build_progress(const char *build, int done, int total, int failed, const char *kind, unsigned last_ms, unsigned elapsed_ms,
+                         fzgx_view *v);
 
 #endif

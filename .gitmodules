@@ -2,3 +2,6 @@
 	path = third_party/fzero-gx-decomp
 	url = https://github.com/Thaolia/fzero-gx-decomp
 	branch = port/portable-types
+[submodule "third_party/uam"]
+	path = third_party/uam
+	url = https://github.com/devkitPro/uam.git

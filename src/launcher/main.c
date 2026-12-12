@@ -22,6 +22,7 @@
 #include "pad_port.h"
 #include "paint.h"
 #include "quit_hold.h"
+#include "shader_build.h"
 #include "ui.h"
 
 #define ROOT FZGX_ROOT
@@ -219,6 +220,41 @@ static void change(menu *m, int dir)
     if (menu_change(m, dir)) card_refresh(m);
 }
 
+/* The Shaders row: compiles the keys the game found in no pack, one screen per shader (the compile blocks: the picture is
+ * drawn before it starts). B held when a shader ends stops the run; what was compiled is already in the SD pack. */
+static PadState *g_menu_pad;
+
+static bool shader_progress(void *ctx, const fzgx_shader_progress *p)
+{
+    const menu *m = ctx;
+    fzgx_view v;
+    menu_build_progress(m->build, p->done, p->total, p->failed, p->kind, p->last_ms, p->elapsed_ms, &v);
+    gui_show(&v, 0);
+    if (!fzgx_applet_running()) return false;
+    padUpdate(g_menu_pad);
+    return (padGetButtons(g_menu_pad) & HidNpadButton_B) == 0;
+}
+
+static void compile_shaders(menu *m)
+{
+    int counts[2];
+    if (fzgx_shaders_pending(counts) == 0) {
+        m->shaders_pending = 0;
+        snprintf(m->message, sizeof m->message, "No new shader to compile: the game found none it lacks.");
+        return;
+    }
+    fzgx_shader_result r;
+    fzgx_shaders_compile(shader_progress, m, &r);
+    while (fzgx_applet_running()) {   /* the result stays up until A (or B, let go and pressed again) */
+        padUpdate(g_menu_pad);
+        if (padGetButtonsDown(g_menu_pad) & (HidNpadButton_A | HidNpadButton_B)) break;
+        svcSleepThread(16000000LL);
+    }
+    m->shaders_pending = fzgx_shaders_pending(counts);
+    if (r.write_error) snprintf(m->message, sizeof m->message, "The shader pack could not be written to the SD card (see the log).");
+    else snprintf(m->message, sizeof m->message, "%d shader%s compiled, %d failed, %d left.", r.compiled, r.compiled == 1 ? "" : "s", r.failed, m->shaders_pending);
+}
+
 /* Returns 1 if the game ran (or was attempted), 0 if nothing could start. */
 static bool g_game_ran;
 
@@ -395,6 +431,12 @@ int main(int argc, char **argv)
     }
     card_refresh(&m);
     m.row = m.ndiscs ? ROW_START : ROW_DISC;
+    g_menu_pad = &pad;
+    {
+        int counts[2];
+        m.shaders_pending = fzgx_shaders_pending(counts);
+        fzgx_log("shaders: %d tev and %d xf keys waiting to be compiled", counts[0], counts[1]);
+    }
 
     FILE *selftest = fopen(GX_SELFTEST_PATH, "rb");
     if (selftest) {
@@ -448,6 +490,7 @@ int main(int argc, char **argv)
                 if (m.row == ROW_START) start(&m);
                 else if (m.row == ROW_DEBUG) { m.view = VIEW_DEBUG; m.drow = 0; }
                 else if (m.row == ROW_CONTROLLERS) open_controller_applet(&m);
+                else if (m.row == ROW_SHADERS) compile_shaders(&m);
                 else change(&m, 1);
                 dirty = true;
             }

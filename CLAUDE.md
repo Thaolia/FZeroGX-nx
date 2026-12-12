@@ -28,7 +28,7 @@ Remote: `git@github.com:Thaolia/FZeroGX-nx.git`. License: MIT.
   `docs/reports/probe_<head>.md` in the same session; quote the decomp HEAD with every number.
 - Graphics target is deko3d (owner decision, 2026-11-28); no OpenGL backend. Follow
   `.claude/rules/switch-homebrew.md` for libnx/deko3d/Ryujinx rules.
-- Defaults decided by the owner: 16:9 output, 60 Hz, saves in Dolphin's `.raw` card format,
+- Defaults decided by the owner: 4:3 stretch, EFB scale 1 and frame skip auto (2026-12-12, replacing 16:9, scale 2 and off), 60 Hz, saves in Dolphin's `.raw` card format,
   a launcher menu before the game. Floating point (2026-12-07): `-ffp-contract` stays at GCC's default
   (`fast`); real-GameCube ghosts and replays are not a goal, and the owner does not want the question asked again.
   Disc data byte order (2026-12-01): the game code reads disc

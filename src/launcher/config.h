@@ -21,14 +21,14 @@ enum { FZGX_SKIP_OFF = 0, FZGX_SKIP_AUTO = 1, FZGX_SKIP_HALF = 2, FZGX_SKIP_THIR
 
 typedef struct fzgx_config {
     char disc[FZGX_PATH_MAX];  /* extracted disc folder or ISO/GCM path; empty: first one found */
-    fzgx_aspect aspect;        /* default 16:9 */
+    fzgx_aspect aspect;        /* default 4:3 stretch (owner decision, 2026-12-12) */
     int refresh_hz;            /* 60 (default) or 50; 50 only applies to a PAL disc */
     int memcard_blocks;        /* user blocks of a new card: 59, 123, 251 (default), 507, 1019, 2043 */
-    int efb_scale;             /* render-target pixels per EFB pixel: 2 (default) or 1 */
+    int efb_scale;             /* render-target pixels per EFB pixel: 1 (default) or 2 */
     int show_fps;              /* 1 (default): frames per second in the top right corner, 0: off */
     int audio;                 /* 1 (default): sound, 0: no audio thread at all (the game runs silent) */
     int overclock;             /* 0 (default): the system's clocks; 1: CPU 1785 MHz, GPU 768 MHz while the game runs */
-    int frame_skip;            /* FZGX_SKIP_*: off (default), auto (when behind), half (1 frame of 2), third (1 of 3) */
+    int frame_skip;            /* FZGX_SKIP_*: off, auto (when behind; default), half (1 frame of 2), third (1 of 3) */
     int debug[FZGX_DBG_COUNT]; /* fzgx_dbg_mode of each debug option (config keys debug_<name>): off, once or always */
 } fzgx_config;
 

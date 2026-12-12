@@ -1,0 +1,23 @@
+# meson cross file: third_party/uam (devkitPro's deko3d shader compiler) built with devkitA64 for the console, so that the
+# launcher can compile shaders (Makefile, libuam_nx.a). The flags are those of the port's own objects (NX_ARCH).
+[constants]
+dkp = '/opt/devkitpro'
+arch = ['-march=armv8-a+crc+crypto', '-mtune=cortex-a57', '-mtp=soft', '-fPIE']
+
+[binaries]
+c = dkp / 'devkitA64/bin/aarch64-none-elf-gcc'
+cpp = dkp / 'devkitA64/bin/aarch64-none-elf-g++'
+ar = dkp / 'devkitA64/bin/aarch64-none-elf-gcc-ar'
+strip = dkp / 'devkitA64/bin/aarch64-none-elf-strip'
+
+[built-in options]
+c_args = arch + ['-D__SWITCH__', '-I' + dkp / 'libnx/include']
+cpp_args = arch + ['-D__SWITCH__', '-I' + dkp / 'libnx/include']
+c_link_args = arch + ['-specs=' + dkp / 'libnx/switch.specs', '-L' + dkp / 'libnx/lib', '-lnx']
+cpp_link_args = arch + ['-specs=' + dkp / 'libnx/switch.specs', '-L' + dkp / 'libnx/lib', '-lnx']
+
+[host_machine]
+system = 'horizon'
+cpu_family = 'aarch64'
+cpu = 'cortex-a57'
+endian = 'little'

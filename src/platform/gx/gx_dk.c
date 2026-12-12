@@ -21,6 +21,7 @@
 #include "gx_addr.h"
 #include "gx_copy.h"
 #include "gx_gp.h"
+#include "gx_spec_build.h"
 #include "gx_spec_keys.h"
 #include "gx_texture.h"
 
@@ -100,7 +101,7 @@ typedef struct spec_pack {
 
 enum { SPEC_ROMFS, SPEC_SD, SPEC_PACKS };
 #define SPEC_HEADER 24           /* magic, version, count, words, stamp */
-#define SPEC_SD_DIR "sdmc:/switch/fzerogx/shaders"
+#define SPEC_SD_DIR FZGX_SPEC_SD_DIR
 
 typedef struct spec_set {
     const char *kind;            /* "tev" or "xf": the pack's name and the log lines' */

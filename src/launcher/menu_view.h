@@ -49,6 +49,8 @@ typedef struct fzgx_view {
     bool player_on[4];
     char players[4][32];
 
+    int progress_done, progress_total;   /* the notice screen draws a progress bar while total is above 0 */
+
     char message[200];              /* shown in the toast under the list while not empty */
     int quit_left_ms, quit_total_ms;   /* Minus held: what is left of the hold; below 0 while it is up */
 } fzgx_view;

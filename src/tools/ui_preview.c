@@ -1,7 +1,8 @@
 /* Draws the launcher's screens into PPM files on the host, with the code the console runs (menu_model.c,
  * menu_view.c, paint.c): the way to see a layout change without a console.
  *
- *     ui_preview OUT_DIR       writes OUT_DIR/main.ppm, main_pal.ppm, nodisc.ppm, debug.ppm, quit.ppm, notice.ppm */
+ *     ui_preview OUT_DIR       writes OUT_DIR/main.ppm, main_pal.ppm, nodisc.ppm, debug.ppm, quit.ppm, notice.ppm,
+ *                              compile.ppm and compiled.ppm */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -87,6 +88,7 @@ int main(int argc, char **argv)
     m.row = ROW_FRAME_SKIP;
     m.cfg.frame_skip = FZGX_SKIP_HALF;
     m.cfg.overclock = 1;
+    m.shaders_pending = 12;
     snprintf(m.message, sizeof m.message, "The game could not start (-1). This build has no game code yet.");
     snprintf(m.players[1], sizeof m.players[1], "Pro");
     m.player_on[1] = true;
@@ -132,6 +134,12 @@ int main(int argc, char **argv)
     fzgx_view_paint_static(&layer, &bg, v.screen);
     fzgx_view_draw(&out, &layer, &v, NULL);
     write_ppm(argv[1], "notice", &out);
+    menu_build_progress("912d294, linked 2026-12-11T21:17Z", 4, 12, 0, "tev", 6400, 31000, &v);
+    fzgx_view_draw(&out, &layer, &v, NULL);
+    write_ppm(argv[1], "compile", &out);
+    menu_build_progress("912d294, linked 2026-12-11T21:17Z", 12, 12, 1, "", 2100, 96000, &v);
+    fzgx_view_draw(&out, &layer, &v, NULL);
+    write_ppm(argv[1], "compiled", &out);
     free(bg_px);
     free(layer_px);
     free(out_px);

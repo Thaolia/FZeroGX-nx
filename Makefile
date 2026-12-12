@@ -178,6 +178,11 @@ $(BUILD_DIR)/tests/test_spec_keys: src/platform/gx/gx_spec_keys.c src/platform/g
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -D_DEFAULT_SOURCE -Isrc/platform/gx src/platform/gx/gx_spec_keys.c tests/test_spec_keys.c -o $@
 
+# The host front end of the console's shader build code, which tests/test_spec_build.py holds to the Python tools.
+$(BUILD_DIR)/tools/spec_build_host: src/platform/gx/gx_spec_build.c src/platform/gx/gx_spec_build.h src/tools/spec_build_host.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -Isrc/platform/gx src/platform/gx/gx_spec_build.c src/tools/spec_build_host.c -o $@
+
 $(BUILD_DIR)/tests/test_paint: src/launcher/paint.c src/launcher/font_data.c src/launcher/paint.h tests/test_paint.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -fsanitize=address,undefined -Isrc/launcher src/launcher/paint.c src/launcher/font_data.c tests/test_paint.c -lm -o $@
@@ -279,7 +284,7 @@ $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/o
 		-Isrc/compat -Isrc/platform/os $(DECOMP_INC) src/compat/fzgx_platform.c \
 		src/platform/os/os_core.c src/platform/os/os_thread.c tests/test_os_thread.c -lpthread -o $@
 
-test: $(BUILD_DIR)/tests/test_spec_keys $(BUILD_DIR)/tests/test_paint $(BUILD_DIR)/tests/test_menu_view $(BUILD_DIR)/tests/test_quit_hold $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_log_rotate $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
+test: $(BUILD_DIR)/tools/spec_build_host $(BUILD_DIR)/tests/test_spec_keys $(BUILD_DIR)/tests/test_paint $(BUILD_DIR)/tests/test_menu_view $(BUILD_DIR)/tests/test_quit_hold $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_log_rotate $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
       $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread $(BUILD_DIR)/tests/test_os_sdk \
       $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_os_mmu $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
@@ -327,6 +332,7 @@ test: $(BUILD_DIR)/tests/test_spec_keys $(BUILD_DIR)/tests/test_paint $(BUILD_DI
 	python3 -I tests/test_fzgx_disc.py
 	python3 -I tests/test_dksh_tools.py
 	python3 -I tests/test_tev_spec.py
+	python3 -I tests/test_spec_build.py $(BUILD_DIR)/tools/spec_build_host
 	python3 -I tests/test_cpuprof_report.py
 	python3 -I tests/test_probe_classify.py
 	python3 -I tests/test_abi_check.py
@@ -345,12 +351,15 @@ DEVKITPRO ?= /opt/devkitpro
 NX_PREFIX := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-
 CCACHE    ?= $(shell command -v ccache 2>/dev/null)
 NX_CC     := $(CCACHE) $(NX_PREFIX)gcc
+NX_CXX    := $(CCACHE) $(NX_PREFIX)g++
+UAM_NX    := $(BUILD_DIR)/uam-nx
+UAM_LIB   := $(UAM_NX)/libuam_nx.a
 NX_DIR    := $(BUILD_DIR)/nx
 NX_ARCH   := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 # -fsigned-char: GameCube code assumes a signed plain char, AArch64's is unsigned.
 NX_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsigned-char -ffunction-sections $(NX_ARCH) \
              -D__SWITCH__ -I$(DEVKITPRO)/libnx/include -I$(DEVKITPRO)/portlibs/switch/include \
-             -Isrc/launcher -Isrc/platform/card -Isrc/platform/os -Isrc/platform/dvd -Isrc/platform/vi -Isrc/platform/gx -Isrc/platform/pad -Isrc/platform/ar -Isrc/platform/ax -Isrc/compat \
+             -Isrc/launcher -Isrc/platform/uamc -Isrc/platform/card -Isrc/platform/os -Isrc/platform/dvd -Isrc/platform/vi -Isrc/platform/gx -Isrc/platform/pad -Isrc/platform/ar -Isrc/platform/ax -Isrc/compat \
              $(DECOMP_SYS)
 NX_LDFLAGS := -specs=$(DEVKITPRO)/libnx/switch.specs -g $(NX_ARCH) -Wl,-Map,$(NX_DIR)/fzerogx.map \
               -L$(DEVKITPRO)/libnx/lib -L$(DEVKITPRO)/portlibs/switch/lib
@@ -362,15 +371,15 @@ NX_CFLAGS  += -flto=auto
 NX_LDFLAGS += -flto=auto -O2
 endif
 ifeq ($(DEBUG),1)
-NX_LIBS   := -ldeko3dd -lnx -lm
+NX_LIBS   := $(UAM_LIB) -lstdc++ -ldeko3dd -lnx -lm
 else
-NX_LIBS   := -ldeko3d -lnx -lm
+NX_LIBS   := $(UAM_LIB) -lstdc++ -ldeko3d -lnx -lm
 endif
 NX_SRC    := $(filter-out src/launcher/game_run.c,$(wildcard src/launcher/*.c)) src/platform/card/gcmc.c src/platform/card/card_api.c \
              src/compat/fzgx_platform.c src/compat/fzgx_debug.c src/platform/os/os_core.c src/platform/os/os_thread.c \
              src/platform/os/os_module.c src/platform/os/os_mmu.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
              src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
-             src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c src/platform/gx/gx_dk.c src/platform/gx/gx_spec_keys.c src/platform/gx/gx_copy.c \
+             src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c src/platform/gx/gx_dk.c src/platform/gx/gx_spec_keys.c src/platform/gx/gx_spec_build.c src/platform/gx/gx_copy.c \
              src/platform/gx/gx_addr.c src/platform/gx/gx_platform.c src/platform/pad/pad.c src/platform/pad/pad_script.c src/platform/pad/pad_nx.c src/platform/ar/ar.c src/platform/ax/ax.c \
              src/platform/ax/mix.c src/platform/ax/axfx.c src/platform/ax/ax_out.c src/platform/mtx/mtx.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_SRC))
@@ -378,6 +387,20 @@ NX_OBJ    := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_SRC))
 NX_GAME_SRC := src/launcher/game_run.c src/platform/os/os_sdk.c src/compat/mwcc_runtime.c src/compat/mwcc_frsqrte.c \
                src/platform/gx/gx_api.c src/platform/gx/gx_misc.c src/platform/gx/gx_game.c
 NX_GAME_OBJ := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_GAME_SRC))
+# The shader compiler for the console: third_party/uam (devkitPro; read only, like the decomp) built by its own meson file
+# with devkitA64, its objects but its main() put in an archive with the port's entry point (src/platform/uamc). The meson
+# shim stands in for the distutils module its build file still asks for. Needs meson, ninja, bison, flex and python3-mako.
+$(UAM_NX)/build.ninja: src/tools/uam_switch.cross
+	rm -rf $(UAM_NX)
+	PYTHONPATH=$(CURDIR)/src/tools/meson_shim meson setup $(UAM_NX) third_party/uam --cross-file src/tools/uam_switch.cross -Dstrip=false
+$(UAM_LIB): $(UAM_NX)/build.ninja src/platform/uamc/uam_compile.cpp src/platform/uamc/uam_compile.h src/tools/uam_cflags.py
+	ninja -C $(UAM_NX)
+	$(NX_CXX) $(NX_ARCH) -O2 -D__SWITCH__ $$(python3 -I src/tools/uam_cflags.py $(UAM_NX)) -Ithird_party/uam/source -Isrc/platform/uamc \
+		-c src/platform/uamc/uam_compile.cpp -o $(UAM_NX)/uam_compile.o
+	rm -f $@
+	$(NX_PREFIX)gcc-ar rcs $@ $(UAM_NX)/uam_compile.o $$(ls $(UAM_NX)/uam.p/*.o | grep -v 'source_main\.cpp\.o$$')
+$(NX_DIR)/fzerogx.elf $(NX_DIR)/fzerogx_game.elf $(NX_DIR)/fzerogx_trace.elf $(NX_DIR)/fzerogx_heapcheck.elf: | $(UAM_LIB)
+
 $(NX_OBJ) $(NX_GAME_OBJ): | $(SDK_ADDR)
 APP_TITLE   := FZeroGX-nx
 APP_AUTHOR  := FZeroGX-nx contributors
@@ -522,8 +545,24 @@ spec-sd:
 	python3 -I src/tools/tev_spec.py build --kind xf --keys $(XF_KEYS) --exclude-pack $(BASE_PACKS)/xf_spec.pack \
 		--work $(SHADER_DIR)/xf_spec --uam $(UAM) -o $(BUILD_DIR)/sd/shaders/xf_spec.pack
 
+# The GLSL the specialised shaders are generated from, in the NRO: the launcher compiles new keys on the console from them
+# (src/launcher/shader_build.c). They are the files the packs' stamp is computed over.
+SPEC_SRC := shaders/tev_pre.glsl gx_tev_core.inc shaders/tev_main.glsl shaders/xf_pre.glsl gx_xf_core.inc shaders/xf_main.glsl
+ROMFS_SPEC_SRC := $(addprefix $(NX_DIR)/romfs/shaders/src/,$(notdir $(SPEC_SRC)))
+$(NX_DIR)/romfs/shaders/src/%.glsl: src/platform/gx/shaders/%.glsl
+	@mkdir -p $(@D)
+	cp $< $@
+$(NX_DIR)/romfs/shaders/src/%.inc: src/platform/gx/%.inc
+	@mkdir -p $(@D)
+	cp $< $@
+
+# uam and the Mesa sources it imports are linked into the NRO: their licence text travels with it.
+$(NX_DIR)/romfs/licenses/uam.txt: third_party/uam/LICENSE
+	@mkdir -p $(@D)
+	cp $< $@
+
 ROMFS_SHADERS := $(addprefix $(NX_DIR)/romfs/shaders/,$(SHADERS)) $(NX_DIR)/romfs/shaders/tev_spec.pack \
-                 $(NX_DIR)/romfs/shaders/xf_spec.pack
+                 $(NX_DIR)/romfs/shaders/xf_spec.pack $(ROMFS_SPEC_SRC) $(NX_DIR)/romfs/licenses/uam.txt
 
 # Keep uam's own output next to the rewritten module (make would delete it as intermediate).
 .SECONDARY: $(addprefix $(SHADER_DIR)/,$(SHADERS:.dksh=.uam))

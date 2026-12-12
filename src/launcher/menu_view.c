@@ -26,7 +26,7 @@ typedef struct list_geom {
 static list_geom geometry(int screen)
 {
     if (screen == FZGX_SCREEN_DEBUG) return (list_geom){ 64, 144, 1152, 32, 28, 14 };
-    return (list_geom){ 496, 152, 720, 51, 46, 9 };
+    return (list_geom){ 496, 150, 720, 46, 42, 10 };
 }
 
 static float target_scroll(const fzgx_view *v)
@@ -167,7 +167,7 @@ void fzgx_view_paint_static(fzgx_canvas *layer, const fzgx_canvas *bg, int scree
     } else if (screen == FZGX_SCREEN_DEBUG) {
         panel(layer, 48, 132, 1184, 468, 22);
     } else {
-        panel(layer, 200, 220, 880, 176, 22);
+        panel(layer, 200, 220, 880, 250, 22);
     }
 }
 
@@ -220,7 +220,9 @@ static void draw_footer(fzgx_canvas *c, const fzgx_view *v)
 {
     int x = 48;
     if (v->screen == FZGX_SCREEN_NOTICE) {
-        hint(c, x, HINT_BUTTON, "+", "Quit");
+        if (v->progress_total > 0 && v->progress_done < v->progress_total) hint(c, x, HINT_BUTTON, "B", "Hold to stop");
+        else if (v->progress_total > 0) hint(c, x, HINT_BUTTON, "A", "Back");
+        else hint(c, x, HINT_BUTTON, "+", "Quit");
         return;
     }
     const fzgx_view_row *row = v->selected >= 0 && v->selected < v->nrows ? &v->rows[v->selected] : NULL;
@@ -404,6 +406,13 @@ static void draw_notice(fzgx_canvas *c, const fzgx_view *v)
     fit_text(c, FZGX_FONT_TITLE, 236, 276, 808, v->nnotes ? v->notes[0] : "", C_TEXT);
     for (int i = 1; i < v->nnotes && i < 4; i++)
         fit_text(c, FZGX_FONT_BODY, 236, 276 + i * 40, 808, v->notes[i], C_DIM);
+    if (v->progress_total > 0) {
+        const int bx = 236, bw = 808, by = 424;
+        int done = v->progress_done < 0 ? 0 : v->progress_done > v->progress_total ? v->progress_total : v->progress_done;
+        int fill = (int)((long)bw * done / v->progress_total);
+        fzgx_fill_round_rect(c, bx, by, bw, 14, 7, FZGX_RGBA(8, 14, 34, 220));
+        if (fill > 0) fzgx_fill_round_rect_hgrad(c, bx, by, fill < 14 ? 14 : fill, 14, 7, C_CYAN, C_BLUE);
+    }
 }
 
 static void draw_quit(fzgx_canvas *c, const fzgx_view *v)

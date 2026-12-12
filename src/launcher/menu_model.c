@@ -114,6 +114,12 @@ static void build_main(const menu *m, fzgx_view *v)
     for (int i = 0; i < 4; i++) pads += m->player_on[i];
     snprintf(value, sizeof value, "%d connected  " MIDDOT "  A to set up", pads);
     set_row(v, ROW_CONTROLLERS, "Controllers", value, FZGX_ROW_OPEN, FZGX_TONE_NORMAL, true);
+    if (m->shaders_pending > 0) {
+        snprintf(value, sizeof value, "%d new  " MIDDOT "  A to compile", m->shaders_pending);
+        set_row(v, ROW_SHADERS, "Shaders", value, FZGX_ROW_OPEN, FZGX_TONE_WARN, true);
+    } else {
+        set_row(v, ROW_SHADERS, "Shaders", "up to date", FZGX_ROW_OPEN, FZGX_TONE_DIM, true);
+    }
     int dbg_on = 0;
     for (int i = 0; i < FZGX_DBG_COUNT; i++) dbg_on += m->cfg.debug[i] != FZGX_DBG_OFF;
     snprintf(value, sizeof value, dbg_on ? "%d on" : "all off", dbg_on);
@@ -196,4 +202,28 @@ void menu_build_notice(const char *build, const char *const *lines, int nlines, 
     v->quit_left_ms = quit_left_ms;
     v->quit_total_ms = quit_total_ms;
     for (int i = 0; i < nlines && i < 4; i++) snprintf(v->notes[v->nnotes++], sizeof v->notes[0], "%s", lines[i]);
+}
+
+void menu_build_progress(const char *build, int done, int total, int failed, const char *kind, unsigned last_ms, unsigned elapsed_ms,
+                         fzgx_view *v)
+{
+    memset(v, 0, sizeof *v);
+    snprintf(v->build, sizeof v->build, "%s", build);
+    v->screen = FZGX_SCREEN_NOTICE;
+    v->quit_left_ms = -1;
+    v->progress_done = done;
+    v->progress_total = total;
+    v->nnotes = 3;
+    if (done < total) {
+        snprintf(v->notes[0], sizeof v->notes[0], "Compiling shader %d of %d", done + 1, total);
+        if (last_ms) snprintf(v->notes[1], sizeof v->notes[1], "A %s shader  " MIDDOT "  the last one took %u.%u s  " MIDDOT "  %u s so far", kind,
+                              last_ms / 1000, last_ms % 1000 / 100, elapsed_ms / 1000);
+        else snprintf(v->notes[1], sizeof v->notes[1], "A %s shader  " MIDDOT "  each one takes from 2 to 35 seconds", kind);
+        snprintf(v->notes[2], sizeof v->notes[2], "The screen stays still during each one. Hold B to stop after it.");
+    } else {
+        snprintf(v->notes[0], sizeof v->notes[0], "%d shader%s compiled in %u s", done - failed, done - failed == 1 ? "" : "s", elapsed_ms / 1000);
+        if (failed) snprintf(v->notes[1], sizeof v->notes[1], "%d did not compile and will not be tried again (see the log).", failed);
+        else snprintf(v->notes[1], sizeof v->notes[1], "The game uses them from its next start.");
+        v->notes[2][0] = 0;
+    }
 }

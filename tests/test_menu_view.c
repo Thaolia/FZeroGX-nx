@@ -142,6 +142,26 @@ int main(void)
     const char *lines[] = { "one", "two" };
     menu_build_notice("b", lines, 2, -1, 3000, &v);
     CHECK(v.screen == FZGX_SCREEN_NOTICE && v.nnotes == 2 && !strcmp(v.notes[1], "two"));
+    CHECK(v.progress_total == 0);
+    /* the Shaders row and the screen of a compile run */
+    m.view = VIEW_MAIN;
+    menu_build_view(&m, -1, 3000, &v);
+    CHECK(!strcmp(v.rows[ROW_SHADERS].label, "Shaders") && !strcmp(v.rows[ROW_SHADERS].value, "up to date"));
+    CHECK(v.rows[ROW_SHADERS].tone == FZGX_TONE_DIM && v.rows[ROW_SHADERS].kind == FZGX_ROW_OPEN);
+    m.shaders_pending = 12;
+    menu_build_view(&m, -1, 3000, &v);
+    CHECK(strstr(v.rows[ROW_SHADERS].value, "12 new") && v.rows[ROW_SHADERS].tone == FZGX_TONE_WARN);
+    m.shaders_pending = 0;
+    menu_build_progress("b", 0, 5, 0, "tev", 0, 0, &v);
+    CHECK(v.screen == FZGX_SCREEN_NOTICE && v.quit_left_ms == -1 && v.progress_done == 0 && v.progress_total == 5 && v.nnotes == 3);
+    CHECK(!strcmp(v.notes[0], "Compiling shader 1 of 5") && strstr(v.notes[1], "A tev shader") && strstr(v.notes[1], "2 to 35 seconds"));
+    menu_build_progress("b", 3, 5, 1, "xf", 2350, 9100, &v);
+    CHECK(!strcmp(v.notes[0], "Compiling shader 4 of 5") && strstr(v.notes[1], "A xf shader") && strstr(v.notes[1], "2.3 s") && strstr(v.notes[1], "9 s so far"));
+    CHECK(strstr(v.notes[2], "Hold B"));
+    menu_build_progress("b", 5, 5, 0, "xf", 2000, 18700, &v);
+    CHECK(!strcmp(v.notes[0], "5 shaders compiled in 18 s") && strstr(v.notes[1], "next start") && !v.notes[2][0]);
+    menu_build_progress("b", 5, 5, 4, "xf", 2000, 18700, &v);
+    CHECK(!strcmp(v.notes[0], "1 shader compiled in 18 s") && strstr(v.notes[1], "4 did not compile"));
 
     /* ---- the animation ---- */
     base(&m);
@@ -274,6 +294,19 @@ int main(void)
     fzgx_view_paint_static(&layer, &bg, v.screen);
     fzgx_view_draw(&out, &layer, &v, NULL);
     CHECK(diff(&out, &layer, 0, 200, 196, 300) == 0 && diff(&out, &layer, 1084, 200, 196, 300) == 0);
+
+    /* The compile screen: a bar that fills with the count, inside the card. */
+    menu_build_progress("build", 0, 4, 0, "tev", 0, 0, &v);
+    fzgx_view_draw(&out, &layer, &v, NULL);
+    menu_build_progress("build", 3, 4, 0, "tev", 0, 0, &v);
+    fzgx_view_draw(&out2, &layer, &v, NULL);
+    CHECK(diff(&out, &out2, 200, 220, 880, 250) > 400);                 /* the bar moved */
+    CHECK(diff(&out2, &layer, 0, 200, 196, 300) == 0 && diff(&out2, &layer, 1084, 200, 196, 300) == 0);
+    v.progress_done = 4;
+    fzgx_view_draw(&out, &layer, &v, NULL);
+    v.progress_done = 9;                                                 /* past the total: drawn as the full bar */
+    fzgx_view_draw(&out2, &layer, &v, NULL);
+    CHECK(diff(&out, &out2, 0, 0, FZGX_VIEW_W, FZGX_VIEW_H) == 0);
 
     free(bg.px);
     free(layer.px);

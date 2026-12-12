@@ -8,14 +8,14 @@
 void fzgx_config_defaults(fzgx_config *c)
 {
     memset(c, 0, sizeof *c);
-    c->aspect = FZGX_ASPECT_16_9;
+    c->aspect = FZGX_ASPECT_4_3_STRETCH;
     c->refresh_hz = 60;
     c->memcard_blocks = 251;
-    c->efb_scale = 2;
+    c->efb_scale = 1;
     c->show_fps = 1;
     c->audio = 1;
     c->overclock = 0;
-    c->frame_skip = FZGX_SKIP_OFF;
+    c->frame_skip = FZGX_SKIP_AUTO;
 }
 
 unsigned fzgx_config_debug_take(fzgx_config *c)
