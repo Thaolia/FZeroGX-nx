@@ -2,6 +2,7 @@
 """src/tools/tev_spec.py: masks, hash, log parsing, generated sources and pack layout."""
 import os
 import sys
+import struct
 import tempfile
 import unittest
 
@@ -190,6 +191,48 @@ class Pack(unittest.TestCase):
                 self.assertEqual(tev_spec.read_pack(path, kind), sorted(entries, key=lambda e: e[0]))
                 other = XF if kind is TEV else TEV
                 self.assertRaises(ValueError, tev_spec.read_pack, path, other)
+                self.assertEqual(tev_spec.pack_abi(path), kind.abi())   # the stamp of the sources is in the header
+                with open(path, "rb") as f:
+                    self.assertEqual(struct.unpack("<4I", f.read(16)), (tev_spec.MAGIC, 3, len(entries), kind.words))
+
+    def test_stamp_differs_by_kind_and_is_stable(self):
+        self.assertEqual(TEV.abi(), tev_spec.Kind("tev").abi())
+        self.assertNotEqual(TEV.abi(), XF.abi())
+
+
+class KeyLines(unittest.TestCase):
+    """The keys file the renderer appends to on the SD card is collected like a log."""
+
+    def line(self, key):
+        return "%016x %s\n" % (tev_spec.key_hash(key), " ".join("%x" % w for w in key))
+
+    def test_collects_key_lines_of_its_kind_only(self):
+        t, x = TEV.normalize(tev_key(2)), xf_key(2)
+        lines = ["# a comment\n", self.line(t), self.line(x), "\n", "garbage words here\n"]
+        self.assertEqual(tev_spec.parse_key_lines(lines, TEV), {tev_spec.key_hash(t): t})
+        self.assertEqual(tev_spec.parse_key_lines(lines, XF), {tev_spec.key_hash(x): x})
+
+    def test_rejects_damaged_lines(self):
+        t = TEV.normalize(tev_key(1))
+        good = self.line(t)
+        wrong_hash = "%016x%s" % (tev_spec.key_hash(t) ^ 1, good[16:])
+        cut = good[:len(good) // 2] + "\n"                 # a line the console did not finish writing
+        not_hex = good.replace(" ", " z", 1)
+        for bad in (wrong_hash, cut, not_hex):
+            self.assertEqual(tev_spec.parse_key_lines([bad], TEV), {})
+
+    def test_collect_and_exclude_pack(self):
+        a, b = TEV.normalize(tev_key(1)), TEV.normalize(tev_key(2))
+        with tempfile.TemporaryDirectory() as d:
+            new, keys, base = os.path.join(d, "tev_keys_new.txt"), os.path.join(d, "keys.txt"), os.path.join(d, "base.pack")
+            with open(new, "w") as f:
+                f.write(self.line(a) + self.line(b))
+            args = type("A", (), {"keys": keys, "logs": [new]})
+            self.assertEqual(tev_spec.cmd_collect(args, TEV), 0)
+            self.assertEqual(set(tev_spec.read_keys(keys, TEV)), {tev_spec.key_hash(a), tev_spec.key_hash(b)})
+            tev_spec.write_pack(base, [(tev_spec.key_hash(a), a, b"x")], TEV)
+            have = {h for h, _, _ in tev_spec.read_pack(base, TEV)}
+            self.assertEqual(have, {tev_spec.key_hash(a)})
 
 
 if __name__ == "__main__":

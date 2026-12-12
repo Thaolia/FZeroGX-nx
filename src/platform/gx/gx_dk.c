@@ -21,6 +21,7 @@
 #include "gx_addr.h"
 #include "gx_copy.h"
 #include "gx_gp.h"
+#include "gx_spec_keys.h"
 #include "gx_texture.h"
 
 #define SCREEN_W 1280
@@ -84,20 +85,32 @@ typedef struct tex_entry {
  * hash, each a 64-bit hash, the offset and size of its DKSH and `words` key words. */
 typedef struct spec_cache_slot {
     uint64_t hash;
-    int32_t entry;               /* index into the pack, -1 for a key it lacks */
+    int32_t entry;               /* index into a pack, with the pack (SPEC_*) in bit 30; -1 for a key no pack has */
     bool used;
 } spec_cache_slot;
+
+/* One pack file: the one built into the NRO (romfs) or the one on the SD card. */
+typedef struct spec_pack {
+    uint8_t *data;               /* the whole pack file */
+    uint32_t n;
+    uint64_t stamp;              /* of the shader sources its modules were compiled from (tev_spec.py Kind.abi) */
+    DkShader *shader;            /* n, initialised on first use */
+    uint8_t *ready;              /* 1 initialised, 2 unusable */
+} spec_pack;
+
+enum { SPEC_ROMFS, SPEC_SD, SPEC_PACKS };
+#define SPEC_HEADER 24           /* magic, version, count, words, stamp */
+#define SPEC_SD_DIR "sdmc:/switch/fzerogx/shaders"
 
 typedef struct spec_set {
     const char *kind;            /* "tev" or "xf": the pack's name and the log lines' */
     uint32_t words;              /* key words per entry */
-    uint8_t *pack;               /* the whole pack file */
-    uint32_t n, loaded, failed;
-    DkShader *shader;            /* n, initialised on first use */
-    uint8_t *ready;              /* 1 initialised, 2 unusable */
+    spec_pack pack[SPEC_PACKS];
+    uint32_t loaded, failed;
     spec_cache_slot *cache;
     unsigned logged;
     unsigned fallbacks;          /* states drawn with the all-divides variant of their key (tev) */
+    fzgx_spec_keys new_keys;     /* the SD card's <kind>_keys_new.txt: the keys no pack has, each written once */
 } spec_set;
 
 /* GPU profile (debug option gpu_profile): a timestamp and the GPU's counts of fragment and vertex shader runs every few
@@ -735,39 +748,30 @@ static int load_shader(DkShader *sh, const char *path, uint32_t *code_off)
     return rc;
 }
 
-static const uint8_t *spec_entry_at(const spec_set *p, uint32_t i)
+static const uint8_t *spec_entry_at(const spec_set *p, const spec_pack *k, uint32_t i)
 {
-    return p->pack + 16 + (size_t)i * (16 + 4u * p->words);
+    return k->data + SPEC_HEADER + (size_t)i * (16 + 4u * p->words);
 }
 
-static uint64_t spec_hash_at(const spec_set *p, uint32_t i)
+static uint64_t spec_hash_at(const spec_set *p, const spec_pack *k, uint32_t i)
 {
     uint64_t h;
-    memcpy(&h, spec_entry_at(p, i), sizeof h);
+    memcpy(&h, spec_entry_at(p, k, i), sizeof h);
     return h;
 }
 
-/* Reads romfs:/shaders/<kind>_spec.pack into p and returns the code memory its modules need; a
- * missing or damaged pack leaves none (that kind draws with its ubershader). A cache is set up
- * either way, so unknown keys are logged. */
-static uint32_t load_spec_pack(spec_set *p, const char *kind, uint32_t words)
+/* Reads one pack file into k and returns the code memory its modules need. A missing or damaged file leaves k empty. */
+static uint32_t load_one_pack(spec_set *p, spec_pack *k, const char *path, bool optional)
 {
-    memset(p, 0, sizeof *p);
-    p->kind = kind;
-    p->words = words;
-    p->cache = calloc(SPEC_CACHE, sizeof *p->cache);
-    if (!p->cache) logf_("gx_dk: no memory for the %s key cache: no specialisation, no key logging", kind);
-    char path[64];
-    snprintf(path, sizeof path, "romfs:/shaders/%s_spec.pack", kind);
     FILE *f = fopen(path, "rb");
     if (!f) {
-        logf_("gx_dk: no specialised %s shaders (%s missing)", kind, path);
+        if (!optional) logf_("gx_dk: no specialised %s shaders (%s missing)", p->kind, path);
         return 0;
     }
     fseek(f, 0, SEEK_END);
     long size = ftell(f);
     fseek(f, 0, SEEK_SET);
-    uint8_t *data = size >= 16 ? malloc((size_t)size) : NULL;
+    uint8_t *data = size >= SPEC_HEADER ? malloc((size_t)size) : NULL;
     if (!data || fread(data, 1, (size_t)size, f) != (size_t)size) {
         fclose(f);
         free(data);
@@ -777,55 +781,94 @@ static uint32_t load_spec_pack(spec_set *p, const char *kind, uint32_t words)
     fclose(f);
     uint32_t hdr[4];
     memcpy(hdr, data, sizeof hdr);
-    p->pack = data;
-    uint64_t stride = 16 + 4ull * words, code = 0;
-    bool ok = hdr[0] == 0x53545A46u && hdr[1] == 2 && hdr[3] == words && 16 + (uint64_t)hdr[2] * stride <= (uint64_t)size;
+    k->data = data;
+    uint64_t stride = 16 + 4ull * p->words, code = 0;
+    bool ok = hdr[0] == 0x53545A46u && hdr[1] == 3 && hdr[3] == p->words && SPEC_HEADER + (uint64_t)hdr[2] * stride <= (uint64_t)size;
     for (uint32_t i = 0; ok && i < hdr[2]; i++) {
         uint32_t loc[2], mod[4];
-        memcpy(loc, spec_entry_at(p, i) + 8, sizeof loc);
+        memcpy(loc, spec_entry_at(p, k, i) + 8, sizeof loc);
         ok = (uint64_t)loc[0] + loc[1] <= (uint64_t)size && loc[1] >= sizeof mod &&
-             (i == 0 || spec_hash_at(p, i - 1) < spec_hash_at(p, i));
+             (i == 0 || spec_hash_at(p, k, i - 1) < spec_hash_at(p, k, i));
         if (!ok) break;
         memcpy(mod, data + loc[0], sizeof mod);
         ok = mod[0] == 0x48534B44u;
         code += align_up(mod[3], DK_SHADER_CODE_ALIGNMENT);
     }
     if (ok && code <= (256u << 20)) {
-        p->shader = calloc(hdr[2] ? hdr[2] : 1, sizeof *p->shader);
-        p->ready = calloc(hdr[2] ? hdr[2] : 1, 1);
-        if (p->shader && p->ready) {
-            p->n = hdr[2];
-            logf_("gx_dk: %u specialised %s shaders, %u KB of code", p->n, kind, (unsigned)(code >> 10));
+        k->shader = calloc(hdr[2] ? hdr[2] : 1, sizeof *k->shader);
+        k->ready = calloc(hdr[2] ? hdr[2] : 1, 1);
+        if (k->shader && k->ready) {
+            k->n = hdr[2];
+            memcpy(&k->stamp, data + 16, sizeof k->stamp);
             return (uint32_t)code;
         }
-        logf_("gx_dk: no memory for %u specialised %s shaders", hdr[2], kind);
+        logf_("gx_dk: no memory for %u specialised %s shaders", hdr[2], p->kind);
     } else {
         logf_("gx_dk: %s is damaged, not used", path);
     }
-    free(p->shader);
-    free(p->ready);
-    free(p->pack);
-    p->shader = NULL;
-    p->ready = NULL;
-    p->pack = NULL;
+    free(k->shader);
+    free(k->ready);
+    free(k->data);
+    memset(k, 0, sizeof *k);
     return 0;
+}
+
+static void drop_pack(spec_pack *k)
+{
+    free(k->data);
+    free(k->shader);
+    free(k->ready);
+    memset(k, 0, sizeof *k);
+}
+
+/* Reads romfs:/shaders/<kind>_spec.pack, then the pack of the same name on the SD card (used only when it was compiled from
+ * the same shader sources as the one in romfs), and returns the code memory their modules need; a missing or damaged pack
+ * leaves none (with no pack that kind draws with its ubershader). A cache is set up either way, so unknown keys are logged. */
+static uint32_t load_spec_pack(spec_set *p, const char *kind, uint32_t words)
+{
+    memset(p, 0, sizeof *p);
+    p->kind = kind;
+    p->words = words;
+    p->cache = calloc(SPEC_CACHE, sizeof *p->cache);
+    if (!p->cache) logf_("gx_dk: no memory for the %s key cache: no specialisation, no key logging", kind);
+    char path[96];
+    snprintf(path, sizeof path, "romfs:/shaders/%s_spec.pack", kind);
+    uint32_t code = load_one_pack(p, &p->pack[SPEC_ROMFS], path, false);
+    if (p->pack[SPEC_ROMFS].data)
+        logf_("gx_dk: %u specialised %s shaders, %u KB of code", p->pack[SPEC_ROMFS].n, kind, (unsigned)(code >> 10));
+    snprintf(path, sizeof path, SPEC_SD_DIR "/%s_spec.pack", kind);
+    uint32_t sd_code = load_one_pack(p, &p->pack[SPEC_SD], path, true);
+    spec_pack *sd = &p->pack[SPEC_SD];
+    if (sd->data && (!p->pack[SPEC_ROMFS].data || sd->stamp != p->pack[SPEC_ROMFS].stamp)) {
+        logf_("gx_dk: %s was built for other shader sources (stamp %016llx, this build %016llx), not used", path,
+              (unsigned long long)sd->stamp, (unsigned long long)p->pack[SPEC_ROMFS].stamp);
+        drop_pack(sd);
+        sd_code = 0;
+    } else if (sd->data) {
+        logf_("gx_dk: %u more specialised %s shaders from %s, %u KB of code", sd->n, kind, path, (unsigned)(sd_code >> 10));
+    }
+    snprintf(path, sizeof path, SPEC_SD_DIR "/%s_keys_new.txt", kind);
+    fzgx_spec_keys_open(&p->new_keys, path, words);
+    return code + sd_code;
 }
 
 static void free_spec_pack(spec_set *p)
 {
-    if (p->n) logf_("gx_dk: %u of %u specialised %s shaders used, %u unusable; %u unknown keys logged, %u states drawn with the "
-                    "all-divides variant", p->loaded, p->n, p->kind, p->failed, p->logged, p->fallbacks);
+    uint32_t n = p->pack[SPEC_ROMFS].n + p->pack[SPEC_SD].n;
+    if (n) logf_("gx_dk: %u of %u specialised %s shaders used, %u unusable; %u unknown keys logged, %u states drawn with the "
+                 "all-divides variant", p->loaded, n, p->kind, p->failed, p->logged, p->fallbacks);
     else if (p->logged) logf_("gx_dk: %u unknown %s keys logged", p->logged, p->kind);
-    free(p->pack);
-    free(p->shader);
-    free(p->ready);
+    if (p->new_keys.appended) logf_("gx_dk: %u new %s keys appended to %s (%u there in all)", p->new_keys.appended, p->kind,
+                                    p->new_keys.path, p->new_keys.n);
+    for (int k = 0; k < SPEC_PACKS; k++) drop_pack(&p->pack[k]);
     free(p->cache);
+    fzgx_spec_keys_close(&p->new_keys);
     memset(p, 0, sizeof *p);
 }
 
-/* The specialised shader for a key, or `uber` when the pack lacks it. A key the pack lacks is
- * logged once (unless `quiet`), in lines of up to 24 words that `make spec-keys` collects. *loaded
- * is set when a module was copied into code memory for this call. */
+/* The specialised shader for a key, or `uber` when no pack has it. Such a key is logged once (unless `quiet`), in lines of
+ * up to 24 words, and appended to the SD card's keys file; `make spec-keys` collects either. *loaded is set when a module
+ * was copied into code memory for this call. */
 static const DkShader *spec_shader(spec_set *p, const uint32_t *key, uint64_t h, const DkShader *uber, bool *loaded, bool quiet)
 {
     if (!p->cache || g.force_uber || g.uber_only) return uber;
@@ -841,16 +884,20 @@ static const DkShader *spec_shader(spec_set *p, const uint32_t *key, uint64_t h,
         c->used = true;
         c->hash = h;
         c->entry = -1;
-        uint32_t lo = 0, hi = p->n;
-        while (lo < hi) {
-            uint32_t mid = lo + (hi - lo) / 2;
-            if (spec_hash_at(p, mid) < h) lo = mid + 1;
-            else hi = mid;
+        for (int src = 0; src < SPEC_PACKS && c->entry < 0; src++) {
+            const spec_pack *k = &p->pack[src];
+            uint32_t lo = 0, hi = k->n;
+            while (lo < hi) {
+                uint32_t mid = lo + (hi - lo) / 2;
+                if (spec_hash_at(p, k, mid) < h) lo = mid + 1;
+                else hi = mid;
+            }
+            if (lo < k->n && spec_hash_at(p, k, lo) == h && !memcmp(spec_entry_at(p, k, lo) + 16, key, 4u * p->words))
+                c->entry = (int32_t)(lo | ((uint32_t)src << 30));
         }
-        if (lo < p->n && spec_hash_at(p, lo) == h && !memcmp(spec_entry_at(p, lo) + 16, key, 4u * p->words))
-            c->entry = (int32_t)lo;
         if (c->entry < 0 && !quiet && p->logged < SPEC_LOG_MAX) {
             p->logged++;
+            fzgx_spec_keys_add(&p->new_keys, h, key, SPEC_SD_DIR);
             unsigned parts = (p->words + 23) / 24;
             for (unsigned part = 0; part < parts; part++) {
                 char line[24 * 9 + 1];
@@ -862,22 +909,23 @@ static const DkShader *spec_shader(spec_set *p, const uint32_t *key, uint64_t h,
         }
     }
     if (c->entry < 0) return uber;
-    uint32_t i = (uint32_t)c->entry;
-    if (p->ready[i] == 0) {
+    spec_pack *k = &p->pack[(uint32_t)c->entry >> 30];
+    uint32_t i = (uint32_t)c->entry & 0x3FFFFFFFu;
+    if (k->ready[i] == 0) {
         uint32_t loc[2];
-        memcpy(loc, spec_entry_at(p, i) + 8, sizeof loc);
+        memcpy(loc, spec_entry_at(p, k, i) + 8, sizeof loc);
         char name[48];
         snprintf(name, sizeof name, "%s key %016llx", p->kind, (unsigned long long)h);
-        if (init_shader(&p->shader[i], p->pack + loc[0], loc[1], &g.code_off, name) == 0) {
-            p->ready[i] = 1;
+        if (init_shader(&k->shader[i], k->data + loc[0], loc[1], &g.code_off, name) == 0) {
+            k->ready[i] = 1;
             p->loaded++;
             *loaded = true;
         } else {
-            p->ready[i] = 2;
+            k->ready[i] = 2;
             p->failed++;
         }
     }
-    return p->ready[i] == 1 ? &p->shader[i] : uber;
+    return k->ready[i] == 1 ? &k->shader[i] : uber;
 }
 
 /* The fragment shader for a state: its specialised shader; else the same key with the divide of S and T by q compiled for

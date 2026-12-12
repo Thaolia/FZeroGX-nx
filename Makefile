@@ -11,7 +11,9 @@
 #   make heapcheck-nro the game NRO with OSCheckHeap after every heap operation (fzerogx_heapcheck.nro)
 #   make shaders  compile the deko3d shaders (uam, devkitPro) into $(BUILD_DIR)/shaders
 #   make spec-keys LOGS="a.log crash/fzerogx.log*"  (patterns allowed) merge the TEV and XF keys a run logged into TEV_KEYS and XF_KEYS;
-#                 the next NRO build compiles one specialised shader per key (src/tools/tev_spec.py)
+#                 the next NRO build compiles one specialised shader per key (src/tools/tev_spec.py); LOGS also takes the
+#                 keys files the console writes (sdmc:/switch/fzerogx/shaders/*_keys_new.txt)
+#   make spec-sd    packs of the keys the NRO's packs lack, to copy to sdmc:/switch/fzerogx/shaders/
 # Build trees go to BUILD_DIR, on ext4 by default: building on /mnt/c (9p) is several times slower.
 
 BUILD_DIR   ?= $(HOME)/build/fzero-gx-port
@@ -28,7 +30,7 @@ HOST_CC     ?= gcc
 HOST_CFLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
 HOST_GNU_CFLAGS := $(subst -std=c99,-std=gnu11,$(HOST_CFLAGS))
 
-.PHONY: ui-preview bench-gx-decode all test check probe compile-game link-game abi-check nro game-nro trace-nro heapcheck-nro shaders spec-keys clean
+.PHONY: ui-preview bench-gx-decode all test check probe compile-game link-game abi-check nro game-nro trace-nro heapcheck-nro shaders spec-keys spec-sd clean
 
 all: check test nro
 
@@ -172,6 +174,10 @@ LAUNCHER_VIEW_SRC := src/launcher/paint.c src/launcher/font_data.c src/launcher/
 LAUNCHER_VIEW_HDR := src/launcher/paint.h src/launcher/menu_view.h src/launcher/menu_model.h src/launcher/config.h \
                      src/launcher/discscan.h src/compat/fzgx_debug.h
 
+$(BUILD_DIR)/tests/test_spec_keys: src/platform/gx/gx_spec_keys.c src/platform/gx/gx_spec_keys.h tests/test_spec_keys.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -D_DEFAULT_SOURCE -Isrc/platform/gx src/platform/gx/gx_spec_keys.c tests/test_spec_keys.c -o $@
+
 $(BUILD_DIR)/tests/test_paint: src/launcher/paint.c src/launcher/font_data.c src/launcher/paint.h tests/test_paint.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -fsanitize=address,undefined -Isrc/launcher src/launcher/paint.c src/launcher/font_data.c tests/test_paint.c -lm -o $@
@@ -273,7 +279,7 @@ $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/o
 		-Isrc/compat -Isrc/platform/os $(DECOMP_INC) src/compat/fzgx_platform.c \
 		src/platform/os/os_core.c src/platform/os/os_thread.c tests/test_os_thread.c -lpthread -o $@
 
-test: $(BUILD_DIR)/tests/test_paint $(BUILD_DIR)/tests/test_menu_view $(BUILD_DIR)/tests/test_quit_hold $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_log_rotate $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
+test: $(BUILD_DIR)/tests/test_spec_keys $(BUILD_DIR)/tests/test_paint $(BUILD_DIR)/tests/test_menu_view $(BUILD_DIR)/tests/test_quit_hold $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_log_rotate $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
       $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread $(BUILD_DIR)/tests/test_os_sdk \
       $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_os_mmu $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
@@ -300,6 +306,7 @@ test: $(BUILD_DIR)/tests/test_paint $(BUILD_DIR)/tests/test_menu_view $(BUILD_DI
 	$(BUILD_DIR)/tests/test_dvd_tsan $(BUILD_DIR)/tests/dvdfix
 	$(BUILD_DIR)/tests/test_vi_asan
 	$(BUILD_DIR)/tests/test_vi_tsan
+	$(BUILD_DIR)/tests/test_spec_keys $(BUILD_DIR)/tests
 	$(BUILD_DIR)/tests/test_paint
 	$(BUILD_DIR)/tests/test_menu_view
 	$(BUILD_DIR)/tests/test_quit_hold
@@ -363,7 +370,7 @@ NX_SRC    := $(filter-out src/launcher/game_run.c,$(wildcard src/launcher/*.c)) 
              src/compat/fzgx_platform.c src/compat/fzgx_debug.c src/platform/os/os_core.c src/platform/os/os_thread.c \
              src/platform/os/os_module.c src/platform/os/os_mmu.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
              src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
-             src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c src/platform/gx/gx_dk.c src/platform/gx/gx_copy.c \
+             src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c src/platform/gx/gx_dk.c src/platform/gx/gx_spec_keys.c src/platform/gx/gx_copy.c \
              src/platform/gx/gx_addr.c src/platform/gx/gx_platform.c src/platform/pad/pad.c src/platform/pad/pad_script.c src/platform/pad/pad_nx.c src/platform/ar/ar.c src/platform/ax/ax.c \
              src/platform/ax/mix.c src/platform/ax/axfx.c src/platform/ax/ax_out.c src/platform/mtx/mtx.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_SRC))
@@ -503,6 +510,17 @@ $(NX_DIR)/romfs/shaders/xf_spec.pack: $(wildcard $(XF_KEYS)) $(XF_GLSL) src/plat
 spec-keys:
 	python3 -I src/tools/tev_spec.py collect --kind tev --keys $(TEV_KEYS) $(wildcard $(LOGS))
 	python3 -I src/tools/tev_spec.py collect --kind xf --keys $(XF_KEYS) $(wildcard $(LOGS))
+
+# Packs for the SD card (sdmc:/switch/fzerogx/shaders/): the keys of TEV_KEYS and XF_KEYS that the packs of the NRO lack, so
+# that new shaders reach a console without a new NRO. BASE_PACKS is the directory of the packs that NRO was built with (by
+# default the ones of this build tree: build the NRO first, merge the new keys, then run this).
+BASE_PACKS ?= $(NX_DIR)/romfs/shaders
+spec-sd:
+	@mkdir -p $(BUILD_DIR)/sd/shaders
+	python3 -I src/tools/tev_spec.py build --kind tev --keys $(TEV_KEYS) --exclude-pack $(BASE_PACKS)/tev_spec.pack \
+		--work $(SHADER_DIR)/tev_spec --uam $(UAM) -o $(BUILD_DIR)/sd/shaders/tev_spec.pack
+	python3 -I src/tools/tev_spec.py build --kind xf --keys $(XF_KEYS) --exclude-pack $(BASE_PACKS)/xf_spec.pack \
+		--work $(SHADER_DIR)/xf_spec --uam $(UAM) -o $(BUILD_DIR)/sd/shaders/xf_spec.pack
 
 ROMFS_SHADERS := $(addprefix $(NX_DIR)/romfs/shaders/,$(SHADERS)) $(NX_DIR)/romfs/shaders/tev_spec.pack \
                  $(NX_DIR)/romfs/shaders/xf_spec.pack

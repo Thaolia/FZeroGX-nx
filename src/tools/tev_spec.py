@@ -11,9 +11,13 @@ lines, parts of up to 24 words), `collect` merges them into a keys file per kind
 compiles every key with uam and writes the pack the renderer loads from romfs
 (romfs:/shaders/tev_spec.pack, romfs:/shaders/xf_spec.pack).
 
-Pack (little endian): magic "FZTS", version 2, entry count, key words per entry; then the entries
-sorted by hash, each a 64-bit hash, the offset and size of its DKSH in the file and the key
-words; then the DKSH modules. The hash is the one of src/platform/gx/gx_spec_hash.h (key_hash below), as
+Pack (little endian): magic "FZTS", version 3, entry count, key words per entry, then a 64-bit stamp of
+the shader sources the modules were compiled from (Kind.abi); then the entries sorted by hash, each a
+64-bit hash, the offset and size of its DKSH in the file and the key words; then the DKSH modules.
+The renderer also loads a second pack of each kind from the SD card (sdmc:/switch/fzerogx/shaders/), used
+only when its stamp is the one of the pack in romfs: `build --exclude-pack` writes such a pack with the keys
+the romfs one lacks. The keys a run found in neither are appended by the renderer to
+sdmc:/switch/fzerogx/shaders/<kind>_keys_new.txt, in the format of a keys file, which `collect` reads like a log. The hash is the one of src/platform/gx/gx_spec_hash.h (key_hash below), as
 fzgx_tev_spec_hash and fzgx_xf_spec_hash compute it; keys and logs of version 1 carry FNV-1a 64 hashes (fnv_hash),
 which the readers still accept and rehash.
 """
@@ -34,7 +38,9 @@ import dksh_info  # noqa: E402
 import dksh_mesa_schedule  # noqa: E402
 
 MAGIC = 0x53545A46  # "FZTS"
-VERSION = 2
+VERSION = 3
+HEADER = 24  # magic, version, count, words, stamp (64 bits)
+ABI_SALT = b"fzgx-spec-1"  # change it when a pack must not be used with another build for a reason the sources do not show
 PART = 24  # key words per log line
 KEY_LINE = re.compile(r"gx_dk: (tev|xf) key ([0-9a-f]{16}) (\d+)/(\d+):((?: [0-9a-f]{1,8})+)\s*$")
 
@@ -67,6 +73,16 @@ class Kind:
             raise ValueError("unknown kind %r" % name)
         self.words = len(self.fields)
         self.entry = struct.Struct("<QII%dI" % self.words)
+        self.mask = "gx_tev_spec_mask.inc" if name == "tev" else "gx_xf_spec_mask.inc"
+
+    def abi(self):
+        """A stamp of what a compiled module depends on (the GLSL sources and the mask): the renderer uses a pack from
+        the SD card only when its stamp equals the one of the pack built into the NRO."""
+        h = 0xCBF29CE484222325
+        for part in [ABI_SALT] + [read(os.path.join(GX, p)).encode() for p in (self.pre, self.core, self.main, self.mask)]:
+            for b in part + b"\0":
+                h = ((h ^ b) * 0x100000001B3) & M64
+        return h
 
     def normalize(self, key):
         """The key with the bits no active stage can read cleared (gx_tev.c fzgx_tev_spec_key does the
@@ -277,14 +293,14 @@ def compile_key(h, key, kind, work, uam):
 def write_pack(path, entries, kind):
     """entries: [(hash, key, dksh bytes)]."""
     entries = sorted(entries, key=lambda e: e[0])
-    off = 16 + kind.entry.size * len(entries)
+    off = HEADER + kind.entry.size * len(entries)
     table = []
     for h, key, data in entries:
         table.append(kind.entry.pack(h, off, len(data), *key))
         off += len(data)
     tmp = path + ".tmp"
     with open(tmp, "wb") as f:
-        f.write(struct.pack("<4I", MAGIC, VERSION, len(entries), kind.words))
+        f.write(struct.pack("<4IQ", MAGIC, VERSION, len(entries), kind.words, kind.abi()))
         for t in table:
             f.write(t)
         for _, _, data in entries:
@@ -295,14 +311,41 @@ def write_pack(path, entries, kind):
 def read_pack(path, kind):
     with open(path, "rb") as f:
         data = f.read()
-    magic, version, count, words = struct.unpack_from("<4I", data, 0)
+    if len(data) < HEADER:
+        raise ValueError("%s: not a %s pack" % (path, kind.name))
+    magic, version, count, words, _ = struct.unpack_from("<4IQ", data, 0)
     if magic != MAGIC or version != VERSION or words != kind.words:
         raise ValueError("%s: not a %s pack" % (path, kind.name))
     out = []
     for i in range(count):
-        e = kind.entry.unpack_from(data, 16 + i * kind.entry.size)
+        e = kind.entry.unpack_from(data, HEADER + i * kind.entry.size)
         out.append((e[0], list(e[3:]), data[e[1]:e[1] + e[2]]))
     return out
+
+
+def pack_abi(path):
+    """The stamp in a pack's header."""
+    with open(path, "rb") as f:
+        return struct.unpack("<4IQ", f.read(HEADER))[4]
+
+
+def parse_key_lines(lines, kind):
+    """Keys of one kind from lines in the format of a keys file (hash, then the words), as the renderer appends them to
+    <kind>_keys_new.txt on the SD card: {hash: key}. Lines of another kind (another word count) or damaged are skipped."""
+    keys = {}
+    for line in lines:
+        fields = line.split()
+        if len(fields) != kind.words + 1 or not re.fullmatch(r"[0-9a-f]{16}", fields[0]):
+            continue
+        try:
+            key = [int(w, 16) for w in fields[1:]]
+        except ValueError:
+            continue
+        if max(key) > 0xFFFFFFFF or int(fields[0], 16) != key_hash(key):
+            continue
+        key = kind.normalize(key)
+        keys[key_hash(key)] = key
+    return keys
 
 
 def cmd_collect(args, kind):
@@ -310,7 +353,9 @@ def cmd_collect(args, kind):
     before = len(keys)
     for path in args.logs:
         with open(path, errors="replace") as f:
-            keys.update(parse_logs(f, kind))
+            lines = f.readlines()
+        keys.update(parse_logs(lines, kind))
+        keys.update(parse_key_lines(lines, kind))
     write_keys(args.keys, keys, kind)
     print("%s: %d %s keys (%d new)" % (args.keys, len(keys), kind.name, len(keys) - before))
     return 0
@@ -336,6 +381,9 @@ def with_fallbacks(keys, kind):
 
 def cmd_build(args, kind):
     keys = with_fallbacks(read_keys(args.keys, kind), kind) if args.keys else {}
+    if args.exclude_pack:  # an SD pack: only what the pack built into the NRO lacks
+        have = {h for h, _, _ in read_pack(args.exclude_pack, kind)}
+        keys = {h: k for h, k in keys.items() if h not in have}
     os.makedirs(args.work, exist_ok=True)
     entries, failed = [], 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
@@ -357,7 +405,7 @@ def cmd_build(args, kind):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    c = sub.add_parser("collect", help="merge the keys logged by the renderer into a keys file")
+    c = sub.add_parser("collect", help="merge the keys logged by the renderer (logs, or the SD card's <kind>_keys_new.txt) into a keys file")
     c.add_argument("--kind", choices=("tev", "xf"), default="tev")
     c.add_argument("--keys", required=True)
     c.add_argument("logs", nargs="+")
@@ -368,6 +416,7 @@ def main():
     b.add_argument("--uam", required=True)
     b.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     b.add_argument("--strict", action="store_true", help="fail when a key does not compile")
+    b.add_argument("--exclude-pack", help="leave out the keys this pack already has (the pack built into the NRO)")
     b.add_argument("-o", "--output", required=True)
     args = ap.parse_args()
     kind = Kind(args.kind)
