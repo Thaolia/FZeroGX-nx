@@ -162,8 +162,14 @@ int fzgx_gx_game_start(int wide, int efb_scale, void (*log)(const char *fmt, ...
     /* CALL_DL targets and indexed vertex arrays carry GX addresses: without the map the decoder
      * stops at the first display list (the menu's models were the first to call one). */
     g_gp.resolve = fzgx_gx_addr_resolve;
-    g_gp.dl_check = fzgx_gx_dl_check;
-    fzgx_gx_fifo_set_resolver(dl_resolver);
+    /* The detector of lists rewritten between their call and their decoding hashes every such list twice, once on each
+     * thread: 7 % of the game thread and of the decode thread in a two-player race (console profile, 2026-12-12), and it
+     * never saw a list change. It runs only when asked for. */
+    if (fzgx_dbg_on(FZGX_DBG_DL_CHECK)) {
+        g_gp.dl_check = fzgx_gx_dl_check;
+        fzgx_gx_fifo_set_resolver(dl_resolver);
+        log("gx: display lists left as calls compared at their decoding (debug option dl_check)");
+    }
     if (fzgx_dbg_on(FZGX_DBG_DL_COPY_ALL)) {
         fzgx_gx_fifo_copy_all(1);
         log("gx: every display list up to 1 MiB copied at its call (debug option dl_copy_all)");

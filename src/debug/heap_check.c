@@ -45,8 +45,9 @@ long __real_fn_80009CD4(void *ptr, u32 size, const char *file, int line);
 
 static unsigned g_checks, g_failures;
 
-/* The heap's state and cell layout as heap.c has them on AArch64 (Cell 0x30 bytes, a 64-byte header
- * once aligned to 32; HeapDesc 0x18 bytes), to name the broken cell on the first failure. */
+/* The heap's state and cell layout as heap.c has them on AArch64 (Cell 0x20 bytes since the decomp's 0d2b25352: two
+ * pointers, the size and padding, a 32-byte header as on the GameCube; it was 0x30, 64 once aligned, before; HeapDesc 0x18
+ * bytes), to name the broken cell on the first failure. */
 typedef struct HCell {
     struct HCell *prev, *next;
     long size;
@@ -55,7 +56,7 @@ typedef struct {
     long size;
     HCell *free, *allocated;
 } HDesc;
-#define CELL_HEADER 0x40
+#define CELL_HEADER 0x20
 extern HDesc *lbl_801A6744; /* HeapArray */
 extern int lbl_801A6740;    /* NumHeaps */
 extern int lbl_801A6730;    /* the switched-to heap context, -1 for none */

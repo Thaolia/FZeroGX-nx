@@ -460,6 +460,80 @@ static void test_s16_path(fzgx_gp *gp)
     fzgx_dp_stats.on = 0;
 }
 
+/* The race models' format: direct f32 position and normal (x3 each), an optional direct RGBA8 colour 0 and one to three direct
+ * f32x2 texture coordinates. Four formats of this family are a third of a two-player race's 15,700 draws a frame (console
+ * profile, 2026-12-12). As for the s16 path: run_fifo checks the packed vertices against the reference decode bit for bit, and
+ * the counter says the fast path took the draw. */
+static void putf32(float f)
+{
+    uint32_t u;
+    memcpy(&u, &f, sizeof u);
+    fzgx_platform_gx_write_u32(u);
+}
+
+static void test_f32_path(fzgx_gp *gp)
+{
+    g_cross = 1;
+    gp->error = 0;
+    gp->depth = 0;
+    fzgx_dp_enable();
+    for (unsigned clr = 0; clr <= 1; clr++) {
+        for (unsigned nt = 1; nt <= 3; nt++) {
+            cp(0x50, (1u << 9) | (1u << 11) | (clr ? 1u << 13 : 0));
+            cp(0x60, 1u | (nt >= 2 ? 1u << 2 : 0) | (nt >= 3 ? 1u << 4 : 0));
+            cp(0x73, 1u | (4u << 1) | (4u << 10) | (1u << 13) | (5u << 14) | (1u << 21) | (4u << 22)); /* pos xyz f32, nrm xyz f32, clr0 rgba8, tex0 st f32 */
+            cp(0x83, 1u | (4u << 1) | (1u << 9) | (4u << 10) | (1u << 18) | (4u << 19));                 /* tex1, tex2, tex3 st f32 */
+            run_fifo(gp);
+            CHECK(fzgx_gp_vertex_size(gp, 3) == 24 + 4 * clr + 8 * nt);
+            fzgx_platform_gx_write_u8(0x98 | 3);
+            fzgx_platform_gx_write_u16(4);
+            for (unsigned i = 0; i < 4; i++) {
+                putf32(1.5f * (float)i); putf32(-2.25f); putf32(1e6f + (float)i);
+                putf32(0.0f); putf32(-1.0f); putf32(0.5f * (float)i);
+                if (clr) fzgx_platform_gx_write_u32(0x11223300u + i);
+                for (unsigned t = 0; t < nt; t++) { putf32(0.125f * (float)(t + 1)); putf32((float)i - 7.0f * (float)t); }
+            }
+            g_draws = 0;
+            const uint64_t before = fzgx_dp_stats.f32_draws;
+            run_fifo(gp);
+            CHECK(g_draws == 1 && !gp->error && g_count == 4);
+            CHECK(fzgx_dp_stats.f32_draws == before + 1);
+            CHECK(g_v[3].pos[0] == 4.5f && g_v[3].pos[1] == -2.25f && g_v[3].pos[2] == 1e6f + 3.0f);
+            CHECK(g_v[2].nrm[0] == 0.0f && g_v[2].nrm[1] == -1.0f && g_v[2].nrm[2] == 1.0f);
+            if (clr) CHECK(g_v[1].clr[0][0] == 0x11 && g_v[1].clr[0][1] == 0x22 && g_v[1].clr[0][2] == 0x33 && g_v[1].clr[0][3] == 0x01);
+            for (unsigned t = 0; t < nt; t++)
+                CHECK(g_v[3].tex[t][0] == 0.125f * (float)(t + 1) && g_v[3].tex[t][1] == 3.0f - 7.0f * (float)t);
+        }
+    }
+    /* Not this family, so the generic path: an RGB565 colour; a position of two components; a fourth coordinate set. */
+    static const uint32_t other[3][4] = {
+        { (1u << 9) | (1u << 11) | (1u << 13), 1u, 1u | (4u << 1) | (4u << 10) | (0u << 13) | (0u << 14) | (1u << 21) | (4u << 22), 0 },
+        { (1u << 9) | (1u << 11), 1u, 0u | (4u << 1) | (4u << 10) | (1u << 21) | (4u << 22), 0 },
+        { (1u << 9) | (1u << 11), 1u | (1u << 2) | (1u << 4) | (1u << 6), 1u | (4u << 1) | (4u << 10) | (1u << 21) | (4u << 22),
+          1u | (4u << 1) | (1u << 9) | (4u << 10) | (1u << 18) | (4u << 19) },
+    };
+    for (unsigned k = 0; k < 3; k++) {
+        cp(0x50, other[k][0]);
+        cp(0x60, other[k][1]);
+        cp(0x73, other[k][2]);
+        cp(0x83, other[k][3]);
+        run_fifo(gp);
+        const unsigned size = fzgx_gp_vertex_size(gp, 3);
+        fzgx_platform_gx_write_u8(0x90 | 3);
+        fzgx_platform_gx_write_u16(3);
+        for (unsigned i = 0; i < 3 * size; i++) fzgx_platform_gx_write_u8((uint8_t)(i * 7));
+        g_draws = 0;
+        const uint64_t before = fzgx_dp_stats.f32_draws;
+        run_fifo(gp);
+        CHECK(g_draws == 1 && !gp->error && g_count == 3 && fzgx_dp_stats.f32_draws == before);
+    }
+    fzgx_dp_format fmts[16];
+    fzgx_dp_formats_take(fmts, 16);
+    fzgx_dp dp;
+    fzgx_dp_take(&dp);
+    fzgx_dp_stats.on = 0;
+}
+
 /* The decode profile: off it counts nothing; on it counts the commands and the draws, a nested bucket is left
  * out of the BP time, and fzgx_dp_take restarts the counters. */
 static void test_decode_profile(fzgx_gp *gp)
@@ -609,6 +683,7 @@ int main(void)
     test_matrix_indices_and_xf_index(&gp);
     test_display_list(&gp);
     test_s16_path(&gp);
+    test_f32_path(&gp);
     test_dl_check(&gp);
     test_decode_profile(&gp);
     CHECK(!fzgx_gx_fifo_overflowed());

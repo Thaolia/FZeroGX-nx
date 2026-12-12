@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `9466f1375`
+- HEAD de la décomp : `0d2b25352`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3421,7 +3421,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : le replay montre le nom de la caméra en haut et la valeur et les icônes en bas à droite, comme l'original ; `ninja` -> `16 files OK` ; le replay du propriétaire sur la console.
 ### M-157 · Films du mode Story (console) : la création Sofdec `fn_12_2BCF4` renvoie 0, `sPlayer` reste nul et `fn_5_20FC` plante à `far 0`, à `f0e1b64db`
 
-- HEAD de la décomp : `f0e1b64db` · Statut : **ouvert** (l'appel en échec est établi par les textes d'erreur de la bibliothèque ; le test qui échoue à l'intérieur ne l'est pas) (trouvé le 2026-12-12)
+- HEAD de la décomp : `f0e1b64db` · Statut : **corrigé dans `0d2b25352`**, tiré dans la seconde ronde r810 ; pas encore exécuté sur la console : le film du mode Story du propriétaire tranchera. Cause trouvée par la décomp : `fn_12_331A8(0x20, lbl_12_bss_7A50)` vide 32 handles de 24 octets en LP64 (16 sur GameCube) dans un objet de 0x208 octets, donc 0xF8 octets débordaient sur son voisin de link, qui sur le link du port est `lbl_12_bss_7E88` puis le début de la zone de travail MPS `lbl_12_bss_7E8C` (le `nm` du port) : plus d'entrée MPS libre, et la création renvoyait 0. L'objet fait maintenant 0x308 octets dans l'ELF du port (trouvé le 2026-12-12)
 - Catégorie : création du handle de film (Sofdec) ; une régression depuis `76e9d1059`, où la console jouait `movie/story04A.sfd` (2026-12-09).
 - Symptôme (console, 2026-12-12, NRO `c670672` et `c4b65cc`, trois runs) : l'entrée dans le film du chapitre 1 ou du chapitre 6 du mode Story (`/movie/story01Ae.txt`, `/movie/story06Ae.txt` ouverts) finit par un data abort, `far 0x0`, dans `fn_5_20FC` à `src/rel/movie/movie.c:1205` (`sPlayer->vtbl->start`) : `sPlayer` est nul.
 - Établi : avec l'enveloppe du port autour de `fn_800595A4` (le puits d'erreurs CRI), le log de `c4b65cc` dit `cri error 1: E20010703C mwPlyCreateSofdec: create error` puis `cri error 2: E2012 mwPlyCreate:can't create SFD`, juste avant la faute. Donc `fn_12_2BCF4` (`src/rel/movie_module/sfd_ply.c:652`) a renvoyé 0 à `fn_12_3763C` (`mwsfdcre.c`), `fn_12_364CC` a renvoyé 0 à `movie.c:1039`, et rien ne le vérifie.

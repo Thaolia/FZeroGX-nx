@@ -498,6 +498,10 @@ typedef struct vfmt_entry {
     uint32_t serial;             /* gp->cp_serial when key was last checked against the registers */
     unsigned s16_ntex;           /* the format of the selection screens: direct s16 position (x3) and normal (x3), then this many (1 to 3)
                                   * direct s16x2 texture coordinates, nothing else: decoded by decode_draw_s16; 0 for any other format */
+    unsigned f32_ntex;           /* the format of the race models: direct f32 position (x3) and normal (x3), a direct RGBA8 colour 0 when
+                                  * f32_clr is set, then this many (1 to 3) direct f32x2 texture coordinates, nothing else: decoded by
+                                  * decode_draw_f32; 0 for any other format */
+    unsigned f32_clr;
 } vfmt_entry;
 
 /* The program writes the normal's nine components as one run of floats. */
@@ -573,6 +577,19 @@ static void vfmt_build(fzgx_gp *gp, unsigned vat, vfmt_entry *e)
         while (nt < 3 && f->tex[nt].type == ATTR_DIRECT && f->tex[nt].fmt == CF_S16 && f->tex[nt].count == 2) nt++;
         for (unsigned t = nt; t < 8; t++) other |= f->tex[t].type;
         if (nt && !other) e->s16_ntex = nt;
+    }
+    e->f32_ntex = e->f32_clr = 0;
+    if (!e->complex && !f->pnmtx && f->pos.type == ATTR_DIRECT && f->pos.fmt == CF_F32 && f->pos.count == 3 &&
+        f->nrm.type == ATTR_DIRECT && f->nrm.fmt == CF_F32 && f->nrm.count == 3 && !f->clr[1].type &&
+        (!f->clr[0].type || (f->clr[0].type == ATTR_DIRECT && f->clr[0].fmt == CLR_8888))) {
+        unsigned nt = 0, other = 0;
+        for (unsigned i = 0; i < 8; i++) other |= f->texmtx[i];
+        while (nt < 3 && f->tex[nt].type == ATTR_DIRECT && f->tex[nt].fmt == CF_F32 && f->tex[nt].count == 2) nt++;
+        for (unsigned t = nt; t < 8; t++) other |= f->tex[t].type;
+        if (nt && !other) {
+            e->f32_ntex = nt;
+            e->f32_clr = f->clr[0].type != 0;
+        }
     }
 }
 
@@ -763,6 +780,38 @@ static void decode_draw_s16(const vfmt_entry *e, const uint8_t *cur, unsigned co
     }
 }
 
+/* The format of the race models (vfmt_entry.f32_ntex): every component is a direct big-endian f32, copied with its bytes
+ * swapped as the f32 converters do (no scale), and the colour is four bytes in the stream's order; written straight into the
+ * vertex, without a converter call for each attribute. A two-player race draws 15,700 draws of 4.5 vertices a frame, a third
+ * of them in the four formats of this family. */
+static inline float rdf32(const uint8_t *p)
+{
+    uint32_t u = rd32(p);
+    float f;
+    memcpy(&f, &u, sizeof f);
+    return f;
+}
+
+static void decode_draw_f32(const vfmt_entry *e, const uint8_t *cur, unsigned count, fzgx_gp_pvertex *out)
+{
+    const unsigned nt = e->f32_ntex, clr = e->f32_clr, stride = e->stream;
+    for (unsigned i = 0; i < count; i++, cur += stride) {
+        fzgx_gp_pvertex *v = &out[i];
+        *v = e->pproto;
+        for (unsigned k = 0; k < 3; k++) v->pos[k] = rdf32(cur + 4 * k);
+        for (unsigned k = 0; k < 3; k++) v->nrm[k] = rdf32(cur + 12 + 4 * k);
+        const uint8_t *tp = cur + 24;
+        if (clr) {
+            memcpy(v->clr[0], tp, 4);
+            tp += 4;
+        }
+        for (unsigned t = 0; t < nt; t++, tp += 8) {
+            v->tex[t][0] = rdf32(tp);
+            v->tex[t][1] = rdf32(tp + 4);
+        }
+    }
+}
+
 /* Decodes count vertices of a draw straight into packed vertices; -1 with the error set when an array is missing.
  * The arrays an indexed attribute reads are looked up once for the draw. */
 static int decode_draw_packed(fzgx_gp *gp, const vfmt_entry *e, const uint8_t *cur, unsigned count, fzgx_gp_pvertex *out)
@@ -771,6 +820,11 @@ static int decode_draw_packed(fzgx_gp *gp, const vfmt_entry *e, const uint8_t *c
     if (e->s16_ntex) {
         fzgx_dp_stats.s16_draws += fzgx_dp_stats.on;
         decode_draw_s16(e, cur, count, out);
+        return 0;
+    }
+    if (e->f32_ntex) {
+        fzgx_dp_stats.f32_draws += fzgx_dp_stats.on;
+        decode_draw_f32(e, cur, count, out);
         return 0;
     }
     const uint8_t *base[VOP_MAX];
@@ -1026,7 +1080,10 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
             }
             const uint8_t *cur = p + 3;
             if (gp->draw_packed) {
-                if (count > gp->pcap) {
+                /* Where the vertices go: the receiver's own storage when it gives some (the recorder's frame, so that the draw
+                 * is not copied there afterwards), else the decoder's buffer. */
+                fzgx_gp_pvertex *dst = gp->draw_dst ? gp->draw_dst(gp->user, count) : NULL;
+                if (!dst && count > gp->pcap) {
                     fzgx_gp_pvertex *grown = realloc(gp->pbuf, sizeof *grown * count);
                     if (!grown) {
                         fail(gp, FZGX_GP_ERR_MEMORY, count);
@@ -1035,16 +1092,17 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
                     gp->pbuf = grown;
                     gp->pcap = count;
                 }
+                if (!dst) dst = gp->pbuf;
                 uint64_t tv = fzgx_dp_begin();
                 int rc = 0;
                 if (fe->complex) {
                     for (unsigned i = 0; i < count && rc == 0; i++) {
                         fzgx_gp_vertex tmp;
                         rc = decode_vertex(gp, f, &fe->proto, &cur, &tmp);
-                        if (rc == 0) fzgx_gp_vertex_pack(&gp->pbuf[i], &tmp);
+                        if (rc == 0) fzgx_gp_vertex_pack(&dst[i], &tmp);
                     }
                 } else {
-                    rc = decode_draw_packed(gp, fe, cur, count, gp->pbuf);
+                    rc = decode_draw_packed(gp, fe, cur, count, dst);
                 }
                 if (rc != 0) fail(gp, FZGX_GP_ERR_ARRAY, 0xFF);
 #ifdef FZGX_GP_VERIFY
@@ -1058,7 +1116,7 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
                             break;
                         }
                         fzgx_gp_vertex_pack(&rp, &ref);
-                        if (memcmp(&rp, &gp->pbuf[i], sizeof rp) != 0) {
+                        if (memcmp(&rp, &dst[i], sizeof rp) != 0) {
                             fail(gp, FZGX_GP_ERR_ARRAY, 0xFD);
                             break;
                         }
@@ -1070,7 +1128,7 @@ size_t fzgx_gp_run(fzgx_gp *gp, const uint8_t *data, size_t len)
                 fzgx_dp_end(FZGX_DP_VERTEX, tv);
                 fzgx_dp_stats.vin += fzgx_dp_stats.on ? count : 0;
                 if (gp->error) break;
-                if (count) gp->draw_packed(gp->user, gp, prim, vat, gp->pbuf, count);
+                if (count) gp->draw_packed(gp->user, gp, prim, vat, dst, count);
                 pos += need;
                 continue;
             }

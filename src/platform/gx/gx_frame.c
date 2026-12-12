@@ -520,6 +520,17 @@ static void dc_insert(fzgx_recorder *r, uint32_t type, size_t firstv, size_t nve
     *head = e;
 }
 
+_Static_assert(sizeof(fzgx_gp_pvertex) == sizeof(fzgx_xf_vertex), "the decoder's packed vertex is the frame's vertex");
+
+/* The decoder asks where to write a draw's vertices: at the end of the frame's own, where on_draw would copy them. */
+static fzgx_gp_pvertex *on_draw_dst(void *user, unsigned count)
+{
+    fzgx_recorder *r = user;
+    fzgx_frame *f = r->frame;
+    if (!f || grow((void **)&f->v, &f->cap_v, f->nv + count, sizeof *f->v)) return NULL;
+    return (fzgx_gp_pvertex *)&f->v[f->nv];
+}
+
 static void on_draw(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, const fzgx_gp_pvertex *v,
                     unsigned count)
 {
@@ -552,7 +563,7 @@ static void on_draw(void *user, const fzgx_gp *gp, unsigned prim, unsigned vat, 
     /* The decoder wrote the vertices as the shader reads them, once each; the triangulation names them (a strip's
      * vertices are shared by up to three triangles, which the triangle list had packed again each time). */
     const size_t firstv = f->nv, firsti = f->ni;
-    memcpy(&f->v[f->nv], v, count * sizeof *v);
+    if ((const void *)v != (const void *)&f->v[f->nv]) memcpy(&f->v[f->nv], v, count * sizeof *v);   /* not written in place (on_draw_dst) */
     f->nv += count;
     for (size_t i = 0; i < n; i++) f->idx[f->ni++] = (uint32_t)firstv + idx[i];
     end_draw(f, type, firsti, n);
@@ -629,6 +640,7 @@ void fzgx_recorder_init(fzgx_recorder *r, fzgx_gp *gp, fzgx_frame *frame,
     r->user = user;
     if (frame) fzgx_frame_reset(frame);
     gp->draw_packed = on_draw;
+    gp->draw_dst = on_draw_dst;
     gp->draw_cached = on_draw_cached;
     gp->bp_written = on_bp;
     gp->user = r;

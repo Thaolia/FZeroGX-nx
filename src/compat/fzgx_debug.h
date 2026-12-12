@@ -28,6 +28,7 @@ typedef enum {
     FZGX_DBG_DESC_REWRITE,    /* every descriptor written again even when its bytes are the ones already there, as before the skip (an A/B switch for the GPU fault) */
     FZGX_DBG_DL_COPY_ALL,     /* every display list up to 1 MiB copied into the stream at its call, not only those of 16 KB or less (an A/B switch for the GPU fault) */
     FZGX_DBG_DESC_INPLACE,    /* the descriptor initialisers called on the set the GPU reads, as before the skip: the real old code (an A/B switch for the GPU fault) */
+    FZGX_DBG_DL_CHECK,        /* display lists left as calls fingerprinted at the call and again when decoded, a changed one reported (off by default: 7 % of the game and decode threads each in a two-player race, and no list seen changed) */
     FZGX_DBG_COUNT
 } fzgx_dbg_id;
 

@@ -24,6 +24,7 @@ static const struct { const char *name, *label; } DEFS[FZGX_DBG_COUNT] = {
     { "desc_rewrite", "Rewrite identical descriptors (old behaviour)" },
     { "dl_copy_all", "Copy every display list at its call" },
     { "desc_inplace", "Initialise descriptors in place (old code)" },
+    { "dl_check", "Check display lists changed before decoding" },
 };
 
 static const char *const MODES[FZGX_DBG_MODES] = { "off", "once", "always" };

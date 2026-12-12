@@ -103,6 +103,9 @@ struct fzgx_gp {
     fzgx_gp_vertex *vbuf;
     unsigned vcap;
     fzgx_gp_pvertex *pbuf;     /* the vertices of the draw being decoded for draw_packed */
+    /* Optional: room for count packed vertices that the next draw_packed call will be given (the receiver then has them in
+     * place), or NULL for the decoder's own buffer. The room stays valid until that call. */
+    fzgx_gp_pvertex *(*draw_dst)(void *user, unsigned count);
     unsigned pcap;
     void *vfmt;               /* per-format cache of the decoder (gx_gp.c), allocated at the first draw */
     uint8_t *gbuf;            /* gathered array bytes of the draw being offered to draw_cached */
@@ -167,6 +170,7 @@ typedef struct fzgx_dp {
     uint64_t draws, hits, vin, vout, frames;
     uint64_t states_new;  /* state records a state build added (the others equalled the previous one) */
     uint64_t s16_draws;   /* draws decoded by the selection screens' s16 path (decode_draw_s16) */
+    uint64_t f32_draws;   /* draws decoded by the race models' f32 path (decode_draw_f32) */
     uint64_t fmt_reused;   /* draws whose vertex format was the one of the last draw with this VAT (no CP write since) */
     uint64_t bp_same, xf_words, xf_same; /* BP writes that rewrote the register's value; XF words written, and those that did */
     double pair_ticks;  /* measured cost of one begin + end */
