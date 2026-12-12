@@ -19,7 +19,8 @@ AArch64. Everything below was seen on a console run by the owner (Ryujinx 1.1.13
 
 ### What works
 
-- **Launcher.** A deko3d menu before the game: disc (an extracted folder, or an `.iso` / `.gcm` image), aspect (16:9, 4:3,
+- **Launcher.** A deko3d menu before the game, drawn as a real interface (a card for the disc, one for the memory card, one for the
+  players, a list of settings whose highlight slides): disc (an extracted folder, or an `.iso` / `.gcm` image), aspect (16:9, 4:3,
   4:3 stretch), 60 or 50 Hz, the memory card (creation, size), EFB scale, the FPS counter, audio, clocks, frame skip and the
   debug options. It launches the game and takes the console back when the game quits; holding minus for 3 seconds quits.
 - **The game, from the logo to the finish line.** Boot, title screen, main menu, Grand Prix, Practice, the garage with the
@@ -129,4 +130,5 @@ pair of Joy-Cons (a Joy-Con on its own is not accepted). Not run on the console 
 ## License
 
 MIT for the code of this repository ([LICENSE](LICENSE)). The game, its code and its data are not
-covered; the decomp submodule has its own license.
+covered; the decomp submodule has its own license. The launcher's text is drawn with bitmaps rendered from the Lato font (SIL Open Font
+License 1.1, [assets/fonts/LICENSE-Lato.txt](assets/fonts/LICENSE-Lato.txt)).

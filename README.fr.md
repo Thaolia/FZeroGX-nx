@@ -20,7 +20,8 @@ ne prouve que le démarrage, le rendu et les logs).
 
 ### Ce qui fonctionne
 
-- **Launcher.** Un menu deko3d avant le jeu : disque (un dossier extrait, ou une image `.iso` / `.gcm`), format d'image (16:9,
+- **Launcher.** Un menu deko3d avant le jeu, dessiné comme une vraie interface (une fiche pour le disque, une pour la carte mémoire, une pour
+  les joueurs, une liste de réglages dont la surbrillance glisse) : disque (un dossier extrait, ou une image `.iso` / `.gcm`), format d'image (16:9,
   4:3, 4:3 étiré), 60 ou 50 Hz, la carte mémoire (création, taille), l'échelle de l'EFB, le compteur de FPS, le son, les
   horloges, le saut d'images et les options de débogage. Il lance le jeu et reprend la main quand le jeu quitte ; maintenir
   moins pendant 3 secondes quitte.
@@ -134,4 +135,5 @@ une paire de Joy-Con (un Joy-Con seul n'est pas accepté). Pas encore exécuté 
 ## Licence
 
 MIT pour le code de ce dépôt ([LICENSE](LICENSE)). Le jeu, son code et ses données ne sont pas
-couverts ; le sous-module de la décomp a sa propre licence.
+couverts ; le sous-module de la décomp a sa propre licence. Le texte du launcher est dessiné avec des bitmaps rendus depuis la police Lato (SIL Open
+Font License 1.1, [assets/fonts/LICENSE-Lato.txt](assets/fonts/LICENSE-Lato.txt)).

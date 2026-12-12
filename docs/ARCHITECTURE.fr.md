@@ -12,7 +12,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | Chemin | Contenu |
 |---|---|
 | `third_party/fzero-gx-decomp/` | sous-module de la décomp, commit épinglé, **lecture seule** |
-| `src/launcher/` | point d'entrée NRO : menu, réglages, scan des disques, écran texte deko3d, log, handler d'abort ; démarrage du jeu (`game_run.c`) |
+| `src/launcher/` | point d'entrée NRO : les lignes et réglages du menu (`menu_model.c`), son image (`menu_view.c`, le peintre `paint.c`, les bitmaps Lato `font_data.c`), scan des disques, le buffer d'écran deko3d (`ui.c`), log, handler d'abort ; démarrage du jeu (`game_run.c`) |
 | `src/compat/` | ce dont le code du jeu a besoin hors CodeWarrior : intrinsics MWCC, hooks `fzgx_platform_*` de la décomp, runtime CodeWarrior (`mwcc_runtime.c`) |
 | `src/platform/os/` | bibliothèque OS du SDK : arène, heure et calendrier, reports/panics, modes, reset (`os_core.c`) ; threads (`os_thread.c`) ; modules REL (`os_module.c`) ; interruptions, caches, registres PPC et le reste (`os_sdk.c`) |
 | `src/platform/dvd/` | bibliothèque DVD du SDK : FST et chemins, lectures depuis un dossier extrait ou une ISO, thread d'E/S (`dvd_fs.c`, `dvd.c`) |
@@ -29,6 +29,8 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/tools/compile_game.py`, `link_game.py`, `game_archive.py` | toutes les sources de la décomp compilées pour la Switch, l'analyse d'édition de liens (doublons, références non définies, objets retail découpés en plusieurs copies), l'archive du jeu pour `make game-nro` |
 | `src/tools/abi_check.py`, `wrap_trace.py` | incohérences de déclarations d'un fichier à l'autre (`make abi-check`) ; le traceur d'appels de `make trace-nro` |
 | `src/tools/make_icon.py`, `assets/icon.jpg` | l'icône du NRO (JPEG 256x256, une image originale : une piste néon et une machine en vol stationnaire) ; `elf2nro --icon` la prend par `APP_ICON`, et `python3 -I src/tools/make_icon.py assets/icon.jpg` la redessine |
+| `src/tools/gen_font.py`, `assets/fonts/` | rend les cinq polices du launcher depuis Lato (SIL OFL 1.1) dans `src/launcher/font_data.c`, 4 bits de couverture par pixel ; le fichier généré est versionné, donc construire le portage ne demande ni Pillow ni la police ; le texte de licence de la police |
+| `src/tools/ui_preview.c` | outil hôte (`make ui-preview`) : dessine les écrans du launcher en fichiers PPM avec le code que la console exécute |
 | `assets/demo.gif` | l'illustration en haut des README : un enregistrement de 24 s au téléphone du portage sur une Switch (menu d'accueil, lanceur, logos, écran titre, choix du mode), fait depuis les pixels non tournés de la vidéo (sa balise de rotation la faisait afficher couchée par les lecteurs), 480 px de large, 10 fps, 64 couleurs, 9,2 Mo |
 | `src/debug/heap_check.c` | `make heapcheck-nro` : l'`OSCheckHeap` du jeu avant et après chaque opération de tas |
 | `src/debug/tev_stages.c` | dans `game-nro` (`-Wl,--wrap=fn_80073678`) : journalise un nombre d'étages TEV supérieur à 8 (`tev stages: N …`, les drapeaux de couleur multiply/add, le hook matériau, la chaîne de trames) pour repérer une demande de 16 étages (438 clés de shader de ce type viennent d'un run d'un build transitoire le 2026-12-05 et ne sont pas revues ; elles sont retirées du fichier de clés) |
@@ -2577,11 +2579,25 @@ les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
   (150 s) sans faute, et les captures sont celles du dossier. Le même run avait `debug_gpu_profile = once` dans `config.ini` :
   le log dit `debug option gpu_profile on (launcher)` et le config est ensuite revenu à `off`. La course Histoire de ce run
   charge `/stage/st26.gma.lz` (et `COLI_COURSE26.lz`, `bg_san.gma.lz`).
-- Écran : la console libnx (stdio et séquences ANSI) dessinée par `ui.c`, qui écrit les glyphes
-  dans un buffer RGBA8 linéaire et le copie dans l'image du swapchain (1280×720, intervalle de swap
-  1). Aucun shader, donc le launcher n'a pas besoin de sortie uam. Sur `Start`, le renderer est
-  démonté (fenêtre et GPU libérés, stdout/stderr rendus à leurs devices) avant l'appel de
-  `fzgx_game_run()` dans le même process.
+- Écran : `ui.c` tient le côté deko3d : un buffer RGBA8 linéaire copié dans l'image du swapchain (1280×720, intervalle de swap 1). Aucun shader, donc le
+  launcher n'a pas besoin de sortie uam. Les menus sont dessinés par le CPU avec rien de plus que libdeko3d (décision du propriétaire, 2026-12-12 : deko3d,
+  aucune nouvelle dépendance ; Plutonium, qui demande SDL2 avec EGL, et Dear ImGui ont été écartés). `menu_model.c` tient les lignes, ce que chacune change
+  (`menu_change`, `menu_change_debug`) et la description de l'écran, un `fzgx_view` ; `menu_view.c` la dessine (l'en-tête avec la ligne de build, la fiche
+  du disque, la barre de la carte mémoire, les quatre joueurs, la liste avec une surbrillance qui glisse vers la ligne choisie et une liste de debug qui
+  défile, le bandeau de message, les aides de boutons en pied, la fenêtre d'arrêt, l'écran de refus) avec `paint.c`, un petit peintre 2D (rectangles
+  arrondis lissés, dégradés, halos calculés depuis la distance à la forme, cercles, triangles, texte UTF-8 tiré des bitmaps Lato de `font_data.c`, coupé
+  par une ellipse pour tenir) ; `main.c` garde les entrées, la SD et le démarrage du jeu. Trois canevas de 1280×720 (le fond, les panneaux de l'écran en
+  cours, l'image) sont alloués au premier dessin du menu et libérés avant le démarrage du jeu. Le fond et les panneaux, dont les ombres coûtent le plus,
+  sont peints une fois par écran ; chaque image les copie, dessine le texte, la surbrillance et les surcouches, et `fzgx_ui_blit` la copie dans le buffer
+  (la console libnx reste le périphérique de stdout ; les menus n'y impriment rien). Le log dit ce que cela coûte : `gui: backdrop painted in N ms`,
+  `gui: panels of screen S painted in N ms`, et les six premières images et toute image de plus de 50 ms sous la forme `gui: frame F drawn in N ms,
+  presented after N ms`. Mesures sur l'hôte : fond 27 ms, panneaux 11 ms, une image 3,5 ms (7 ms avec la fenêtre d'arrêt) ; sur Ryujinx, dont le CPU émulé
+  ne donne qu'une borne haute : 350 ms, 211 ms, 28 à 35 ms et environ 80 ms avec la fenêtre d'arrêt. Les écrans sont les mêmes sur Ryujinx (capturés en
+  pilotant le menu aux touches : sélection, une valeur qui change, la fenêtre d'arrêt) que dans `make ui-preview`, qui les dessine en fichiers PPM sur
+  l'hôte avec le code que la console exécute. Non exécuté sur la console. Tests hôte : `test_paint` (le peintre et le texte, avec les sanitizers :
+  chaque glyphe de chaque police dessiné, le rognage, l'ajustement) et `test_menu_view` (les cycles des lignes, l'animation, chaque écran dessiné dans des
+  canevas de leur taille exacte, et qu'aucune chaîne, si longue soit-elle, ne sorte de son panneau ni n'atteigne son libellé). Les polices sont Lato (SIL
+  OFL 1.1) rendues par `src/tools/gen_font.py` ; le fichier généré est versionné et le texte de la licence est `assets/fonts/LICENSE-Lato.txt`.
 - `fzgx_game_run()` a une définition faible dans `game_stub.c` qui logge et renvoie -1 tant que
   le code du jeu n'est pas lié (étape 4) ; le launcher affiche alors l'erreur et reste au menu.
 - Refuse le mode applet (album) avec un message : le mode application est nécessaire pour la mémoire.

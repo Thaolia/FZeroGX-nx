@@ -28,7 +28,7 @@ HOST_CC     ?= gcc
 HOST_CFLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
 HOST_GNU_CFLAGS := $(subst -std=c99,-std=gnu11,$(HOST_CFLAGS))
 
-.PHONY: bench-gx-decode all test check probe compile-game link-game abi-check nro game-nro trace-nro heapcheck-nro shaders spec-keys clean
+.PHONY: ui-preview bench-gx-decode all test check probe compile-game link-game abi-check nro game-nro trace-nro heapcheck-nro shaders spec-keys clean
 
 all: check test nro
 
@@ -167,6 +167,30 @@ $(BUILD_DIR)/tests/test_cpuprof: src/launcher/cpuprof_table.c src/launcher/cpupr
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -fsanitize=address,undefined -Isrc/launcher src/launcher/cpuprof_table.c tests/test_cpuprof.c -o $@
 
+LAUNCHER_VIEW_SRC := src/launcher/paint.c src/launcher/font_data.c src/launcher/menu_view.c src/launcher/menu_model.c \
+                     src/launcher/config.c src/launcher/discscan.c src/compat/fzgx_debug.c
+LAUNCHER_VIEW_HDR := src/launcher/paint.h src/launcher/menu_view.h src/launcher/menu_model.h src/launcher/config.h \
+                     src/launcher/discscan.h src/compat/fzgx_debug.h
+
+$(BUILD_DIR)/tests/test_paint: src/launcher/paint.c src/launcher/font_data.c src/launcher/paint.h tests/test_paint.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -fsanitize=address,undefined -Isrc/launcher src/launcher/paint.c src/launcher/font_data.c tests/test_paint.c -lm -o $@
+
+$(BUILD_DIR)/tests/test_menu_view: $(LAUNCHER_VIEW_SRC) $(LAUNCHER_VIEW_HDR) tests/test_menu_view.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -D_DEFAULT_SOURCE -fsanitize=address,undefined -Isrc/launcher -Isrc/compat $(LAUNCHER_VIEW_SRC) \
+		tests/test_menu_view.c -lm -o $@
+
+# The launcher's screens as PPM files, drawn on the host with the code the console runs: `make ui-preview`, then look at
+# $(BUILD_DIR)/ui_preview/*.ppm (src/tools/ui_preview.c).
+$(BUILD_DIR)/tools/ui_preview: $(LAUNCHER_VIEW_SRC) $(LAUNCHER_VIEW_HDR) src/tools/ui_preview.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -D_DEFAULT_SOURCE -O2 -Isrc/launcher -Isrc/compat $(LAUNCHER_VIEW_SRC) src/tools/ui_preview.c -lm -o $@
+
+ui-preview: $(BUILD_DIR)/tools/ui_preview
+	@mkdir -p $(BUILD_DIR)/ui_preview
+	$(BUILD_DIR)/tools/ui_preview $(BUILD_DIR)/ui_preview
+
 $(BUILD_DIR)/tests/test_quit_hold: src/launcher/quit_hold.c src/launcher/quit_hold.h tests/test_quit_hold.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -fsanitize=address,undefined -Isrc/launcher src/launcher/quit_hold.c tests/test_quit_hold.c -o $@
@@ -249,7 +273,7 @@ $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/o
 		-Isrc/compat -Isrc/platform/os $(DECOMP_INC) src/compat/fzgx_platform.c \
 		src/platform/os/os_core.c src/platform/os/os_thread.c tests/test_os_thread.c -lpthread -o $@
 
-test: $(BUILD_DIR)/tests/test_quit_hold $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_log_rotate $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
+test: $(BUILD_DIR)/tests/test_paint $(BUILD_DIR)/tests/test_menu_view $(BUILD_DIR)/tests/test_quit_hold $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_log_rotate $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
       $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread $(BUILD_DIR)/tests/test_os_sdk \
       $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_os_mmu $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
@@ -276,6 +300,8 @@ test: $(BUILD_DIR)/tests/test_quit_hold $(BUILD_DIR)/tests/test_cpuprof $(BUILD_
 	$(BUILD_DIR)/tests/test_dvd_tsan $(BUILD_DIR)/tests/dvdfix
 	$(BUILD_DIR)/tests/test_vi_asan
 	$(BUILD_DIR)/tests/test_vi_tsan
+	$(BUILD_DIR)/tests/test_paint
+	$(BUILD_DIR)/tests/test_menu_view
 	$(BUILD_DIR)/tests/test_quit_hold
 	$(BUILD_DIR)/tests/test_cpuprof
 	$(BUILD_DIR)/tests/test_log_rotate

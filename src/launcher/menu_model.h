@@ -1,0 +1,51 @@
+/* The launcher's menu without its input and output: the rows, what each one changes, and the
+ * description of the screen (menu_view.h) built from the state. Nothing here touches the console,
+ * the SD card or the pad, so the host tests and the preview tool use the very code the launcher runs. */
+#ifndef FZGX_MENU_MODEL_H
+#define FZGX_MENU_MODEL_H
+
+#include <stdbool.h>
+
+#include "config.h"
+#include "discscan.h"
+#include "menu_view.h"
+
+#define FZGX_ROOT "sdmc:/switch/fzerogx"
+
+enum { ROW_DISC, ROW_ASPECT, ROW_REFRESH, ROW_CARD_SIZE, ROW_CLOCKS, ROW_FRAME_SKIP, ROW_CONTROLLERS, ROW_DEBUG, ROW_START, ROW_COUNT };
+/* The debug view: one row per option with a state of its own (fzgx_debug.h), then the settings that only
+ * matter when looking for a fault, then the way back. */
+enum { DROW_FPS = FZGX_DBG_COUNT, DROW_AUDIO, DROW_EFB, DROW_BACK, DROW_COUNT };
+enum { VIEW_MAIN, VIEW_DEBUG };
+
+typedef struct menu {
+    fzgx_config cfg;
+    fzgx_disc discs[FZGX_MAX_DISCS];
+    int ndiscs;
+    int disc;
+    int row;
+    int view;           /* VIEW_* */
+    int drow;           /* the selected row of the debug view */
+    char card_path[FZGX_PATH_MAX];
+    int card_state;     /* 1 present and valid, 0 missing, <0 GCMC_E_* */
+    int card_blocks, card_free;
+    char message[160];
+    char build[64];     /* the build line of the log */
+    bool player_on[4];  /* the controllers of players 1 to 4 as the console reports them */
+    char players[4][32];
+} menu;
+
+int menu_is_pal(const fzgx_disc *d);
+
+/* Left (-1) or right (+1) on the selected row of the main view. Returns true when the disc changed: the
+ * caller refreshes the memory card of the new one. */
+bool menu_change(menu *m, int dir);
+/* The same in the debug view; "Back" returns to the main view. */
+void menu_change_debug(menu *m, int dir);
+
+/* Fills v with the screen of m. quit_left_ms is what is left of the Minus hold (below 0 while it is up). */
+void menu_build_view(const menu *m, int quit_left_ms, int quit_total_ms, fzgx_view *v);
+/* A screen of lines under the title, for the refusal to run outside application mode. */
+void menu_build_notice(const char *build, const char *const *lines, int nlines, int quit_left_ms, int quit_total_ms, fzgx_view *v);
+
+#endif

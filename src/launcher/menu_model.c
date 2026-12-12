@@ -1,0 +1,199 @@
+#include "menu_model.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define MIDDOT "\xC2\xB7"
+
+static const int CARD_SIZES[] = { 59, 123, 251, 507, 1019, 2043 };
+#define CARD_SIZE_COUNT ((int)(sizeof CARD_SIZES / sizeof CARD_SIZES[0]))
+
+int menu_is_pal(const fzgx_disc *d) { return d->game_id[3] == 'P'; }
+
+bool menu_change(menu *m, int dir)
+{
+    switch (m->row) {
+    case ROW_DISC:
+        if (m->ndiscs > 1) {
+            m->disc = (m->disc + dir + m->ndiscs) % m->ndiscs;
+            return true;
+        }
+        break;
+    case ROW_ASPECT:
+        m->cfg.aspect = (fzgx_aspect)(((int)m->cfg.aspect + dir + FZGX_ASPECT_COUNT) % FZGX_ASPECT_COUNT);
+        break;
+    case ROW_REFRESH:
+        if (m->ndiscs && menu_is_pal(&m->discs[m->disc])) m->cfg.refresh_hz = m->cfg.refresh_hz == 60 ? 50 : 60;
+        break;
+    case ROW_CARD_SIZE: {
+        int i = 0;
+        while (i < CARD_SIZE_COUNT && CARD_SIZES[i] != m->cfg.memcard_blocks) i++;
+        i = i == CARD_SIZE_COUNT ? 2 : (i + dir + CARD_SIZE_COUNT) % CARD_SIZE_COUNT;
+        m->cfg.memcard_blocks = CARD_SIZES[i];
+        break;
+    }
+    case ROW_CLOCKS:
+        m->cfg.overclock = !m->cfg.overclock;
+        break;
+    case ROW_FRAME_SKIP:
+        m->cfg.frame_skip = (m->cfg.frame_skip + dir + FZGX_SKIP_COUNT) % FZGX_SKIP_COUNT;
+        break;
+    default:   /* controllers, debug options and Start answer to A only (the main loop) */
+        break;
+    }
+    return false;
+}
+
+void menu_change_debug(menu *m, int dir)
+{
+    int r = m->drow;
+    if (r < FZGX_DBG_COUNT) m->cfg.debug[r] = (m->cfg.debug[r] + dir + FZGX_DBG_MODES) % FZGX_DBG_MODES;
+    else if (r == DROW_FPS) m->cfg.show_fps = !m->cfg.show_fps;
+    else if (r == DROW_AUDIO) m->cfg.audio = !m->cfg.audio;
+    else if (r == DROW_EFB) m->cfg.efb_scale = m->cfg.efb_scale == 2 ? 1 : 2;
+    else if (r == DROW_BACK) m->view = VIEW_MAIN;
+}
+
+static void set_row(fzgx_view *v, int i, const char *label, const char *value, int kind, int tone, bool enabled)
+{
+    fzgx_view_row *r = &v->rows[i];
+    snprintf(r->label, sizeof r->label, "%s", label);
+    snprintf(r->value, sizeof r->value, "%s", value);
+    r->kind = kind;
+    r->tone = tone;
+    r->enabled = enabled;
+}
+
+static const char *base_name(const char *path)
+{
+    const char *slash = strrchr(path, '/');
+    return slash ? slash + 1 : path;
+}
+
+static void common(const menu *m, int quit_left_ms, int quit_total_ms, fzgx_view *v)
+{
+    memset(v, 0, sizeof *v);
+    snprintf(v->build, sizeof v->build, "%s", m->build);
+    v->quit_left_ms = quit_left_ms;
+    v->quit_total_ms = quit_total_ms;
+}
+
+static void build_main(const menu *m, fzgx_view *v)
+{
+    v->screen = FZGX_SCREEN_MAIN;
+    v->nrows = ROW_COUNT;
+    v->selected = m->row;
+    char value[96];
+
+    if (m->ndiscs == 0) {
+        set_row(v, ROW_DISC, "Disc", "none found", FZGX_ROW_CYCLE, FZGX_TONE_WARN, true);
+    } else {
+        const fzgx_disc *d = &m->discs[m->disc];
+        snprintf(value, sizeof value, "%s  " MIDDOT "  %s  " MIDDOT "  %d/%d", d->game_id, fzgx_region(d->game_id), m->disc + 1, m->ndiscs);
+        set_row(v, ROW_DISC, "Disc", value, FZGX_ROW_CYCLE, FZGX_TONE_NORMAL, true);
+    }
+    set_row(v, ROW_ASPECT, "Aspect", fzgx_aspect_name(m->cfg.aspect), FZGX_ROW_CYCLE, FZGX_TONE_NORMAL, true);
+    if (m->ndiscs && menu_is_pal(&m->discs[m->disc])) {
+        snprintf(value, sizeof value, "%d Hz", m->cfg.refresh_hz);
+        set_row(v, ROW_REFRESH, "Refresh", value, FZGX_ROW_CYCLE, FZGX_TONE_NORMAL, true);
+    } else {
+        set_row(v, ROW_REFRESH, "Refresh", "60 Hz (NTSC disc)", FZGX_ROW_CYCLE, FZGX_TONE_DIM, true);
+    }
+    snprintf(value, sizeof value, "%d blocks%s", m->cfg.memcard_blocks, m->card_state == 1 ? "  " MIDDOT "  card exists, not used" : "");
+    set_row(v, ROW_CARD_SIZE, "New card size", value, FZGX_ROW_CYCLE, m->card_state == 1 ? FZGX_TONE_DIM : FZGX_TONE_NORMAL, true);
+    if (m->cfg.overclock) set_row(v, ROW_CLOCKS, "Clocks", "Boost  " MIDDOT "  CPU 1785 MHz, GPU 768 MHz", FZGX_ROW_CYCLE, FZGX_TONE_WARN, true);
+    else set_row(v, ROW_CLOCKS, "Clocks", "System default", FZGX_ROW_CYCLE, FZGX_TONE_NORMAL, true);
+    static const char *const SKIP_TEXT[FZGX_SKIP_COUNT] = {
+        "Off  " MIDDOT "  every frame drawn",
+        "Auto  " MIDDOT "  skips drawing when behind",
+        "Half  " MIDDOT "  30 images/s",
+        "Third  " MIDDOT "  20 images/s" };
+    int skip = m->cfg.frame_skip >= 0 && m->cfg.frame_skip < FZGX_SKIP_COUNT ? m->cfg.frame_skip : 0;
+    set_row(v, ROW_FRAME_SKIP, "Frame skip", SKIP_TEXT[skip], FZGX_ROW_CYCLE, skip == FZGX_SKIP_OFF ? FZGX_TONE_NORMAL : FZGX_TONE_WARN, true);
+    int pads = 0;
+    for (int i = 0; i < 4; i++) pads += m->player_on[i];
+    snprintf(value, sizeof value, "%d connected  " MIDDOT "  A to set up", pads);
+    set_row(v, ROW_CONTROLLERS, "Controllers", value, FZGX_ROW_OPEN, FZGX_TONE_NORMAL, true);
+    int dbg_on = 0;
+    for (int i = 0; i < FZGX_DBG_COUNT; i++) dbg_on += m->cfg.debug[i] != FZGX_DBG_OFF;
+    snprintf(value, sizeof value, dbg_on ? "%d on" : "all off", dbg_on);
+    set_row(v, ROW_DEBUG, "Debug options", value, FZGX_ROW_OPEN, dbg_on ? FZGX_TONE_WARN : FZGX_TONE_DIM, true);
+    set_row(v, ROW_START, "Start game", m->ndiscs ? "" : "no disc", FZGX_ROW_START, FZGX_TONE_NORMAL, m->ndiscs > 0);
+
+    v->has_disc = m->ndiscs > 0;
+    if (v->has_disc) {
+        const fzgx_disc *d = &m->discs[m->disc];
+        snprintf(v->game_id, sizeof v->game_id, "%s", d->game_id);
+        snprintf(v->region, sizeof v->region, "%s", fzgx_region(d->game_id) ? fzgx_region(d->game_id) : "?");
+        snprintf(v->kind, sizeof v->kind, "%s", d->kind == FZGX_DISC_FOLDER ? "folder" : "image");
+        snprintf(v->file, sizeof v->file, "%s", base_name(d->path));
+        v->revision = d->revision;
+        v->has_le = d->has_le != 0;
+        v->disc_index = m->disc;
+        v->disc_count = m->ndiscs;
+        v->card_state = m->card_state;
+        snprintf(v->card_file, sizeof v->card_file, "%.*s", (int)sizeof v->card_file - 1, base_name(m->card_path));
+        v->card_blocks = m->card_blocks;
+        v->card_free = m->card_free;
+    }
+    for (int i = 0; i < 4; i++) {
+        v->player_on[i] = m->player_on[i];
+        snprintf(v->players[i], sizeof v->players[i], "%s", m->players[i]);
+    }
+    snprintf(v->message, sizeof v->message, "%s", m->message);
+}
+
+static void debug_value(const menu *m, int row, char *buf, size_t size, int *tone)
+{
+    *tone = FZGX_TONE_NORMAL;
+    if (row < FZGX_DBG_COUNT) {
+        static const char *const TEXT[FZGX_DBG_MODES] = { "off", "next run only", "always" };
+        static const int TONE[FZGX_DBG_MODES] = { FZGX_TONE_DIM, FZGX_TONE_WARN, FZGX_TONE_GOOD };
+        int mode = m->cfg.debug[row];
+        if (mode < 0 || mode >= FZGX_DBG_MODES) mode = 0;
+        snprintf(buf, size, "%s", TEXT[mode]);
+        *tone = TONE[mode];
+        return;
+    }
+    switch (row) {
+    case DROW_FPS: snprintf(buf, size, "%s", m->cfg.show_fps ? "on" : "off"); *tone = m->cfg.show_fps ? FZGX_TONE_GOOD : FZGX_TONE_DIM; break;
+    case DROW_AUDIO: snprintf(buf, size, "%s", m->cfg.audio ? "on" : "off (the game runs silent)"); *tone = m->cfg.audio ? FZGX_TONE_GOOD : FZGX_TONE_WARN; break;
+    case DROW_EFB: snprintf(buf, size, "%d (%s)", m->cfg.efb_scale, m->cfg.efb_scale == 2 ? "full size" : "a quarter of the pixels"); break;
+    default: buf[0] = 0; break;
+    }
+}
+
+static void build_debug(const menu *m, fzgx_view *v)
+{
+    v->screen = FZGX_SCREEN_DEBUG;
+    v->nrows = DROW_COUNT;
+    v->selected = m->drow;
+    for (int i = 0; i < DROW_COUNT; i++) {
+        char buf[96];
+        int tone;
+        debug_value(m, i, buf, sizeof buf, &tone);
+        const char *label = i < FZGX_DBG_COUNT ? fzgx_dbg_label(i) : i == DROW_FPS ? "FPS counter (top right)" :
+                            i == DROW_AUDIO ? "Audio" : i == DROW_EFB ? "EFB scale" : "Back";
+        set_row(v, i, label, buf, i == DROW_BACK ? FZGX_ROW_OPEN : FZGX_ROW_CYCLE, tone, true);
+    }
+    v->nnotes = 2;
+    snprintf(v->notes[0], sizeof v->notes[0], "next run only: used by the next Start, then back to off.  always: kept in config.ini.");
+    snprintf(v->notes[1], sizeof v->notes[1], "The same options can be forced from the SD (a file of that name in " FZGX_ROOT ").");
+}
+
+void menu_build_view(const menu *m, int quit_left_ms, int quit_total_ms, fzgx_view *v)
+{
+    common(m, quit_left_ms, quit_total_ms, v);
+    if (m->view == VIEW_DEBUG) build_debug(m, v);
+    else build_main(m, v);
+}
+
+void menu_build_notice(const char *build, const char *const *lines, int nlines, int quit_left_ms, int quit_total_ms, fzgx_view *v)
+{
+    memset(v, 0, sizeof *v);
+    snprintf(v->build, sizeof v->build, "%s", build);
+    v->screen = FZGX_SCREEN_NOTICE;
+    v->quit_left_ms = quit_left_ms;
+    v->quit_total_ms = quit_total_ms;
+    for (int i = 0; i < nlines && i < 4; i++) snprintf(v->notes[v->nnotes++], sizeof v->notes[0], "%s", lines[i]);
+}

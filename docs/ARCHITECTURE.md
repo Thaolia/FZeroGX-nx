@@ -12,7 +12,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | Path | Contents |
 |---|---|
 | `third_party/fzero-gx-decomp/` | decomp submodule, pinned commit, **read only** |
-| `src/launcher/` | NRO entry point: menu, settings, disc scan, deko3d text screen, log, abort handler; the game's start (`game_run.c`) |
+| `src/launcher/` | NRO entry point: the menu's rows and settings (`menu_model.c`), its picture (`menu_view.c`, the painter `paint.c`, the Lato bitmaps `font_data.c`), disc scan, the deko3d screen buffer (`ui.c`), log, abort handler; the game's start (`game_run.c`) |
 | `src/compat/` | what game code needs from any non-CodeWarrior build: MWCC intrinsics, the decomp's `fzgx_platform_*` hooks, the CodeWarrior runtime (`mwcc_runtime.c`) |
 | `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`); threads (`os_thread.c`); REL modules (`os_module.c`); interrupts, caches, PPC registers and the rest (`os_sdk.c`) |
 | `src/platform/dvd/` | SDK DVD library: FST and paths, reads from an extracted folder or an ISO, I/O thread (`dvd_fs.c`, `dvd.c`) |
@@ -29,6 +29,8 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/tools/compile_game.py`, `link_game.py`, `game_archive.py` | every decomp source compiled for the Switch, the link analysis (duplicates, undefined references, retail objects split into several copies), the game's archive for `make game-nro` |
 | `src/tools/abi_check.py`, `wrap_trace.py` | cross-file declaration mismatches (`make abi-check`); the call tracer of `make trace-nro` |
 | `src/tools/make_icon.py`, `assets/icon.jpg` | the NRO's icon (256x256 JPEG, an original picture: a neon track and a hover machine); `elf2nro --icon` takes it through `APP_ICON`, and `python3 -I src/tools/make_icon.py assets/icon.jpg` draws it again |
+| `src/tools/gen_font.py`, `assets/fonts/` | renders the launcher's five text faces from Lato (SIL OFL 1.1) into `src/launcher/font_data.c`, 4 bits of coverage a pixel; the generated file is committed, so building the port needs neither Pillow nor the font; the font's licence text |
+| `src/tools/ui_preview.c` | host tool (`make ui-preview`): draws the launcher's screens into PPM files with the code the console runs |
 | `assets/demo.gif` | the illustration at the top of the READMEs: a 24 s phone recording of the port on a Switch (home menu, launcher, logos, title screen, mode selection), made from the unrotated pixels of the video (its rotation tag made players show it sideways), 480 px wide, 10 fps, 64 colours, 9.2 MB |
 | `src/debug/heap_check.c` | `make heapcheck-nro`: the game's `OSCheckHeap` before and after every heap operation |
 | `src/debug/tev_stages.c` | in `game-nro` (`-Wl,--wrap=fn_80073678`): logs a TEV stage count above 8 (`tev stages: N …`, the multiply/add colour flags, the material hook, the frame chain) to catch a request for 16 stages (438 such shader keys came from one run of a transient build on 2026-12-05 and were not seen again; they were dropped from the key file) |
@@ -2328,11 +2330,24 @@ Everything lives under `sdmc:/switch/fzerogx/`:
   the captures match the folder's. The same run set `debug_gpu_profile = once` in `config.ini`: the log says `debug option
   gpu_profile on (launcher)` and the config afterwards has it back at `off`. The story race of that run loads
   `/stage/st26.gma.lz` (and `COLI_COURSE26.lz`, `bg_san.gma.lz`).
-- Screen: libnx's console (stdio and ANSI escapes) drawn by `ui.c`, which writes the glyphs into
-  a linear RGBA8 buffer and copies it into the swapchain image (1280×720, swap interval 1). No
-  shader, so the launcher needs no uam output. On `Start` the renderer is torn down (window and
-  GPU released, stdout/stderr given back to their devices) before `fzgx_game_run()` is called in
-  the same process.
+- Screen: `ui.c` owns the deko3d side: a linear RGBA8 buffer copied into the swapchain image (1280×720, swap interval 1). No shader, so the launcher
+  needs no uam output. The menus are drawn on the CPU with nothing beyond libdeko3d (owner decision, 2026-12-12: deko3d, no new dependency; Plutonium, which
+  needs SDL2 with EGL, and Dear ImGui were left out). `menu_model.c` holds the rows, what each one changes (`menu_change`, `menu_change_debug`) and the
+  description of the screen, an `fzgx_view`; `menu_view.c` draws it (header with the build line, the disc card, the memory card bar, the four players,
+  the list with a highlight that slides to the selected row and a debug list that scrolls, the toast, the footer's button hints, the quit window,
+  the refusal screen) with `paint.c`, a small 2D painter (anti-aliased rounded rectangles, gradients, glows computed from the distance to the shape,
+  circles, triangles, UTF-8 text from the Lato bitmaps of `font_data.c`, cut with an ellipsis to fit); `main.c` keeps the input, the SD and the game's
+  start. Three 1280×720 canvases (the backdrop, the panels of the current screen, the frame) are allocated when the menu is first drawn and freed before
+  the game starts. The backdrop and the panels, whose shadows cost the most, are painted once per screen; each frame copies them, draws the text, the
+  highlight and the overlays, and `fzgx_ui_blit` copies it into the buffer (the libnx console is still stdout's device; the menus print nothing to it).
+  The log says what this costs: `gui: backdrop painted in N ms`, `gui: panels of screen S painted in N ms`, and the first six frames and any frame over
+  50 ms as `gui: frame F drawn in N ms, presented after N ms`. Measured on the host: backdrop 27 ms, panels 11 ms, a frame 3.5 ms (7 ms with the quit
+  window); on Ryujinx, whose emulated CPU gives only an upper bound: 350 ms, 211 ms, 28 to 35 ms and about 80 ms with the quit window. The screens look
+  the same on Ryujinx (captured with the keys driving the menu: selection, a value cycling, the quit window) as in `make ui-preview`, which draws them
+  as PPM files on the host with the code the console runs. Not run on the console. Host tests: `test_paint` (the painter and the text, with the
+  sanitizers: every glyph of every face drawn, clipping, fitting) and `test_menu_view` (the rows' cycles, the animation, every screen drawn into
+  canvases of exactly their size, and that no string, however long, leaves its panel or reaches its label). The fonts are Lato (SIL OFL 1.1) rendered by
+  `src/tools/gen_font.py`; the generated file is committed and the licence text is `assets/fonts/LICENSE-Lato.txt`.
 - `fzgx_game_run()` has a weak placeholder in `game_stub.c` that logs and returns -1 until the
   game code links (step 4); the launcher then shows the error and stays in the menu.
 - Refuses applet mode (album) with a message: application mode is needed for memory.

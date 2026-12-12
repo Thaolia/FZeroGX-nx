@@ -288,6 +288,14 @@ void fzgx_ui_close(void)
     g_open = false;
 }
 
+void fzgx_ui_blit(const uint32_t *rgba)
+{
+    if (!g_open || !g_r.ready) return;
+    wait_fence(&g_r);   /* the GPU may still be copying the previous frame out of this buffer */
+    memcpy(g_r.pixels, rgba, (size_t)FB_W * FB_H * sizeof *rgba);
+    r_flush(&g_console);
+}
+
 void fzgx_ui_present(void)
 {
     if (!g_open) return;
