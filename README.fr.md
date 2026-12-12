@@ -129,7 +129,7 @@ Les boutons suivent leur étiquette imprimée : A, B, X et Y vers A, B, X et Y d
 stick principal, stick droit vers le stick C. L ne sert pas. Maintenir moins 3 secondes quitte, dans les menus comme en jeu.
 
 Deux à quatre joueurs : la ligne Controllers du launcher montre ce que tient chaque joueur et ouvre l'écran Manettes de la console, où chaque joueur reçoit une Pro Controller ou
-une paire de Joy-Con (un Joy-Con seul n'est pas accepté). Pas encore exécuté sur la console.
+une paire de Joy-Con (un Joy-Con seul n'est pas accepté). Exécuté sur la console à deux joueurs (une paire de Joy-Con et une Pro Controller). En mode portable, détacher d'abord les Joy-Con : l'écran de la console attribue les manettes détachées.
 
 ## Licence
 

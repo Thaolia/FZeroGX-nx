@@ -78,16 +78,19 @@ static void players_log(const menu *m)
     fzgx_log("controllers: P1 %s   P2 %s   P3 %s   P4 %s", m->players[0], m->players[1], m->players[2], m->players[3]);
 }
 
-/* The Controller applet started the way libnx's hidLaShowControllerSupport does, but keeping what that call folds into one
- * LibAppletBadExit: how the applet ended (0 normal, 1 cancelled, 2 abnormal, 10 unexpected) and the res word of its reply. */
-static Result controller_applet(const HidLaControllerSupportArg *arg, bool for_system, HidLaControllerSupportResultInfo *info, int *reason,
-                                 u32 *res, u32 *styles_out)
+/* The console's own Controller applet: it connects and pairs the controllers and gives each player one (a Pro Controller or
+ * a pair of Joy-Cons). The game's players 2 to 4 are the ones it assigns.
+ *
+ * It is started the way libnx's hidLaShowControllerSupportForSystem does, keeping what that call folds into one
+ * LibAppletBadExit: how the applet ended and the res word of its reply. The application form of the call (flag1 0) is no use
+ * here: on the console (system 21.2.0) it ends after 0.9 s with res 2 and no screen, whatever the arguments and the styles;
+ * the for-system form shows the screen, answers res 0 with the player count, or res 1 when the player leaves it with B. */
+static Result controller_applet(const HidLaControllerSupportArg *arg, HidLaControllerSupportResultInfo *info, int *reason, u32 *res)
 {
     *reason = -1;
     *res = 0;
-    *styles_out = 0;
-    if (hosversionBefore(8, 0, 0)) return hidLaShowControllerSupport(info, arg);   /* an older argument layout: libnx converts it */
-    HidLaControllerSupportArgPrivate priv = { .private_size = sizeof priv, .arg_size = sizeof *arg,
+    if (hosversionBefore(8, 0, 0)) return hidLaShowControllerSupportForSystem(info, arg, false);   /* an older argument layout */
+    HidLaControllerSupportArgPrivate priv = { .private_size = sizeof priv, .arg_size = sizeof *arg, .flag1 = 1,
                                               .mode = HidLaControllerSupportMode_ShowControllerSupport };
     u32 styles = 0;
     HidNpadJoyHoldType hold = HidNpadJoyHoldType_Vertical;
@@ -96,8 +99,6 @@ static Result controller_applet(const HidLaControllerSupportArg *arg, bool for_s
     if (R_FAILED(rc)) return rc;
     priv.npad_style_set = styles;
     priv.npad_joy_hold_type = hold;
-    priv.flag1 = for_system;   /* the ForSystem call of the SDK: the applet then shows its screen even when it judges it unneeded */
-    *styles_out = styles;
     AppletHolder holder;
     rc = appletCreateLibraryApplet(&holder, AppletId_LibraryAppletController, LibAppletMode_AllForeground);
     if (R_FAILED(rc)) return rc;
@@ -116,39 +117,32 @@ static Result controller_applet(const HidLaControllerSupportArg *arg, bool for_s
         libappletPopOutData(&holder, &out, sizeof out, NULL);
         *info = out.info;
         *res = out.res;
-        if (*reason != LibAppletExitReason_Normal || out.res != 0) rc = MAKERESULT(Module_Libnx, LibnxError_LibAppletBadExit);
+        if (*reason != LibAppletExitReason_Normal) rc = MAKERESULT(Module_Libnx, LibnxError_LibAppletBadExit);
     }
     appletHolderClose(&holder);
     return rc;
 }
 
-/* The console's own Controller applet: it connects and pairs the controllers and gives each player one (a Pro
- * Controller or a pair of Joy-Cons). The game's players 2 to 4 are the ones it assigns. */
 static void open_controller_applet(menu *m)
 {
-    /* On the console (system 21.2.0, handheld) the applet ends normally after 0.9 s with nothing shown and res 2 in its reply,
-     * with up to four players and in single mode alike (2026-12-12). The SDK's plain call is documented as showing the screen
-     * only when it is needed; its ForSystem form always shows it. The second form asks that way. */
-    static const char *const FORM[] = { "application", "for system" };
-    Result rc = 0;
+    HidLaControllerSupportArg arg;
+    hidLaCreateControllerSupportArg(&arg);
+    arg.hdr.player_count_min = 1;
+    arg.hdr.player_count_max = 4;
+    arg.hdr.enable_permit_joy_dual = 1;
     HidLaControllerSupportResultInfo info;
-    u32 ver = hosversionGet();
-    for (int form = 0; form < 2; form++) {
-        HidLaControllerSupportArg arg;
-        hidLaCreateControllerSupportArg(&arg);
-        arg.hdr.player_count_min = 1;
-        arg.hdr.player_count_max = 4;
-        arg.hdr.enable_permit_joy_dual = 1;
-        int reason;
-        u32 res, styles;
-        memset(&info, 0, sizeof info);
-        rc = controller_applet(&arg, form == 1, &info, &reason, &res, &styles);
-        fzgx_log("controllers: the Controller applet (%s, system %u.%u.%u, styles 0x%x): rc 0x%x, exit reason %d, res %u, %d player(s), selected id %u",
-                 FORM[form], (unsigned)HOSVER_MAJOR(ver), (unsigned)HOSVER_MINOR(ver), (unsigned)HOSVER_MICRO(ver), (unsigned)styles,
-                 (unsigned)rc, reason, (unsigned)res, (int)info.player_count, (unsigned)info.selected_id);
-        if (R_SUCCEEDED(rc)) break;
+    memset(&info, 0, sizeof info);
+    int reason;
+    u32 res;
+    Result rc = controller_applet(&arg, &info, &reason, &res);
+    if (R_FAILED(rc)) {
+        fzgx_log("controllers: the Controller applet failed (0x%x, exit reason %d)", (unsigned)rc, reason);
+        snprintf(m->message, sizeof m->message, "The Controller applet did not open (error 0x%x).", (unsigned)rc);
+    } else if (res != 0) {
+        fzgx_log("controllers: the Controller applet closed with nothing assigned (res %u)", (unsigned)res);
+    } else {
+        fzgx_log("controllers: the Controller applet closed, %d player(s)", (int)info.player_count);
     }
-    if (R_FAILED(rc)) snprintf(m->message, sizeof m->message, "The Controller applet did not open (error 0x%x).", (unsigned)rc);
     players_read(m);
     players_log(m);
 }

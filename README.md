@@ -124,7 +124,7 @@ Buttons follow their printed labels: A, B, X and Y to the GameCube's A, B, X and
 main stick, right stick to the C stick. L is unused. Holding minus for 3 seconds quits, in the menus and in the game.
 
 Two to four players: the launcher's Controllers row shows what each player holds and opens the console's own Controller screen, where each player gets a Pro Controller or a
-pair of Joy-Cons (a Joy-Con on its own is not accepted). Not run on the console yet.
+pair of Joy-Cons (a Joy-Con on its own is not accepted). Run on the console with two players (a pair of Joy-Cons and a Pro Controller). In handheld mode, detach the Joy-Cons first: the console's screen assigns detached controllers.
 
 ## License
 
