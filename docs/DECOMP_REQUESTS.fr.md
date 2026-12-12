@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `f0e1b64db`
+- HEAD de la décomp : `9466f1375`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3412,7 +3412,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : le replay d'une course Time Attack se lit jusqu'au bout sur la console sans `CRASH` ; `ninja` -> `16 files OK`.
 ### M-156 · Caméra live (replay, console) : `fn_1_F3D0` lit ses positions de texte et de sprites comme des moitiés `f32` de littéraux `f64`, donc le nom de la caméra est dessiné à y 484 (en bas) au lieu de y 32, à `f0e1b64db`
 
-- HEAD de la décomp : `f0e1b64db` · Statut : **ouvert** (cause établie par la source et les chiffres ci-dessous, pas encore vue dans une trace ; correctif non fait) (trouvé le 2026-12-12)
+- HEAD de la décomp : `f0e1b64db` · Statut : **corrigé dans `9466f1375`** (le pool hôte garde les membres `f64` et la fonction les lit par une vue typée ; un second site du même échange, les bornes 1800/9350 de `update_mode`, corrigé avec), tiré dans la ronde r810 ; pas encore exécuté sur la console : le replay du propriétaire tranchera (trouvé le 2026-12-12)
 - Catégorie : une vue `f32` sur les octets de membres `f64` d'un pool de littéraux hôte : les moitiés d'un double s'échangent avec l'endianness (la famille des vues de pool de M-016 et M-017).
 - Symptôme (console, 2026-12-12, NRO `efae605`, le signalement du propriétaire avec une capture de l'original pour comparer) : en mode replay, le nom de la caméra (« AUTO CAMERA », les autres vues aussi) est dessiné tout en bas de l'écran ; sur l'original il est centré en haut, au-dessus de la barre du titre musical. Le log console du run (`console_dec12_ai.log` : mode 12 sous-modes 167 et 168, `replay.adx` ouvert) ne contient aucune ligne à ce sujet.
 - Cause (établie par l'arithmétique, pas par une trace) : `src/rel/main_rel/live_camera.c:1936` convertit `&lbl_1_rodata_4E0` en `fn_1_F3D0_Rodata` (lignes 77-94) et lit des champs `f32` de +0x80 à +0x98. Dans le pool de littéraux retail, ces octets (0x560 à 0x59B) sont les moitiés de constantes `f64` : les doubles `lbl_1_rodata_558[1..4]` (8589936766.25, 5.7646086925404078e+18, 8.5027972636328591e+18, 6.6292986514893701e+18), dont les mots big-endian, lus comme deux `f32`, valent 32.0 et 484.0, 424.0 et 588.0, 443.0 et 480.0, 430.0 et 0.0. Le pool hôte (`data/lbl_1_rodata_4E0.c:111-139`) les déclare en `f64 v_558[5]`, rangés little-endian : le `f32` à +0x80 est le mot bas (484.0, là où retail lit le mot haut, 32.0), +0x84 vaut 32.0 (retail 484.0), et chaque autre paire est échangée de la même façon. `fn_1_496FC(ro->unk_8, ro->unk_80)` place donc le nom de la caméra en (320, 484) au lieu de (320, 32). La valeur dessinée ensuite (`fn_1_496FC(ro->unk_84, ro->unk_88)`, retail (484, 424)) va en (32, 588), et les deux paquets de sprites (`unk_8C`/`unk_90`, retail (588, 443) ; `unk_94`/`unk_98`, retail (480, 430)) en (424, 480) et (443, 0) : hors de l'écran visible ou dans le mauvais coin.

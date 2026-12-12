@@ -82,32 +82,37 @@ static void players_log(const menu *m)
  * Controller or a pair of Joy-Cons). The game's players 2 to 4 are the ones it assigns. */
 static void open_controller_applet(menu *m)
 {
-    /* The console refused the first form with LibAppletBadExit (0x5d59) and showed nothing (2026-12-12): the cause is not
-     * known, so the plainer forms are tried after it and the log says which one the applet accepts. */
-    static const char *const FORM[] = { "four players, take over, left justify", "four players", "libnx defaults" };
+    /* The console refuses it with LibAppletBadExit (0x5d59) after 0.9 s and shows nothing, whatever the arguments (three
+     * forms tried on 2026-12-12). Cause not known. Two more questions for the log: does the applet open when the lone
+     * Joy-Con styles are supported while it runs (the game's set has whole controllers only), and does another library
+     * applet (the error dialog) open at all from here. */
+    static const char *const FORM[] = { "the game's styles", "every standard style" };
     Result rc = 0;
     HidLaControllerSupportResultInfo info;
-    for (int form = 0; form < 3; form++) {
+    for (int form = 0; form < 2; form++) {
         HidLaControllerSupportArg arg;
         hidLaCreateControllerSupportArg(&arg);
-        if (form < 2) {
-            arg.hdr.player_count_min = 1;
-            arg.hdr.player_count_max = 4;
-            arg.hdr.enable_permit_joy_dual = 1;
-        }
-        if (form == 0) {
-            arg.hdr.enable_take_over_connection = 1;
-            arg.hdr.enable_left_justify = 1;
-        }
+        arg.hdr.player_count_min = 1;
+        arg.hdr.player_count_max = 4;
+        arg.hdr.enable_permit_joy_dual = 1;
+        if (form == 1) padConfigureInput(4, HidNpadStyleSet_NpadStandard);
         memset(&info, 0, sizeof info);
         rc = hidLaShowControllerSupport(&info, &arg);
+        if (form == 1) fzgx_pad_nx_configure();
         if (R_SUCCEEDED(rc)) {
-            fzgx_log("controllers: the Controller applet closed, %d player(s) (form: %s)", (int)info.player_count, FORM[form]);
+            fzgx_log("controllers: the Controller applet closed, %d player(s) (with %s)", (int)info.player_count, FORM[form]);
             break;
         }
-        fzgx_log("controllers: the Controller applet failed (0x%x) (form: %s)", (unsigned)rc, FORM[form]);
+        fzgx_log("controllers: the Controller applet failed (0x%x) (with %s)", (unsigned)rc, FORM[form]);
     }
-    if (R_FAILED(rc)) snprintf(m->message, sizeof m->message, "The Controller applet did not open (error 0x%x).", (unsigned)rc);
+    if (R_FAILED(rc)) {
+        snprintf(m->message, sizeof m->message, "The Controller applet did not open (error 0x%x).", (unsigned)rc);
+        ErrorApplicationConfig err;
+        Result erc = errorApplicationCreate(&err, "The console's Controller screen did not open.",
+                                            "This message is a test: it tells whether the console opens another of its screens for this program.");
+        if (R_SUCCEEDED(erc)) erc = errorApplicationShow(&err);
+        fzgx_log("controllers: control, the error applet: 0x%x", (unsigned)erc);
+    }
     players_read(m);
     players_log(m);
 }
