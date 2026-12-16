@@ -322,6 +322,7 @@ Each rule cost at least one build/test round trip to learn.
   ASR's 8x8 groups store past the right edge, which Vulkan drops, and Ryujinx's GPU command stream broke a few seconds
   later (`IndexOutOfRangeException` in `GPFifoClass.LoadMmeInstructionRam`); 856x480 ran (BO-Zombies_switch,
   2026-11-24).
+- Ryujinx 1.1.1375's GPU thread can hold a frame for seconds the first time heavy shaders are used (4.6 s and 7.3 s on F-Zero GX's first race frame, 3,600 draws), and it answers a `dkFenceWait` only after about a second whatever the timeout (its log: `WaitOnSyncpoint: ... took more than 1000ms, resuming execution`). A game that gives its GPU one second per frame (F-Zero GX's `GP WAIT Timeout`, then a soft reset) must not wait on the host GPU: bound the wait with a clock of your own (a timed wait on the monotonic clock), and drop the frame instead of blocking. A stall signalled from the render thread after a short fence wait comes a second late. Log waits that are still running when a statistics line is written: counters that grow when a wait ends hide them (FZeroGX-nx, 2026-12-16).
 - Ryujinx 1.1.1375 maps an NRO's `.rodata` writable; the console maps it read-only. Decompiled code that writes into a
   string literal (MWCC put literals in a writable section; GCC puts them in `.rodata`) runs on the emulator and dies on
   hardware with a data abort, `esr` 0x9200004F (write, DFSC 0x0F permission fault), at the first such store: F-Zero GX's

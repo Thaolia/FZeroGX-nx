@@ -314,12 +314,19 @@ static void log_frame_events(void)
     }
 }
 
+/* A wait for a slot's frame at or above this is logged: it holds the decoder, and the game's one second for the GP runs meanwhile. */
+#define SLOT_WAIT_LOG_NS 300000000ull
+
 static void wait_slot(slot *s)
 {
     if (!s->pending) return;
+    uint64_t t_wait = armGetSystemTick();
     for (int step = 0; step < FENCE_STEPS; step++) {
         if (dkFenceWait(&s->fence, FENCE_STEP_NS) == DkResult_Success) {
             s->pending = false;
+            uint64_t waited_ns = armTicksToNs(armGetSystemTick() - t_wait);
+            if (waited_ns >= SLOT_WAIT_LOG_NS)
+                logf_("gx_dk: waited %.0f ms for the GPU to finish frame %u before reusing its slot", (double)waited_ns / 1e6, s->frame_no);
             return;
         }
         logf_("gx_dk: fence wait step %d", step + 1);

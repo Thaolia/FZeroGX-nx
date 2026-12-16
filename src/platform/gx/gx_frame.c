@@ -2,6 +2,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 
 static uint32_t bits(uint32_t v, unsigned lo, unsigned n) { return (v >> lo) & ((1u << n) - 1); }
@@ -610,7 +611,11 @@ static void on_copy(fzgx_recorder *r, uint32_t control)
         dc_advance();
         dc_adapt(r);
         r->frame = r->frame_done(r->user, f);
-        if (r->frame) fzgx_frame_reset(r->frame);
+        if (r->frame) {
+            fzgx_frame_reset(r->frame);
+            r->frame->tex_invalidated = r->carry_tex_invalidated;
+            r->carry_tex_invalidated = 0;
+        }
     }
 }
 
@@ -707,6 +712,7 @@ void fzgx_fq_release(fzgx_fq *q, fzgx_frame *f)
 {
     pthread_mutex_lock(&q->lock);
     if (q->nfree < FZGX_FQ_MAX) q->free_list[q->nfree++] = f;
+    q->stalled = 0;
     pthread_cond_broadcast(&q->cond);
     pthread_mutex_unlock(&q->lock);
 }
@@ -717,4 +723,65 @@ void fzgx_fq_close(fzgx_fq *q)
     q->closed = 1;
     pthread_cond_broadcast(&q->cond);
     pthread_mutex_unlock(&q->lock);
+}
+
+static long long mono_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+fzgx_frame *fzgx_fq_acquire_timed(fzgx_fq *q, unsigned timeout_ms, int *stalled)
+{
+    *stalled = 0;
+    pthread_mutex_lock(&q->lock);
+    if (q->nfree == 0 && !q->closed && !q->stalled) {
+        /* The limit is measured on the monotonic clock, not trusted to the condition variable's own clock: a deadline in
+         * the wrong clock makes the timed wait return at once, and the loop then spins until the limit is really up. */
+        const long long t_end = mono_ms() + (long long)timeout_ms;
+        if (q->wait_begin) {
+            pthread_mutex_unlock(&q->lock);
+            q->wait_begin();
+            pthread_mutex_lock(&q->lock);
+        }
+        while (q->nfree == 0 && !q->closed && !q->stalled) {
+            long long left = t_end - mono_ms();
+            if (left <= 0) {
+                q->stalled = 1;
+                break;
+            }
+            struct timespec ts;
+            clock_gettime(CLOCK_REALTIME, &ts);
+            ts.tv_sec += (time_t)(left / 1000);
+            ts.tv_nsec += (long)(left % 1000) * 1000000L;
+            if (ts.tv_nsec >= 1000000000L) {
+                ts.tv_sec++;
+                ts.tv_nsec -= 1000000000L;
+            }
+            pthread_cond_timedwait(&q->cond, &q->lock, &ts);
+        }
+        if (q->wait_end) {
+            pthread_mutex_unlock(&q->lock);
+            q->wait_end();
+            pthread_mutex_lock(&q->lock);
+        }
+    }
+    fzgx_frame *f = NULL;
+    if (q->closed)
+        f = NULL;
+    else if (q->nfree)
+        f = q->free_list[--q->nfree];
+    else
+        *stalled = 1;
+    pthread_mutex_unlock(&q->lock);
+    return f;
+}
+
+fzgx_frame *fzgx_fq_take_back(fzgx_fq *q)
+{
+    pthread_mutex_lock(&q->lock);
+    fzgx_frame *f = q->nready ? q->ready[--q->nready] : NULL;
+    pthread_mutex_unlock(&q->lock);
+    return f;
 }

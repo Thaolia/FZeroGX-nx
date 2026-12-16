@@ -4,6 +4,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "gx_fifo.h"
 #include "gx_frame.h"
@@ -397,6 +398,116 @@ static void test_queue(void)
     fzgx_fq_destroy(&g_q);
 }
 
+/* A renderer stalled on the GPU: after a limit the decoder stops waiting for a free frame and takes back the one it submitted. */
+static fzgx_fq g_sq;
+static fzgx_frame *g_sheld;
+static int g_shelper_close;   /* the helper thread closes the queue (1) or releases the frame the renderer holds (0) after a pause */
+
+static void *stall_helper(void *arg)
+{
+    (void)arg;
+    struct timespec ts = {0, 40 * 1000 * 1000};
+    nanosleep(&ts, NULL);
+    if (g_shelper_close)
+        fzgx_fq_close(&g_sq);
+    else
+        fzgx_fq_release(&g_sq, g_sheld);
+    return NULL;
+}
+
+static double ms_since(const struct timespec *t0)
+{
+    struct timespec t1;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    return (double)(t1.tv_sec - t0->tv_sec) * 1e3 + (double)(t1.tv_nsec - t0->tv_nsec) / 1e6;
+}
+
+static void test_queue_stall(void)
+{
+    static fzgx_frame fr[2];
+    fzgx_fq_init(&g_sq, fr, 2);
+    int stalled = 7;
+    struct timespec t0;
+    fzgx_frame *a = fzgx_fq_acquire_timed(&g_sq, 2000, &stalled);
+    CHECK(a != NULL && stalled == 0);                  /* a free buffer: no wait */
+    fzgx_fq_submit(&g_sq, a);
+    fzgx_frame *held = fzgx_fq_next(&g_sq);            /* the renderer takes it, then waits for the GPU */
+    CHECK(held == a);
+    fzgx_frame *b = fzgx_fq_acquire_timed(&g_sq, 2000, &stalled);
+    CHECK(b != NULL && b != a && stalled == 0);
+    fzgx_fq_submit(&g_sq, b);
+
+    /* No buffer free: it blocks as acquire does, and a frame released within the limit ends the wait. */
+    g_sheld = held;
+    g_shelper_close = 0;
+    pthread_t t;
+    CHECK(pthread_create(&t, NULL, stall_helper, NULL) == 0);
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    fzgx_frame *c = fzgx_fq_acquire_timed(&g_sq, 5000, &stalled);
+    double waited = ms_since(&t0);
+    pthread_join(t, NULL);
+    CHECK(c == held && stalled == 0 && g_sq.stalled == 0);
+    CHECK(waited >= 30 && waited < 1000);              /* it did wait for the release */
+    fzgx_fq_submit(&g_sq, c);                          /* ready: b, then c */
+    CHECK(fzgx_fq_next(&g_sq) == b);
+    CHECK(fzgx_fq_next(&g_sq) == c);                   /* the renderer holds b and c: no buffer free, nothing ready */
+
+    /* Nothing released within the limit: NULL with stalled set, after about the limit. */
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    fzgx_frame *none = fzgx_fq_acquire_timed(&g_sq, 60, &stalled);
+    waited = ms_since(&t0);
+    CHECK(none == NULL && stalled == 1 && g_sq.stalled == 1);
+    CHECK(waited >= 50 && waited < 1000);
+    /* While stalled it does not wait at all. */
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    none = fzgx_fq_acquire_timed(&g_sq, 60, &stalled);
+    CHECK(none == NULL && stalled == 1 && ms_since(&t0) < 30);
+
+    /* A frame freed: the stall is over. The decoder submits its frame, finds no buffer, takes the frame back and records on. */
+    fzgx_frame *held2 = b;
+    fzgx_fq_release(&g_sq, c);
+    CHECK(g_sq.stalled == 0);
+    fzgx_frame *d = fzgx_fq_acquire_timed(&g_sq, 60, &stalled);
+    CHECK(d == c && stalled == 0);
+    fzgx_fq_submit(&g_sq, d);
+    none = fzgx_fq_acquire_timed(&g_sq, 40, &stalled);
+    CHECK(none == NULL && stalled == 1);
+    CHECK(fzgx_fq_take_back(&g_sq) == d);
+    CHECK(fzgx_fq_take_back(&g_sq) == NULL);           /* nothing the renderer has not taken */
+    fzgx_fq_submit(&g_sq, d);                          /* the next frame ends: the same again, without waiting */
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    none = fzgx_fq_acquire_timed(&g_sq, 60, &stalled);
+    CHECK(none == NULL && stalled == 1 && fzgx_fq_take_back(&g_sq) == d && ms_since(&t0) < 30);
+
+    /* The renderer frees its frame: the flag drops and the next acquire returns the buffer. */
+    fzgx_fq_release(&g_sq, held2);
+    CHECK(g_sq.stalled == 0);
+    fzgx_frame *e = fzgx_fq_acquire_timed(&g_sq, 60, &stalled);
+    CHECK(e == held2 && stalled == 0);
+
+    /* Closing the queue during the wait ends it: NULL, and not a stall. */
+    g_shelper_close = 1;
+    CHECK(pthread_create(&t, NULL, stall_helper, NULL) == 0);
+    none = fzgx_fq_acquire_timed(&g_sq, 5000, &stalled);
+    pthread_join(t, NULL);
+    CHECK(none == NULL && stalled == 0);
+    fzgx_fq_destroy(&g_sq);
+}
+
+/* A texture invalidation in a frame the decoder dropped goes on to the next frame. */
+static void test_carry_invalidate(fzgx_gp *gp, fzgx_recorder *rec)
+{
+    fzgx_frame *f = rec->frame;
+    fzgx_frame_reset(f);
+    rec->carry_tex_invalidated = 1;
+    bp(0x52, 1u << 14);                                /* display copy: frame_done, the next frame starts */
+    run(gp);
+    CHECK(rec->frame != f && rec->frame->tex_invalidated == 1 && rec->carry_tex_invalidated == 0);
+    bp(0x52, 1u << 14);                                /* nothing carried now: the frame after starts clean */
+    run(gp);
+    CHECK(rec->frame->tex_invalidated == 0);
+}
+
 /* A draw of at least 12 direct vertices seen before is replayed from the decoded-draw cache: the same
  * packed vertices, and a changed byte of vertex data is not a hit. */
 static void test_draw_cache(fzgx_gp *gp, fzgx_recorder *rec)
@@ -581,6 +692,8 @@ int main(void)
     test_draw_cache_indexed(&gp, &rec);
     test_skip(&gp, &rec);
     test_queue();
+    test_queue_stall();
+    test_carry_invalidate(&gp, &rec);
     fzgx_gp_free(&gp);
     fzgx_frame_free(&g_frames[0]);
     fzgx_frame_free(&g_frames[1]);

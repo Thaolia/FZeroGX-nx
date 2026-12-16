@@ -113,6 +113,9 @@ struct fzgx_recorder {
     uint32_t tlut_src[1024];      /* TMEM palette offset -> source address of the last load */
     uint16_t tlut_entries[1024];
     fzgx_frame *frame;
+    /* 1: the frame_done callback gave back a frame it took from the render queue unrendered (fzgx_fq_take_back), and that frame
+     * had GXInvalidateTexAll in it: the next frame starts with the flag, so the renderer still drops its textures. */
+    int carry_tex_invalidated;
     /* Called on a display copy with the finished frame; returns the frame to record into next. */
     fzgx_frame *(*frame_done)(void *user, fzgx_frame *finished);
     void *user;
@@ -148,6 +151,7 @@ typedef struct fzgx_fq {
     fzgx_frame *free_list[FZGX_FQ_MAX];
     fzgx_frame *ready[FZGX_FQ_MAX];
     int nfree, nready, closed;
+    int stalled;   /* fzgx_fq_acquire_timed ran out of time; cleared when the renderer releases a frame */
     void (*wait_begin)(void);
     void (*wait_end)(void);
 } fzgx_fq;
@@ -159,5 +163,15 @@ void fzgx_fq_submit(fzgx_fq *q, fzgx_frame *f);
 fzgx_frame *fzgx_fq_next(fzgx_fq *q);             /* oldest submitted frame; NULL once closed and empty */
 void fzgx_fq_release(fzgx_fq *q, fzgx_frame *f);
 void fzgx_fq_close(fzgx_fq *q);
+
+/* A renderer stalled on the GPU (a host GPU compiling shaders, an emulator's first frames). The game waits one second for each
+ * frame to be decoded; a decoder that blocks for a free frame behind a stuck renderer makes the game reset itself. So the
+ * decoder waits for one only up to a limit: fzgx_fq_acquire_timed returns NULL with *stalled 1 when none was freed within
+ * timeout_ms, and, until the renderer releases a frame, at once without waiting. The decoder then takes back the frame it has just
+ * submitted (fzgx_fq_take_back) and records the next one into it: the frames made during the stall are not drawn.
+ * NULL with *stalled 0: the queue is closed. Like fzgx_fq_acquire it blocks through wait_begin/wait_end. */
+fzgx_frame *fzgx_fq_acquire_timed(fzgx_fq *q, unsigned timeout_ms, int *stalled);
+/* The newest submitted frame the render thread has not taken yet, or NULL (it took it: then it has released the one before). */
+fzgx_frame *fzgx_fq_take_back(fzgx_fq *q);
 
 #endif

@@ -46,6 +46,12 @@ static long long g_dec_ticks;
 static unsigned g_dec_calls;
 static size_t g_dec_bytes;
 static long long g_dec_wait_ticks; /* of the decode time, spent waiting for the renderer to free a frame */
+static long long g_dec_wait_total; /* the same, never reset: a draw-done event reads the part that fell between its queueing and its run */
+
+/* Waits and gaps at or above this are logged (see frame_done and process_job): the game gives the GP one second per frame. */
+#define STALL_LOG_MS 300.0
+
+static double ticks_ms(long long ticks) { return (double)ticks * 1000.0 / (double)FZGX_TIME_BASE_HZ; }
 static long long g_block_ticks;    /* the game thread's time blocked in flush_async for a free job, and how many times */
 static unsigned g_block_count;
 
@@ -133,15 +139,50 @@ static const uint8_t *dl_resolver(uint32_t address, uint32_t size)
     return fzgx_gx_addr_resolve(NULL, address, size);
 }
 
+/* How long the decoder waits for the renderer to free a frame before it takes its last one back. A frame frees in about one
+ * frame time (the longest slot wait in the recent console logs is 11 ms); the game gives the GP one second, and Ryujinx held
+ * its first race frame for 4.6 s. */
+#define RENDERER_STALL_MS 250
+
+/* A renderer stall in progress: when it began, and the frames the decoder did not hand over during it. */
+static long long g_stall_t0;
+static unsigned g_stall_dropped;
+
 static fzgx_frame *frame_done(void *user, fzgx_frame *finished)
 {
     (void)user;
     long long t0 = fzgx_platform_get_time_base();
     uint64_t tw = fzgx_dp_begin();
     fzgx_fq_submit(&g_q, finished);
-    fzgx_frame *next = fzgx_fq_acquire(&g_q);
+    int stalled;
+    fzgx_frame *next = fzgx_fq_acquire_timed(&g_q, RENDERER_STALL_MS, &stalled);
+    if (!next && stalled) {
+        /* No buffer was freed in RENDERER_STALL_MS: the renderer is stuck on the GPU. Waiting for it would hold the draw-done
+         * event past the second the game gives the GP, and the game would reset itself. Take back the frame just submitted and
+         * record the next one into it: the screen keeps the last frame drawn until the renderer frees a buffer. */
+        next = fzgx_fq_take_back(&g_q);
+        if (next) {
+            if (!g_stall_dropped++) {
+                g_stall_t0 = t0;
+                g_log("gx: the renderer is stalled on the GPU: frames are not handed over until it frees a buffer");
+            }
+            if (next->tex_invalidated) g_rec.carry_tex_invalidated = 1;
+        } else {
+            next = fzgx_fq_acquire(&g_q);   /* the renderer took it, so it has freed the one before */
+        }
+    }
+    if (next && g_stall_dropped && !stalled) {
+        g_log("gx: the renderer is drawing again after %.0f ms; %u frames were not handed over",
+              ticks_ms(fzgx_platform_get_time_base() - g_stall_t0), g_stall_dropped);
+        g_stall_dropped = 0;
+    }
     fzgx_dp_end_nested(FZGX_DP_WAIT, tw);
-    __atomic_add_fetch(&g_dec_wait_ticks, fzgx_platform_get_time_base() - t0, __ATOMIC_RELAXED);
+    long long waited = fzgx_platform_get_time_base() - t0;
+    __atomic_add_fetch(&g_dec_wait_ticks, waited, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_dec_wait_total, waited, __ATOMIC_RELAXED);
+    /* The counters above only grow when a wait ends, so a wait still running when a stats line is written is missing from it. */
+    if (ticks_ms(waited) >= STALL_LOG_MS)
+        g_log("gx: the decoder waited %.0f ms for the renderer to free a frame (display copy)", ticks_ms(waited));
     return next;
 }
 
@@ -264,6 +305,10 @@ typedef struct job {
     uint16_t token;
     bool discard;      /* GXAbortFrame came after it was queued */
     bool skip;         /* g_skip when the bytes were queued: their draws are not decoded */
+    /* Diagnostics of a draw-done event (posted != 0): when the game thread queued it, the decoder's waits for the renderer until
+     * then, the core of the game thread, and when the decoder picked the job up. */
+    long long posted, waited_at_post, picked;
+    int core;
 } job;
 
 static job g_jobs[JOBS];
@@ -321,7 +366,25 @@ static void process_job(job *j)
         g_left_len = rest;
     }
 events:
-    if (j->events) fzgx_gx_misc_event(j->events, j->token);
+    if (j->events) {
+        /* The game gives the GP one second between its draw-done request and the flag this event sets (avsystem.c's wait), so
+         * a gap near that is what the game reports as "GP WAIT Timeout". Say where it went. */
+        if (j->posted) {
+            long long now = fzgx_platform_get_time_base();
+            double gap = ticks_ms(now - j->posted);
+            if (gap >= STALL_LOG_MS) {
+                pthread_mutex_lock(&g_jl);
+                unsigned behind = g_count - 1;
+                pthread_mutex_unlock(&g_jl);
+                g_log("gx: the draw-done event ran %.0f ms after the game queued it: %.0f ms in the queue, %.0f ms decoding up to it, "
+                      "%.0f ms of the gap the decoder waited for the renderer; %u jobs behind it; game thread core %d, decoder core %d",
+                      gap, ticks_ms(j->picked - j->posted), ticks_ms(now - j->picked),
+                      ticks_ms(__atomic_load_n(&g_dec_wait_total, __ATOMIC_RELAXED) - j->waited_at_post), behind, j->core,
+                      (int)svcGetCurrentProcessorNumber());
+            }
+        }
+        fzgx_gx_misc_event(j->events, j->token);
+    }
 }
 
 static void decode_main(void *arg)
@@ -334,6 +397,7 @@ static void decode_main(void *arg)
         job *j = &g_jobs[g_tail];
         g_busy = true;
         pthread_mutex_unlock(&g_jl);
+        j->picked = fzgx_platform_get_time_base();
         process_job(j);
         pthread_mutex_lock(&g_jl);
         g_tail = (g_tail + 1) % JOBS;
@@ -407,6 +471,9 @@ static void flush_async(unsigned events, uint16_t token)
     j->token = token;
     j->discard = false;
     j->skip = g_skip;
+    j->posted = (events & FZGX_GX_EV_DONE) ? fzgx_platform_get_time_base() : 0;
+    j->waited_at_post = __atomic_load_n(&g_dec_wait_total, __ATOMIC_RELAXED);
+    j->core = (int)svcGetCurrentProcessorNumber();
     pthread_mutex_lock(&g_jl);
     g_head = (g_head + 1) % JOBS;
     g_count++;
