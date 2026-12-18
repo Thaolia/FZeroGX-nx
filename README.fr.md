@@ -55,10 +55,10 @@ Résultats du probe : [docs/FINDINGS.fr.md](docs/FINDINGS.fr.md). Ce que la déc
 ## Versions publiées
 
 La page [Releases](https://github.com/Thaolia/FZeroGX-nx/releases) propose le NRO du jeu pour le disque USA (GFZE01), construit
-par GitHub Actions (`.github/workflows/release.yml`) à partir du commit taggé et de sa décomp épinglée : copiez-le en
+par GitHub Actions (`.github/workflows/release.yml`, lancé à la main) à partir du commit publié et de sa décomp épinglée : copiez-le en
 `sdmc:/switch/fzerogx/fzerogx.nro`, préparez votre propre disque comme décrit dans [Préparer le disque](#préparer-le-disque), et lancez-le
-en mode application (maintenir R en lançant un jeu). Une release ne contient aucune donnée du jeu. Un tag contenant un `-`
-(`v0.1.0-rc1`) est une prerelease, pas encore lancée sur une console.
+en mode application (maintenir R en lançant un jeu). Une release ne contient aucune donnée du jeu. Une prerelease n'a pas
+encore été lancée sur une console.
 
 ## Récupérer les sources
 

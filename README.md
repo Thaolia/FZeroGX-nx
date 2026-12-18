@@ -52,10 +52,10 @@ Probe findings: [docs/FINDINGS.md](docs/FINDINGS.md). What the decomp has to cha
 ## Releases
 
 The [Releases](https://github.com/Thaolia/FZeroGX-nx/releases) page has the game NRO for the USA disc (GFZE01), built by
-GitHub Actions (`.github/workflows/release.yml`) from the tagged commit and its pinned decomp: copy it to
+GitHub Actions (`.github/workflows/release.yml`, started by hand) from the released commit and its pinned decomp: copy it to
 `sdmc:/switch/fzerogx/fzerogx.nro`, prepare your own disc as described in [Preparing the disc](#preparing-the-disc), and start it in
-application mode (hold R while launching a game). A release contains no game data. A tag with a `-` (`v0.1.0-rc1`) is a
-prerelease, not yet run on a console.
+application mode (hold R while launching a game). A release contains no game data. A prerelease has not been run on a
+console yet.
 
 ## Getting the sources
 

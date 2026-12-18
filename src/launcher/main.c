@@ -316,7 +316,9 @@ static int start(menu *m)
         return 0;
     }
     if (m->card_state == 0 && card_create(m) != GCMC_OK) {
-        snprintf(m->message, sizeof m->message, "Cannot create %s", m->card_path);
+        /* The path is cut to what the toast holds (GCC 15 rejects the unbounded %s under -Werror=format-truncation). */
+        snprintf(m->message, sizeof m->message, "Cannot create %.*s", (int)(sizeof m->message - sizeof "Cannot create "),
+                 m->card_path);
         return 0;
     }
     card_refresh(m);

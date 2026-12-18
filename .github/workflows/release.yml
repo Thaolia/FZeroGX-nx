@@ -1,129 +1,188 @@
 # Release build of the USA port (GFZE01): the game NRO, built from the pinned decomp commit.
-# A tag v* publishes a GitHub release (a tag with a '-', such as v0.1.0-rc1, is a prerelease);
-# workflow_dispatch builds the same NRO as a workflow artifact only, without a release.
-name: Release (USA, GFZE01)
+#
+# Started by hand only (Actions > Release > Run workflow), as BO-Zombies_switch's release: the tag is created by the
+# release step on the commit the workflow built, so a failed run leaves no tag behind.
+#
+# devkitPro's servers refuse GitHub's runners (apt.devkitpro.org and pkg.devkitpro.org answer 403 there): the toolchain
+# is devkitPro's own Docker image, pinned by digest. Tag 20260219 holds devkitA64 r29.2 (GCC 15.2.0), libnx 4.12.0,
+# deko3d 0.5.0, uam 1.1.0, switch-tools 1.13.1.
+#
+# The release holds the NRO and its SHA-256, never game data (owner decision 2026-12-18).
+name: Release
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the release (e.g. v0.1.0); created on the commit the workflow runs on"
+        required: true
+      prerelease:
+        description: "Mark it as a pre-release (until a console run validates the build)"
+        type: boolean
+        default: true
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
-  nro:
+  # Host tests need no devkitPro. They run on the bare runner, where the TSan kernel setting can be changed.
+  test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
-    env:
-      DEVKITPRO: /opt/devkitpro
+    timeout-minutes: 30
     steps:
-      - name: Checkout (with the decomp and uam submodules)
-        uses: actions/checkout@v4
+      - name: Tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          case "$TAG" in v[0-9]*) ;; *) echo "tag: v followed by a version (v0.1.0, v0.1.0-rc2)"; exit 1 ;; esac
+          case "$TAG" in *[!A-Za-z0-9._-]*) echo "tag: letters, digits, '.', '_' or '-' only"; exit 1 ;; esac
+      - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
           submodules: recursive
-
       # Ubuntu 24.04's 32-bit mmap randomisation makes ThreadSanitizer abort at start ("unexpected memory mapping").
       - name: Kernel settings for the TSan tests
         run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - name: Decomp checkout unmodified and at the pinned commit
+        run: make check
+      - name: Host tests
+        run: make test BUILD_DIR="$RUNNER_TEMP/build"
 
-      # devkitPro's servers refuse curl's and wget's default user agent: the key is fetched as "dkp apt".
-      - name: Install devkitPro (devkitA64, libnx, deko3d, uam) and the build tools
+  nro:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    container:
+      image: devkitpro/devkita64:20260219@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
+      # uam runs under setarch -R (reproducible DKSH, see the Makefile); Docker's default seccomp profile refuses that
+      # personality.
+      options: --security-opt seccomp=unconfined
+    steps:
+      - name: Build tools
         run: |
-          sudo mkdir -p /usr/share/keyring
-          sudo curl -fsSL -A "dkp apt" -o /usr/share/keyring/devkitpro-pub.gpg https://apt.devkitpro.org/devkitpro-pub.gpg
-          echo "deb [signed-by=/usr/share/keyring/devkitpro-pub.gpg] https://apt.devkitpro.org stable main" \
-            | sudo tee /etc/apt/sources.list.d/devkitpro.list
-          sudo apt-get update
-          sudo apt-get install -y devkitpro-pacman meson ninja-build bison flex python3-mako ccache
-          sudo dkp-pacman -Syu --noconfirm
-          sudo dkp-pacman -S --needed --noconfirm switch-dev
-
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git make python3 python3-mako meson ninja-build bison flex ccache
+      - name: Checkout (with the decomp and uam submodules)
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      # The checkout belongs to another user than the container's root: without this, git describe fails and the
+      # build stamp says "nogit".
       - name: Build environment
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE/third_party/fzero-gx-decomp"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE/third_party/uam"
           echo "BUILD_DIR=$RUNNER_TEMP/build" >> "$GITHUB_ENV"
-          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
           echo "CCACHE_MAXSIZE=3G" >> "$GITHUB_ENV"
+          mkdir -p meta
           {
-            "$DEVKITPRO/devkitA64/bin/aarch64-none-elf-gcc" --version | head -1
+            "$DEVKITPRO/devkitA64/bin/aarch64-none-elf-gcc" --version | sed -n 1p
             dkp-pacman -Q devkitA64 libnx deko3d uam switch-tools
-          } | tee "$RUNNER_TEMP/toolchain.txt"
-
+          } | tee meta/toolchain.txt
+      # A path relative to the workspace: in a container job the runner.temp expression names the host's path.
       - name: Restore the compiler cache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ccache
-          key: ccache-${{ github.sha }}
-          restore-keys: ccache-
-
+          path: .ccache
+          key: ccache-r29.2-${{ github.sha }}
+          restore-keys: ccache-r29.2-
       - name: Decomp checkout unmodified and at the pinned commit
         run: make check
-
-      - name: Host tests
-        run: make test
-
       - name: Game NRO (LTO)
-        run: |
-          version="$(git describe --tags --always)"
-          make game-nro LTO=1 APP_VERSION="${version#v}"
-
+        env:
+          TAG: ${{ inputs.tag }}
+        run: make game-nro LTO=1 APP_VERSION="${TAG#v}"
       - name: Check and package
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
           nx="$BUILD_DIR/nx"
           stamp="$(cat "$nx/romfs/build.txt")"
           echo "build stamp: $stamp"
-          case "$stamp" in *-dirty*) echo "error: the tree was modified during the build" >&2; exit 1 ;; esac
-          strings "$nx/fzerogx_game.nro" | grep -qF "$stamp" || { echo "error: build stamp not in the NRO" >&2; exit 1; }
-          name="fzerogx-usa-$(git describe --tags --always)"
+          case "$stamp" in
+            nogit*|*-dirty*) echo "error: build stamp '$stamp' does not name a clean commit" >&2; exit 1 ;;
+          esac
+          # grep reads the whole stream: grep -q would stop at the first match, and strings's SIGPIPE fails the step
+          # under the runner's bash -eo pipefail.
+          strings "$nx/fzerogx_game.nro" | grep -F "$stamp" > /dev/null || { echo "error: build stamp not in the NRO" >&2; exit 1; }
+          name="fzerogx-usa-$TAG"
           mkdir -p dist elf
           cp "$nx/fzerogx_game.nro" "dist/$name.nro"
           (cd dist && sha256sum "$name.nro" > "$name.nro.sha256" && cat "$name.nro.sha256")
           cp "$nx/fzerogx_game.elf" "elf/$name.elf"
           cp "$nx/romfs/build.txt" "elf/$name.build.txt"
-          echo "NAME=$name" >> "$GITHUB_ENV"
-
+          cp "$nx/romfs/build.txt" meta/build.txt
+          git -C third_party/fzero-gx-decomp rev-parse --short=9 HEAD > meta/decomp.txt
       - name: NRO artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.NAME }}
+          name: nro
           path: dist/
-
+      - name: Release metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: meta
+          path: meta/
+          retention-days: 1
       # The ELF resolves a crash address of this exact build; it stays out of the release.
       - name: ELF artifact (symbols)
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.NAME }}-elf
+          name: fzerogx-usa-${{ inputs.tag }}-elf
           path: elf/
           retention-days: 90
 
-      - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/v')
+  release:
+    needs: nro
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: nro
+          path: dist
+      - uses: actions/download-artifact@v5
+        with:
+          name: meta
+          path: meta
+      - name: Release notes
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag }}
         run: |
-          decomp="$(git -C third_party/fzero-gx-decomp rev-parse --short=9 HEAD)"
+          name="fzerogx-usa-$TAG"
+          (cd dist && sha256sum -c "$name.nro.sha256")
           {
-            echo "Native Nintendo Switch port of F-Zero GX for the **USA disc (GFZE01)**, built from the decomp at \`$decomp\` (port commit \`$(git rev-parse --short HEAD)\`)."
+            echo "Native Nintendo Switch port of F-Zero GX for the **USA disc (GFZE01)**, built from the decomp at \`$(cat meta/decomp.txt)\` (port commit \`${GITHUB_SHA::7}\`)."
             echo
-            echo "This release contains no game data. You need your own F-Zero GX (USA) disc: see *Preparing the disc* in the README."
+            echo "**No file of the game is included.** You need your own F-Zero GX (USA) disc: see *Preparing the disc* in the README."
             echo
-            echo "1. Copy \`$NAME.nro\` to \`sdmc:/switch/fzerogx/fzerogx.nro\`."
+            echo "1. Copy \`$name.nro\` to \`sdmc:/switch/fzerogx/fzerogx.nro\`."
             echo "2. Put the extracted disc in \`sdmc:/switch/fzerogx/disc/GFZE01/\`, or an \`.iso\` / \`.gcm\` image in \`sdmc:/switch/fzerogx/\`."
             echo "3. Start it in application mode (hold R while launching a game), not from the album."
             echo
-            echo "Build stamp: \`$(cat "$BUILD_DIR/nx/romfs/build.txt")\`"
+            echo "Build stamp: \`$(cat meta/build.txt)\`"
             echo
-            echo "Toolchain:"
+            echo "Toolchain (devkitPro's Docker image):"
             echo '```'
-            cat "$RUNNER_TEMP/toolchain.txt"
+            cat meta/toolchain.txt
             echo '```'
           } > notes.md
-          prerelease=""
-          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
-          gh release create "$TAG" dist/* --verify-tag $prerelease --title "FZeroGX-nx $TAG (USA)" --notes-file notes.md
+          cat notes.md
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: FZeroGX-nx ${{ inputs.tag }} (USA)
+          prerelease: ${{ inputs.prerelease }}
+          body_path: notes.md
+          files: |
+            dist/fzerogx-usa-${{ inputs.tag }}.nro
+            dist/fzerogx-usa-${{ inputs.tag }}.nro.sha256
