@@ -52,6 +52,14 @@ l'écran Machine Settings avec sa grille de 1 500 draws par image (environ 50 fp
 Résultats du probe : [docs/FINDINGS.fr.md](docs/FINDINGS.fr.md). Ce que la décomp doit changer :
 [docs/DECOMP_REQUESTS.fr.md](docs/DECOMP_REQUESTS.fr.md). Conception : [docs/ARCHITECTURE.fr.md](docs/ARCHITECTURE.fr.md).
 
+## Versions publiées
+
+La page [Releases](https://github.com/Thaolia/FZeroGX-nx/releases) propose le NRO du jeu pour le disque USA (GFZE01), construit
+par GitHub Actions (`.github/workflows/release.yml`) à partir du commit taggé et de sa décomp épinglée : copiez-le en
+`sdmc:/switch/fzerogx/fzerogx.nro`, préparez votre propre disque comme décrit dans [Préparer le disque](#préparer-le-disque), et lancez-le
+en mode application (maintenir R en lançant un jeu). Une release ne contient aucune donnée du jeu. Un tag contenant un `-`
+(`v0.1.0-rc1`) est une prerelease, pas encore lancée sur une console.
+
 ## Récupérer les sources
 
 ```sh

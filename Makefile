@@ -420,9 +420,23 @@ $(NX_OBJ_DIR)/%.o: src/%.c
 
 -include $(NX_OBJ:.o=.d) $(NX_GAME_OBJ:.o=.d)
 
+# link_game.py reads the port's objects with devkitA64 nm, which cannot read LTO objects ("plugin needed"): the link
+# analysis always takes the plain objects, also built when LTO=1. Reading obj-lto, or an obj/ that a fresh BUILD_DIR
+# lacks, would leave every port replacement out of the analysis and the game archive would clash with the port.
+NX_PLAIN_DIR := $(NX_DIR)/obj
+NX_PLAIN_OBJ := $(patsubst src/%.c,$(NX_PLAIN_DIR)/%.o,$(NX_SRC) $(NX_GAME_SRC))
+ifeq ($(LTO),1)
+$(NX_PLAIN_DIR)/%.o: src/%.c
+	@mkdir -p $(@D)
+	$(NX_CC) $(filter-out -flto=auto,$(NX_CFLAGS)) -MMD -MP -c $< -o $@
+
+-include $(NX_PLAIN_OBJ:.o=.d)
+$(NX_PLAIN_OBJ): | $(SDK_ADDR)
+endif
+
 # Link-level analysis of the compile-game objects against the port's own Switch objects.
-link-game: compile-game $(NX_OBJ) $(NX_GAME_OBJ)
-	python3 src/tools/link_game.py --decomp $(FZGX_DECOMP) --objs $(BUILD_DIR)/game --port-objs $(NX_DIR)/obj \
+link-game: compile-game $(NX_PLAIN_OBJ)
+	python3 src/tools/link_game.py --decomp $(FZGX_DECOMP) --objs $(BUILD_DIR)/game --port-objs $(NX_PLAIN_DIR) \
 		--md $(BUILD_DIR)/game/link_summary.md > /dev/null
 	@echo "link analysis: $(BUILD_DIR)/game/link_summary.md"
 

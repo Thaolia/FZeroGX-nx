@@ -1,0 +1,129 @@
+# Release build of the USA port (GFZE01): the game NRO, built from the pinned decomp commit.
+# A tag v* publishes a GitHub release (a tag with a '-', such as v0.1.0-rc1, is a prerelease);
+# workflow_dispatch builds the same NRO as a workflow artifact only, without a release.
+name: Release (USA, GFZE01)
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  nro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      DEVKITPRO: /opt/devkitpro
+    steps:
+      - name: Checkout (with the decomp and uam submodules)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      # Ubuntu 24.04's 32-bit mmap randomisation makes ThreadSanitizer abort at start ("unexpected memory mapping").
+      - name: Kernel settings for the TSan tests
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      # devkitPro's servers refuse curl's and wget's default user agent: the key is fetched as "dkp apt".
+      - name: Install devkitPro (devkitA64, libnx, deko3d, uam) and the build tools
+        run: |
+          sudo mkdir -p /usr/share/keyring
+          sudo curl -fsSL -A "dkp apt" -o /usr/share/keyring/devkitpro-pub.gpg https://apt.devkitpro.org/devkitpro-pub.gpg
+          echo "deb [signed-by=/usr/share/keyring/devkitpro-pub.gpg] https://apt.devkitpro.org stable main" \
+            | sudo tee /etc/apt/sources.list.d/devkitpro.list
+          sudo apt-get update
+          sudo apt-get install -y devkitpro-pacman meson ninja-build bison flex python3-mako ccache
+          sudo dkp-pacman -Syu --noconfirm
+          sudo dkp-pacman -S --needed --noconfirm switch-dev
+
+      - name: Build environment
+        run: |
+          echo "BUILD_DIR=$RUNNER_TEMP/build" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=3G" >> "$GITHUB_ENV"
+          {
+            "$DEVKITPRO/devkitA64/bin/aarch64-none-elf-gcc" --version | head -1
+            dkp-pacman -Q devkitA64 libnx deko3d uam switch-tools
+          } | tee "$RUNNER_TEMP/toolchain.txt"
+
+      - name: Restore the compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-${{ github.sha }}
+          restore-keys: ccache-
+
+      - name: Decomp checkout unmodified and at the pinned commit
+        run: make check
+
+      - name: Host tests
+        run: make test
+
+      - name: Game NRO (LTO)
+        run: |
+          version="$(git describe --tags --always)"
+          make game-nro LTO=1 APP_VERSION="${version#v}"
+
+      - name: Check and package
+        run: |
+          nx="$BUILD_DIR/nx"
+          stamp="$(cat "$nx/romfs/build.txt")"
+          echo "build stamp: $stamp"
+          case "$stamp" in *-dirty*) echo "error: the tree was modified during the build" >&2; exit 1 ;; esac
+          strings "$nx/fzerogx_game.nro" | grep -qF "$stamp" || { echo "error: build stamp not in the NRO" >&2; exit 1; }
+          name="fzerogx-usa-$(git describe --tags --always)"
+          mkdir -p dist elf
+          cp "$nx/fzerogx_game.nro" "dist/$name.nro"
+          (cd dist && sha256sum "$name.nro" > "$name.nro.sha256" && cat "$name.nro.sha256")
+          cp "$nx/fzerogx_game.elf" "elf/$name.elf"
+          cp "$nx/romfs/build.txt" "elf/$name.build.txt"
+          echo "NAME=$name" >> "$GITHUB_ENV"
+
+      - name: NRO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: dist/
+
+      # The ELF resolves a crash address of this exact build; it stays out of the release.
+      - name: ELF artifact (symbols)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}-elf
+          path: elf/
+          retention-days: 90
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          decomp="$(git -C third_party/fzero-gx-decomp rev-parse --short=9 HEAD)"
+          {
+            echo "Native Nintendo Switch port of F-Zero GX for the **USA disc (GFZE01)**, built from the decomp at \`$decomp\` (port commit \`$(git rev-parse --short HEAD)\`)."
+            echo
+            echo "This release contains no game data. You need your own F-Zero GX (USA) disc: see *Preparing the disc* in the README."
+            echo
+            echo "1. Copy \`$NAME.nro\` to \`sdmc:/switch/fzerogx/fzerogx.nro\`."
+            echo "2. Put the extracted disc in \`sdmc:/switch/fzerogx/disc/GFZE01/\`, or an \`.iso\` / \`.gcm\` image in \`sdmc:/switch/fzerogx/\`."
+            echo "3. Start it in application mode (hold R while launching a game), not from the album."
+            echo
+            echo "Build stamp: \`$(cat "$BUILD_DIR/nx/romfs/build.txt")\`"
+            echo
+            echo "Toolchain:"
+            echo '```'
+            cat "$RUNNER_TEMP/toolchain.txt"
+            echo '```'
+          } > notes.md
+          prerelease=""
+          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$TAG" dist/* --verify-tag $prerelease --title "FZeroGX-nx $TAG (USA)" --notes-file notes.md

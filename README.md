@@ -49,6 +49,14 @@ still below 60: the loading screens, and the Machine Settings screen with its gr
 Probe findings: [docs/FINDINGS.md](docs/FINDINGS.md). What the decomp has to change:
 [docs/DECOMP_REQUESTS.md](docs/DECOMP_REQUESTS.md). Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Releases
+
+The [Releases](https://github.com/Thaolia/FZeroGX-nx/releases) page has the game NRO for the USA disc (GFZE01), built by
+GitHub Actions (`.github/workflows/release.yml`) from the tagged commit and its pinned decomp: copy it to
+`sdmc:/switch/fzerogx/fzerogx.nro`, prepare your own disc as described in [Preparing the disc](#preparing-the-disc), and start it in
+application mode (hold R while launching a game). A release contains no game data. A tag with a `-` (`v0.1.0-rc1`) is a
+prerelease, not yet run on a console.
+
 ## Getting the sources
 
 ```sh

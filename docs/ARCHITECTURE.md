@@ -44,6 +44,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/debug/tev_stages.c` | in `game-nro` (`-Wl,--wrap=fn_80073678`): logs a TEV stage count above 8 (`tev stages: N …`, the multiply/add colour flags, the material hook, the frame chain) to catch a request for 16 stages (438 such shader keys came from one run of a transient build on 2026-12-05 and were not seen again; they were dropped from the key file) |
 | `src/probe_build.py` | LP64 probe of the decomp, writes `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | host tests (`make test`) |
+| `.github/workflows/release.yml` | release of the USA game NRO: on a `v*` tag (or by hand, artifact only), an Ubuntu 24.04 runner installs devkitPro's `switch-dev` through `dkp-pacman`, runs `make check`, `make test` and `make game-nro LTO=1`, checks the build stamp is in the NRO, and publishes the NRO and its SHA-256 (prerelease when the tag has a `-`); the ELF stays a 90-day workflow artifact for resolving crashes |
 | `docs/` | findings, requests to the decomp, this file |
 | `docs/reports/` | one `probe_<head>.md`, `probe_compat_<head>.md`, `link_<head>.md` and `abi_<head>.md` per decomp round (raw numbers of `make probe`, `link-game` and `abi-check`), linked from `FINDINGS.md` |
 
@@ -1133,6 +1134,10 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
   lines, against the plain NRO. LTO found a real fault in the port's own code: `__peReg` was declared `uptr` in
   `gx_platform.c` and `volatile u16 *` in `gx_misc.c` (`-Wlto-type-mismatch`), now one type. The linker's
   "size of symbol `__nx_exception_stack` changed from 1024 to 32768" is the plugin's placeholder size: the ELF holds 0x8000.
+  The link analysis (`link-game`) always reads the plain objects in `nx/obj/`, which an LTO build compiles as well:
+  devkitA64's `nm` cannot read LTO objects ("plugin needed"). Until 2026-12-18 it read `nx/obj/` whatever was there, so
+  a fresh `BUILD_DIR` built with `LTO=1` found no port replacement at all, and the game archive kept `OSInterrupt.c`,
+  `OSCache.c` and `OSMemory.c`, which clash with `os_sdk.c` at the link (seen in the first build of the release workflow).
 - Game objects are compiled with `-fsigned-char`, `-fcommon` and `-fno-strict-aliasing`
   (`compile_game.py`). The game reads typed objects through byte and structure views, and MWCC never
   relied on type-based aliasing. Under GCC's default a write through such a view could leave a

@@ -44,6 +44,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/debug/tev_stages.c` | dans `game-nro` (`-Wl,--wrap=fn_80073678`) : journalise un nombre d'étages TEV supérieur à 8 (`tev stages: N …`, les drapeaux de couleur multiply/add, le hook matériau, la chaîne de trames) pour repérer une demande de 16 étages (438 clés de shader de ce type viennent d'un run d'un build transitoire le 2026-12-05 et ne sont pas revues ; elles sont retirées du fichier de clés) |
 | `src/probe_build.py` | probe LP64 de la décomp, écrit `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | tests host (`make test`) |
+| `.github/workflows/release.yml` | release du NRO du jeu USA : sur un tag `v*` (ou à la main, en artefact seulement), un runner Ubuntu 24.04 installe `switch-dev` de devkitPro par `dkp-pacman`, lance `make check`, `make test` et `make game-nro LTO=1`, vérifie que le stamp de build est dans le NRO, et publie le NRO et son SHA-256 (prerelease si le tag contient un `-`) ; l'ELF reste un artefact de workflow de 90 jours pour résoudre les crashs |
 | `docs/` | constats, demandes à la décomp, ce fichier |
 | `docs/reports/` | un `probe_<head>.md`, `probe_compat_<head>.md`, `link_<head>.md` et `abi_<head>.md` par ronde de la décomp (chiffres bruts de `make probe`, `link-game` et `abi-check`), liés depuis `FINDINGS.fr.md` |
 
@@ -1244,6 +1245,10 @@ les coins du frustum sur les coins de la texture.
   vrai défaut dans le code du port : `__peReg` était déclaré `uptr` dans `gx_platform.c` et `volatile u16 *` dans
   `gx_misc.c` (`-Wlto-type-mismatch`), désormais un seul type. L'avertissement de l'éditeur de liens « size of symbol
   `__nx_exception_stack` changed from 1024 to 32768 » vient de la taille provisoire du plugin : l'ELF contient 0x8000.
+  L'analyse de lien (`link-game`) lit toujours les objets normaux de `nx/obj/`, qu'un build LTO compile aussi : le `nm`
+  de devkitA64 ne lit pas les objets LTO (« plugin needed »). Jusqu'au 2026-12-18, elle lisait `nx/obj/` tel qu'il était :
+  un `BUILD_DIR` neuf construit avec `LTO=1` ne trouvait donc aucun remplacement du port, et l'archive du jeu gardait
+  `OSInterrupt.c`, `OSCache.c` et `OSMemory.c`, en conflit avec `os_sdk.c` au lien (vu au premier build du workflow de release).
 - Les objets du jeu sont compilés avec `-fsigned-char`, `-fcommon` et `-fno-strict-aliasing`
   (`compile_game.py`). Le jeu lit des objets typés à travers des vues en octets et en structures,
   et MWCC ne s'est jamais appuyé sur l'aliasing basé sur les types. Avec le réglage par défaut de
