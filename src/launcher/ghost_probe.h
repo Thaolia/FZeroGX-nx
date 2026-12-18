@@ -12,6 +12,7 @@ struct fzgx_ghost_probe {
     uint32_t v16d0, bonus, v16d8;
     int32_t calc;      /* unk_173C: the GhostCalc task id */
     uint8_t count;     /* unk_174E */
+    int32_t time;      /* unk_17BC: ghostTime in fn_1_ED540 */
     uint32_t show;     /* unk_17C8 */
     uint32_t timer;    /* unk_38A8 */
     int32_t diff;      /* unk_3B30 */

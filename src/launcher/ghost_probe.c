@@ -23,6 +23,7 @@ void fzgx_ghost_probe_read(struct fzgx_ghost_probe *out)
     out->v16d8 = g->unk_16D8;
     out->calc = (int32_t)g->unk_173C;
     out->count = g->unk_174E;
+    out->time = (int32_t)g->unk_17BC;
     out->show = g->unk_17C8;
     out->timer = g->unk_38A8;
     out->diff = (int32_t)g->unk_3B30;

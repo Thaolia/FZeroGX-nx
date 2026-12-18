@@ -287,11 +287,6 @@ struct game_mode_view {
 extern struct game_mode_view game_mode_state;
 extern int32_t lbl_1_bss_26C28;
 extern unsigned char live_camera_state[];
-/* ghost.c keeps the ghost display state twice on this build: the members of its one .bss block (ghost_probe.c reads them with the decomp's own types) and the
- * stand-alone globals fn_1_ED540 and its neighbours read. The ghost: line prints both, to see whether the reader's copy is ever written. */
-extern unsigned char ghostCount;
-extern int32_t ghostShowTime, ghostTime, ghostBonus, ghostDiff, ghostActive, ghostMode;
-extern uint32_t ghostTimer;
 extern unsigned char lbl_1_data_5B7C;
 /* gx_fifo.c: the display list calls of the last period (copied into the stream, or left as calls). */
 void fzgx_gx_dl_take_stats(unsigned *inline_calls, size_t *inline_bytes, unsigned *ref_calls, size_t *ref_bytes);
@@ -452,17 +447,17 @@ static void ghost_watch(void)
     const struct fzgx_ghost_probe *c = &cur.gp, *o = &prev.gp;
     bool named = cur.mode != prev.mode || cur.type != prev.type || c->active != o->active || c->sel_story != o->sel_story ||
                  c->sel_staff != o->sel_staff || c->v16d0 != o->v16d0 || c->bonus != o->bonus || c->v16d8 != o->v16d8 || c->calc != o->calc ||
-                 c->count != o->count || c->show != o->show || c->timer != o->timer || c->diff != o->diff;
+                 c->count != o->count || c->time != o->time || c->show != o->show || c->timer != o->timer || c->diff != o->diff;
     bool hash = c->hash_sel != o->hash_sel || c->hash_run != o->hash_run;
     if (!first && !named && !hash) return;
     if (!first && !named) hash_only_lines++;
     if (lines < WATCH_MAX_LINES && (first || named || hash_only_lines <= WATCH_MAX_HASH_ONLY)) {
         lines++;
         fzgx_log("ghost watch: retrace %u frame %u mode %d race type %u; active %u story 0x%x staff 0x%x unk_16D0 %u bonus %u unk_16D8 %u; "
-                 "GhostCalc id %d count %u show %u lap timer %u diff %d; hash 16C8.. 0x%08x, 173C.. 0x%08x%s%s",
+                 "GhostCalc id %d count %u time %d show %u lap timer %u diff %d; hash 16C8.. 0x%08x, 173C.. 0x%08x%s%s",
                  retraces, fzgx_dk_frames(), cur.mode, cur.type, (unsigned)c->active, (unsigned)c->sel_story, (unsigned)c->sel_staff,
-                 (unsigned)c->v16d0, (unsigned)c->bonus, (unsigned)c->v16d8, (int)c->calc, (unsigned)c->count, (unsigned)c->show,
-                 (unsigned)c->timer, (int)c->diff, (unsigned)c->hash_sel, (unsigned)c->hash_run, first ? " (first retrace)" : "",
+                 (unsigned)c->v16d0, (unsigned)c->bonus, (unsigned)c->v16d8, (int)c->calc, (unsigned)c->count, (int)c->time,
+                 (unsigned)c->show, (unsigned)c->timer, (int)c->diff, (unsigned)c->hash_sel, (unsigned)c->hash_run, first ? " (first retrace)" : "",
                  (!first && !named) ? " (a hash only)" : "");
     }
     prev = cur;
@@ -562,13 +557,13 @@ static void retrace(void)
             {
                 struct fzgx_ghost_probe gp;
                 fzgx_ghost_probe_read(&gp);
-                if (gp.count != 0 || ghostCount != 0 || gp.show != 0 || ghostShowTime != 0)
-                    fzgx_log("ghost: mode %d; the block: count %u show %u lap timer %u diff %d; the globals fn_1_ED540 reads: count %u show %d lap timer %u diff %d time %d bonus %d",
-                             game_mode_state.mode, (unsigned)gp.count, (unsigned)gp.show, (unsigned)gp.timer, (int)gp.diff, (unsigned)ghostCount,
-                             (int)ghostShowTime, (unsigned)ghostTimer, (int)ghostDiff, (int)ghostTime, (int)ghostBonus);
-                fzgx_log("ghost2: mode %d race type %u; the block: active %u GhostCalc id %d story 0x%x staff 0x%x; the globals: active %d mode %d bonus %d",
+                /* ghostActive, ghostMode, ghostBonus, ghostCount, ghostShowTime, ghostTime, ghostTimer and ghostDiff, the names fn_1_ED540 reads, are macros over these members */
+                if (gp.count != 0 || gp.show != 0)
+                    fzgx_log("ghost: mode %d; count %u show %u time %d lap timer %u diff %d bonus %u",
+                             game_mode_state.mode, (unsigned)gp.count, (unsigned)gp.show, (int)gp.time, (unsigned)gp.timer, (int)gp.diff, (unsigned)gp.bonus);
+                fzgx_log("ghost2: mode %d race type %u; active %u GhostCalc id %d story 0x%x staff 0x%x bonus %u",
                          game_mode_state.mode, (unsigned)lbl_1_data_5B7C, (unsigned)gp.active, (int)gp.calc, (unsigned)gp.sel_story,
-                         (unsigned)gp.sel_staff, (int)ghostActive, (int)ghostMode, (int)ghostBonus);
+                         (unsigned)gp.sel_staff, (unsigned)gp.bonus);
             }
             char prof[1500];
             if (fzgx_gx_game_take_profile(prof, sizeof prof)) fzgx_log("%s", prof);

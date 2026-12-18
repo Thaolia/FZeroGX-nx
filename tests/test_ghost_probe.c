@@ -19,6 +19,7 @@ int main(void)
     GHOST_BSS.unk_16D4 = 7;
     GHOST_BSS.unk_173C = 5;
     GHOST_BSS.unk_174E = 2;
+    GHOST_BSS.unk_17BC = 33;
     GHOST_BSS.unk_17C8 = 1;
     GHOST_BSS.unk_38A8 = 120;
     GHOST_BSS.unk_3B30 = (u32)-992;
@@ -30,6 +31,7 @@ int main(void)
     struct fzgx_ghost_probe p;
     fzgx_ghost_probe_read(&p);
     assert(p.active == 1 && p.sel_story == -1 && p.sel_staff == 0xFF && p.bonus == 7);
+    assert(p.time == 33);
     assert(p.calc == 5 && p.count == 2 && p.show == 1 && p.timer == 120 && p.diff == -992);
 
     struct fzgx_ghost_probe q = p;
