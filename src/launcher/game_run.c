@@ -506,10 +506,21 @@ static uintptr_t pointer_ranges(fzgx_sh_range ranges[3])
 }
 
 /* The light checksum (net_sum.h), computed at every tick of the deterministic mode: what two consoles will
- * compare. Hashed whole: the random state of effect.c and the game's mode; in slices of NET_SUM_SLICE, one a
- * tick: the arena and the game's variables (fzgx_gamedata/gamebss, the ranges game_archive.py's linker script
- * gathers them in). The log gets the chain every NET_SUM_LOG ticks, with what a tick cost. */
-enum { NET_SUM_SLICE = 256 * 1024, NET_SUM_LOG = 300 };
+ * compare. Hashed whole: the racers' blocks (car.c's array of 0x620-byte records, one per machine, NULL outside a
+ * race), the random state of effect.c and the game's mode; in slices of NET_SUM_SLICE, one a tick: the arena and
+ * the game's variables (fzgx_gamedata/gamebss, the ranges game_archive.py's linker script gathers them in). The
+ * log gets the chain every NET_SUM_LOG ticks, with what a tick cost. */
+enum { NET_SUM_SLICE = 64 * 1024, NET_SUM_LOG = 300, RACER_BLOCK = 0x620 };
+void *fn_1_8C994(void);         /* car.c: the racers' blocks */
+unsigned char fn_1_86624(void); /* car.c: how many there are */
+static fzgx_sh_range g_sum_ranges[3];
+/* Every tick's sum, 4 bytes each in tick order from tick 1, written every NET_SUM_LOG ticks: two runs compared
+ * offline (src/tools/state_diff.py --sums) give the exact tick at which they first differ. */
+#define NET_SUM_PATH "sdmc:/switch/fzerogx/net_sum.bin"
+#define NET_SUM_PREV "sdmc:/switch/fzerogx/net_sum.prev.bin"
+static uint32_t g_sum_buf[NET_SUM_LOG];
+static unsigned g_sum_n;
+static FILE *g_sum_file;
 extern char fzgx_gamedata_start[], fzgx_gamedata_end[], fzgx_gamebss_start[], fzgx_gamebss_end[];
 extern uint32_t lbl_801A63C0;
 static bool g_net_sum;
@@ -517,7 +528,7 @@ static unsigned g_ticks; /* waits for a retrace by the main game thread */
 
 static void start_net_sum(void)
 {
-    fzgx_sh_range ranges[3];
+    fzgx_sh_range *ranges = g_sum_ranges;
     pointer_ranges(ranges);
     const fzgx_ns_block blocks[3] = {
         {g_arena_base, ARENA_SIZE},
@@ -530,7 +541,11 @@ static void start_net_sum(void)
         return;
     }
     g_net_sum = true;
-    fzgx_log("net sum: every tick, %u KiB of the arena (%u MiB), the game's data (%.1f MiB) and bss (%.1f MiB) in turn: all of it "
+    remove(NET_SUM_PREV);
+    rename(NET_SUM_PATH, NET_SUM_PREV);
+    g_sum_file = fopen(NET_SUM_PATH, "wb");
+    if (!g_sum_file) fzgx_log("net sum: cannot write %s", NET_SUM_PATH);
+    fzgx_log("net sum: every tick, the racers' blocks whole and %u KiB of the arena (%u MiB), the game's data (%.1f MiB) and bss (%.1f MiB) in turn: all of it "
              "every %u ticks", NET_SUM_SLICE >> 10, ARENA_SIZE >> 20, MIB(blocks[1].bytes), MIB(blocks[2].bytes), (unsigned)fzgx_ns_period());
 }
 
@@ -538,19 +553,31 @@ static void net_sum_tick(void)
 {
     static long long spent, worst;
     if (!g_net_sum) return;
-    struct {
-        uint32_t random;
-        struct game_mode_view mode;
-    } fixed = {lbl_801A63C0, game_mode_state};
     const long long t0 = fzgx_platform_real_time_base();
+    const unsigned char *racers = fn_1_8C994();
+    const unsigned nracers = racers ? fn_1_86624() : 0;
+    struct {
+        uint32_t racers, nracers, random;
+        struct game_mode_view mode;
+    } fixed = {nracers ? fzgx_sh_hash(racers, (size_t)nracers * RACER_BLOCK, g_sum_ranges, 3) : 0, nracers, lbl_801A63C0,
+               game_mode_state};
     const uint32_t sum = fzgx_ns_tick(g_ticks, &fixed, sizeof fixed);
     const long long dt = fzgx_platform_real_time_base() - t0;
     spent += dt;
     if (dt > worst) worst = dt;
+    g_sum_buf[g_sum_n++] = sum;
+    if (g_sum_n == NET_SUM_LOG) {
+        if (g_sum_file && (fwrite(g_sum_buf, sizeof g_sum_buf, 1, g_sum_file) != 1 || fflush(g_sum_file) != 0)) {
+            fzgx_log("net sum: %s could not be written, it stops", NET_SUM_PATH);
+            fclose(g_sum_file);
+            g_sum_file = NULL;
+        }
+        g_sum_n = 0;
+    }
     if (g_ticks % NET_SUM_LOG) return;
     const double us = 1e6 / (double)FZGX_TIME_BASE_HZ;
-    fzgx_log("net sum: tick %u (mode %d submode %d) sum 0x%08x chain 0x%08x; %.0f us a tick, %.0f worst in the last %u", g_ticks,
-             game_mode_state.mode, game_mode_state.submode, (unsigned)sum, (unsigned)fzgx_ns_chain(), (double)spent * us / NET_SUM_LOG,
+    fzgx_log("net sum: tick %u (mode %d submode %d, %u racers) sum 0x%08x chain 0x%08x; %.0f us a tick, %.0f worst in the last %u",
+             g_ticks, game_mode_state.mode, game_mode_state.submode, nracers, (unsigned)sum, (unsigned)fzgx_ns_chain(), (double)spent * us / NET_SUM_LOG,
              (double)worst * us, (unsigned)NET_SUM_LOG);
     spent = worst = 0;
 }
@@ -874,6 +901,11 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_dvd_set_read_hook(NULL);
     fzgx_pad_script_start(NULL, 0);
     fzgx_sh_stop();
+    if (g_sum_file) {
+        if (g_sum_n) fwrite(g_sum_buf, sizeof *g_sum_buf, g_sum_n, g_sum_file);
+        fclose(g_sum_file);
+        g_sum_file = NULL;
+    }
     fzgx_gx_game_stop();
     if (ax == 0) fzgx_ax_stop();
     fzgx_dvd_unmount();

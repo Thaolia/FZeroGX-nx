@@ -2798,6 +2798,7 @@ même script de boutons.
   deux dumps mot par mot et classe chaque mot différent : donnée, pointeur vers un autre endroit, pointeur d'un seul côté,
   pointeur stocké à une adresse qui vaut 4 modulo 8 ; il liste les symboles qui les portent et les écarts les plus
   fréquents entre les deux valeurs (un écart très répété est un bloc de pointeurs que les plages ne connaissent pas).
+  `--who-points arena+0x...` liste les mots de chaque dump qui pointent vers un endroit (ce qui y mène).
 - Ce qu'on sait déjà différer sans correctif (lu dans le decomp `8f532c4e3`, non mesuré) : le jeu tire des choix
   aléatoires de `OSGetTick` (`rel/title/_prolog.c:295`, `rel/main_rel/replay.c:1108`, `rel/pilotpoint/pilotpoint.c:3735`,
   `dol/av/game_main.c:277`), qui est ici l'horloge réelle ; les fins de lecture disque et carte sont livrées au retrace qui
@@ -2863,18 +2864,26 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   sur B au lieu de A par le joueur 2 au tick 3 550, a la même mémoire jusqu'à l'échantillon du tick 3 540 et diffère à
   partir du tick 3 600 (12 pages de l'arène, 19 pages de variables du jeu), et sa chaîne diffère à partir de la ligne du
   tick 3 600.
-- Le checksum léger (`src/launcher/net_sum.c`, calculé à chaque tick du mode déterministe) : l'état aléatoire et le mode
-  du jeu sont hashés en entier, et une tranche de 256 Kio de la mémoire du jeu par tick (l'arène, puis les data et le bss
-  du jeu : le script de lien de `game_archive.py` réunit toutes les variables du jeu entre `fzgx_gamedata_start/_end` et
-  `fzgx_gamebss_start/_end`, la partie bss ouvrant le `.bss` de libnx pour que le chargeur la remette toujours à zéro),
-  donc tout est hashé tous les 163 ticks (2,7 s). La somme de chaque tick est repliée dans une chaîne ; le log la donne
-  tous les 300 ticks avec le coût. Sur Ryujinx (PC chargé par d'autres compilations) elle coûte 2,1 à 3,3 ms par tick en
-  moyenne et jusqu'à 17 ms, bien plus qu'une frame de netplay ne peut donner ; le chiffre console n'est pas mesuré.
-  L'état aléatoire d'`effect.c` ne bouge pas pendant une course VS, donc la partie hashée en entier ne repère guère qu'un
-  changement de mode : une différence ailleurs se voit en une période, pas à son tick. Il manque l'état propre des
-  machines (positions, vitesses) hashé en entier ; il faut pour cela la structure des machines dans le decomp.
-- Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent, deux consoles
-  différentes (deux runs d'une même machine partagent son CPU et son build). Les hash de pages coûtent 480 à 590 ms par
+- Le checksum léger (`src/launcher/net_sum.c`, calculé à chaque tick du mode déterministe) : hashés en entier à chaque
+  tick, les blocs des machines (un enregistrement de 0x620 octets par machine, que `car.c` donne par `fn_1_8C994` et
+  `fn_1_86624` ; aucun hors course), l'état aléatoire du jeu et son mode ; et une tranche de 64 Kio de la mémoire du jeu
+  par tick (l'arène, puis les data et le bss du jeu : le script de lien de `game_archive.py` réunit toutes les variables
+  du jeu entre `fzgx_gamedata_start/_end` et `fzgx_gamebss_start/_end`, la partie bss ouvrant le `.bss` de libnx pour que
+  le chargeur la remette toujours à zéro), donc tout est hashé tous les 652 ticks (10,9 s). La somme de chaque tick est
+  écrite dans `net_sum.bin` (4 octets par tick, le run précédent gardé sous `net_sum.prev.bin`) et repliée dans une
+  chaîne que le log affiche tous les 300 ticks avec le coût ; `state_diff.py --sums` donne le premier tick où deux runs
+  diffèrent.
+- Sa mesure (2026-12-19, Ryujinx seulement, NRO `4a8f167-dirty` lié à 15:41Z, decomp `a731bc4e0` ; **non exécuté sur la
+  console**) : deux runs de `assets/auto_input_vs2.example` ont la même somme aux 3 256 ticks communs, et la même mémoire
+  au tick 3 560 (0 mot différent dans l'arène, aucun des 1 932 mots différents de l'image n'est au jeu). Un troisième run
+  dont le seul changement est un appui du joueur 2 au tick 3 550 a une somme différente dès le tick 3 551. Le coût est de
+  0,41 à 0,57 ms par tick en moyenne sur Ryujinx et jusqu'à 6,5 ms (PC chargé par d'autres compilations) ; le chiffre
+  console n'est pas mesuré. Une première version (tranches de 256 Kio, sans les blocs des machines) coûtait 2,1 à 3,3 ms
+  et ne voyait une différence qu'en une période : l'état aléatoire d'`effect.c` ne bouge pas pendant une course VS.
+- Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
+  des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
+  restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
+  son build). Les hash de pages coûtent 480 à 590 ms par
   échantillon sur Ryujinx : un outil de diagnostic, pas un contrôle de netplay.
 
 ## Affichage et cadence

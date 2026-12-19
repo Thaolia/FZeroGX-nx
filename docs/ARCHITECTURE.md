@@ -2533,7 +2533,8 @@ exists yet. This step measures that property first, on one console, with two run
   the same in every common sample. `state_diff.py --dumps state_dump.prev.bin state_dump.bin` compares two dumps word by
   word and sorts each differing word: data, a pointer to another place, a pointer on one side only, a pointer stored at
   an address that is 4 modulo 8; it lists the symbols that hold them and the most frequent differences between the two
-  values (one repeated often is a block of pointers the ranges do not know).
+  values (one repeated often is a block of pointers the ranges do not know). `--who-points arena+0x...` lists the words of
+  each dump that point to a place (what leads to it).
 - What is already known to differ without a fix (read in the decomp `8f532c4e3`, not measured): the game seeds random
   choices from `OSGetTick` (`rel/title/_prolog.c:295`, `rel/main_rel/replay.c:1108`, `rel/pilotpoint/pilotpoint.c:3735`,
   `dol/av/game_main.c:277`), which here is the real clock; disc and card completions are delivered at the retrace after
@@ -2595,18 +2596,24 @@ nothing the game can see follows the host's timing any more:
   chain at every log line up to tick 4,500; C, whose one change is a press of B instead of A by player 2 at tick 3,550,
   has the same memory up to the sample of tick 3,540 and differs from tick 3,600 (12 arena pages, 19 pages of game
   variables), and its chain differs from the line of tick 3,600 on.
-- The light checksum (`src/launcher/net_sum.c`, computed at every tick of the deterministic mode): the game's random
-  state and mode are hashed whole, and one 256 KiB slice of the game's memory a tick (the arena, then the game's data and
-  bss: `game_archive.py`'s linker script gathers every game variable between `fzgx_gamedata_start/_end` and
-  `fzgx_gamebss_start/_end`, the bss part opening libnx's `.bss` so that the loader still zeroes it), so all of it is
-  hashed every 163 ticks (2.7 s). Each tick's sum is folded into a chain; the log gives it every 300 ticks with the cost.
-  On Ryujinx (PC loaded by other builds) it costs 2.1 to 3.3 ms a tick on average and up to 17 ms, far more than a
-  netplay frame can spare; the console's figure is not measured. The random state of `effect.c` does not move during a
-  VS race, so the part hashed whole catches little more than a change of mode: a difference elsewhere shows within one
-  period, not at its tick. The racers' own state (positions, speeds), hashed whole, is what is missing; it needs the
-  machines' structure from the decomp.
-- Not covered yet: a save during the session, the end of a race and the menus after it, two different consoles (two
-  runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
+- The light checksum (`src/launcher/net_sum.c`, computed at every tick of the deterministic mode): hashed whole every
+  tick, the racers' blocks (one 0x620-byte record a machine, which `car.c` hands out through `fn_1_8C994` and
+  `fn_1_86624`; none outside a race), the game's random state and its mode; and one 64 KiB slice of the game's memory a
+  tick (the arena, then the game's data and bss: `game_archive.py`'s linker script gathers every game variable between
+  `fzgx_gamedata_start/_end` and `fzgx_gamebss_start/_end`, the bss part opening libnx's `.bss` so that the loader still
+  zeroes it), so all of it is hashed every 652 ticks (10.9 s). Each tick's sum is written to `net_sum.bin` (4 bytes a
+  tick, the run before kept as `net_sum.prev.bin`) and folded into a chain the log prints every 300 ticks with the cost;
+  `state_diff.py --sums` gives the first tick two runs differ.
+- Its measurement (2026-12-19, Ryujinx only, NRO `4a8f167-dirty` linked 15:41Z, decomp `a731bc4e0`; **not run on the
+  console**): two runs of `assets/auto_input_vs2.example` have the same sum at all 3,256 common ticks, and the same
+  memory at tick 3,560 (0 differing words in the arena, none of the 1,932 differing words of the image is the game's).
+  A third run whose one change is a player 2 press at tick 3,550 has a different sum from tick 3,551. It costs 0.41 to
+  0.57 ms a tick on average on Ryujinx and up to 6.5 ms (PC loaded by other builds); the console's figure is not
+  measured. A first version (256 KiB slices, no racers' blocks) cost 2.1 to 3.3 ms and only saw a difference within a
+  period: `effect.c`'s random state does not move during a VS race.
+- Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
+  stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
+  lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
   diagnostic, not a netplay check.
 
 ## Display and timing

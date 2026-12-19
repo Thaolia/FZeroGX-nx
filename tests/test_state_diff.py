@@ -161,6 +161,19 @@ class Dumps(unittest.TestCase):
         self.assertIn("image+0x800 data: 0x0000000000000007 / 0x0000000000000009 in g_port_table [port]", text)
         self.assertIn("0xfffffffffffffffe x1", text)
 
+    def test_who_points(self):
+        a = sd.parse_dump(dump(600, *self.A, *self.words(self.A)))
+        # arena+0x10 holds a pointer to arena+0x100; arena+0x1004 one to arena+0x200, unaligned: not found
+        self.assertEqual(sd.who_points(a, self.A[0] + 0x100), [("arena", 0x10, self.A[0] + 0x100)])
+        self.assertEqual(sd.who_points(a, self.A[0] + 0x200), [])
+        self.assertEqual(sd.who_points(a, self.A[1] + 0x30), [("arena", 0x20, self.A[1] + 0x30)])
+
+    def test_sums(self):
+        a = struct.pack("<5I", 1, 2, 3, 4, 5)
+        self.assertEqual(sd.first_sum_difference(a, a), (None, 5))
+        self.assertEqual(sd.first_sum_difference(a, a[:12]), (None, 3))
+        self.assertEqual(sd.first_sum_difference(a, struct.pack("<4I", 1, 2, 9, 4)), (3, 4))
+
     def test_refuses(self):
         with self.assertRaises(ValueError):
             sd.parse_dump(recording([]))
