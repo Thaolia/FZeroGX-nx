@@ -60,6 +60,12 @@ int fzgx_os_register_module(const fzgx_module *module)
         if (g_registry[i]->id == module->id) return g_registry[i] == module ? 0 : -1;
     if (g_registered == MAX_MODULES) return -1;
     g_registry[g_registered++] = module;
+    /* The module's bss lies outside libnx's .bss (game_archive.py's linker script), which only the loader
+     * zeroes: until its first link it would hold whatever the memory held before the NRO ran, which on the
+     * console is not zero (Ryujinx loads into fresh memory). Retail has no such memory before the link;
+     * zero it now so that every run starts alike. */
+    unsigned char *bss = (unsigned char *)module->bss_begin;
+    if (bss && (unsigned char *)module->bss_end > bss) memset(bss, 0, (size_t)((unsigned char *)module->bss_end - bss));
     return 0;
 }
 

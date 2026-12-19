@@ -28,6 +28,11 @@ static unsigned char g_zero[8];
 static const fzgx_module WITH_DATA = { 9, "car_colchg", prolog, NULL, NULL, g_vars, g_vars + sizeof g_vars,
                                        g_zero, g_zero + sizeof g_zero };
 static const fzgx_module EMPTY_RANGE = { 10, "sel", prolog, NULL, NULL, g_vars, g_vars, g_zero, g_zero };
+/* A module the game has not linked yet: its bss is outside libnx's .bss, which the loader zeroes, so on the
+ * console it starts with whatever the memory held. Registration zeroes it. */
+static unsigned char g_unlinked_bss[16] = { 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+static const fzgx_module UNLINKED = { 11, "unlinked", prolog, NULL, NULL, NULL, NULL, g_unlinked_bss,
+                                      g_unlinked_bss + sizeof g_unlinked_bss };
 
 static void put_be32(unsigned char *p, unsigned v)
 {
@@ -94,6 +99,14 @@ int main(void)
     CHECK(title[3] == 8 && title[0x1F] == 3);            /* id and version still there */
     CHECK(fzgx_platform_module_entry(title, FZGX_MODULE_PROLOG) == prolog);
     (void)epilog_calls;
+
+    /* Registration zeroes the bss of a module that was never linked. */
+    CHECK(fzgx_os_register_module(&UNLINKED) == 0);
+    {
+        int dirty = 0;
+        for (size_t i = 0; i < sizeof g_unlinked_bss; i++) dirty |= g_unlinked_bss[i];
+        CHECK(dirty == 0);
+    }
 
     /* Relinking puts a module's data back as it was at its first link. */
     _Alignas(32) unsigned char colchg[0x50], sel[0x50];
