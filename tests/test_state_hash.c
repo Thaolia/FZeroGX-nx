@@ -1,0 +1,270 @@
+/* The determinism test's page hashes (src/launcher/state_hash.c): pointers that move from one run to
+ * the next must not change a hash, anything else must, and the file must hold what the reader expects. */
+#include "state_hash.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int g_failed;
+#define CHECK(c)                                                    \
+    do {                                                            \
+        if (!(c)) {                                                 \
+            printf("%s:%d: FAILED: %s\n", __FILE__, __LINE__, #c);  \
+            g_failed++;                                             \
+        }                                                           \
+    } while (0)
+
+enum { ARENA = 4 * FZGX_SH_PAGE };
+
+/* A small "run": an arena that holds a pointer to itself, one to the host heap and one to the image, plus
+ * plain data. Two runs differ by every address, never by what the pointers mean. */
+typedef struct run {
+    unsigned char *arena, *heap, *image;
+    fzgx_sh_range ranges[3];
+} run;
+
+static void put(unsigned char *at, uint64_t v) { memcpy(at, &v, 8); }
+
+static void run_make(run *r, size_t heap_offset)
+{
+    r->arena = malloc(ARENA);
+    r->heap = malloc(1024);
+    r->image = malloc(1024);
+    memset(r->arena, 0, ARENA);
+    for (unsigned i = 0; i < ARENA; i++) r->arena[i] = (unsigned char)(i * 7 + (i >> 8));
+    put(r->arena + 0x40, (uint64_t)(uintptr_t)(r->arena + 0x1238));           /* into the arena */
+    put(r->arena + 0x1008, (uint64_t)(uintptr_t)(r->heap + heap_offset));     /* into the host heap */
+    put(r->arena + 0x2010, (uint64_t)(uintptr_t)(r->image + 0x200));          /* into the image */
+    r->ranges[0] = (fzgx_sh_range){(uintptr_t)r->arena, (uintptr_t)r->arena + ARENA, 1};
+    r->ranges[1] = (fzgx_sh_range){(uintptr_t)r->heap, (uintptr_t)r->heap + 1024, 0};
+    r->ranges[2] = (fzgx_sh_range){(uintptr_t)r->image, (uintptr_t)r->image + 1024, 1};
+}
+
+static void run_free(run *r)
+{
+    free(r->arena);
+    free(r->heap);
+    free(r->image);
+}
+
+static uint32_t run_hash(const run *r) { return fzgx_sh_hash(r->arena, ARENA, r->ranges, 3); }
+
+static void test_hash(void)
+{
+    run a, b;
+    run_make(&a, 0x10);
+    run_make(&b, 0x380); /* the host heap's layout is not the same in both runs */
+    CHECK(a.arena != b.arena);
+    /* The raw bytes differ (three pointers), the hashes do not. */
+    CHECK(memcmp(a.arena, b.arena, ARENA) != 0);
+    CHECK(fzgx_sh_hash(a.arena, ARENA, NULL, 0) != fzgx_sh_hash(b.arena, ARENA, NULL, 0));
+    CHECK(run_hash(&a) == run_hash(&b));
+    CHECK(run_hash(&a) != 0);
+
+    /* A pointer to another place in the arena or in the image is a difference. */
+    put(b.arena + 0x40, (uint64_t)(uintptr_t)(b.arena + 0x1240));
+    CHECK(run_hash(&a) != run_hash(&b));
+    put(b.arena + 0x40, (uint64_t)(uintptr_t)(b.arena + 0x1238));
+    CHECK(run_hash(&a) == run_hash(&b));
+    put(b.arena + 0x2010, (uint64_t)(uintptr_t)(b.image + 0x208));
+    CHECK(run_hash(&a) != run_hash(&b));
+    put(b.arena + 0x2010, (uint64_t)(uintptr_t)(b.image + 0x200));
+    CHECK(run_hash(&a) == run_hash(&b));
+
+    /* A pointer that becomes plain data, and the reverse, are differences; so is one changed bit anywhere. */
+    put(b.arena + 0x1008, 0);
+    CHECK(run_hash(&a) != run_hash(&b));
+    put(b.arena + 0x1008, (uint64_t)(uintptr_t)b.heap);
+    CHECK(run_hash(&a) == run_hash(&b));
+    b.arena[ARENA - 1] ^= 0x10;
+    CHECK(run_hash(&a) != run_hash(&b));
+    b.arena[ARENA - 1] ^= 0x10;
+    b.arena[0x3000] ^= 1;
+    CHECK(run_hash(&a) != run_hash(&b));
+    b.arena[0x3000] ^= 1;
+
+    /* The end of a range is not in it: that word is hashed as the number it is. */
+    put(a.arena + 0x48, (uint64_t)(uintptr_t)a.arena + ARENA);
+    put(b.arena + 0x48, (uint64_t)(uintptr_t)b.arena + ARENA);
+    CHECK(run_hash(&a) != run_hash(&b));
+    put(a.arena + 0x48, 5);
+    put(b.arena + 0x48, 5);
+    CHECK(run_hash(&a) == run_hash(&b));
+
+    /* A length that is not a multiple of 8: the last bytes count. */
+    unsigned char tail[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    uint32_t h13 = fzgx_sh_hash(tail, 13, NULL, 0);
+    tail[12] ^= 1;
+    CHECK(fzgx_sh_hash(tail, 13, NULL, 0) != h13);
+    tail[12] ^= 1;
+    tail[13] ^= 1; /* past the length */
+    CHECK(fzgx_sh_hash(tail, 13, NULL, 0) == h13);
+
+    run_free(&a);
+    run_free(&b);
+}
+
+static uint32_t rd32(FILE *f)
+{
+    uint32_t v = 0;
+    CHECK(fread(&v, 4, 1, f) == 1);
+    return v;
+}
+
+static uint64_t rd64(FILE *f)
+{
+    uint64_t v = 0;
+    CHECK(fread(&v, 8, 1, f) == 1);
+    return v;
+}
+
+static void test_record(const char *dir)
+{
+    char path[512], prev[512];
+    snprintf(path, sizeof path, "%s/state_hash.bin", dir);
+    snprintf(prev, sizeof prev, "%s/state_hash.prev.bin", dir);
+    remove(path);
+    remove(prev);
+
+    run a;
+    run_make(&a, 0);
+    static unsigned char globals[FZGX_SH_PAGE + 100] __attribute__((aligned(8)));
+    memset(globals, 0x5A, sizeof globals);
+    fzgx_sh_region regions[2] = {{"arena", a.arena, ARENA, 0}, {"image", globals, sizeof globals, 0x562000}};
+
+    /* Descriptions that cannot be recorded. */
+    CHECK(fzgx_sh_start(path, prev, regions, 0, a.ranges, 3, 4) == -1);
+    CHECK(fzgx_sh_start(path, prev, regions, FZGX_SH_REGIONS + 1, a.ranges, 3, 4) == -1);
+    fzgx_sh_region odd = {"odd", a.arena + 4, 64, 0};
+    CHECK(fzgx_sh_start(path, prev, &odd, 1, a.ranges, 3, 4) == -1);
+    CHECK(!fzgx_sh_active());
+    CHECK(fzgx_sh_sample(1, 1, 1, 0) == 0);
+    char dump[512], dump_prev[512];
+    snprintf(dump, sizeof dump, "%s/state_dump.bin", dir);
+    snprintf(dump_prev, sizeof dump_prev, "%s/state_dump.prev.bin", dir);
+    remove(dump);
+    remove(dump_prev);
+    CHECK(fzgx_sh_dump(dump, dump_prev, 1) == -1); /* no recording */
+
+    CHECK(fzgx_sh_start(path, prev, regions, 2, a.ranges, 3, 2) == 0);
+    CHECK(fzgx_sh_active());
+    uint32_t t1 = fzgx_sh_sample(60, 61, 59, 12);
+    CHECK(t1 != 0);
+    CHECK(fzgx_sh_dump(dump, dump_prev, 60) == 0);
+    globals[FZGX_SH_PAGE + 99] ^= 1; /* the last byte of the last, short, page */
+    uint32_t t2 = fzgx_sh_sample(120, 125, 118, -3);
+    CHECK(fzgx_sh_dump(dump, dump_prev, 120) == 0);
+    CHECK(t2 != 0 && t2 != t1);
+    CHECK(fzgx_sh_samples() == 2);
+    CHECK(!fzgx_sh_active()); /* the limit of 2 */
+    CHECK(fzgx_sh_sample(180, 185, 178, 0) == 0);
+    fzgx_sh_stop();
+
+    FILE *f = fopen(path, "rb");
+    CHECK(f != NULL);
+    if (f) {
+        char magic[9] = {0}, name[FZGX_SH_NAME];
+        CHECK(fread(magic, 8, 1, f) == 1 && !strcmp(magic, "FZSH0001"));
+        CHECK(rd32(f) == FZGX_SH_PAGE);
+        CHECK(rd32(f) == 2);
+        CHECK(fread(name, sizeof name, 1, f) == 1 && !strcmp(name, "arena"));
+        CHECK(rd64(f) == ARENA);
+        CHECK(rd64(f) == 0);
+        CHECK(fread(name, sizeof name, 1, f) == 1 && !strcmp(name, "image"));
+        CHECK(rd64(f) == sizeof globals);
+        CHECK(rd64(f) == 0x562000);
+        uint32_t s1[6], s2[6];
+        for (int s = 0; s < 2; s++) {
+            uint32_t *h = s ? s2 : s1;
+            char tag[5] = {0};
+            CHECK(fread(tag, 4, 1, f) == 1 && !strcmp(tag, "SAMP"));
+            CHECK(rd32(f) == (s ? 120u : 60u));
+            CHECK(rd32(f) == (s ? 125u : 61u));
+            CHECK(rd32(f) == (s ? 118u : 59u));
+            CHECK((int32_t)rd32(f) == (s ? -3 : 12));
+            CHECK(rd32(f) == (s ? t2 : t1));
+            for (int i = 0; i < 6; i++) h[i] = rd32(f); /* 4 arena pages, 2 image pages */
+        }
+        CHECK(fgetc(f) == EOF);
+        fclose(f);
+        for (int i = 0; i < 4; i++) CHECK(s1[i] != 0 && s2[i] == s1[i]);
+        CHECK(s1[0] == fzgx_sh_hash(a.arena, FZGX_SH_PAGE, a.ranges, 3));
+        CHECK(s1[1] == fzgx_sh_hash(a.arena + FZGX_SH_PAGE, FZGX_SH_PAGE, a.ranges, 3));
+        CHECK(s2[4] == s1[4]);  /* the image's first page did not change */
+        CHECK(s2[5] != s1[5]);  /* its short last page did */
+    }
+
+    /* The dump: the description with the addresses, then the bytes; the first dump kept as the previous file. */
+    f = fopen(dump, "rb");
+    CHECK(f != NULL);
+    if (f) {
+        char magic[9] = {0}, name[FZGX_SH_NAME];
+        CHECK(fread(magic, 8, 1, f) == 1 && !strcmp(magic, "FZSD0001"));
+        CHECK(rd32(f) == 120);
+        CHECK(rd32(f) == 2);
+        CHECK(rd32(f) == 3);
+        CHECK(rd32(f) == 0);
+        CHECK(fread(name, sizeof name, 1, f) == 1 && !strcmp(name, "arena"));
+        CHECK(rd64(f) == ARENA);
+        CHECK(rd64(f) == 0);
+        CHECK(rd64(f) == (uint64_t)(uintptr_t)a.arena);
+        CHECK(fread(name, sizeof name, 1, f) == 1 && !strcmp(name, "image"));
+        CHECK(rd64(f) == sizeof globals);
+        CHECK(rd64(f) == 0x562000);
+        CHECK(rd64(f) == (uint64_t)(uintptr_t)globals);
+        for (int i = 0; i < 3; i++) {
+            CHECK(rd64(f) == a.ranges[i].lo);
+            CHECK(rd64(f) == a.ranges[i].hi);
+            CHECK(rd64(f) == (uint64_t)a.ranges[i].keep_offset);
+        }
+        static unsigned char back[ARENA];
+        CHECK(fread(back, 1, ARENA, f) == ARENA && !memcmp(back, a.arena, ARENA));
+        CHECK(fread(back, 1, sizeof globals, f) == sizeof globals && !memcmp(back, globals, sizeof globals));
+        CHECK(fgetc(f) == EOF);
+        fclose(f);
+    }
+    f = fopen(dump_prev, "rb");
+    CHECK(f != NULL);
+    if (f) {
+        char magic[9] = {0};
+        CHECK(fread(magic, 8, 1, f) == 1 && !strcmp(magic, "FZSD0001"));
+        CHECK(rd32(f) == 60);
+        fclose(f);
+    }
+    remove(dump);
+    remove(dump_prev);
+
+    /* A second recording keeps the first as the previous file. */
+    CHECK(fzgx_sh_start(path, prev, regions, 1, NULL, 0, 1) == 0);
+    fzgx_sh_stop();
+    f = fopen(prev, "rb");
+    CHECK(f != NULL);
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        CHECK(ftell(f) == 8 + 8 + 2 * 32 + 2 * (24 + 6 * 4));
+        fclose(f);
+    }
+    f = fopen(path, "rb");
+    CHECK(f != NULL);
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        CHECK(ftell(f) == 8 + 8 + 32);
+        fclose(f);
+    }
+    remove(path);
+    remove(prev);
+    run_free(&a);
+}
+
+int main(int argc, char **argv)
+{
+    test_hash();
+    test_record(argc > 1 ? argv[1] : ".");
+    if (g_failed) {
+        printf("test_state_hash: %d FAILED\n", g_failed);
+        return 1;
+    }
+    printf("test_state_hash: OK\n");
+    return 0;
+}

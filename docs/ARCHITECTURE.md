@@ -37,6 +37,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/tools/spec_build_host.c` | host front end of `gx_spec_build.c`, which `tests/test_spec_build.py` holds to the Python tools byte for byte |
 | `src/tools/uam_switch.cross`, `uam_cflags.py`, `meson_shim/` | the Switch build of uam: meson's cross file, the include and define flags of its build for the wrapper, and a stand-in for the `distutils` module uam's build file asks for (gone from Python 3.12) |
 | `src/tools/ui_preview.c` | host tool (`make ui-preview`): draws the launcher's screens into PPM files with the code the console runs |
+| `src/launcher/state_hash.c`, `src/tools/state_diff.py` | the determinism test for online play: page hashes of the game's memory recorded during a run (debug option `state_hash`), and the PC tool that compares two runs |
 | `assets/shader_keys/` | the TEV and XF keys the specialised shader packs are built from (`make spec-keys` adds the keys of logs and of a console's `*_keys_new.txt` files) |
 | `assets/demo.gif` | the illustration at the top of the READMEs: a 24 s phone recording of the port on a Switch (home menu, launcher, logos, title screen, mode selection), made from the unrotated pixels of the video (its rotation tag made players show it sideways), 480 px wide, 10 fps, 64 colours, 9.2 MB |
 | `src/debug/heap_check.c` | `make heapcheck-nro`: the game's `OSCheckHeap` before and after every heap operation |
@@ -2362,7 +2363,7 @@ Everything lives under `sdmc:/switch/fzerogx/`:
 
 - Debug options: the launcher's "Debug options" row (A opens a view, B returns) lists `trace_boot`, `capture_frames`,
   `gpu_profile`, `sync_decode`, `frame_uncached`, `no_draw_cache` (every draw decoded afresh, an A/B switch for a
-  rendering fault), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats`, `cpu_profile` (below), `keep_logs` (below), `uber_only`, `no_fmt_reuse`, `dl_copy_all`, `desc_rewrite`, `desc_inplace` (below) and `dl_check` (the detector of display lists changed before their decoding) and `backlog_skip` (A/B switches for the texture formats and the mip maps, the
+  rendering fault), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats`, `cpu_profile` (below), `keep_logs` (below), `uber_only`, `no_fmt_reuse`, `dl_copy_all`, `desc_rewrite`, `desc_inplace` (below), `dl_check` (the detector of display lists changed before their decoding), `state_hash` (the determinism test, in its own section) and `backlog_skip` (A/B switches for the texture formats and the mip maps, the
   decoded draw cache off every other 2 s window (the `vi:` line says `[draw cache: on]` or `[draw cache: off]`, and its decode time and the
   decode profile are those of that window), the count of the state changes between draws, and the opt-in backlog trigger of the auto frame skip), each `off`, `once` ("next run only") or `always`, then the FPS counter,
   audio and EFB scale, which are plain settings. They are the config keys `debug_<name>`. At Start the launcher hands the
@@ -2499,6 +2500,56 @@ name or number, rename.
   accesses under MWCC). Each parser the game reaches is a `DECOMP_REQUESTS` entry. The port converts
   no asset file. `convert-le` stays for a format that a profile shows to be costly to read
   big-endian. Texture data stays big-endian in any case, since the GX decoder reads it as stored.
+
+## Online play: the determinism test (step 0)
+
+Online play is planned as input lockstep between two consoles running the same NRO: both start the game together and
+exchange the pads of every tick, which only works if the same inputs give the same game on both. Nothing of the network
+exists yet. This step measures that property first, on one console, with two runs of the same button script.
+
+- What is recorded (debug option `state_hash`, `src/launcher/state_hash.c`, hooked in `game_run.c`'s retrace hook): every
+  60 ticks of the main game thread (the number in the SD file `state_hash` sets another interval), one hash per 4 KiB page
+  of the game's 32 MiB arena (all of it: the game makes its heaps between `OSGetArenaLo` and `OSGetArenaHi`, so that
+  middle is where its objects live; a first version left it out and hashed 5.2 MiB that never change) and of the program's
+  variables (`__data_start` to `__end__`: the game's and the port's), appended to `sdmc:/switch/fzerogx/state_hash.bin`,
+  600 samples at most. The recording of the run before is kept as `state_hash.prev.bin`, so two runs in a row leave the
+  pair to compare. The log gets one line per sample (`state hash: sample N at tick T (retrace R, frame F, mode M submode
+  S): 0x..., X ms`). A tick is one wait for a retrace by the main thread, what the game counts its frames by; the retrace
+  count is the wall clock's. A second number in the SD file (`60 600`) also writes the whole memory of that tick to
+  `state_dump.bin` (59 MiB, the dump before kept as `state_dump.prev.bin`), with the addresses of the run.
+- Addresses: the process heap (which holds the arena) and the program image are placed at random at each start, so a
+  stored pointer would make its page differ in every run. The hash reads aligned 64-bit words and replaces a word that
+  falls in the arena or in the image by its offset there, and one that falls elsewhere in the process heap by a constant
+  (that layout is not the same in every run). A pointer stored unaligned, or one to a thread's stack, is not recognised
+  and shows as a difference.
+- Reading it: `python3 src/tools/state_diff.py state_hash.prev.bin state_hash.bin --elf <the build's ELF> --game-lib
+  <BUILD_DIR>/game/libfzgx_game.a` prints, per common tick, how many pages differ in the arena, in the game's variables
+  and in the port's (a page is the game's when one of its symbols is defined in the game's archive), then the first tick
+  at which the game's memory differs and that tick's pages with their symbols. Exit status 0 when the game's memory is
+  the same in every common sample. `state_diff.py --dumps state_dump.prev.bin state_dump.bin` compares two dumps word by
+  word and sorts each differing word: data, a pointer to another place, a pointer on one side only, a pointer stored at
+  an address that is 4 modulo 8; it lists the symbols that hold them and the most frequent differences between the two
+  values (one repeated often is a block of pointers the ranges do not know).
+- What is already known to differ without a fix (read in the decomp `8f532c4e3`, not measured): the game seeds random
+  choices from `OSGetTick` (`rel/title/_prolog.c:295`, `rel/main_rel/replay.c:1108`, `rel/pilotpoint/pilotpoint.c:3735`,
+  `dol/av/game_main.c:277`), which here is the real clock; disc and card completions are delivered at the retrace after
+  the host thread finishes, whichever that is; `VIGetRetraceCount` follows the wall clock. The measurement says which of
+  these reach the race's state, and what else does.
+- Tests: `tests/test_state_hash.c` (two fake runs whose every address differs hash alike; a moved pointer, a changed bit
+  and a pointer turned into data do not; the layout of the recording and of the dump, the kept previous files, the sample
+  limit) and `tests/test_state_diff.py`.
+- First result, Ryujinx only (2026-12-19, NRO `13506a0-dirty` linked 03:45Z, decomp `8f532c4e3`, `assets/auto_input_race.example`,
+  the PC loaded by other builds; **not run on the console**): two runs dumped at tick 600 (boot, mode 10) are not in the
+  same state. In the arena 1,981,920 words differ over 4,068 pages, most of them a file one run had loaded and the other
+  not yet (`arena+0x2e00` onwards: data on one side, zeros on the other); in the game's variables the random state of
+  `effect.c` (`lbl_801A63C0`, `0x70a998bf` against `0xc513d06b`) and a counter of `lbl_1_data_2A7E0` one apart
+  (`0xdc` / `0xdd`); in the port's, `g_aram` (520,064 words: sound data loaded further in one run). So the game as it runs
+  today is not deterministic from its inputs, for the reasons listed above: the disc completions and the clock are the
+  first two to fix (step 1: a virtual clock and completions delivered at fixed ticks), and the measurement is to be
+  repeated after it. The pointer ranges cannot be judged until then: `pointer moved` and `pointer or data` words (356 and
+  27,670 in the arena) are expected between two different states. One sample costs 300 to 600 ms on Ryujinx under that
+  load (59 MiB hashed); the console's figure is not measured.
+- Status: host-tested, recorder and dump seen working on Ryujinx. **Not run on the console.**
 
 ## Display and timing
 

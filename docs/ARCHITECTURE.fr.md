@@ -37,6 +37,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/tools/spec_build_host.c` | frontal hôte de `gx_spec_build.c`, que `tests/test_spec_build.py` tient aux outils Python octet pour octet |
 | `src/tools/uam_switch.cross`, `uam_cflags.py`, `meson_shim/` | le build Switch d'uam : le fichier cross de meson, les options d'inclusion et de définition de son build pour l'enveloppe, et un remplaçant du module `distutils` que demande le fichier de build d'uam (disparu de Python 3.12) |
 | `src/tools/ui_preview.c` | outil hôte (`make ui-preview`) : dessine les écrans du launcher en fichiers PPM avec le code que la console exécute |
+| `src/launcher/state_hash.c`, `src/tools/state_diff.py` | le test de déterminisme pour le jeu en ligne : hash par page de la mémoire du jeu enregistrés pendant un run (option de debug `state_hash`), et l'outil PC qui compare deux runs |
 | `assets/shader_keys/` | les clés TEV et XF dont sont construits les packs de shaders spécialisés (`make spec-keys` ajoute les clés des logs et des fichiers `*_keys_new.txt` d'une console) |
 | `assets/demo.gif` | l'illustration en haut des README : un enregistrement de 24 s au téléphone du portage sur une Switch (menu d'accueil, lanceur, logos, écran titre, choix du mode), fait depuis les pixels non tournés de la vidéo (sa balise de rotation la faisait afficher couchée par les lecteurs), 480 px de large, 10 fps, 64 couleurs, 9,2 Mo |
 | `src/debug/heap_check.c` | `make heapcheck-nro` : l'`OSCheckHeap` du jeu avant et après chaque opération de tas |
@@ -2612,7 +2613,7 @@ les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
 
 - Options de debug : la ligne « Debug options » du lanceur (A ouvre une vue, B revient) liste `trace_boot`,
   `capture_frames`, `gpu_profile`, `sync_decode`, `frame_uncached`, `no_draw_cache` (chaque draw décodé à neuf, un
-  interrupteur A/B pour un défaut de rendu), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats`, `cpu_profile` (plus bas), `keep_logs` (plus bas), `uber_only`, `no_fmt_reuse`, `dl_copy_all`, `desc_rewrite`, `desc_inplace` (plus bas), `dl_check` (le détecteur de display lists changées avant leur décodage) et `backlog_skip` (interrupteurs A/B pour les
+  interrupteur A/B pour un défaut de rendu), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats`, `cpu_profile` (plus bas), `keep_logs` (plus bas), `uber_only`, `no_fmt_reuse`, `dl_copy_all`, `desc_rewrite`, `desc_inplace` (plus bas), `dl_check` (le détecteur de display lists changées avant leur décodage), `state_hash` (le test de déterminisme, dans sa propre section) et `backlog_skip` (interrupteurs A/B pour les
   formats de texture et les mip maps, cache de draws décodés coupé une fenêtre de 2 s sur deux (la ligne `vi:` dit `[draw cache: on]` ou `[draw cache: off]`, et son temps de décodage et le profil de décodage sont ceux de cette fenêtre), compte des changements d'état entre draws, et déclencheur par retard optionnel du saut de frames auto), chacune `off`, `once` (« next run only », au prochain
   lancement seulement) ou `always`, puis le compteur de FPS, le son et l'échelle de l'EFB, qui sont des réglages simples.
   Ce sont les clés `debug_<nom>` du `config.ini`. Au Start le lanceur passe au jeu les options à `once` ou `always`
@@ -2761,6 +2762,59 @@ numéro, renommage.
   `convert-le` reste disponible pour un format qu'un profil montrerait coûteux à lire en
   big-endian. Les données de texture restent big-endian dans tous les cas, puisque le décodeur GX
   les lit telles qu'elles sont stockées.
+
+## Jeu en ligne : le test de déterminisme (étape 0)
+
+Le jeu en ligne est prévu en lockstep d'entrées entre deux consoles qui exécutent le même NRO : les deux démarrent le jeu
+ensemble et échangent les pads de chaque tick, ce qui ne marche que si les mêmes entrées donnent le même jeu des deux
+côtés. Rien du réseau n'existe encore. Cette étape mesure d'abord cette propriété, sur une seule console, avec deux runs du
+même script de boutons.
+
+- Ce qui est enregistré (option de debug `state_hash`, `src/launcher/state_hash.c`, branchée dans le hook de retrace de
+  `game_run.c`) : tous les 60 ticks du thread principal du jeu (le nombre dans le fichier SD `state_hash` fixe un autre
+  intervalle), un hash par page de 4 Kio de l'arène de 32 Mio du jeu (entière : le jeu crée ses tas entre `OSGetArenaLo` et
+  `OSGetArenaHi`, donc ce milieu est là où vivent ses objets ; une première version l'excluait et hashait 5,2 Mio qui ne
+  changent jamais) et des variables du programme (de `__data_start` à `__end__` : celles du jeu et celles du port),
+  ajoutés à `sdmc:/switch/fzerogx/state_hash.bin`, 600 échantillons au plus. L'enregistrement du run précédent est gardé
+  sous `state_hash.prev.bin`, donc deux runs de suite laissent la paire à comparer. Le log reçoit une ligne par échantillon
+  (`state hash: sample N at tick T (retrace R, frame F, mode M submode S): 0x..., X ms`). Un tick est une attente de
+  retrace du thread principal, ce par quoi le jeu compte ses frames ; le compte de retraces est celui de l'horloge murale.
+  Un second nombre dans le fichier SD (`60 600`) écrit aussi toute la mémoire de ce tick dans `state_dump.bin` (59 Mio, le
+  dump précédent gardé sous `state_dump.prev.bin`), avec les adresses du run.
+- Adresses : le tas du processus (qui contient l'arène) et l'image du programme sont placés au hasard à chaque lancement,
+  donc un pointeur stocké ferait différer sa page à chaque run. Le hash lit des mots de 64 bits alignés et remplace un mot
+  qui tombe dans l'arène ou dans l'image par son offset, et un mot qui tombe ailleurs dans le tas du processus par une
+  constante (cette disposition n'est pas la même à chaque run). Un pointeur stocké non aligné, ou vers la pile d'un thread,
+  n'est pas reconnu et apparaît comme une différence.
+- Lecture : `python3 src/tools/state_diff.py state_hash.prev.bin state_hash.bin --elf <l'ELF du build> --game-lib
+  <BUILD_DIR>/game/libfzgx_game.a` affiche, par tick commun, combien de pages diffèrent dans l'arène, dans les variables du
+  jeu et dans celles du port (une page est au jeu quand un de ses symboles est défini dans l'archive du jeu), puis le
+  premier tick où la mémoire du jeu diffère et les pages de ce tick avec leurs symboles. Code de sortie 0 quand la mémoire
+  du jeu est la même dans tous les échantillons communs. `state_diff.py --dumps state_dump.prev.bin state_dump.bin` compare
+  deux dumps mot par mot et classe chaque mot différent : donnée, pointeur vers un autre endroit, pointeur d'un seul côté,
+  pointeur stocké à une adresse qui vaut 4 modulo 8 ; il liste les symboles qui les portent et les écarts les plus
+  fréquents entre les deux valeurs (un écart très répété est un bloc de pointeurs que les plages ne connaissent pas).
+- Ce qu'on sait déjà différer sans correctif (lu dans le decomp `8f532c4e3`, non mesuré) : le jeu tire des choix
+  aléatoires de `OSGetTick` (`rel/title/_prolog.c:295`, `rel/main_rel/replay.c:1108`, `rel/pilotpoint/pilotpoint.c:3735`,
+  `dol/av/game_main.c:277`), qui est ici l'horloge réelle ; les fins de lecture disque et carte sont livrées au retrace qui
+  suit la fin du thread hôte, quel qu'il soit ; `VIGetRetraceCount` suit l'horloge murale. La mesure dit lesquels
+  atteignent l'état de la course, et quoi d'autre.
+- Tests : `tests/test_state_hash.c` (deux faux runs dont toutes les adresses diffèrent donnent le même hash ; un pointeur
+  déplacé, un bit changé et un pointeur devenu donnée non ; la disposition de l'enregistrement et du dump, les fichiers
+  précédents gardés, la limite d'échantillons) et `tests/test_state_diff.py`.
+- Premier résultat, Ryujinx seulement (2026-12-19, NRO `13506a0-dirty` lié à 03:45Z, decomp `8f532c4e3`,
+  `assets/auto_input_race.example`, le PC chargé par d'autres compilations ; **non exécuté sur la console**) : deux runs
+  dumpés au tick 600 (boot, mode 10) ne sont pas dans le même état. Dans l'arène 1 981 920 mots diffèrent sur 4 068 pages,
+  pour la plupart un fichier qu'un run avait chargé et l'autre pas encore (à partir de `arena+0x2e00` : des données d'un
+  côté, des zéros de l'autre) ; dans les variables du jeu l'état aléatoire de `effect.c` (`lbl_801A63C0`, `0x70a998bf`
+  contre `0xc513d06b`) et un compteur de `lbl_1_data_2A7E0` décalé de un (`0xdc` / `0xdd`) ; dans celles du port, `g_aram`
+  (520 064 mots : des données de son chargées plus loin dans un run). Le jeu tel qu'il tourne aujourd'hui n'est donc pas
+  déterministe à partir de ses entrées, pour les raisons listées plus haut : les fins de lecture disque et l'horloge sont
+  les deux premières à corriger (étape 1 : une horloge virtuelle et des fins livrées à des ticks fixes), et la mesure est à
+  refaire après. Les plages de pointeurs ne peuvent pas être jugées avant : des mots `pointer moved` et `pointer or data`
+  (356 et 27 670 dans l'arène) sont attendus entre deux états différents. Un échantillon coûte 300 à 600 ms sur Ryujinx
+  sous cette charge (59 Mio hashés) ; le chiffre de la console n'est pas mesuré.
+- État : testé sur l'hôte, enregistreur et dump vus fonctionner sur Ryujinx. **Non exécuté sur la console.**
 
 ## Affichage et cadence
 
