@@ -34,6 +34,7 @@
 #include "gx_game.h"
 #include "ghost_probe.h"
 #include "launch.h"
+#include "net_sum.h"
 #include "log.h"
 #include "nx_abort.h"
 #include "nx_clock.h"
@@ -485,6 +486,102 @@ static unsigned g_sh_dump;  /* the tick whose memory is also written whole, 0: n
 extern char __data_start[], __end__[];      /* switch.ld */
 extern char *fake_heap_start, *fake_heap_end; /* libnx: the process heap malloc takes from */
 
+/* The address ranges a pointer stored in the game's memory may fall in (state_hash.h), and where the program
+ * is loaded: the start of the mapping that holds this code (.text is the image's first section), __data_start
+ * when the kernel does not say. The arena is part of the process heap: it comes first, a word is given to the
+ * first range that holds it. */
+static uintptr_t pointer_ranges(fzgx_sh_range ranges[3])
+{
+    uintptr_t image = (uintptr_t)__data_start;
+    MemoryInfo mi;
+    u32 page_info;
+    if (R_SUCCEEDED(svcQueryMemory(&mi, &page_info, (u64)(uintptr_t)pointer_ranges)) && mi.addr < (uintptr_t)__data_start)
+        image = (uintptr_t)mi.addr;
+    else
+        fzgx_log("state hash: the image's start is not known: pointers to code are hashed as they are");
+    ranges[0] = (fzgx_sh_range){(uintptr_t)g_arena_base, (uintptr_t)g_arena_base + ARENA_SIZE, 1};
+    ranges[1] = (fzgx_sh_range){image, (uintptr_t)__end__, 1};
+    ranges[2] = (fzgx_sh_range){(uintptr_t)fake_heap_start, (uintptr_t)fake_heap_end, 0};
+    return image;
+}
+
+/* The light checksum (net_sum.h), computed at every tick of the deterministic mode: what two consoles will
+ * compare. Hashed whole: the racers' blocks (car.c's array of 0x620-byte records, one per machine, NULL outside a
+ * race), the random state of effect.c and the game's mode; in slices of NET_SUM_SLICE, one a tick: the arena and
+ * the game's variables (fzgx_gamedata/gamebss, the ranges game_archive.py's linker script gathers them in). The
+ * log gets the chain every NET_SUM_LOG ticks, with what a tick cost. */
+enum { NET_SUM_SLICE = 64 * 1024, NET_SUM_LOG = 300, RACER_BLOCK = 0x620 };
+void *fn_1_8C994(void);         /* car.c: the racers' blocks */
+unsigned char fn_1_86624(void); /* car.c: how many there are */
+static fzgx_sh_range g_sum_ranges[3];
+/* Every tick's sum, 4 bytes each in tick order from tick 1, written every NET_SUM_LOG ticks: two runs compared
+ * offline (src/tools/state_diff.py --sums) give the exact tick at which they first differ. */
+#define NET_SUM_PATH "sdmc:/switch/fzerogx/net_sum.bin"
+#define NET_SUM_PREV "sdmc:/switch/fzerogx/net_sum.prev.bin"
+static uint32_t g_sum_buf[NET_SUM_LOG];
+static unsigned g_sum_n;
+static FILE *g_sum_file;
+extern char fzgx_gamedata_start[], fzgx_gamedata_end[], fzgx_gamebss_start[], fzgx_gamebss_end[];
+extern uint32_t lbl_801A63C0;
+static bool g_net_sum;
+static unsigned g_ticks; /* waits for a retrace by the main game thread */
+
+static void start_net_sum(void)
+{
+    fzgx_sh_range *ranges = g_sum_ranges;
+    pointer_ranges(ranges);
+    const fzgx_ns_block blocks[3] = {
+        {g_arena_base, ARENA_SIZE},
+        {(const unsigned char *)fzgx_gamedata_start, (size_t)(fzgx_gamedata_end - fzgx_gamedata_start) & ~(size_t)7},
+        {(const unsigned char *)fzgx_gamebss_start, (size_t)(fzgx_gamebss_end - fzgx_gamebss_start) & ~(size_t)7},
+    };
+    if (fzgx_ns_init(blocks, 3, ranges, 3, NET_SUM_SLICE) != 0) {
+        fzgx_log("net sum: the game's memory cannot be described (data %p..%p, bss %p..%p)", (void *)fzgx_gamedata_start,
+                 (void *)fzgx_gamedata_end, (void *)fzgx_gamebss_start, (void *)fzgx_gamebss_end);
+        return;
+    }
+    g_net_sum = true;
+    remove(NET_SUM_PREV);
+    rename(NET_SUM_PATH, NET_SUM_PREV);
+    g_sum_file = fopen(NET_SUM_PATH, "wb");
+    if (!g_sum_file) fzgx_log("net sum: cannot write %s", NET_SUM_PATH);
+    fzgx_log("net sum: every tick, the racers' blocks whole and %u KiB of the arena (%u MiB), the game's data (%.1f MiB) and bss (%.1f MiB) in turn: all of it "
+             "every %u ticks", NET_SUM_SLICE >> 10, ARENA_SIZE >> 20, MIB(blocks[1].bytes), MIB(blocks[2].bytes), (unsigned)fzgx_ns_period());
+}
+
+static void net_sum_tick(void)
+{
+    static long long spent, worst;
+    if (!g_net_sum) return;
+    const long long t0 = fzgx_platform_real_time_base();
+    const unsigned char *racers = fn_1_8C994();
+    const unsigned nracers = racers ? fn_1_86624() : 0;
+    struct {
+        uint32_t racers, nracers, random;
+        struct game_mode_view mode;
+    } fixed = {nracers ? fzgx_sh_hash(racers, (size_t)nracers * RACER_BLOCK, g_sum_ranges, 3) : 0, nracers, lbl_801A63C0,
+               game_mode_state};
+    const uint32_t sum = fzgx_ns_tick(g_ticks, &fixed, sizeof fixed);
+    const long long dt = fzgx_platform_real_time_base() - t0;
+    spent += dt;
+    if (dt > worst) worst = dt;
+    g_sum_buf[g_sum_n++] = sum;
+    if (g_sum_n == NET_SUM_LOG) {
+        if (g_sum_file && (fwrite(g_sum_buf, sizeof g_sum_buf, 1, g_sum_file) != 1 || fflush(g_sum_file) != 0)) {
+            fzgx_log("net sum: %s could not be written, it stops", NET_SUM_PATH);
+            fclose(g_sum_file);
+            g_sum_file = NULL;
+        }
+        g_sum_n = 0;
+    }
+    if (g_ticks % NET_SUM_LOG) return;
+    const double us = 1e6 / (double)FZGX_TIME_BASE_HZ;
+    fzgx_log("net sum: tick %u (mode %d submode %d, %u racers) sum 0x%08x chain 0x%08x; %.0f us a tick, %.0f worst in the last %u",
+             g_ticks, game_mode_state.mode, game_mode_state.submode, nracers, (unsigned)sum, (unsigned)fzgx_ns_chain(), (double)spent * us / NET_SUM_LOG,
+             (double)worst * us, (unsigned)NET_SUM_LOG);
+    spent = worst = 0;
+}
+
 static void start_state_hash(void)
 {
     if (!fzgx_dbg_on(FZGX_DBG_STATE_HASH)) return;
@@ -497,23 +594,11 @@ static void start_state_hash(void)
         if (got < 2) dump = 0;
         fclose(f);
     }
-    /* Where the program is loaded: the start of the mapping that holds this code (.text is the image's first section). */
-    uintptr_t image = (uintptr_t)__data_start;
-    MemoryInfo mi;
-    u32 page_info;
-    if (R_SUCCEEDED(svcQueryMemory(&mi, &page_info, (u64)(uintptr_t)start_state_hash)) && mi.addr < (uintptr_t)__data_start)
-        image = (uintptr_t)mi.addr;
-    else
-        fzgx_log("state hash: the image's start is not known: pointers to code are hashed as they are");
+    fzgx_sh_range ranges[3];
+    const uintptr_t image = pointer_ranges(ranges);
     const fzgx_sh_region regions[2] = {
         {"arena", g_arena_base, ARENA_SIZE, 0},
         {"image", (const unsigned char *)__data_start, (size_t)(__end__ - __data_start), (uintptr_t)__data_start - image},
-    };
-    /* The arena is part of the process heap: it comes first, a word is given to the first range that holds it. */
-    const fzgx_sh_range ranges[3] = {
-        {(uintptr_t)g_arena_base, (uintptr_t)g_arena_base + ARENA_SIZE, 1},
-        {image, (uintptr_t)__end__, 1},
-        {(uintptr_t)fake_heap_start, (uintptr_t)fake_heap_end, 0},
     };
     if (fzgx_sh_start(STATE_HASH_PATH, STATE_HASH_PREV, regions, 2, ranges, 3, STATE_HASH_MAX_SAMPLES) != 0) {
         fzgx_log("state hash: cannot write %s", STATE_HASH_PATH);
@@ -530,9 +615,8 @@ static void start_state_hash(void)
 
 static void state_hash_tick(void)
 {
-    static unsigned ticks;
-    if (!g_sh_every || !pthread_equal(pthread_self(), g_main)) return;
-    if (++ticks % g_sh_every) return;
+    const unsigned ticks = g_ticks;
+    if (!g_sh_every || ticks % g_sh_every) return;
     if (!fzgx_sh_active()) {
         fzgx_log("state hash: recording over after %u samples", fzgx_sh_samples());
         fzgx_sh_stop();
@@ -587,7 +671,11 @@ static void retrace(void)
     if (g_det) fzgx_ax_push_tick(g_video_hz);
     fzgx_gx_game_flush();
     ghost_watch();
-    state_hash_tick();
+    if (pthread_equal(pthread_self(), g_main)) {
+        g_ticks++;
+        net_sum_tick();
+        state_hash_tick();
+    }
     static long long stat_t0;
     static int stat_logs, cache_on = 1, ab_cache = -1;
     if (ab_cache < 0) ab_cache = fzgx_dbg_on(FZGX_DBG_DRAW_CACHE_AB) != 0;   /* asked once: it may look for an SD file */
@@ -788,6 +876,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     start_draw_filter();
     start_auto_input();
     start_state_hash();
+    if (g_det) start_net_sum();
 
     got_snapshot();
     fzgx_log("game: entering main");
@@ -812,6 +901,11 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_dvd_set_read_hook(NULL);
     fzgx_pad_script_start(NULL, 0);
     fzgx_sh_stop();
+    if (g_sum_file) {
+        if (g_sum_n) fwrite(g_sum_buf, sizeof *g_sum_buf, g_sum_n, g_sum_file);
+        fclose(g_sum_file);
+        g_sum_file = NULL;
+    }
     fzgx_gx_game_stop();
     if (ax == 0) fzgx_ax_stop();
     fzgx_dvd_unmount();

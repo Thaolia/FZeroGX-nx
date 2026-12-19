@@ -339,6 +339,29 @@ def dump_report(a, b, syms=None, game=None, limit=40):
     return lines, same
 
 
+def first_sum_difference(a, b):
+    """The first tick (counted from 1) at which two net_sum.bin files differ, None when the shorter is a prefix of
+    the longer, and the number of ticks both have."""
+    n = min(len(a), len(b)) // 4
+    for i in range(n):
+        if a[4 * i:4 * i + 4] != b[4 * i:4 * i + 4]:
+            return i + 1, n
+    return None, n
+
+
+def who_points(dump, address):
+    """The places of a dump (region name and offset) that hold a 64-bit pointer into [address, address + 8),
+    or to the start of the 4 KiB page that holds it: the objects that lead to a word."""
+    out = []
+    for r, (name, size, _, base) in enumerate(dump.regions):
+        data = dump.data[r]
+        for at in range(0, size - size % 8, 8):
+            w = struct.unpack_from("<Q", data, at)[0]
+            if address <= w < address + 8 or w == address & ~0xFFF:
+                out.append((name, at, w))
+    return out
+
+
 def nm(prefix, args):
     return subprocess.run([prefix + "nm"] + args, check=True, capture_output=True, text=True).stdout
 
@@ -352,9 +375,17 @@ def main():
     ap.add_argument("--nm-prefix", default="aarch64-none-elf-", help="prefix of the nm to run (default aarch64-none-elf-)")
     ap.add_argument("--dumps", action="store_true",
                     help="the two files are memory dumps (state_dump.bin): compare them word by word")
+    ap.add_argument("--sums", action="store_true", help="the two files are net_sum.bin files: the first tick they differ")
+    ap.add_argument("--who-points", metavar="REGION+HEXOFFSET",
+                    help="with --dumps: the words of each dump that point to that place (arena+0x1050000, say)")
     ap.add_argument("--tick", type=int, help="list the pages of this tick instead of the first one that differs")
     ap.add_argument("--limit", type=int, default=40, help="page runs listed (default 40)")
     args = ap.parse_args()
+    if args.sums:
+        with open(args.first, "rb") as f, open(args.second, "rb") as g:
+            tick, n = first_sum_difference(f.read(), g.read())
+        print(f"{n} ticks in both: " + ("the same sums" if tick is None else f"first different sum at tick {tick}"))
+        return 0 if tick is None else 1
     recs = []
     for path in (args.first, args.second):
         with open(path, "rb") as f:
@@ -364,6 +395,17 @@ def main():
                 sys.exit(f"{path}: {e}")
     syms = parse_nm(nm(args.nm_prefix, ["-n", "-S", "--defined-only", args.elf])) if args.elf else None
     game = parse_names(nm(args.nm_prefix, ["--defined-only", args.game_lib])) if args.game_lib else None
+    if args.dumps and args.who_points:
+        region, offset = args.who_points.split("+")
+        for d, path in zip(recs, (args.first, args.second)):
+            r = [x[0] for x in d.regions].index(region)
+            target = d.regions[r][3] + int(offset, 16)
+            print(f"{path}: {region}+{offset} is at 0x{target:x}")
+            for name, at, w in who_points(d, target)[:args.limit]:
+                names = symbols_in(syms, d.regions[[x[0] for x in d.regions].index(name)][2] + at,
+                                   d.regions[[x[0] for x in d.regions].index(name)][2] + at + 8) if syms and name != "arena" else []
+                print(f"  {name}+0x{at:x} holds 0x{w:x}" + (f" ({names[0]})" if names else ""))
+        return 0
     if args.dumps:
         lines, same = dump_report(recs[0], recs[1], syms, game, args.limit)
     else:

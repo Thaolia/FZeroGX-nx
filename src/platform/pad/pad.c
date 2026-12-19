@@ -112,10 +112,12 @@ static void sample(void)
     fzgx_pad_input in[FZGX_PAD_PORTS];
     memset(in, 0, sizeof in);
     if (g_sample) g_sample(in);
-    u32 scripted = fzgx_pad_script_buttons(); /* auto_input, on port 1 */
+    u32 scripted = fzgx_pad_script_buttons(); /* auto_input */
     if (scripted || fzgx_pad_script_active()) {
-        in[0].connected = true;
-        in[0].buttons |= scripted;
+        const unsigned ports = fzgx_pad_script_ports();
+        for (int chan = 0; chan < FZGX_PAD_PORTS; chan++)
+            if (ports >> chan & 1u) in[chan].connected = true;
+        in[fzgx_pad_script_port()].buttons |= scripted;
     }
     for (int chan = 0; chan < FZGX_PAD_PORTS; chan++) {
         if (in[chan].connected != g_in[chan].connected) {

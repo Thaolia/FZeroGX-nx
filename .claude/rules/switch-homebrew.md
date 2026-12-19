@@ -340,3 +340,8 @@ Each rule cost at least one build/test round trip to learn.
   2026-11-30). Remember the console's devoptabs after the first `consoleInit` and install them again after each later
   one. To tell this from a renderer bug, count the glyphs drawn per frame: only the full-screen clears (3600 cells
   each at 80×45) means stdout is not reaching the console.
+- A NOBITS output section a linker script places outside libnx's `.bss` is not zeroed: the NRO's MOD0 header gives
+  the loader `__bss_start__`/`__bss_end__`, and `__bss_start__` is `ADDR(.bss)`. Ryujinx loads into fresh zeroed memory
+  and never shows it; on the console the variables can start with what hbloader's buffer held. Keep variables that
+  need zeroing inside `.bss` (as the game's bss opens it in `game_archive.py`), or clear them yourself, as the port's
+  OSLink does for each REL module's bss (FZeroGX-nx, 2026-12-19).

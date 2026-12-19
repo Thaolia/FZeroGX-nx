@@ -2612,7 +2612,7 @@ les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
 | `trace_boot` | s'il existe, la trace de démarrage du jeu est active : le premier appel de chaque point d'entrée SDK des couches OS, DVD et VI, chaque changement d'arène et chaque fichier ouvert, en lignes `trace:` |
 | `trace_draws` | un numéro de frame rendue, éventuellement suivi d'un nombre et d'un pas (`1300 30 50` : 30 frames, 50 d'écart) : chaque commande de ces frames est loguée (lignes `trace N:` : état, projection, viewport, scissor, clé TEV, textures ; un draw de 200 sommets ou plus ajoute un bloc `detail` : les cartes de texture lues avec format, taille, wrap et adresse, les registres TEV, les mots de combinaison de chaque étage TEV, les texgens avec leurs lignes de matrice et ses quatre premiers sommets ; chacune de ces textures est aussi écrite en `captures/tex_<adresse>_f<format>_<l>x<h>.ppm`) ; le jeu supprime le fichier une fois lu, il ne vaut que pour un run (un `1300 30 50` oublié sur la console coûtait 0,5 à 3,5 s de log à une frame sur 50) |
 | `draw_filter` | `skip <hash>` ou `only <hash>` (hexadécimal, le champ `tev` d'une ligne `trace N:`) : le run cache les draws de triangles de ce hash TEV, ou tous les autres, pour voir de quoi une surface est faite ; `cull none` / `cull swap` coupent le culling des faces, ou échangent avant et arrière, pour tous les draws ; `scissor N` (2 à 64) fait dessiner une fenêtre de perf de 2 s sur deux seulement 1/N de la largeur de l'EFB (la ligne `gx_dk: perf` dit `[scissor: 1/N of the width]` ou `[scissor: off]`) : mêmes sommets, mêmes draws et mêmes changements de shader pour une fraction des pixels, donc un temps GPU qui baisse avec lui est limité par le remplissage et un qui reste l'est par les draws et les changements de shader ; `cost` fait parcourir aux fenêtres de perf trois sortes de frame (la ligne de perf la nomme et compte les binds de shader par frame) : comme dessinée, chaque draw de triangles réduit à un triangle (les draws, changements d'état et changements de shader restent, les sommets et les pixels partent), et chaque draw avec un fragment shader de couleur constante (ni TEV ni lecture de texture, les vertex shaders restent), pour trouver où va le temps GPU qui ne suit pas le nombre de pixels ; l'image est fausse exprès dans les deux dernières ; `ab noblend`, `ab nozwrite` ou `ab nocolor` font tourner une fenêtre de perf sur deux avec le mélange, les écritures de profondeur ou de couleur coupés pour chaque draw (l'image est fausse exprès ; le temps GPU qui baisse est ce que coûte cette part du raster) ; consommé par le run comme `trace_draws` |
-| `auto_input` | un script de boutons pour le port 1 (`pad_script.h`) : `@<texte>` attend que le jeu ouvre un fichier du disque dont le chemin contient ce texte, `<frames> <BOUTON[+BOUTON]> [maintien [tous]]` attend ce nombre de frames présentées puis maintient les boutons pendant `maintien` frames (6 par défaut) ; avec `tous`, il les presse à la place pendant les min(6, tous / 2) premières frames de chaque période de `tous` frames (`240 A 1800 50` : A toutes les 50 frames pendant 30 s). Le log affiche `game: auto_input step N at frame F`. `assets/auto_input.example` va de l'écran titre à SELECT MACHINE et laisse le reste au joueur (la vraie manette marche tout le temps) ; `assets/auto_input_race.example` va jusqu'à la course pour les runs de test scriptés (son étape `@init/race.gma` est le repère « course chargée ») |
+| `auto_input` | un script de boutons (`pad_script.h`), port 1 sauf si une étape commence par `P2` à `P4` : `@<texte>` attend que le jeu ouvre un fichier du disque dont le chemin contient ce texte, `<frames> <BOUTON[+BOUTON]> [maintien [tous]]` attend ce nombre de frames présentées puis maintient les boutons pendant `maintien` frames (6 par défaut) ; avec `tous`, il les presse à la place pendant les min(6, tous / 2) premières frames de chaque période de `tous` frames (`240 A 1800 50` : A toutes les 50 frames pendant 30 s). Le log affiche `game: auto_input step N at frame F`. `assets/auto_input.example` va de l'écran titre à SELECT MACHINE et laisse le reste au joueur (la vraie manette marche tout le temps) ; `assets/auto_input_race.example` va jusqu'à la course pour les runs de test scriptés (son étape `@init/race.gma` est le repère « course chargée ») |
 
 - Options de debug : la ligne « Debug options » du lanceur (A ouvre une vue, B revient) liste `trace_boot`,
   `capture_frames`, `gpu_profile`, `sync_decode`, `frame_uncached`, `no_draw_cache` (chaque draw décodé à neuf, un
@@ -2798,6 +2798,7 @@ même script de boutons.
   deux dumps mot par mot et classe chaque mot différent : donnée, pointeur vers un autre endroit, pointeur d'un seul côté,
   pointeur stocké à une adresse qui vaut 4 modulo 8 ; il liste les symboles qui les portent et les écarts les plus
   fréquents entre les deux valeurs (un écart très répété est un bloc de pointeurs que les plages ne connaissent pas).
+  `--who-points arena+0x...` liste les mots de chaque dump qui pointent vers un endroit (ce qui y mène).
 - Ce qu'on sait déjà différer sans correctif (lu dans le decomp `8f532c4e3`, non mesuré) : le jeu tire des choix
   aléatoires de `OSGetTick` (`rel/title/_prolog.c:295`, `rel/main_rel/replay.c:1108`, `rel/pilotpoint/pilotpoint.c:3735`,
   `dol/av/game_main.c:277`), qui est ici l'horloge réelle ; les fins de lecture disque et carte sont livrées au retrace qui
@@ -2855,10 +2856,36 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   de la port. Le dump du tick 6 000 : 0 mot différent dans l'arène, 19 469 dans les variables du programme, aucun au jeu
   (l'état de `malloc`, le `g` du rendu, des compteurs et des chronos). Les deux runs n'ont pas gardé le même rythme (tick
   3 300 après 175 s dans l'un, 127 s dans l'autre). Au tick 600 la même comparaison donnait 0 et 844 mots.
-- Pas encore couvert : une deuxième manette, une sauvegarde pendant la session, la fin d'une course et les menus qui
-  suivent, un mode autre que le Grand Prix, deux consoles différentes (deux runs d'une même machine partagent son CPU et
-  son build). L'échantillon coûte 480 à 590 ms sur Ryujinx ; un checksum de netplay devra être bien plus petit que celui
-  de ce test.
+- Deux joueurs en VS. BATTLE (2026-12-19, Ryujinx seulement, NRO `cb0c8b3-dirty` lié à 15:16Z, decomp `a731bc4e0` ;
+  **non exécuté sur la console**) : un script qui va à VS. BATTLE et appuie tour à tour sur les ports 1 et 2 (étapes `P2`)
+  atteint vers le tick 2 400 une course en écran partagé avec les deux machines (capturée au tick 3 000). Trois runs : A et
+  B avec le même script (A avec captures d'images, B sans) ont la même mémoire du jeu dans les 74 échantillons communs et
+  la même chaîne de checksum léger à chaque ligne de log jusqu'au tick 4 500 ; C, dont le seul changement est un appui
+  sur B au lieu de A par le joueur 2 au tick 3 550, a la même mémoire jusqu'à l'échantillon du tick 3 540 et diffère à
+  partir du tick 3 600 (12 pages de l'arène, 19 pages de variables du jeu), et sa chaîne diffère à partir de la ligne du
+  tick 3 600.
+- Le checksum léger (`src/launcher/net_sum.c`, calculé à chaque tick du mode déterministe) : hashés en entier à chaque
+  tick, les blocs des machines (un enregistrement de 0x620 octets par machine, que `car.c` donne par `fn_1_8C994` et
+  `fn_1_86624` ; aucun hors course), l'état aléatoire du jeu et son mode ; et une tranche de 64 Kio de la mémoire du jeu
+  par tick (l'arène, puis les data et le bss du jeu : le script de lien de `game_archive.py` réunit toutes les variables
+  du jeu entre `fzgx_gamedata_start/_end` et `fzgx_gamebss_start/_end`, la partie bss ouvrant le `.bss` de libnx pour que
+  le chargeur la remette toujours à zéro), donc tout est hashé tous les 652 ticks (10,9 s). La somme de chaque tick est
+  écrite dans `net_sum.bin` (4 octets par tick, le run précédent gardé sous `net_sum.prev.bin`) et repliée dans une
+  chaîne que le log affiche tous les 300 ticks avec le coût ; `state_diff.py --sums` donne le premier tick où deux runs
+  diffèrent. Le fichier est écrit tous les 300 ticks, donc un run tué perd son dernier bloc : finir un run quelques
+  centaines de ticks après les ticks à comparer.
+- Sa mesure (2026-12-19, Ryujinx seulement, NRO `4a8f167-dirty` lié à 15:41Z, decomp `a731bc4e0` ; **non exécuté sur la
+  console**) : deux runs de `assets/auto_input_vs2.example` ont la même somme aux 3 256 ticks communs, et la même mémoire
+  au tick 3 560 (0 mot différent dans l'arène, aucun des 1 932 mots différents de l'image n'est au jeu). Un troisième run
+  dont le seul changement est un appui du joueur 2 au tick 3 550 a une somme différente dès le tick 3 551. Le coût est de
+  0,41 à 0,57 ms par tick en moyenne sur Ryujinx et jusqu'à 6,5 ms (PC chargé par d'autres compilations) ; le chiffre
+  console n'est pas mesuré. Une première version (tranches de 256 Kio, sans les blocs des machines) coûtait 2,1 à 3,3 ms
+  et ne voyait une différence qu'en une période : l'état aléatoire d'`effect.c` ne bouge pas pendant une course VS.
+- Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
+  des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
+  restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
+  son build). Les hash de pages coûtent 480 à 590 ms par
+  échantillon sur Ryujinx : un outil de diagnostic, pas un contrôle de netplay.
 
 ## Affichage et cadence
 
