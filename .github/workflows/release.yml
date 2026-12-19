@@ -161,7 +161,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           (cd dist && sha256sum -c "fzerogx-usa-$TAG.nro.sha256")
-          src/tools/package_release.sh "dist/fzerogx-usa-$TAG.nro" meta/build.txt "$TAG" out
+          sh src/tools/package_release.sh "dist/fzerogx-usa-$TAG.nro" meta/build.txt "$TAG" out
       - name: Release notes
         env:
           TAG: ${{ inputs.tag }}

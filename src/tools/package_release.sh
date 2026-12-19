@@ -1,7 +1,7 @@
 #!/bin/sh
 # Release archive of the USA game NRO, on BO-Zombies_switch's model: one zip holding an SD card tree and its
 # instructions (README.txt, LISEZMOI.txt). It holds no file of the game.
-#   src/tools/package_release.sh <nro> <build.txt> <tag> <out dir>
+#   sh src/tools/package_release.sh <nro> <build.txt> <tag> <out dir>
 # writes <out>/FZeroGX-nx_<tag>_usa.zip and its .sha256. Run from the repository root.
 set -eu
 
