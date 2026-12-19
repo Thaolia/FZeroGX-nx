@@ -343,5 +343,7 @@ Each rule cost at least one build/test round trip to learn.
 - A NOBITS output section a linker script places outside libnx's `.bss` is not zeroed: the NRO's MOD0 header gives
   the loader `__bss_start__`/`__bss_end__`, and `__bss_start__` is `ADDR(.bss)`. Ryujinx loads into fresh zeroed memory
   and never shows it; on the console the variables can start with what hbloader's buffer held. Keep variables that
-  need zeroing inside `.bss` (as the game's bss opens it in `game_archive.py`), or clear them yourself, as the port's
-  OSLink does for each REL module's bss (FZeroGX-nx, 2026-12-19).
+  need zeroing inside `.bss` (as the game's bss opens it in `game_archive.py`), or clear them yourself before anything
+  reads them: OSLink clears a REL module's bss only at its link, so a module the game had not linked yet kept the
+  menu's leftovers on the console (500,000 words of four modules differed from Ryujinx's zeros); registration now
+  clears it too (`os_module.c`, FZeroGX-nx, 2026-12-19).

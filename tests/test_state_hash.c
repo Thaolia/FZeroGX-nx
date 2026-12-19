@@ -36,9 +36,9 @@ static void run_make(run *r, size_t heap_offset)
     put(r->arena + 0x40, (uint64_t)(uintptr_t)(r->arena + 0x1238));           /* into the arena */
     put(r->arena + 0x1008, (uint64_t)(uintptr_t)(r->heap + heap_offset));     /* into the host heap */
     put(r->arena + 0x2010, (uint64_t)(uintptr_t)(r->image + 0x200));          /* into the image */
-    r->ranges[0] = (fzgx_sh_range){(uintptr_t)r->arena, (uintptr_t)r->arena + ARENA, 1};
-    r->ranges[1] = (fzgx_sh_range){(uintptr_t)r->heap, (uintptr_t)r->heap + 1024, 0};
-    r->ranges[2] = (fzgx_sh_range){(uintptr_t)r->image, (uintptr_t)r->image + 1024, 1};
+    r->ranges[0] = (fzgx_sh_range){(uintptr_t)r->arena, (uintptr_t)r->arena + ARENA, 1, 1};
+    r->ranges[1] = (fzgx_sh_range){(uintptr_t)r->heap, (uintptr_t)r->heap + 1024, 0, 2};
+    r->ranges[2] = (fzgx_sh_range){(uintptr_t)r->image, (uintptr_t)r->image + 1024, 1, 3};
 }
 
 static void run_free(run *r)

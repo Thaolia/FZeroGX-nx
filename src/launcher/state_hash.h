@@ -5,9 +5,12 @@
  *
  * Addresses change from one run to the next (the process heap and the program image are placed at
  * random), so a stored pointer would make every page that holds one differ. The hash therefore
- * reads memory as aligned 64-bit words and replaces a word that falls in a known address range
- * with that range's tag, plus its offset in the range when the range's layout is the same in
- * every run.
+ * reads memory as 64-bit windows at every 4-byte step (the game packs some 8-byte pointers 4 bytes
+ * off an 8-byte boundary) and replaces a window that falls in a known address range with that
+ * range's tag, plus its offset in the range when the range's layout is the same in every run.
+ * Two machines that compare hashes each pass their own ranges and then the other's, with one tag
+ * per kind of range: data that one machine's ranges would take for a pointer is then taken for one
+ * on both, and hashes alike.
  *
  * No game or platform symbol here: the caller describes the memory. Standard types only. */
 #ifndef FZGX_STATE_HASH_H
@@ -18,13 +21,14 @@
 
 #define FZGX_SH_PAGE 4096u
 #define FZGX_SH_REGIONS 4
-#define FZGX_SH_RANGES 4
+#define FZGX_SH_RANGES 8
 #define FZGX_SH_NAME 16
 
 /* An address range a stored pointer may fall in: [lo, hi). */
 typedef struct fzgx_sh_range {
     uintptr_t lo, hi;
     int keep_offset; /* 1: the pointer's offset in the range is hashed (same layout in every run); 0: only that it points there */
+    int tag;         /* the kind of range (arena, image, heap), 1 to 255: equal for a machine's range and its peer's */
 } fzgx_sh_range;
 
 /* A block of memory to hash. Its first byte must be 8-byte aligned. */
@@ -35,7 +39,7 @@ typedef struct fzgx_sh_region {
     uint64_t file_addr; /* written to the file for the reader: the block's address in the linked image, 0 when it has none */
 } fzgx_sh_region;
 
-/* The hash of bytes of memory at p (8-byte aligned), never 0. ranges[i]'s tag is i + 1. */
+/* The hash of bytes of memory at p (8-byte aligned), never 0. A window is given to the first range that holds it. */
 uint32_t fzgx_sh_hash(const unsigned char *p, size_t bytes, const fzgx_sh_range *ranges, int nranges);
 
 /* Starts a recording in a new file at path (an existing file is renamed to prev_path first when prev_path is

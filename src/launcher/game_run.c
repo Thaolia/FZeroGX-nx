@@ -499,9 +499,9 @@ static uintptr_t pointer_ranges(fzgx_sh_range ranges[3])
         image = (uintptr_t)mi.addr;
     else
         fzgx_log("state hash: the image's start is not known: pointers to code are hashed as they are");
-    ranges[0] = (fzgx_sh_range){(uintptr_t)g_arena_base, (uintptr_t)g_arena_base + ARENA_SIZE, 1};
-    ranges[1] = (fzgx_sh_range){image, (uintptr_t)__end__, 1};
-    ranges[2] = (fzgx_sh_range){(uintptr_t)fake_heap_start, (uintptr_t)fake_heap_end, 0};
+    ranges[0] = (fzgx_sh_range){(uintptr_t)g_arena_base, (uintptr_t)g_arena_base + ARENA_SIZE, 1, 1};
+    ranges[1] = (fzgx_sh_range){image, (uintptr_t)__end__, 1, 2};
+    ranges[2] = (fzgx_sh_range){(uintptr_t)fake_heap_start, (uintptr_t)fake_heap_end, 0, 3};
     return image;
 }
 
@@ -513,7 +513,12 @@ static uintptr_t pointer_ranges(fzgx_sh_range ranges[3])
 enum { NET_SUM_SLICE = 64 * 1024, NET_SUM_LOG = 300, RACER_BLOCK = 0x620 };
 void *fn_1_8C994(void);         /* car.c: the racers' blocks */
 unsigned char fn_1_86624(void); /* car.c: how many there are */
-static fzgx_sh_range g_sum_ranges[3];
+/* The checksum's pointer ranges: this console's three, then the peer's (net_sum.h: data one console's ranges would
+ * take for a pointer is then hashed alike by both). Until the online session's handshake carries them, the peer's
+ * come from NET_SUM_PEER, a copy of the "net sum: ranges" line of the other machine's log. */
+static fzgx_sh_range g_sum_ranges[6];
+static int g_nsum_ranges;
+#define NET_SUM_PEER "sdmc:/switch/fzerogx/net_sum_peer.txt"
 /* Every tick's sum, 4 bytes each in tick order from tick 1, written every NET_SUM_LOG ticks: two runs compared
  * offline (src/tools/state_diff.py --sums) give the exact tick at which they first differ. */
 #define NET_SUM_PATH "sdmc:/switch/fzerogx/net_sum.bin"
@@ -530,12 +535,28 @@ static void start_net_sum(void)
 {
     fzgx_sh_range *ranges = g_sum_ranges;
     pointer_ranges(ranges);
+    g_nsum_ranges = 3;
+    fzgx_log("net sum: ranges %llx %llx %d %d %llx %llx %d %d %llx %llx %d %d", (unsigned long long)ranges[0].lo,
+             (unsigned long long)ranges[0].hi, ranges[0].keep_offset, ranges[0].tag, (unsigned long long)ranges[1].lo,
+             (unsigned long long)ranges[1].hi, ranges[1].keep_offset, ranges[1].tag, (unsigned long long)ranges[2].lo,
+             (unsigned long long)ranges[2].hi, ranges[2].keep_offset, ranges[2].tag);
+    FILE *peer = fopen(NET_SUM_PEER, "r");
+    if (peer) {
+        unsigned long long lo, hi;
+        int keep, tag;
+        while (g_nsum_ranges < 6 && fscanf(peer, "%llx %llx %d %d", &lo, &hi, &keep, &tag) == 4) {
+            if (lo >= hi || (keep != 0 && keep != 1) || tag < 1 || tag > 255) break;
+            ranges[g_nsum_ranges++] = (fzgx_sh_range){(uintptr_t)lo, (uintptr_t)hi, keep, tag};
+        }
+        fclose(peer);
+        fzgx_log("net sum: %d of the peer's ranges read from %s", g_nsum_ranges - 3, NET_SUM_PEER);
+    }
     const fzgx_ns_block blocks[3] = {
         {g_arena_base, ARENA_SIZE},
         {(const unsigned char *)fzgx_gamedata_start, (size_t)(fzgx_gamedata_end - fzgx_gamedata_start) & ~(size_t)7},
         {(const unsigned char *)fzgx_gamebss_start, (size_t)(fzgx_gamebss_end - fzgx_gamebss_start) & ~(size_t)7},
     };
-    if (fzgx_ns_init(blocks, 3, ranges, 3, NET_SUM_SLICE) != 0) {
+    if (fzgx_ns_init(blocks, 3, ranges, g_nsum_ranges, NET_SUM_SLICE) != 0) {
         fzgx_log("net sum: the game's memory cannot be described (data %p..%p, bss %p..%p)", (void *)fzgx_gamedata_start,
                  (void *)fzgx_gamedata_end, (void *)fzgx_gamebss_start, (void *)fzgx_gamebss_end);
         return;
@@ -559,7 +580,7 @@ static void net_sum_tick(void)
     struct {
         uint32_t racers, nracers, random;
         struct game_mode_view mode;
-    } fixed = {nracers ? fzgx_sh_hash(racers, (size_t)nracers * RACER_BLOCK, g_sum_ranges, 3) : 0, nracers, lbl_801A63C0,
+    } fixed = {nracers ? fzgx_sh_hash(racers, (size_t)nracers * RACER_BLOCK, g_sum_ranges, g_nsum_ranges) : 0, nracers, lbl_801A63C0,
                game_mode_state};
     const uint32_t sum = fzgx_ns_tick(g_ticks, &fixed, sizeof fixed);
     const long long dt = fzgx_platform_real_time_base() - t0;

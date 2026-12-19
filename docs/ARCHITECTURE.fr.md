@@ -2882,6 +2882,28 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   0,41 à 0,57 ms par tick en moyenne sur Ryujinx et jusqu'à 6,5 ms (PC chargé par d'autres compilations) ; le chiffre
   console n'est pas mesuré. Une première version (tranches de 256 Kio, sans les blocs des machines) coûtait 2,1 à 3,3 ms
   et ne voyait une différence qu'en une période : l'état aléatoire d'`effect.c` ne bouge pas pendant une course VS.
+- Console contre Ryujinx (2026-12-19, NRO `45d60f2`, decomp `a731bc4e0`, la carte mémoire de la console copiée vers
+  Ryujinx, les mêmes réglages du launcher, le script VS des deux côtés) : le checksum coûte 100 à 160 us par tick sur la
+  console (295 us au pire), un échantillon de hash de pages 108 ms. Les sommes différaient dès le tick 22, mais c'était
+  la faute du checksum, pas du jeu : chaque machine prenait pour des pointeurs les mots qui tombent dans ses propres
+  plages d'adresses, et celles de Ryujinx sont basses (`0x8500000..`, `0x2_00000000..`), donc il neutralisait des données
+  ordinaires (`0x0a000000`, un 10 big-endian) que la console hashait telles quelles : les octets des tranches 22 à 27
+  étaient égaux des deux côtés. Le jeu range aussi certains pointeurs de 8 octets à 4 octets d'une frontière de 8 (148 mots
+  au tick 3 560), qu'un test des mots alignés ne voit jamais. Corrigé : le hash lit une fenêtre de 64 bits à chaque pas de
+  4 octets, une plage a une étiquette de sorte (arène 1, image 2, tas 3), et chaque machine teste ses propres plages puis
+  celles du pair (`net_sum_peer.txt` sur la SD, copie de la ligne de log `net sum: ranges` de l'autre machine, jusqu'à ce
+  que la poignée de main en ligne les transporte). Recalculée hors ligne sur les deux vidages du tick 3 560 avec cette
+  règle, l'arène ne diffère que d'une tranche, celle des objets lumière de `DECOMP_REQUESTS` M-161 (mots de `GXLightObj`
+  non initialisés). Le bss du jeu diffère dans le bss des modules REL pas encore liés (restes du menu sur la console, zéros
+  sur Ryujinx : l'enregistrement le remet maintenant à zéro, `os_module.c`) et dans quelques variables de rendu et d'audio
+  (`gxData`, `FifoObj`, `fzgx_ord_tbl_pool`, `axrna_obj`, quelques `lbl_8019...`, tenues par `dol/av`), qui suivent les
+  images réellement dessinées plutôt que la course : Ryujinx laissait 46 à 67 images sur environ 115 non dessinées toutes
+  les deux secondes, la console 0 ou 1 (saut d'images auto des deux côtés). Deux machines ne sauteront pas les mêmes
+  images, donc cet état de rendu et d'audio doit sortir du checksum (pas fait). Les plages de Ryujinx sont les mêmes à
+  chaque lancement ; celles de la console changent. Encore ouvert pour deux consoles : un mot dans l'arène d'une console
+  et seulement dans le tas de l'autre reçoit une étiquette différente de chacune (ses propres plages sont testées
+  d'abord), et deux plages de tas de 3 Go rendent ce cas probable. **Le nouveau hash n'a encore tourné sur aucune des
+  deux machines.**
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
