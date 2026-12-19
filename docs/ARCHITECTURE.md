@@ -2612,6 +2612,25 @@ nothing the game can see follows the host's timing any more:
   0.57 ms a tick on average on Ryujinx and up to 6.5 ms (PC loaded by other builds); the console's figure is not
   measured. A first version (256 KiB slices, no racers' blocks) cost 2.1 to 3.3 ms and only saw a difference within a
   period: `effect.c`'s random state does not move during a VS race.
+- Console against Ryujinx (2026-12-19, NRO `45d60f2`, decomp `a731bc4e0`, the console's memory card copied to Ryujinx, the
+  same launcher settings, the VS script on both): the console's checksum costs 100 to 160 us a tick (295 us at worst), a
+  page-hash sample 108 ms. The sums first differed at tick 22, but that was the checksum's own fault, not the game: each
+  machine took for pointers the words that fall in its own address ranges, and Ryujinx's ranges are low
+  (`0x8500000..`, `0x2_00000000..`), so it neutralised plain data (`0x0a000000`, a big-endian 10) that the console hashed
+  as it is: the bytes of slices 22 to 27 were equal on both. The game also packs some 8-byte pointers 4 bytes off an
+  8-byte boundary (148 words at tick 3,560), which a test of aligned words never sees. Fixed: the hash reads a 64-bit
+  window at every 4-byte step, a range has a kind tag (arena 1, image 2, heap 3), and each machine checks its own ranges
+  then the peer's (`net_sum_peer.txt` on the SD, a copy of the other machine's `net sum: ranges` log line, until the
+  online handshake carries them). Recomputed offline from the two tick-3,560 dumps with that rule, the arena differs in
+  one slice only, the light objects of `DECOMP_REQUESTS` M-161 (uninitialised `GXLightObj` words). The game's bss differs
+  in the bss of REL modules not linked yet (menu leftovers on the console, zeros on Ryujinx: registration now zeroes it,
+  `os_module.c`) and in a few render and audio variables (`gxData`, `FifoObj`, `fzgx_ord_tbl_pool`, `axrna_obj`, some
+  `lbl_8019...`, owned by `dol/av`), which follow the frames actually drawn rather than the race: Ryujinx left 46 to 67
+  frames of about 115 undrawn every two seconds, the console 0 or 1 (frame skip auto on both). Two machines will not drop
+  the same frames, so that render and audio state has to leave the checksum (not done). Ryujinx's ranges are the same at
+  every launch; the console's change. Still open for two consoles: a word in one console's arena and only in the other's
+  heap is tagged differently by each (own ranges are checked first), and two 3 GB heap ranges make that likely. **The new
+  hash has not run on either machine yet.**
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

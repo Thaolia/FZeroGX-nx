@@ -22,9 +22,15 @@ static unsigned g_samples, g_max_samples;
 
 static size_t pages_of(size_t bytes) { return (bytes + FZGX_SH_PAGE - 1) / FZGX_SH_PAGE; }
 
+static uint64_t mix(uint64_t h, uint64_t w)
+{
+    h = (h ^ w) * 0x9E3779B97F4A7C15ull;
+    return h ^ h >> 29;
+}
+
 uint32_t fzgx_sh_hash(const unsigned char *p, size_t bytes, const fzgx_sh_range *ranges, int nranges)
 {
-    /* One comparison rejects nearly every word: the span that covers all the ranges. */
+    /* One comparison rejects nearly every window: the span that covers all the ranges. */
     uintptr_t lo = UINTPTR_MAX, hi = 0;
     for (int i = 0; i < nranges; i++) {
         if (ranges[i].lo < lo) lo = ranges[i].lo;
@@ -32,19 +38,51 @@ uint32_t fzgx_sh_hash(const unsigned char *p, size_t bytes, const fzgx_sh_range 
     }
     const uint64_t span = nranges > 0 && hi > lo ? (uint64_t)(hi - lo) : 0;
     uint64_t h = 0x243F6A8885A308D3ull;
-    for (size_t at = 0; at < bytes; at += 8) {
-        uint64_t w = 0;
-        memcpy(&w, p + at, bytes - at < 8 ? bytes - at : 8);
+    /* Plain data goes in 4 bytes at a time, two by two into one 64-bit word (so aligned data without pointers
+     * hashes as 64-bit words); a pointer goes in as one word of its own and moves the reading on by 8. */
+    uint32_t half = 0;
+    int have_half = 0;
+    size_t at = 0;
+    while (bytes - at >= 8) {
+        uint64_t w;
+        memcpy(&w, p + at, 8);
+        int hit = -1;
         if (w - lo < span) {
             for (int i = 0; i < nranges; i++) {
                 if (w >= ranges[i].lo && w < ranges[i].hi) {
-                    w = 0xA5A5000000000000ull + ((uint64_t)(i + 1) << 40) + (ranges[i].keep_offset ? w - ranges[i].lo : 0);
+                    hit = i;
                     break;
                 }
             }
         }
-        h = (h ^ w) * 0x9E3779B97F4A7C15ull;
-        h ^= h >> 29;
+        if (hit >= 0) {
+            if (have_half) h = mix(h, half);
+            have_half = 0;
+            h = mix(h, 0xA5A5000000000000ull + ((uint64_t)(ranges[hit].tag & 0xFF) << 40) +
+                           (ranges[hit].keep_offset ? w - ranges[hit].lo : 0));
+            at += 8;
+        } else if (have_half) {
+            h = mix(h, half | w << 32); /* w's first 4 bytes, in the machine's (little-endian) order */
+            have_half = 0;
+            at += 4;
+        } else {
+            half = (uint32_t)w;
+            have_half = 1;
+            at += 4;
+        }
+    }
+    unsigned char tail[12] = {0};
+    size_t n = 0;
+    if (have_half) {
+        memcpy(tail, &half, 4);
+        n = 4;
+    }
+    memcpy(tail + n, p + at, bytes - at);
+    n += bytes - at;
+    for (size_t k = 0; k < n; k += 8) {
+        uint64_t w = 0;
+        memcpy(&w, tail + k, n - k < 8 ? n - k : 8);
+        h = mix(h, w);
     }
     const uint32_t out = (uint32_t)(h ^ h >> 32);
     return out ? out : 1;

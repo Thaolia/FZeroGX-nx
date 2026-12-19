@@ -20,7 +20,8 @@ enum { A_BYTES = 1000 * 8, B_BYTES = 37 * 8, SLICE = 256, PERIOD = (A_BYTES + B_
 typedef struct run {
     unsigned char *a, *b;
     fzgx_ns_block blocks[2];
-    fzgx_sh_range ranges[2];
+    fzgx_sh_range ranges[4]; /* its own two, then the peer's two (pair) */
+    int nranges;
 } run;
 
 static void put(unsigned char *at, uint64_t v) { memcpy(at, &v, 8); }
@@ -35,14 +36,23 @@ static void run_make(run *r)
     put(r->b + 0x10, (uint64_t)(uintptr_t)(r->a + 0x1F0));
     r->blocks[0] = (fzgx_ns_block){r->a, A_BYTES};
     r->blocks[1] = (fzgx_ns_block){r->b, B_BYTES};
-    r->ranges[0] = (fzgx_sh_range){(uintptr_t)r->a, (uintptr_t)r->a + A_BYTES, 1};
-    r->ranges[1] = (fzgx_sh_range){(uintptr_t)r->b, (uintptr_t)r->b + B_BYTES, 1};
+    r->ranges[0] = (fzgx_sh_range){(uintptr_t)r->a, (uintptr_t)r->a + A_BYTES, 1, 1};
+    r->ranges[1] = (fzgx_sh_range){(uintptr_t)r->b, (uintptr_t)r->b + B_BYTES, 1, 2};
+    r->nranges = 2;
+}
+
+/* What the handshake of two consoles gives each one: the other's ranges, after its own. */
+static void pair(run *self, const run *peer)
+{
+    self->ranges[2] = peer->ranges[0];
+    self->ranges[3] = peer->ranges[1];
+    self->nranges = 4;
 }
 
 /* The checksums of ticks 0 .. n - 1 and the chain after them. */
 static uint32_t play(const run *r, uint32_t n, uint32_t *sums, const void *fixed, size_t fixed_bytes)
 {
-    CHECK(fzgx_ns_init(r->blocks, 2, r->ranges, 2, SLICE) == 0);
+    CHECK(fzgx_ns_init(r->blocks, 2, r->ranges, r->nranges, SLICE) == 0);
     for (uint32_t t = 0; t < n; t++) {
         sums[t] = fzgx_ns_tick(t, fixed, fixed_bytes);
         CHECK(sums[t] != 0);
@@ -109,6 +119,40 @@ int main(void)
     put(b.a + 0x200, (uint64_t)(uintptr_t)(b.b + 0x50));
     play(&b, PERIOD, sb, &fixed, sizeof fixed);
     fixed ^= 1;
+    play(&b, PERIOD, sb, &fixed, sizeof fixed);
+    CHECK(sb[0x200 / SLICE] != sa[0x200 / SLICE]);
+    put(b.a + 0x200, (uint64_t)(uintptr_t)(b.b + 0x48));
+    fixed ^= 1;
+
+    /* A pointer stored 4 bytes off an 8-byte boundary (a packed structure of the game) is hashed by what it
+     * points to, as an aligned one. */
+    unsigned char save_a[12], save_b[12];
+    memcpy(save_a, a.a + 0x2FC, 12);
+    memcpy(save_b, b.a + 0x2FC, 12);
+    put(a.a + 0x304, (uint64_t)(uintptr_t)(a.b + 0x20));
+    put(b.a + 0x304, (uint64_t)(uintptr_t)(b.b + 0x20));
+    ca = play(&a, PERIOD, sa, &fixed, sizeof fixed);
+    cb = play(&b, PERIOD, sb, &fixed, sizeof fixed);
+    CHECK(ca == cb);
+    put(b.a + 0x304, (uint64_t)(uintptr_t)(b.b + 0x28));
+    play(&b, PERIOD, sb, &fixed, sizeof fixed);
+    CHECK(sb[0x304 / SLICE] != sa[0x304 / SLICE]); /* and pointing elsewhere is still a difference */
+    memcpy(a.a + 0x2FC, save_a, 12);
+    memcpy(b.a + 0x2FC, save_b, 12);
+
+    /* Data that one console's ranges would take for a pointer and the other's would not: each console checks the
+     * other's ranges too, so both hash it alike. Here the same 8 bytes, an address inside run b's second block,
+     * sit in both runs' memory. */
+    const uint64_t looks_like_b = (uint64_t)(uintptr_t)(b.b + 0x30);
+    put(a.a + 0x408, looks_like_b);
+    put(b.a + 0x408, looks_like_b);
+    pair(&a, &b);
+    pair(&b, &a);
+    ca = play(&a, PERIOD, sa, &fixed, sizeof fixed);
+    cb = play(&b, PERIOD, sb, &fixed, sizeof fixed);
+    CHECK(ca == cb && sa[0x408 / SLICE] == sb[0x408 / SLICE]);
+    /* The real pointers between the blocks still hash alike once paired, and a changed one still shows. */
+    put(b.a + 0x200, (uint64_t)(uintptr_t)(b.b + 0x50));
     play(&b, PERIOD, sb, &fixed, sizeof fixed);
     CHECK(sb[0x200 / SLICE] != sa[0x200 / SLICE]);
 
