@@ -39,6 +39,9 @@ typedef struct slot {
 } slot;
 
 static slot g_slots[NUM_CHANS];
+static bool g_session;
+
+void fzgx_card_set_session(int on) { g_session = on != 0; }
 
 static uint32_t clock_utc(void)
 {
@@ -117,6 +120,7 @@ static slot *mounted_slot(s32 chan, s32 *err)
 static s32 save(slot *s)
 {
     s->probed_mbits = 0;
+    if (g_session) return FZGX_CARD_RESULT_READY; /* the image in memory is the card: the file is never written */
     return gcmc_save(&s->mc, s->path) == GCMC_OK ? FZGX_CARD_RESULT_READY : FZGX_CARD_RESULT_IOERROR;
 }
 

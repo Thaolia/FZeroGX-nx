@@ -2364,7 +2364,7 @@ Everything lives under `sdmc:/switch/fzerogx/`:
 
 - Debug options: the launcher's "Debug options" row (A opens a view, B returns) lists `trace_boot`, `capture_frames`,
   `gpu_profile`, `sync_decode`, `frame_uncached`, `no_draw_cache` (every draw decoded afresh, an A/B switch for a
-  rendering fault), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats`, `cpu_profile` (below), `keep_logs` (below), `uber_only`, `no_fmt_reuse`, `dl_copy_all`, `desc_rewrite`, `desc_inplace` (below), `dl_check` (the detector of display lists changed before their decoding), `state_hash` (the determinism test, in its own section) and `backlog_skip` (A/B switches for the texture formats and the mip maps, the
+  rendering fault), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats`, `cpu_profile` (below), `keep_logs` (below), `uber_only`, `no_fmt_reuse`, `dl_copy_all`, `desc_rewrite`, `desc_inplace` (below), `dl_check` (the detector of display lists changed before their decoding), `state_hash` and `deterministic` (the determinism test and the deterministic mode, in their own section) and `backlog_skip` (A/B switches for the texture formats and the mip maps, the
   decoded draw cache off every other 2 s window (the `vi:` line says `[draw cache: on]` or `[draw cache: off]`, and its decode time and the
   decode profile are those of that window), the count of the state changes between draws, and the opt-in backlog trigger of the auto frame skip), each `off`, `once` ("next run only") or `always`, then the FPS counter,
   audio and EFB scale, which are plain settings. They are the config keys `debug_<name>`. At Start the launcher hands the
@@ -2525,7 +2525,8 @@ exists yet. This step measures that property first, on one console, with two run
   and shows as a difference.
 - Reading it: `python3 src/tools/state_diff.py state_hash.prev.bin state_hash.bin --elf <the build's ELF> --game-lib
   <BUILD_DIR>/game/libfzgx_game.a` prints, per common tick, how many pages differ in the arena, in the game's variables
-  and in the port's (a page is the game's when one of its symbols is defined in the game's archive), then the first tick
+  and in the port's (a page is the game's when all its symbols are defined in the game's archive, mixed when only some
+  are), then the first tick
   at which the game's memory differs and that tick's pages with their symbols. Exit status 0 when the game's memory is
   the same in every common sample. `state_diff.py --dumps state_dump.prev.bin state_dump.bin` compares two dumps word by
   word and sorts each differing word: data, a pointer to another place, a pointer on one side only, a pointer stored at
@@ -2551,6 +2552,43 @@ exists yet. This step measures that property first, on one console, with two run
   27,670 in the arena) are expected between two different states. One sample costs 300 to 600 ms on Ryujinx under that
   load (59 MiB hashed); the console's figure is not measured.
 - Status: host-tested, recorder and dump seen working on Ryujinx. **Not run on the console.**
+
+### The deterministic mode (step 1)
+
+Debug option `deterministic` (`game_run.c` switches each layer; off by default, the normal mode is unchanged). With it
+nothing the game can see follows the host's timing any more:
+
+- Clock (`fzgx_platform.c`): `fzgx_platform_get_time_base`, which `OSGetTime`, `OSGetTick` and the decomp's time base
+  reads all come from, is virtual: it starts at 0 (2026-01-01 00:00:00 for `OSGetTime`), moves by one video period at
+  each retrace and by 10 microseconds at each read, so code that spins on the clock (`sound.c`'s 100 ms waits, the 1 s
+  wait of `avsystem.c`) still sees it move. The port's own pacing and statistics read `fzgx_platform_real_time_base`.
+- Retrace (`os_thread.c`, `vi.c`): three game threads wait for the retrace; which one the host woke first decided what
+  ran between two retraces. `fzgx_os_retrace_wait` makes the retrace one event: once every game thread waits (or is
+  suspended), one of them does the host's wait, then all are ready at once and run by priority. `VIGetRetraceCount`
+  counts those events (it followed the wall clock), the retrace callbacks and the port's hook run on the main thread
+  only, and a thread that reads the count 1,000 times without waiting gets a retrace (the game also waits by spinning on
+  it). A thread keeps the CPU through a disc or renderer wait (`fzgx_os_block_begin/end` do nothing).
+- Disc (`dvd.c`): a read is done before its call returns; only its callback waits for the next pump.
+- GX (`gx_misc.c`): the token and draw-done handlers run on the game thread at the call that sends them, not on the
+  decode thread when it reaches them. The decoder still runs on its own thread.
+- Audio (`ax_out.c`): the game thread renders the AX frames at each retrace, 200 a second whatever the video rate
+  (3, 3, 4 at 60 Hz), with or without an output; the output thread plays them from a ring of 64 frames (silence when it
+  is empty). `fzgx_os_irq_enter` lets a thread run the callback through its own disabled interrupts.
+- Pads (`pad.c`): `PADRead` returns the sample of the retrace's poll; the button script advances once per retrace.
+- Memory card (`card_api.c`): a session card, the image read at the mount; no call writes the file. Its clock is the
+  virtual one.
+- Tests: `test_os_thread` (three threads leave the retrace in the same order whatever each one's host wait lasts),
+  `test_vi`, `test_dvd`, `test_ax`, `test_pad`, `test_card_api`, `test_compat` (the virtual clock).
+- Result, Ryujinx only (2026-12-19, NRO `2afd71d-dirty` linked 12:53Z with the decomp `e86c72736`,
+  `assets/auto_input_race.example`; **not run on the console**): two runs give the same game from the boot into the
+  race. In the 99 samples both have (ticks 60 to 5,940, the race from about tick 1,500) no arena page differs and no
+  page of game variables alone; the one or two mixed pages that do hold the port's words. The dump of tick 6,000: 0
+  words differ in the arena, 19,469 in the program's variables, none of them the game's (`malloc`'s state, the
+  renderer's `g`, counters and timers). The two runs did not keep the same pace (tick 3,300 after 175 s in one, 127 s in
+  the other). At tick 600 the same comparison gave 0 and 844 words.
+- Not covered yet: a second controller, a save during the session, the end of a race and the menus after it, a mode
+  other than the Grand Prix, two different consoles (two runs of one machine share its CPU and its build). The sample
+  costs 480 to 590 ms on Ryujinx; a netplay checksum will have to be far smaller than this test's.
 
 ## Display and timing
 

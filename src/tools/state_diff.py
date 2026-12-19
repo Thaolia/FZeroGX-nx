@@ -13,8 +13,8 @@ The second form compares the whole memory of one tick, written by both runs (the
 "<interval> <tick>"), word by word: it tells a pointer the hash did not recognise from data that changed.
 
 With --elf the pages of the program's variables are named by the symbols they hold; with --game-lib
-(the archive of the game's objects) a page is counted as the game's when one of its symbols is defined
-there, as the port's otherwise. Without them every such page is counted as "unclassified".
+(the archive of the game's objects) a page is counted as the game's when all its symbols are defined
+there, as mixed when only some are, as the port's otherwise. Without them every such page is counted as "unclassified".
 """
 import argparse
 import bisect
@@ -143,7 +143,8 @@ class Classifier:
         self.known = {}
 
     def page(self, r, page):
-        """'game', 'port' or 'unclassified' for a page of region r, and the symbols it holds."""
+        """'game', 'port', 'mixed' (symbols of both: only a dump says whose words differ) or 'unclassified' for
+        a page of region r, and the symbols it holds."""
         key = (r, page)
         if key not in self.known:
             self.known[key] = self.look(r, page)
@@ -159,7 +160,8 @@ class Classifier:
         names = symbols_in(self.syms, lo, lo + self.rec.page, self.starts)
         if self.game is None:
             return "unclassified", names
-        return ("game" if any(LTO_SUFFIX.sub("", n) in self.game for n in names) else "port"), names
+        mine = [LTO_SUFFIX.sub("", n) in self.game for n in names]
+        return ("game" if names and all(mine) else "mixed" if any(mine) else "port"), names
 
 
 def report(a, b, syms=None, game=None, tick=None, limit=40):
@@ -177,7 +179,7 @@ def report(a, b, syms=None, game=None, tick=None, limit=40):
     detail = None
     for t in common:
         sa, sb = a.samples[t], b.samples[t]
-        counts = {"arena": 0, "game": 0, "port": 0, "unclassified": 0}
+        counts = {"arena": 0, "game": 0, "mixed": 0, "port": 0, "unclassified": 0}
         per_region = diff_pages(a, b, t)
         for r, pages in enumerate(per_region):
             for p in pages:
@@ -186,7 +188,7 @@ def report(a, b, syms=None, game=None, tick=None, limit=40):
         note = "" if sa[2] == sb[2] else f" (modes {sa[2]} and {sb[2]})"
         lines.append(f"tick {t}: mode {sa[2]}{note}, frames {sa[1]} and {sb[1]}, retraces {sa[0]} and {sb[0]}: "
                      f"arena {counts['arena']} pages differ, game variables {counts['game']}, "
-                     f"port variables {counts['port']}, unclassified {counts['unclassified']}")
+                     f"mixed {counts['mixed']}, port variables {counts['port']}, unclassified {counts['unclassified']}")
         if first_game is None and (counts["arena"] or counts["game"]):
             first_game = t
         if (tick is None and first_game == t) or tick == t:

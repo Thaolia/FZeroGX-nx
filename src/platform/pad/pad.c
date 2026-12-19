@@ -79,6 +79,7 @@ static void (*g_motor_hook)(int port, bool on);
 
 static fzgx_pad_input g_in[FZGX_PAD_PORTS];
 static bool g_pad_on;                     /* PADInit done: the PAD library reads the ports */
+static bool g_latched;                    /* PADRead uses the last poll's sample (fzgx_pad_set_latched) */
 static bool g_ready[FZGX_PAD_PORTS];      /* origin read since the controller came or was reset */
 static bool g_fresh[FZGX_PAD_PORTS];      /* SI response not read yet */
 static bool g_motor[FZGX_PAD_PORTS];
@@ -118,7 +119,7 @@ static void sample(void)
     }
     for (int chan = 0; chan < FZGX_PAD_PORTS; chan++) {
         if (in[chan].connected != g_in[chan].connected) {
-            long long ms = fzgx_platform_get_time_base() / (FZGX_TIME_BASE_HZ / 1000);
+            long long ms = fzgx_platform_real_time_base() / (FZGX_TIME_BASE_HZ / 1000);
             OSReport("pad: port %d %s at %lld ms\n", chan + 1, in[chan].connected ? "connected" : "disconnected", ms);
             g_ready[chan] = false;
             g_motor[chan] = false; /* a controller that comes back starts still */
@@ -163,7 +164,7 @@ BOOL PADInit(void)
 u32 PADRead(PADStatus *status)
 {
     u32 motor = 0;
-    sample();
+    if (!g_latched) sample();
     for (int chan = 0; chan < FZGX_PAD_PORTS; chan++, status++) {
         memset(status, 0, sizeof *status);
         if (!g_pad_on || !g_in[chan].connected) {
@@ -322,6 +323,8 @@ BOOL SIUnregisterPollingHandler(__OSInterruptHandler handler)
         }
     return FALSE;
 }
+
+void fzgx_pad_set_latched(int on) { g_latched = on != 0; }
 
 void fzgx_pad_poll(void)
 {

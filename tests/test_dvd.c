@@ -136,6 +136,22 @@ static void test_reads(const unsigned char *disc)
     CHECK(!memcmp(buf, disc + fi.startAddr, 96));
     EQ(DVDGetDriveStatus(), 0);
 
+    /* The deterministic mode: the read is done when the call returns, the callback still waits for the pump. */
+    fzgx_dvd_set_deterministic(1);
+    g_calls = 0;
+    memset(buf, 0xEE, 96);
+    CHECK(DVDReadAsyncPrio(&fi, buf, 96, 0, on_read, 0));
+    EQ(DVDGetCommandBlockStatus(&fi.cb), 0);
+    CHECK(!memcmp(buf, disc + fi.startAddr, 96));
+    EQ(g_calls, 0);
+    EQ(DVDGetDriveStatus(), 0); /* which pumps */
+    EQ(g_calls, 1);
+    EQ(g_result, 96);
+    memset(buf, 0xEE, 64);
+    EQ(DVDReadPrio(&fi, buf, 64, 32, 2), 64);
+    CHECK(!memcmp(buf, disc + fi.startAddr + 32, 64));
+    fzgx_dvd_set_deterministic(0);
+
     /* A game loop that polls the drive status until its callback ran, with no retrace between:
      * the status call delivers the callback. */
     g_calls = 0;

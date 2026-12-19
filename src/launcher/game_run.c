@@ -539,40 +539,59 @@ static void state_hash_tick(void)
         g_sh_every = 0;
         return;
     }
-    const long long t0 = fzgx_platform_get_time_base();
+    const long long t0 = fzgx_platform_real_time_base();
     fzgx_vi_state vi;
     fzgx_vi_get_state(&vi);
     const unsigned frame = fzgx_dk_frames();
     const uint32_t total = fzgx_sh_sample(ticks, vi.retrace_count, frame, game_mode_state.mode);
     fzgx_log("state hash: sample %u at tick %u (retrace %u, frame %u, mode %d submode %d): 0x%08x, %.1f ms", fzgx_sh_samples(), ticks,
              (unsigned)vi.retrace_count, frame, game_mode_state.mode, game_mode_state.submode, (unsigned)total,
-             (double)(fzgx_platform_get_time_base() - t0) * 1000.0 / (double)FZGX_TIME_BASE_HZ);
+             (double)(fzgx_platform_real_time_base() - t0) * 1000.0 / (double)FZGX_TIME_BASE_HZ);
     if (ticks == g_sh_dump)
         fzgx_log(fzgx_sh_dump(STATE_DUMP_PATH, STATE_DUMP_PREV, ticks) == 0 ? "state hash: tick %u written to state_dump.bin"
                                                                          : "state hash: the dump of tick %u could not be written",
                  ticks);
 }
 
+/* The deterministic mode (debug option deterministic): what the game sees no longer depends on the host's
+ * timing. Its clock is virtual and starts at DET_START; a retrace is one event for all its threads; a disc read
+ * is done at its call; the audio frames run here, a fixed number per retrace; PADRead returns the sample of
+ * the retrace; the memory card is the image read at the mount, never written back. */
+#define DET_START 820540800ll /* 2026-01-01 00:00:00, in seconds since 2000 */
+static bool g_det;
+static unsigned g_video_hz = 60;
+
+static uint32_t det_card_clock(void) { return (uint32_t)(DET_START + fzgx_platform_get_time_base() / FZGX_TIME_BASE_HZ); }
+
 /* At each retrace, on the game thread, after the game's own callbacks. */
 static void retrace(void)
 {
-    /* auto_input counts presented frames: retraces run far faster than frames while the game boots */
     static unsigned seen;
-    for (unsigned now = fzgx_dk_frames(); seen != now; seen++) {
+    if (g_det) {
+        /* one script step per retrace: the frames the renderer presented are the host's business */
         int step;
         fzgx_pad_script_frame(&step);
-        if (step >= 0) fzgx_log("game: auto_input step %d at frame %u", step + 1, seen + 1);
+        seen++;
+        if (step >= 0) fzgx_log("game: auto_input step %d at tick %u", step + 1, seen);
+    } else {
+        /* auto_input counts presented frames: retraces run far faster than frames while the game boots */
+        for (unsigned now = fzgx_dk_frames(); seen != now; seen++) {
+            int step;
+            fzgx_pad_script_frame(&step);
+            if (step >= 0) fzgx_log("game: auto_input step %d at frame %u", step + 1, seen + 1);
+        }
     }
     fzgx_dvd_pump();
     fzgx_card_pump();
     fzgx_pad_poll();
+    if (g_det) fzgx_ax_push_tick(g_video_hz);
     fzgx_gx_game_flush();
     ghost_watch();
     state_hash_tick();
     static long long stat_t0;
     static int stat_logs, cache_on = 1, ab_cache = -1;
     if (ab_cache < 0) ab_cache = fzgx_dbg_on(FZGX_DBG_DRAW_CACHE_AB) != 0;   /* asked once: it may look for an SD file */
-    long long now_ticks = fzgx_platform_get_time_base();
+    long long now_ticks = fzgx_platform_real_time_base();
     if (stat_logs < VI_STAT_LOG_MAX && now_ticks - stat_t0 >= 2 * FZGX_TIME_BASE_HZ) {
         fzgx_vi_thread_stats th[FZGX_VI_STAT_SLOTS];
         fzgx_vi_take_stats(th);
@@ -686,14 +705,27 @@ int fzgx_game_run(const fzgx_launch *launch)
     }
     memset(arena, 0, ARENA_SIZE);
     g_arena_base = arena;
-    long long now = (long long)time(NULL) - SECS_1970_TO_2000;
+    fzgx_dbg_set_run(launch->debug);
+    g_det = fzgx_dbg_on(FZGX_DBG_DETERMINISTIC) != 0;
+    long long now = g_det ? DET_START : (long long)time(NULL) - SECS_1970_TO_2000;
+    fzgx_platform_virtual_time(g_det);
     fzgx_os_init(arena, ARENA_SIZE, now);
     fzgx_gx_addr_set_arena(arena, ARENA_SIZE);
     fzgx_os_set_report(report);
     fzgx_os_set_exit(on_panic, on_reset);
     fzgx_os_thread_init();
+    fzgx_os_set_deterministic(g_det);
+    fzgx_vi_set_deterministic(g_det);
+    fzgx_dvd_set_deterministic(g_det);
+    fzgx_gx_game_set_deterministic(g_det);
+    fzgx_pad_set_latched(g_det);
+    fzgx_card_set_session(g_det);
+    fzgx_card_set_clock(g_det ? det_card_clock : NULL);
+    fzgx_ax_set_pushed(g_det);
+    if (g_det)
+        fzgx_log("game: deterministic mode: virtual clock from 2026-01-01, one retrace for all threads, disc reads done at "
+                 "their call, audio frames on the game thread, pads latched per retrace, memory card not written back");
     g_main = pthread_self();
-    fzgx_dbg_set_run(launch->debug);
     for (int i = 0; i < FZGX_DBG_COUNT; i++)
         if (fzgx_dbg_on(i)) fzgx_log("game: debug option %s on (%s)", fzgx_dbg_name(i), launch->debug >> i & 1u ? "launcher" : "SD file");
     if (fzgx_dbg_on(FZGX_DBG_TRACE_BOOT)) fzgx_os_set_trace(1);
@@ -710,6 +742,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     if ((d->game_id[3] == 'P') != pal_code)
         fzgx_log("game: %s disc run by %s code: %s video", d->game_id, BUILT_GAME_ID, pal_code ? "PAL" : "NTSC");
     fzgx_vi_init(pal_code, pal_code ? launch->refresh_hz : 60);
+    g_video_hz = pal_code && launch->refresh_hz == 50 ? 50 : 60;
     g_frame_skip = launch->frame_skip;
     fzgx_vi_set_frame_skip(launch->frame_skip);   /* the config's FZGX_SKIP_* are vi_port.h's FZGX_VI_SKIP_* */
     if (launch->frame_skip) fzgx_log("game: frame skip %s", fzgx_skip_name(launch->frame_skip));

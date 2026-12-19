@@ -148,6 +148,64 @@ static void test_frame_skip(void)
     fzgx_vi_set_skip_callback(NULL);
 }
 
+/* The deterministic mode: the count moves by one per wait whatever the host's clock did, each wait moves the
+ * game's clock by one period, the callbacks run on the main thread, a second game thread that waits too does
+ * not add retraces, and a loop that only reads the count gets a retrace after DET limit reads. */
+static volatile int g_det_worker_waits;
+static void *det_worker(void *arg)
+{
+    (void)arg;
+    for (int i = 0; i < 3; i++) {
+        VIWaitForRetrace();
+        g_det_worker_waits++;
+    }
+    return NULL;
+}
+
+static void test_deterministic(void)
+{
+    fzgx_vi_init(false, 60);
+    VIInit();
+    fzgx_vi_set_frame_skip(FZGX_VI_SKIP_OFF);
+    fzgx_platform_virtual_time(1);
+    fzgx_os_set_deterministic(1);
+    fzgx_vi_set_deterministic(1);
+    g_len = 0;
+    VISetPreRetraceCallback(pre);
+    VISetPostRetraceCallback(post);
+    fzgx_vi_set_retrace_hook(hook);
+    const u32 n = VIGetRetraceCount();
+    const long long t0 = fzgx_platform_get_time_base();
+    sleep_ms(60); /* three periods of the host's clock pass: no retrace is counted for them */
+    EQ(VIGetRetraceCount(), n);
+    VIWaitForRetrace();
+    EQ(VIGetRetraceCount(), n + 1);
+    EQ(g_pre_count, n + 1);
+    EQ(VIGetCurrentLine(), 1);
+    const long long t1 = fzgx_platform_get_time_base();
+    EQ(t1 - t0, FZGX_TIME_BASE_HZ / 60 + FZGX_VIRTUAL_READ_STEP);
+
+    static OSThread t;
+    CHECK(OSCreateThread(&t, det_worker, NULL, NULL, 0, 30, 1));
+    OSResumeThread(&t);
+    for (int i = 0; i < 4; i++) VIWaitForRetrace();
+    EQ(g_det_worker_waits, 3);
+    EQ(VIGetRetraceCount(), n + 5);
+    g_order[g_len] = 0;
+    CHECK(!strcmp(g_order, "pPhpPhpPhpPhpPh")); /* five retraces, the worker's waits ran none of them */
+
+    for (int i = 0; i < 1000 - 1; i++) EQ(VIGetRetraceCount(), n + 5); /* the read above was the first */
+    EQ(VIGetRetraceCount(), n + 6);
+    EQ(g_len, 18);
+
+    VISetPreRetraceCallback(NULL);
+    VISetPostRetraceCallback(NULL);
+    fzgx_vi_set_retrace_hook(NULL);
+    fzgx_vi_set_deterministic(0);
+    fzgx_os_set_deterministic(0);
+    fzgx_platform_virtual_time(0);
+}
+
 int main(void)
 {
     fzgx_os_thread_init();
@@ -241,6 +299,7 @@ int main(void)
     CHECK(g_worker_ran);
 
     test_frame_skip();
+    test_deterministic();
 
     if (failures) {
         fprintf(stderr, "test_vi: %d failure(s)\n", failures);

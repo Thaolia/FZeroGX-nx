@@ -69,6 +69,14 @@ static unsigned g_skip_run;          /* frames skipped in a row up to now */
 static unsigned g_skip_total, g_tick_total;
 static void (*g_skip_cb)(int skip);
 static int (*g_backlog_cb)(void);
+/* The deterministic mode: one retrace for all the game threads (fzgx_os_retrace_wait), counted once, with the
+ * game's clock moved by one period; the callbacks and the hook run on the main thread only. */
+#define DET_POLL_LIMIT 1000 /* reads of the retrace count without a wait after which a retrace is delivered */
+static bool g_det;
+static int g_det_skip;
+static _Thread_local unsigned t_polls;
+
+void fzgx_vi_set_deterministic(int on) { g_det = on != 0; }
 
 void fzgx_vi_init(bool pal_disc, int refresh_hz)
 {
@@ -134,7 +142,7 @@ void fzgx_vi_set_retrace_hook(void (*hook)(void)) { g_hook = hook; }
 void VIInit(void)
 {
     FZGX_TRACE_ONCE("VIInit");
-    g_epoch = fzgx_platform_get_time_base();
+    g_epoch = fzgx_platform_real_time_base();
     g_retraces = 0;
     g_next_fb = g_pending_fb = g_current_fb = NULL;
     g_pending = false;
@@ -167,10 +175,63 @@ static void sleep_ticks(long long ticks)
     if (ticks > 0) fzgx_platform_sleep_ns(ticks * 2000 / 81); /* 40.5 MHz: 81 ticks per 2000 ns */
 }
 
+/* The host's wait of the deterministic mode, on whichever thread delivers the retrace: sleep to the next
+ * period of a schedule that a late frame does not push back (as the frame skip's), decide whether the frame
+ * that starts is drawn, count the retrace and move the game's clock. */
+static void det_pace(void)
+{
+    long long elapsed = fzgx_platform_real_time_base() - g_epoch;
+    if (!g_sched) g_sched = (elapsed / g_period) * g_period;
+    g_sched += g_period;
+    long long lag = elapsed - g_sched;
+    if (lag >= SKIP_MAX_LAG * g_period) {
+        g_sched = (elapsed / g_period + 1) * g_period;
+        lag = -(g_sched - elapsed);
+    }
+    if (lag < 0) sleep_ticks(-lag);
+    g_det_skip = g_skip_mode ? decide_skip(lag > 0 ? lag : 0) : 0;
+    __atomic_fetch_add(&g_tick_total, 1, __ATOMIC_RELAXED);
+    if (g_det_skip) __atomic_fetch_add(&g_skip_total, 1, __ATOMIC_RELAXED);
+    g_retraces++;
+    fzgx_platform_virtual_advance(g_period);
+}
+
+static void det_wait(void)
+{
+    long long t0 = fzgx_platform_real_time_base();
+    if (t_slot < 0) {
+        unsigned s = __atomic_fetch_add(&g_nslots, 1, __ATOMIC_RELAXED);
+        t_slot = s < STAT_SLOTS ? (int)s : STAT_SLOTS - 1;
+    }
+    if (t_work_end) {
+        long long work = t0 - t_work_end;
+        g_stat[t_slot].work += work;
+        if (work > g_stat[t_slot].work_max) g_stat[t_slot].work_max = work;
+    }
+    fzgx_os_retrace_wait(det_pace);
+    t_polls = 0;
+    t_work_end = fzgx_platform_real_time_base();
+    g_stat[t_slot].wait += t_work_end - t0;
+    g_stat[t_slot].n++;
+    if (!fzgx_os_is_main_thread()) return;
+    if (g_pre) g_pre(g_retraces);
+    if (g_pending) {
+        g_current_fb = g_pending_fb;
+        g_pending = false;
+    }
+    if (g_post) g_post(g_retraces);
+    if (g_hook) g_hook();
+    if (g_skip_mode && g_skip_cb) g_skip_cb(g_det_skip);
+}
+
 void VIWaitForRetrace(void)
 {
     FZGX_TRACE_ONCE("VIWaitForRetrace (first)");
-    long long t0 = fzgx_platform_get_time_base();
+    if (g_det) {
+        det_wait();
+        return;
+    }
+    long long t0 = fzgx_platform_real_time_base();
     if (t_slot < 0) {
         unsigned s = __atomic_fetch_add(&g_nslots, 1, __ATOMIC_RELAXED);
         t_slot = s < STAT_SLOTS ? (int)s : STAT_SLOTS - 1;
@@ -188,7 +249,7 @@ void VIWaitForRetrace(void)
         g_waiter();
         g_retraces++;
     } else if (pacer) {
-        long long elapsed = fzgx_platform_get_time_base() - g_epoch;
+        long long elapsed = fzgx_platform_real_time_base() - g_epoch;
         if (!g_sched) g_sched = (elapsed / g_period) * g_period;
         g_sched += g_period;
         long long lag = elapsed - g_sched;
@@ -198,20 +259,20 @@ void VIWaitForRetrace(void)
         }
         if (lag < 0) sleep_ticks(-lag);
         skip_next = decide_skip(lag > 0 ? lag : 0);
-        long long wall = (fzgx_platform_get_time_base() - g_epoch) / g_period;
+        long long wall = (fzgx_platform_real_time_base() - g_epoch) / g_period;
         if (wall > (long long)g_retraces) g_retraces = (u32)wall;
         __atomic_fetch_add(&g_tick_total, 1, __ATOMIC_RELAXED);
         if (skip_next) __atomic_fetch_add(&g_skip_total, 1, __ATOMIC_RELAXED);
     } else {
         /* Next boundary after now; boundaries already passed count as retraces too. */
-        long long now = fzgx_platform_get_time_base();
+        long long now = fzgx_platform_real_time_base();
         long long elapsed = now - g_epoch;
         long long next = (elapsed / g_period + 1) * g_period;
         sleep_ticks(next - elapsed);
         g_retraces = (u32)(next / g_period);
     }
     fzgx_os_block_end();
-    t_work_end = fzgx_platform_get_time_base();
+    t_work_end = fzgx_platform_real_time_base();
     g_stat[t_slot].wait += t_work_end - t0;
     g_stat[t_slot].n++;
 
@@ -239,7 +300,13 @@ void fzgx_vi_take_stats(fzgx_vi_thread_stats out[FZGX_VI_STAT_SLOTS])
     memset(&g_stat, 0, sizeof g_stat);
 }
 
-u32 VIGetRetraceCount(void) { return g_retraces; }
+/* The game also waits for a retrace by spinning on this count (avsystem.c's frame interval): in the
+ * deterministic mode the count only moves at a wait, so a thread that keeps reading it gets one. */
+u32 VIGetRetraceCount(void)
+{
+    if (g_det && ++t_polls > DET_POLL_LIMIT) det_wait();
+    return g_retraces;
+}
 
 u32 VIGetTvFormat(void) { return g_tv_format; }
 
@@ -255,7 +322,8 @@ u32 VIGetDTVStatus(void) { return 1; }
 /* The scan line the clock is on, from the time since the last boundary. */
 u32 VIGetCurrentLine(void)
 {
-    long long into = (fzgx_platform_get_time_base() - g_epoch) % g_period;
+    if (g_det) return 1; /* the game's clock does not say where in the period it is */
+    long long into = (fzgx_platform_real_time_base() - g_epoch) % g_period;
     return (u32)(into * g_lines / g_period) + 1;
 }
 

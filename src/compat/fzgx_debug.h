@@ -30,6 +30,7 @@ typedef enum {
     FZGX_DBG_DESC_INPLACE,    /* the descriptor initialisers called on the set the GPU reads, as before the skip: the real old code (an A/B switch for the GPU fault) */
     FZGX_DBG_DL_CHECK,        /* display lists left as calls fingerprinted at the call and again when decoded, a changed one reported (off by default: 7 % of the game and decode threads each in a two-player race, and no list seen changed) */
     FZGX_DBG_STATE_HASH,      /* the determinism test: the game's memory hashed per page every 60 ticks (the SD file may set another interval) into state_hash.bin, the run before kept as state_hash.prev.bin (tools/state_diff.py compares two runs) */
+    FZGX_DBG_DETERMINISTIC,   /* the deterministic mode online play needs: the game's clock, the retrace, the disc, the audio frames and the pads no longer follow the host's timing, and the memory card is a copy in memory that is never written back */
     FZGX_DBG_COUNT
 } fzgx_dbg_id;
 

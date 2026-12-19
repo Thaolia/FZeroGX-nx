@@ -151,7 +151,7 @@ static unsigned g_stall_dropped;
 static fzgx_frame *frame_done(void *user, fzgx_frame *finished)
 {
     (void)user;
-    long long t0 = fzgx_platform_get_time_base();
+    long long t0 = fzgx_platform_real_time_base();
     uint64_t tw = fzgx_dp_begin();
     fzgx_fq_submit(&g_q, finished);
     int stalled;
@@ -173,11 +173,11 @@ static fzgx_frame *frame_done(void *user, fzgx_frame *finished)
     }
     if (next && g_stall_dropped && !stalled) {
         g_log("gx: the renderer is drawing again after %.0f ms; %u frames were not handed over",
-              ticks_ms(fzgx_platform_get_time_base() - g_stall_t0), g_stall_dropped);
+              ticks_ms(fzgx_platform_real_time_base() - g_stall_t0), g_stall_dropped);
         g_stall_dropped = 0;
     }
     fzgx_dp_end_nested(FZGX_DP_WAIT, tw);
-    long long waited = fzgx_platform_get_time_base() - t0;
+    long long waited = fzgx_platform_real_time_base() - t0;
     __atomic_add_fetch(&g_dec_wait_ticks, waited, __ATOMIC_RELAXED);
     __atomic_add_fetch(&g_dec_wait_total, waited, __ATOMIC_RELAXED);
     /* The counters above only grow when a wait ends, so a wait still running when a stats line is written is missing from it. */
@@ -275,11 +275,11 @@ static void log_decoder_error(const uint8_t *data, size_t used, size_t len)
  * a frame that never came (the story movie's display list, 2026-12-04)). */
 static size_t run_decoder(const uint8_t *data, size_t len)
 {
-    long long t0 = fzgx_platform_get_time_base();
+    long long t0 = fzgx_platform_real_time_base();
     uint64_t tr = fzgx_dp_begin();
     size_t used = fzgx_gp_run(&g_gp, data, len);
     fzgx_dp_end(FZGX_DP_RUN, tr);
-    __atomic_add_fetch(&g_dec_ticks, fzgx_platform_get_time_base() - t0, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_dec_ticks, fzgx_platform_real_time_base() - t0, __ATOMIC_RELAXED);
     __atomic_add_fetch(&g_dec_calls, 1, __ATOMIC_RELAXED);
     __atomic_add_fetch(&g_dec_bytes, len, __ATOMIC_RELAXED);
     if (g_gp.error) {
@@ -370,7 +370,7 @@ events:
         /* The game gives the GP one second between its draw-done request and the flag this event sets (avsystem.c's wait), so
          * a gap near that is what the game reports as "GP WAIT Timeout". Say where it went. */
         if (j->posted) {
-            long long now = fzgx_platform_get_time_base();
+            long long now = fzgx_platform_real_time_base();
             double gap = ticks_ms(now - j->posted);
             if (gap >= STALL_LOG_MS) {
                 pthread_mutex_lock(&g_jl);
@@ -397,7 +397,7 @@ static void decode_main(void *arg)
         job *j = &g_jobs[g_tail];
         g_busy = true;
         pthread_mutex_unlock(&g_jl);
-        j->picked = fzgx_platform_get_time_base();
+        j->picked = fzgx_platform_real_time_base();
         process_job(j);
         pthread_mutex_lock(&g_jl);
         g_tail = (g_tail + 1) % JOBS;
@@ -434,13 +434,13 @@ static void flush_async(unsigned events, uint16_t token)
         pthread_mutex_lock(&g_jl);
         if (g_count < JOBS) break;
         pthread_mutex_unlock(&g_jl);
-        long long tb = fzgx_platform_get_time_base();
+        long long tb = fzgx_platform_real_time_base();
         fzgx_os_block_begin();
         pthread_mutex_lock(&g_jl);
         while (g_count == JOBS) pthread_cond_wait(&g_space, &g_jl);
         pthread_mutex_unlock(&g_jl);
         fzgx_os_block_end();
-        __atomic_add_fetch(&g_block_ticks, fzgx_platform_get_time_base() - tb, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&g_block_ticks, fzgx_platform_real_time_base() - tb, __ATOMIC_RELAXED);
         __atomic_add_fetch(&g_block_count, 1, __ATOMIC_RELAXED);
     }
     pthread_mutex_unlock(&g_jl);
@@ -471,7 +471,7 @@ static void flush_async(unsigned events, uint16_t token)
     j->token = token;
     j->discard = false;
     j->skip = g_skip;
-    j->posted = (events & FZGX_GX_EV_DONE) ? fzgx_platform_get_time_base() : 0;
+    j->posted = (events & FZGX_GX_EV_DONE) ? fzgx_platform_real_time_base() : 0;
     j->waited_at_post = __atomic_load_n(&g_dec_wait_total, __ATOMIC_RELAXED);
     j->core = (int)svcGetCurrentProcessorNumber();
     pthread_mutex_lock(&g_jl);
@@ -514,6 +514,10 @@ static void flush_sync(void)
 }
 
 int fzgx_gx_game_async(void) { return g_async; }
+
+static bool g_det;
+void fzgx_gx_game_set_deterministic(int on) { g_det = on != 0; }
+int fzgx_gx_game_deterministic(void) { return g_det; }
 
 void fzgx_gx_game_set_skip(int skip) { g_skip = skip != 0; }
 

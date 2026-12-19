@@ -144,6 +144,19 @@ static void test_platform(void)
     double secs = (double)(t1 - t0) / FZGX_TIME_BASE_HZ;
     CHECK(t1 > t0);
     CHECK(secs > 0.045 && secs < 0.5);
+
+    /* Virtual time: from 0, one step a read, the advances added; the host's clock stays readable. */
+    long long real0 = fzgx_platform_real_time_base();
+    fzgx_platform_virtual_time(1);
+    CHECK(fzgx_platform_get_time_base() == FZGX_VIRTUAL_READ_STEP);
+    CHECK(fzgx_platform_get_time_base() == 2 * FZGX_VIRTUAL_READ_STEP);
+    nanosleep(&d, NULL);
+    CHECK(fzgx_platform_get_time_base() == 3 * FZGX_VIRTUAL_READ_STEP);
+    fzgx_platform_virtual_advance(FZGX_TIME_BASE_HZ / 60);
+    CHECK(fzgx_platform_get_time_base() == FZGX_TIME_BASE_HZ / 60 + 4 * FZGX_VIRTUAL_READ_STEP);
+    CHECK(fzgx_platform_real_time_base() - real0 > FZGX_TIME_BASE_HZ / 25);
+    fzgx_platform_virtual_time(0);
+    CHECK(fzgx_platform_get_time_base() >= real0);
 }
 
 int main(void)

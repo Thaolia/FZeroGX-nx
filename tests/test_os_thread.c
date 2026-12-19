@@ -213,6 +213,55 @@ static void test_misc(void)
     EQ(OSResumeThread(&t1), 0);                                /* unknown thread */
 }
 
+/* The deterministic mode: three threads that each wait for the retrace. Whatever each one's host wait
+ * lasts, a retrace is paced once, when all three wait, and they then run by priority (the main thread 16, the
+ * two others 20 in the order of their slots). A host wait no longer gives the CPU away. */
+static int g_paces;
+static void pace(void)
+{
+    g_paces++;
+    struct timespec d = { 0, (g_paces % 3) * 3 * 1000 * 1000 };
+    nanosleep(&d, NULL);
+}
+
+static void *retrace_looper(void *arg)
+{
+    for (int i = 0; i < 4; i++) {
+        mark(*(char *)arg);
+        if (*(char *)arg == 'p') host_wait(); /* keeps the CPU: 'q' must not run inside it */
+        fzgx_os_retrace_wait(pace);
+    }
+    return NULL;
+}
+
+static void test_deterministic_retrace(void)
+{
+    static char p = 'p', q = 'q';
+    /* Without the mode the call is the pace alone. */
+    g_paces = 0;
+    fzgx_os_retrace_wait(pace);
+    EQ(g_paces, 1);
+
+    CHECK(fzgx_os_is_main_thread());
+    fzgx_os_set_deterministic(1);
+    for (int round = 0; round < 3; round++) {
+        reset_log();
+        g_paces = 0;
+        CHECK(OSCreateThread(&t1, retrace_looper, &p, stack + sizeof stack, sizeof stack, 20, 1));
+        CHECK(OSCreateThread(&t2, retrace_looper, &q, stack + sizeof stack, sizeof stack, 20, 1));
+        OSResumeThread(&t1);
+        OSResumeThread(&t2);
+        for (int i = 0; i < 5; i++) {
+            mark('M');
+            fzgx_os_retrace_wait(pace);
+        }
+        mark('.');
+        CHECK(!strcmp(g_log, "MpqMpqMpqMpqM."));
+        EQ(g_paces, 5);
+    }
+    fzgx_os_set_deterministic(0);
+}
+
 int main(void)
 {
     fzgx_os_thread_init();
@@ -223,6 +272,7 @@ int main(void)
     test_yield_same_priority();
     test_suspend_priority_scheduler();
     test_pool_reuses_host_threads();
+    test_deterministic_retrace();
     if (failures) {
         fprintf(stderr, "test_os_thread: %d failure(s)\n", failures);
         return 1;

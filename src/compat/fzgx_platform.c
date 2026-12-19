@@ -31,7 +31,24 @@ void fzgx_platform_sleep_ns(long long ns)
 #endif
 }
 
+static int g_virtual;
+static long long g_virtual_now;
+
+void fzgx_platform_virtual_time(int on)
+{
+    __atomic_store_n(&g_virtual_now, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_virtual, on != 0, __ATOMIC_RELEASE);
+}
+
+void fzgx_platform_virtual_advance(long long ticks) { __atomic_add_fetch(&g_virtual_now, ticks, __ATOMIC_RELAXED); }
+
 long long fzgx_platform_get_time_base(void)
+{
+    if (__atomic_load_n(&g_virtual, __ATOMIC_ACQUIRE)) return __atomic_add_fetch(&g_virtual_now, FZGX_VIRTUAL_READ_STEP, __ATOMIC_RELAXED);
+    return fzgx_platform_real_time_base();
+}
+
+long long fzgx_platform_real_time_base(void)
 {
 #ifdef __SWITCH__
     /* The system counter runs at 19.2 MHz: 40.5 / 19.2 = 135 / 64 exactly, no drift. */

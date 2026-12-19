@@ -512,6 +512,44 @@ static void test_thread(void)
     AXQuit();
 }
 
+/* Pushed mode: the frames are rendered by the caller, 200 a second whatever the video rate, and the output
+ * thread only plays them (silence when there is none): the game's callback count is the caller's. */
+static void test_pushed(void)
+{
+    AXInit();
+    g_cb_frames = 0;
+    AXRegisterCallback(count_frame);
+    fzgx_ax_set_pushed(1);
+    CHECK(fzgx_ax_push_tick(60) == 3);
+    CHECK(fzgx_ax_push_tick(60) == 3);
+    CHECK(fzgx_ax_push_tick(60) == 4);
+    unsigned n = 10;
+    for (int i = 3; i < 60; i++) n += fzgx_ax_push_tick(60);
+    CHECK(n == 200);
+    CHECK(g_cb_frames == 200); /* more than the ring holds: every frame is rendered all the same */
+    fzgx_ax_set_pushed(1);
+    n = 0;
+    for (int i = 0; i < 50; i++) n += fzgx_ax_push_tick(50);
+    CHECK(n == 200);
+    CHECK(fzgx_ax_push_tick(0) == 0);
+
+    g_blocks = 0;
+    g_sink_frames = 0;
+    g_cb_frames = 0;
+    fzgx_ax_set_sink(sink, &g_blocks);
+    CHECK(fzgx_ax_start() == 0);
+    while (__atomic_load_n(&g_blocks, __ATOMIC_ACQUIRE) < 20) { /* drains the ring, then plays silence */
+        struct timespec ts = {0, 1000000};
+        nanosleep(&ts, NULL);
+    }
+    CHECK(fzgx_ax_push_tick(60) == 3);
+    fzgx_ax_stop();
+    CHECK(!g_bad_block);
+    CHECK(g_cb_frames == 3); /* the output rendered none itself */
+    fzgx_ax_set_pushed(0);
+    AXQuit();
+}
+
 int main(void)
 {
     static u8 arena[1 << 16];
@@ -530,6 +568,7 @@ int main(void)
     test_mix();
     test_resample();
     test_thread();
+    test_pushed();
     if (!g_fail) printf("test_ax: OK\n");
     return g_fail;
 }

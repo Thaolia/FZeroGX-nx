@@ -49,7 +49,7 @@ enum { OS_THREAD_STATE_READY = 1, OS_THREAD_STATE_RUNNING = 2, OS_THREAD_STATE_W
        OS_THREAD_STATE_MORIBUND = 8 };
 enum { OS_THREAD_ATTR_DETACH = 1 };
 
-typedef enum { R_READY, R_RUNNING, R_BLOCKED, R_DEAD } run_state;
+typedef enum { R_READY, R_RUNNING, R_BLOCKED, R_DEAD, R_RETRACE } run_state; /* R_RETRACE: deterministic mode, waiting for the retrace */
 
 struct worker;
 
@@ -88,6 +88,10 @@ static s32 g_sched_off;   /* OSDisableScheduler depth: no thread switch while po
 static OSThread g_default_thread;
 static _Thread_local rec *t_self;
 static _Thread_local worker *t_worker;
+/* The deterministic mode: thread switches no longer depend on how long a host wait lasts. A thread keeps the CPU
+ * through a disc or renderer wait, and the retrace is one event for all the threads (fzgx_os_retrace_wait). */
+static bool g_det;
+static bool g_firing; /* a thread is pacing the retrace it is about to deliver */
 
 /* Leaves the game thread's code for good (cancel, or end through a platform wait); the host thread
  * goes back to the pool. Called with g_lock released. */
@@ -204,9 +208,62 @@ void fzgx_os_thread_init(void)
     pthread_mutex_unlock(&g_lock);
 }
 
+void fzgx_os_set_deterministic(int on)
+{
+    pthread_mutex_lock(&g_lock);
+    g_det = on != 0;
+    pthread_mutex_unlock(&g_lock);
+}
+
+int fzgx_os_is_main_thread(void) { return t_self && t_self->thread == &g_default_thread; }
+
+/* The deterministic mode's wait for a retrace. The caller gives up the CPU; once no game thread can run (each
+ * waits here, is suspended or has ended), one of the waiters calls pace (the host's wait to the next video
+ * period, and whatever advances with it), then every waiter is ready again at once and they run by priority,
+ * in the order of their slots among equals. So what each thread does between two retraces never depends on
+ * which one the host woke first. Without the mode, or off a game thread: pace alone. */
+void fzgx_os_retrace_wait(void (*pace)(void))
+{
+    rec *self = t_self;
+    if (!self || !g_det) {
+        pace();
+        return;
+    }
+    pthread_mutex_lock(&g_lock);
+    self->state = R_RETRACE;
+    set_os_state(self, OS_THREAD_STATE_WAITING);
+    if (g_running == self) schedule_locked();
+    while (self->state == R_RETRACE) {
+        if (self->cancel) {
+            finish_locked(self, NULL);
+            pthread_mutex_unlock(&g_lock);
+            end_thread();
+        }
+        bool idle = !g_running && !g_firing;
+        for (int i = 0; i < MAX_THREADS && idle; i++) {
+            const rec *r = &g_recs[i];
+            idle = !(r->used && r->state == R_READY && r->suspend == 0 && !r->cancel);
+        }
+        if (!idle) {
+            pthread_cond_wait(&g_turn, &g_lock);
+            continue;
+        }
+        g_firing = true;
+        pthread_mutex_unlock(&g_lock);
+        pace();
+        pthread_mutex_lock(&g_lock);
+        g_firing = false;
+        for (int i = 0; i < MAX_THREADS; i++)
+            if (g_recs[i].used && g_recs[i].state == R_RETRACE) make_ready_locked(&g_recs[i]);
+        if (!g_running) schedule_locked();
+    }
+    wait_turn_locked(self);
+    pthread_mutex_unlock(&g_lock);
+}
+
 void fzgx_os_block_begin(void)
 {
-    if (!t_self) return; /* not a game thread (or threads not set up): nothing to hand over */
+    if (!t_self || g_det) return; /* not a game thread (or threads not set up): nothing to hand over */
     pthread_mutex_lock(&g_lock);
     rec *self = t_self;
     self->state = R_BLOCKED;
@@ -217,7 +274,7 @@ void fzgx_os_block_begin(void)
 
 void fzgx_os_block_end(void)
 {
-    if (!t_self) return;
+    if (!t_self || g_det) return;
     pthread_mutex_lock(&g_lock);
     rec *self = t_self;
     if (self->cancel) {

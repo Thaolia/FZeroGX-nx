@@ -40,10 +40,56 @@ unsigned fzgx_ax_resample(fzgx_ax_resampler *rs, const int16_t *in, unsigned in_
     return k;
 }
 
+/* Pushed mode (the deterministic mode): the game thread renders the AX frames, a fixed number per video
+ * period, and the output thread only plays what is in the ring (silence when it is empty; a frame that finds
+ * the ring full is rendered and not played). One writer, one reader. */
+#define RING_FRAMES 64
+#define AX_FRAMES_PER_SECOND 200 /* a frame is 5 ms */
+static int16_t g_ring[RING_FRAMES][2 * FZGX_AX_FRAME];
+static unsigned g_ring_head, g_ring_tail; /* frames written / read since the start */
+static bool g_pushed;
+static unsigned g_push_acc;
+static int16_t g_push_frame[2 * FZGX_AX_FRAME];
+
+void fzgx_ax_set_pushed(int on)
+{
+    g_push_acc = 0;
+    __atomic_store_n(&g_pushed, on != 0, __ATOMIC_RELEASE);
+}
+
+unsigned fzgx_ax_push_tick(unsigned video_hz)
+{
+    if (!video_hz) return 0;
+    unsigned n = 0;
+    for (g_push_acc += AX_FRAMES_PER_SECOND; g_push_acc >= video_hz; g_push_acc -= video_hz, n++) {
+        fzgx_ax_render_frame(g_push_frame);
+        const unsigned head = g_ring_head, tail = __atomic_load_n(&g_ring_tail, __ATOMIC_ACQUIRE);
+        if (head - tail >= RING_FRAMES) continue;
+        memcpy(g_ring[head % RING_FRAMES], g_push_frame, sizeof g_push_frame);
+        __atomic_store_n(&g_ring_head, head + 1, __ATOMIC_RELEASE);
+    }
+    return n;
+}
+
+static void next_frame(int16_t *frame)
+{
+    if (!__atomic_load_n(&g_pushed, __ATOMIC_ACQUIRE)) {
+        fzgx_ax_render_frame(frame);
+        return;
+    }
+    const unsigned tail = g_ring_tail;
+    if (tail == __atomic_load_n(&g_ring_head, __ATOMIC_ACQUIRE)) {
+        memset(frame, 0, 2 * FZGX_AX_FRAME * sizeof *frame);
+        return;
+    }
+    memcpy(frame, g_ring[tail % RING_FRAMES], 2 * FZGX_AX_FRAME * sizeof *frame);
+    __atomic_store_n(&g_ring_tail, tail + 1, __ATOMIC_RELEASE);
+}
+
 static void render_block(int16_t *out)
 {
     for (int f = 0; f < FZGX_AX_OUT_FRAMES; f++) {
-        fzgx_ax_render_frame(g_frame);
+        next_frame(g_frame);
         fzgx_ax_resample(&g_rs, g_frame, FZGX_AX_FRAME, out + 2 * f * FZGX_AX_FRAME_48K);
     }
 }

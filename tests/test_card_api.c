@@ -362,6 +362,47 @@ static void test_force_wide(const char *dir)
     fzgx_card_force_wide(0);
 }
 
+static unsigned long file_sum(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    unsigned long sum = 1;
+    for (int c; (c = fgetc(f)) != EOF;) sum = sum * 31 + (unsigned long)c;
+    fclose(f);
+    return sum;
+}
+
+/* A session card: files are created and written in the image in memory, the card's file is never touched. */
+static void test_session(const char *dir)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/card_session.raw", dir);
+    new_card(path, 16, 0);
+    const unsigned long before = file_sum(path);
+    CHECK(before != 0);
+    fzgx_card_set_clock(fixed_clock);
+    fzgx_card_set_session(1);
+    fzgx_card_configure(0, path, "GFZE", "8P", 0);
+    EQ(run(CARDMountAsync(0, NULL, NULL, cb)), READY);
+    CARDFileInfo fi;
+    EQ(run(CARDCreateAsync(0, "session.dat", 0x2000, &fi, cb)), READY);
+    static uint8_t w[0x2000], r[0x2000];
+    for (unsigned i = 0; i < sizeof w; i++) w[i] = (uint8_t)(i * 13 + 5);
+    EQ(run(CARDWriteAsync(&fi, w, sizeof w, 0, cb)), READY);
+    EQ(run(CARDReadAsync(&fi, r, sizeof r, 0, cb)), READY);
+    CHECK(memcmp(w, r, sizeof w) == 0);
+    EQ(CARDClose(&fi), READY);
+    EQ(CARDOpen(0, "session.dat", &fi), READY); /* the image in memory has the file */
+    EQ(CARDClose(&fi), READY);
+    EQ(CARDUnmount(0), READY);
+    CHECK(file_sum(path) == before);
+    fzgx_card_set_session(0);
+    fzgx_card_configure(0, path, "GFZE", "8P", 0);
+    EQ(run(CARDMountAsync(0, NULL, NULL, cb)), READY);
+    EQ(CARDOpen(0, "session.dat", &fi), FZGX_CARD_RESULT_NOFILE); /* the card's file never had it */
+    EQ(CARDUnmount(0), READY);
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : ".";
@@ -370,6 +411,7 @@ int main(int argc, char **argv)
     test_broken(dir);
     test_probe_cache(dir);
     test_force_wide(dir);
+    test_session(dir);
     if (failures) {
         fprintf(stderr, "test_card_api: %d failure(s)\n", failures);
         return 1;
