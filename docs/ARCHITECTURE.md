@@ -2603,7 +2603,8 @@ nothing the game can see follows the host's timing any more:
   `fzgx_gamedata_start/_end` and `fzgx_gamebss_start/_end`, the bss part opening libnx's `.bss` so that the loader still
   zeroes it), so all of it is hashed every 652 ticks (10.9 s). Each tick's sum is written to `net_sum.bin` (4 bytes a
   tick, the run before kept as `net_sum.prev.bin`) and folded into a chain the log prints every 300 ticks with the cost;
-  `state_diff.py --sums` gives the first tick two runs differ.
+  `state_diff.py --sums` gives the first tick two runs differ. The file is written every 300 ticks, so a run that is
+  killed loses its last block: end a run a few hundred ticks past the ticks to compare.
 - Its measurement (2026-12-19, Ryujinx only, NRO `4a8f167-dirty` linked 15:41Z, decomp `a731bc4e0`; **not run on the
   console**): two runs of `assets/auto_input_vs2.example` have the same sum at all 3,256 common ticks, and the same
   memory at tick 3,560 (0 differing words in the arena, none of the 1,932 differing words of the image is the game's).

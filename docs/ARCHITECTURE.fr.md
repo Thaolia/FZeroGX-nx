@@ -2872,7 +2872,8 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   le chargeur la remette toujours à zéro), donc tout est hashé tous les 652 ticks (10,9 s). La somme de chaque tick est
   écrite dans `net_sum.bin` (4 octets par tick, le run précédent gardé sous `net_sum.prev.bin`) et repliée dans une
   chaîne que le log affiche tous les 300 ticks avec le coût ; `state_diff.py --sums` donne le premier tick où deux runs
-  diffèrent.
+  diffèrent. Le fichier est écrit tous les 300 ticks, donc un run tué perd son dernier bloc : finir un run quelques
+  centaines de ticks après les ticks à comparer.
 - Sa mesure (2026-12-19, Ryujinx seulement, NRO `4a8f167-dirty` lié à 15:41Z, decomp `a731bc4e0` ; **non exécuté sur la
   console**) : deux runs de `assets/auto_input_vs2.example` ont la même somme aux 3 256 ticks communs, et la même mémoire
   au tick 3 560 (0 mot différent dans l'arène, aucun des 1 932 mots différents de l'image n'est au jeu). Un troisième run
