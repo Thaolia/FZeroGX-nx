@@ -2639,6 +2639,15 @@ nothing the game can see follows the host's timing any more:
   every launch; the console's change. Still open for two consoles: a word in one console's arena and only in the other's
   heap is tagged differently by each (own ranges are checked first), and two 3 GB heap ranges make that likely. **The new
   hash has not run on either machine yet.**
+- Second console against Ryujinx run (2026-12-19, NRO `58c621d`, decomp `4e6283bd7` with M-161, the new hash, each machine
+  given the other's ranges, the console's card and settings on both): 46 of 3,300 per-tick sums differ (1,033 in the first
+  run), the arena is equal at tick 3,560 (0 words), and the console's checksum costs 125 to 150 us a tick in the race
+  (327 at worst). The ticks that differ at every period are the game bss slices of: the 16-byte alignment gaps between REL
+  modules' bss (menu leftovers on the console, zeroed per module but not between modules: the whole span from
+  `fzgx_gamebss_start` to libnx's `.bss` is now zeroed before the modules are registered, `game_run.c`); the archive
+  handle table `lbl_1_bss_8B56C`, where an LP64 stride mismatch leaves the high half of a pointer under a handle
+  (`DECOMP_REQUESTS` M-162); and the GX FIFO objects, `fzgx_ord_tbl_pool` and `axrna_obj` (still open). Slice 309 of the
+  arena differs at ticks 961, 1,613 and 2,265 only, in the menus, and is equal again before the race.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
