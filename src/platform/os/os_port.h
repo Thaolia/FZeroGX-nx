@@ -44,6 +44,14 @@ int fzgx_os_thread_workers(void);
 void fzgx_os_block_begin(void);
 void fzgx_os_block_end(void);
 
+/* The deterministic mode (os_thread.c): the two calls above do nothing (a thread keeps the CPU through a host
+ * wait) and fzgx_os_retrace_wait makes the retrace one event for every game thread: pace, the host's wait,
+ * runs once all of them wait, then they run again by priority. Without the mode it only calls pace. */
+void fzgx_os_set_deterministic(int on);
+void fzgx_os_retrace_wait(void (*pace)(void));
+/* Nonzero on the game's main thread (the one that called fzgx_os_thread_init). */
+int fzgx_os_is_main_thread(void);
+
 /* Fills the OS low memory (os_sdk.c) as the console's IPL did before the game: disk_id is the
  * disc's first 0x20 bytes, tv_mode the VI_* format the game sees as __OSTVMode. */
 void fzgx_os_init_low_memory(const void *disk_id, unsigned int tv_mode);

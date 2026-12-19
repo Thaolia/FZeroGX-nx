@@ -28,6 +28,11 @@ uint32_t fzgx_gx_game_decode_handle(void);
 
 /* 1 when the decoder runs on its own thread. */
 int fzgx_gx_game_async(void);
+/* The deterministic mode: the token and draw-done handlers run on the game thread at the call that sends
+ * them (gx_misc.c), not on the decode thread when it reaches them, so the game sees them at the same point
+ * of its code in every run. The decoder still works on its own thread. */
+void fzgx_gx_game_set_deterministic(int on);
+int fzgx_gx_game_deterministic(void);
 /* Events the decode thread runs after the bytes that precede them (gx_misc.c's PE token and draw-done). */
 enum { FZGX_GX_EV_TOKEN = 1, FZGX_GX_EV_DONE = 2 };
 /* Like fzgx_gx_game_flush, with an event to run after the bytes; only with the decode thread (does nothing

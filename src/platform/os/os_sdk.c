@@ -68,9 +68,9 @@ BOOL OSDisableInterrupts(void)
     if (t_in_irq || t_off) return FALSE;
     pthread_mutex_lock(&g_irq_lock);
     if (g_in_irq) {
-        long long t0 = fzgx_platform_get_time_base();
+        long long t0 = fzgx_platform_real_time_base();
         while (g_in_irq) pthread_cond_wait(&g_irq_cond, &g_irq_lock);
-        g_wait_ticks += fzgx_platform_get_time_base() - t0;
+        g_wait_ticks += fzgx_platform_real_time_base() - t0;
     }
     g_irq_off++;
     t_off = true;
@@ -101,17 +101,19 @@ BOOL OSRestoreInterrupts(BOOL level)
 void fzgx_os_irq_enter(void)
 {
     pthread_mutex_lock(&g_irq_lock);
-    while (g_irq_off > 0 || g_in_irq) pthread_cond_wait(&g_irq_cond, &g_irq_lock);
+    /* The caller's own disabled interrupts do not hold its callback off: in the deterministic mode the audio
+     * frame runs on a game thread. */
+    while (g_irq_off > (t_off ? 1 : 0) || g_in_irq) pthread_cond_wait(&g_irq_cond, &g_irq_lock);
     g_in_irq = true;
     t_in_irq = true;
-    g_cb_start = fzgx_platform_get_time_base();
+    g_cb_start = fzgx_platform_real_time_base();
     pthread_mutex_unlock(&g_irq_lock);
 }
 
 void fzgx_os_irq_leave(void)
 {
     pthread_mutex_lock(&g_irq_lock);
-    long long cb = fzgx_platform_get_time_base() - g_cb_start;
+    long long cb = fzgx_platform_real_time_base() - g_cb_start;
     g_cb_ticks += cb;
     if (cb > g_cb_max) g_cb_max = cb;
     g_cb_n++;

@@ -2615,7 +2615,7 @@ les appels). Tout se trouve sous `sdmc:/switch/fzerogx/` :
 
 - Options de debug : la ligne « Debug options » du lanceur (A ouvre une vue, B revient) liste `trace_boot`,
   `capture_frames`, `gpu_profile`, `sync_decode`, `frame_uncached`, `no_draw_cache` (chaque draw décodé à neuf, un
-  interrupteur A/B pour un défaut de rendu), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats`, `cpu_profile` (plus bas), `keep_logs` (plus bas), `uber_only`, `no_fmt_reuse`, `dl_copy_all`, `desc_rewrite`, `desc_inplace` (plus bas), `dl_check` (le détecteur de display lists changées avant leur décodage), `state_hash` (le test de déterminisme, dans sa propre section) et `backlog_skip` (interrupteurs A/B pour les
+  interrupteur A/B pour un défaut de rendu), `no_native_tex`, `no_mips`, `draw_cache_ab`, `state_stats`, `cpu_profile` (plus bas), `keep_logs` (plus bas), `uber_only`, `no_fmt_reuse`, `dl_copy_all`, `desc_rewrite`, `desc_inplace` (plus bas), `dl_check` (le détecteur de display lists changées avant leur décodage), `state_hash` et `deterministic` (le test de déterminisme et le mode déterministe, dans leur propre section) et `backlog_skip` (interrupteurs A/B pour les
   formats de texture et les mip maps, cache de draws décodés coupé une fenêtre de 2 s sur deux (la ligne `vi:` dit `[draw cache: on]` ou `[draw cache: off]`, et son temps de décodage et le profil de décodage sont ceux de cette fenêtre), compte des changements d'état entre draws, et déclencheur par retard optionnel du saut de frames auto), chacune `off`, `once` (« next run only », au prochain
   lancement seulement) ou `always`, puis le compteur de FPS, le son et l'échelle de l'EFB, qui sont des réglages simples.
   Ce sont les clés `debug_<nom>` du `config.ini`. Au Start le lanceur passe au jeu les options à `once` ou `always`
@@ -2790,7 +2790,8 @@ même script de boutons.
   n'est pas reconnu et apparaît comme une différence.
 - Lecture : `python3 src/tools/state_diff.py state_hash.prev.bin state_hash.bin --elf <l'ELF du build> --game-lib
   <BUILD_DIR>/game/libfzgx_game.a` affiche, par tick commun, combien de pages diffèrent dans l'arène, dans les variables du
-  jeu et dans celles du port (une page est au jeu quand un de ses symboles est défini dans l'archive du jeu), puis le
+  jeu et dans celles du port (une page est au jeu quand tous ses symboles sont définis dans l'archive du jeu, mixte quand
+  seuls certains le sont), puis le
   premier tick où la mémoire du jeu diffère et les pages de ce tick avec leurs symboles. Code de sortie 0 quand la mémoire
   du jeu est la même dans tous les échantillons communs. `state_diff.py --dumps state_dump.prev.bin state_dump.bin` compare
   deux dumps mot par mot et classe chaque mot différent : donnée, pointeur vers un autre endroit, pointeur d'un seul côté,
@@ -2817,6 +2818,46 @@ même script de boutons.
   (356 et 27 670 dans l'arène) sont attendus entre deux états différents. Un échantillon coûte 300 à 600 ms sur Ryujinx
   sous cette charge (59 Mio hashés) ; le chiffre de la console n'est pas mesuré.
 - État : testé sur l'hôte, enregistreur et dump vus fonctionner sur Ryujinx. **Non exécuté sur la console.**
+
+### Le mode déterministe (étape 1)
+
+Option de debug `deterministic` (`game_run.c` bascule chaque couche ; éteinte par défaut, le mode normal est inchangé).
+Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
+
+- Horloge (`fzgx_platform.c`) : `fzgx_platform_get_time_base`, d'où viennent `OSGetTime`, `OSGetTick` et les lectures de
+  la time base du decomp, est virtuelle : elle part de 0 (2026-01-01 00:00:00 pour `OSGetTime`), avance d'une période
+  vidéo à chaque retrace et de 10 microsecondes à chaque lecture, donc le code qui boucle sur l'horloge (les attentes de
+  100 ms de `sound.c`, celle de 1 s d'`avsystem.c`) la voit toujours avancer. Le cadencement et les statistiques de la
+  port lisent `fzgx_platform_real_time_base`.
+- Retrace (`os_thread.c`, `vi.c`) : trois threads du jeu attendent le retrace ; celui que l'hôte réveillait en premier
+  décidait de ce qui tournait entre deux retraces. `fzgx_os_retrace_wait` fait du retrace un seul événement : une fois
+  que tous les threads du jeu attendent (ou sont suspendus), l'un d'eux fait l'attente hôte, puis tous sont prêts d'un
+  coup et tournent par priorité. `VIGetRetraceCount` compte ces événements (il suivait l'horloge murale), les callbacks
+  de retrace et le hook de la port tournent sur le thread principal seulement, et un thread qui lit le compte 1 000 fois
+  sans attendre reçoit un retrace (le jeu attend aussi en bouclant dessus). Un thread garde le CPU pendant une attente
+  disque ou rendu (`fzgx_os_block_begin/end` ne font rien).
+- Disque (`dvd.c`) : une lecture est faite avant le retour de son appel ; seul son callback attend le pump suivant.
+- GX (`gx_misc.c`) : les handlers de token et de draw-done tournent sur le thread du jeu à l'appel qui les envoie, pas sur
+  le thread de décodage quand il les atteint. Le décodeur tourne toujours sur son thread.
+- Audio (`ax_out.c`) : le thread du jeu rend les frames AX à chaque retrace, 200 par seconde quelle que soit la cadence
+  vidéo (3, 3, 4 à 60 Hz), avec ou sans sortie ; le thread de sortie les joue depuis un anneau de 64 frames (du silence
+  quand il est vide). `fzgx_os_irq_enter` laisse un thread exécuter le callback malgré ses propres interruptions coupées.
+- Manettes (`pad.c`) : `PADRead` rend l'échantillon du poll du retrace ; le script de boutons avance une fois par retrace.
+- Carte mémoire (`card_api.c`) : une carte de session, l'image lue au montage ; aucun appel n'écrit le fichier. Son
+  horloge est la virtuelle.
+- Tests : `test_os_thread` (trois threads sortent du retrace dans le même ordre quelle que soit la durée de l'attente
+  hôte de chacun), `test_vi`, `test_dvd`, `test_ax`, `test_pad`, `test_card_api`, `test_compat` (l'horloge virtuelle).
+- Résultat, Ryujinx seulement (2026-12-19, NRO `2afd71d-dirty` lié à 12:53Z avec le decomp `e86c72736`,
+  `assets/auto_input_race.example` ; **non exécuté sur la console**) : deux runs donnent le même jeu du boot jusque dans
+  la course. Dans les 99 échantillons communs (ticks 60 à 5 940, la course à partir du tick 1 500 environ) aucune page de
+  l'arène ne diffère et aucune page de variables du jeu seul ; la ou les deux pages mixtes qui diffèrent portent des mots
+  de la port. Le dump du tick 6 000 : 0 mot différent dans l'arène, 19 469 dans les variables du programme, aucun au jeu
+  (l'état de `malloc`, le `g` du rendu, des compteurs et des chronos). Les deux runs n'ont pas gardé le même rythme (tick
+  3 300 après 175 s dans l'un, 127 s dans l'autre). Au tick 600 la même comparaison donnait 0 et 844 mots.
+- Pas encore couvert : une deuxième manette, une sauvegarde pendant la session, la fin d'une course et les menus qui
+  suivent, un mode autre que le Grand Prix, deux consoles différentes (deux runs d'une même machine partagent son CPU et
+  son build). L'échantillon coûte 480 à 590 ms sur Ryujinx ; un checksum de netplay devra être bien plus petit que celui
+  de ce test.
 
 ## Affichage et cadence
 

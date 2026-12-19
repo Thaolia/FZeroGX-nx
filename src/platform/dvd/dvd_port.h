@@ -20,6 +20,10 @@ enum {
  * thread. Once a frame from the platform layer, and from the status calls. */
 void fzgx_dvd_pump(void);
 
+/* The deterministic mode: an asynchronous read is done before its call returns (the I/O thread stays idle) and
+ * only its callback waits for the next pump, so nothing the game can see depends on the time the read took. */
+void fzgx_dvd_set_deterministic(int on);
+
 /* Called with the full disc path ("/a/b.bin") of every file the game opens, on the opening
  * thread; NULL removes it. Scripted input waits on these (pad_script.h). */
 void fzgx_dvd_set_open_hook(void (*hook)(const char *path));

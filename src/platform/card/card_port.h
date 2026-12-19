@@ -50,6 +50,10 @@ void fzgx_card_set_clock(uint32_t (*now)(void));
  * file whose checksum is already wrong is returned as it is. Off by default. */
 void fzgx_card_force_wide(int on);
 
+/* A session card: the image read at the mount lives in memory and no call writes the file again, so a
+ * session leaves the user's card as it found it (the deterministic mode; later the card two consoles share). */
+void fzgx_card_set_session(int on);
+
 /* Called with the name and result of each CARD call that finishes (NULL: no trace). The launcher logs
  * the first few hundred, which tells what the game was told when it calls a save corrupted. */
 extern void (*fzgx_card_trace)(const char *call, int result);

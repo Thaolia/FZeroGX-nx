@@ -62,6 +62,7 @@ static pthread_cond_t g_work = PTHREAD_COND_INITIALIZER;   /* queue not empty, o
 static pthread_cond_t g_done = PTHREAD_COND_INITIALIZER;   /* a block finished */
 static pthread_t g_thread;
 static bool g_running, g_stop, g_mounted;
+static bool g_det; /* the deterministic mode: every read is done at its call (fzgx_dvd_set_deterministic) */
 static struct { DVDCommandBlock *head, *tail; } g_queue[NPRIO];
 static DVDCommandBlock *g_current;
 static bool g_cancel_current;
@@ -348,10 +349,35 @@ static BOOL submit(DVDCommandBlock *b, void *addr, s32 length, u32 disc_offset, 
     b->offset = disc_offset;
     b->transferredSize = 0;
     b->callback = cb;
+    if (g_det) {
+        /* The read is done here and now: its state never changes behind the game's back, and its callback
+         * runs at the next pump (the next retrace, or the game's next status poll), whatever the disc took. */
+        b->state = DVD_STATE_BUSY;
+        pthread_mutex_unlock(&g_lock);
+        int rc = dvdfs_read(disc_offset, addr, (u32)length);
+        pthread_mutex_lock(&g_lock);
+        if (rc != 0) {
+            b->state = DVD_STATE_FATAL_ERROR;
+            OSReport("DVD: read of %d bytes at disc offset 0x%x failed\n", (int)length, (unsigned)disc_offset);
+        } else {
+            b->transferredSize = (u32)length;
+            b->state = DVD_STATE_END;
+        }
+        complete(b);
+        pthread_mutex_unlock(&g_lock);
+        return TRUE;
+    }
     enqueue(b, prio);
     pthread_cond_signal(&g_work);
     pthread_mutex_unlock(&g_lock);
     return TRUE;
+}
+
+void fzgx_dvd_set_deterministic(int on)
+{
+    pthread_mutex_lock(&g_lock);
+    g_det = on != 0;
+    pthread_mutex_unlock(&g_lock);
 }
 
 static bool file_range_ok(const DVDFileInfo *fi, s32 length, s32 offset)

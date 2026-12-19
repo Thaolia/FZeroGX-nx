@@ -37,6 +37,13 @@ unsigned fzgx_ax_resample(fzgx_ax_resampler *rs, const int16_t *in, unsigned in_
  * game's frame rate. 0 on success, a negative FZGX_AX_E_* code otherwise. */
 enum { FZGX_AX_E_OUTPUT = -1, FZGX_AX_E_THREAD = -2, FZGX_AX_E_NOMEM = -3, FZGX_AX_E_NOSINK = -4 };
 int fzgx_ax_start(void);
+
+/* Pushed mode: the output thread stops rendering and plays the frames fzgx_ax_push_tick renders on the
+ * calling (game) thread, once per video period: as many AX frames as keeps 200 a second at video_hz periods a
+ * second (3, 3, 4 at 60 Hz), whether an output runs or not. The game's AX callbacks then run at the same point
+ * of every period. Returns the frames rendered. Set before the output starts. */
+void fzgx_ax_set_pushed(int on);
+unsigned fzgx_ax_push_tick(unsigned video_hz);
 /* Stops and joins the thread, then closes the output. */
 void fzgx_ax_stop(void);
 

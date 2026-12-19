@@ -38,6 +38,11 @@ typedef struct fzgx_vi_state {
 
 void fzgx_vi_get_state(fzgx_vi_state *out);
 
+/* The deterministic mode: a retrace is one event for all the game threads (os_port.h's fzgx_os_retrace_wait),
+ * VIGetRetraceCount counts those events and no longer the wall clock, each moves the game's virtual clock by
+ * one period, and the retrace callbacks and the hook run on the main thread only. Set before the game starts. */
+void fzgx_vi_set_deterministic(int on);
+
 /* By default VIWaitForRetrace sleeps to the next boundary of a fixed-rate clock. A renderer
  * that presents on the real vsync installs a waiter that returns after the next vsync;
  * NULL restores the clock. The waiter runs with the game's CPU handed over. */

@@ -47,6 +47,11 @@ void fzgx_pad_set_backend(void (*sample)(fzgx_pad_input in[FZGX_PAD_PORTS]), voi
  * takes its own sample, so the game sees fresh input even without this. */
 void fzgx_pad_poll(void);
 
+/* With the latch on, PADRead no longer takes a sample of its own: it returns the one of the last
+ * fzgx_pad_poll, so every read of a tick sees the same controllers (the deterministic mode, and what an
+ * exchange of inputs between two consoles needs). */
+void fzgx_pad_set_latched(int on);
+
 #ifdef __SWITCH__
 /* libnx backend (pad_nx.c): players 1-4, the handheld Joy-Cons on player 1. */
 void fzgx_pad_nx_sample(fzgx_pad_input in[FZGX_PAD_PORTS]);

@@ -287,6 +287,23 @@ static void test_buttons(void)
     EQ(read_port0(&in).button, 0);
 }
 
+/* With the latch, PADRead returns the sample of the last poll: two reads of a tick see the same pad. */
+static void test_latched(void)
+{
+    fzgx_pad_input in = { 0 };
+    in.buttons = FZGX_PAD_IN_A;
+    EQ(read_port0(&in).button, 0x0100);
+    fzgx_pad_set_latched(1);
+    in.buttons = FZGX_PAD_IN_B;
+    EQ(read_port0(&in).button, 0x0100); /* the backend moved, the latch did not */
+    fzgx_pad_poll();
+    EQ(read_port0(&in).button, 0x0200);
+    in.buttons = FZGX_PAD_IN_X;
+    EQ(read_port0(&in).button, 0x0200);
+    fzgx_pad_set_latched(0);
+    EQ(read_port0(&in).button, 0x0400);
+}
+
 static void test_sticks_triggers(void)
 {
     static const struct { int16_t in; s8 out; } axes[] = {
@@ -501,6 +518,7 @@ int main(void)
     test_before_init();
     test_ready_and_errors();
     test_buttons();
+    test_latched();
     test_sticks_triggers();
     test_motor();
     test_si();

@@ -119,6 +119,13 @@ void fn_8003401C(u16 token)
     bp_write(0x48000000u | token);
     bp_write(0x47000000u | token);
     g_token = token;
+    if (fzgx_gx_game_deterministic()) {
+        GXFlush();
+        OSRestoreInterrupts(enabled);
+        gx->bpSentNot = 0;
+        GXTokenInterruptHandler(0x12, NULL);
+        return;
+    }
     if (fzgx_gx_game_async() && !g_sync_cb) {
         if (gx->dirtyState) fn_8003458C();
         fzgx_gx_game_flush_event(FZGX_GX_EV_TOKEN, token);
@@ -138,7 +145,7 @@ void GXSetDrawDone(void)
     FZGX_TRACE_ONCE("GXSetDrawDone (first)");
     BOOL enabled = OSDisableInterrupts();
     bp_write(0x45000002u);
-    if (fzgx_gx_game_async()) {
+    if (fzgx_gx_game_async() && !fzgx_gx_game_deterministic()) {
         if (gx->dirtyState) fn_8003458C();
         fzgx_gx_game_flush_event(FZGX_GX_EV_DONE, 0);
         OSRestoreInterrupts(enabled);
