@@ -2897,10 +2897,16 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   règle, l'arène ne diffère que d'une tranche, celle des objets lumière de `DECOMP_REQUESTS` M-161 (mots de `GXLightObj`
   non initialisés). Le bss du jeu diffère dans le bss des modules REL pas encore liés (restes du menu sur la console, zéros
   sur Ryujinx : l'enregistrement le remet maintenant à zéro, `os_module.c`) et dans quelques variables de rendu et d'audio
-  (`gxData`, `FifoObj`, `fzgx_ord_tbl_pool`, `axrna_obj`, quelques `lbl_8019...`, tenues par `dol/av`), qui suivent les
-  images réellement dessinées plutôt que la course : Ryujinx laissait 46 à 67 images sur environ 115 non dessinées toutes
-  les deux secondes, la console 0 ou 1 (saut d'images auto des deux côtés). Deux machines ne sauteront pas les mêmes
-  images, donc cet état de rendu et d'audio doit sortir du checksum (pas fait). Les plages de Ryujinx sont les mêmes à
+  (`gxData`, `FifoObj`, `fzgx_ord_tbl_pool`, `axrna_obj`, quelques `lbl_8019...`, tenues par `dol/av`). Elles ne suivent
+  pas les images dessinées : deux runs Ryujinx du même NRO, l'un sans saut d'images et l'autre qui laissait 1 382 images
+  sur 3 674 non dessinées, ont la même somme à chaque tick. Les objets texture et `gxData` tiennent des adresses GX qui
+  diffèrent d'une constante (`0x6D000`, `0x93000`, le mot d'image tenant l'adresse décalée de 5 bits) : le port associait
+  les données statiques à la première utilisation, en prenant le bloc de 1 Mio autour du pointeur, rogné selon l'endroit
+  où le noyau avait chargé le programme, donc la base GX de chaque région suivante dépendait de l'adresse de chargement.
+  L'image du programme est maintenant associée en entier juste après l'arène au démarrage (`game_run.c`, test modèle dans
+  `test_gx_api.c`) ; non exécuté sur aucune des deux machines. Encore ouvert : l'objet FIFO GX du jeu `lbl_8019E18C` est à
+  zéro sur la console et tient une FIFO dans l'arène sur Ryujinx, alors que `game_main.c:196` la demande toujours, et
+  `FifoObj`, `lbl_801A6CD8` et `axrna_obj` diffèrent d'un seul côté ; cause inconnue. Les plages de Ryujinx sont les mêmes à
   chaque lancement ; celles de la console changent. Encore ouvert pour deux consoles : un mot dans l'arène d'une console
   et seulement dans le tas de l'autre reçoit une étiquette différente de chacune (ses propres plages sont testées
   d'abord), et deux plages de tas de 3 Go rendent ce cas probable. **Le nouveau hash n'a encore tourné sur aucune des

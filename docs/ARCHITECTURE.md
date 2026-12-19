@@ -2627,9 +2627,15 @@ nothing the game can see follows the host's timing any more:
   one slice only, the light objects of `DECOMP_REQUESTS` M-161 (uninitialised `GXLightObj` words). The game's bss differs
   in the bss of REL modules not linked yet (menu leftovers on the console, zeros on Ryujinx: registration now zeroes it,
   `os_module.c`) and in a few render and audio variables (`gxData`, `FifoObj`, `fzgx_ord_tbl_pool`, `axrna_obj`, some
-  `lbl_8019...`, owned by `dol/av`), which follow the frames actually drawn rather than the race: Ryujinx left 46 to 67
-  frames of about 115 undrawn every two seconds, the console 0 or 1 (frame skip auto on both). Two machines will not drop
-  the same frames, so that render and audio state has to leave the checksum (not done). Ryujinx's ranges are the same at
+  `lbl_8019...`, owned by `dol/av`). They do not follow the frames drawn: two Ryujinx runs of the same NRO, one with frame
+  skip off and one that left 1,382 of 3,674 frames undrawn, have the same sum at every tick. The texture objects and
+  `gxData` hold GX addresses that differ by a constant (`0x6D000`, `0x93000`, the image word holding the address shifted
+  right by 5): the port mapped static data on first use as the 1 MiB span around the pointer, clipped by where the kernel
+  had loaded the program, so every later region's GX base followed the load address. The program image is now mapped
+  whole right after the arena at start (`game_run.c`, model test in `test_gx_api.c`); not run on either machine. Still
+  open: the game's GX FIFO object `lbl_8019E18C` is zero on the console and holds an arena FIFO on Ryujinx, although
+  `game_main.c:196` always asks for it, and `FifoObj`, `lbl_801A6CD8` and `axrna_obj` differ on one side only; cause not
+  known. Ryujinx's ranges are the same at
   every launch; the console's change. Still open for two consoles: a word in one console's arena and only in the other's
   heap is tagged differently by each (own ranges are checked first), and two 3 GB heap ranges make that likely. **The new
   hash has not run on either machine yet.**
