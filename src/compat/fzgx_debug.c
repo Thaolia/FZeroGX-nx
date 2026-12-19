@@ -25,6 +25,7 @@ static const struct { const char *name, *label; } DEFS[FZGX_DBG_COUNT] = {
     { "dl_copy_all", "Copy every display list at its call" },
     { "desc_inplace", "Initialise descriptors in place (old code)" },
     { "dl_check", "Check display lists changed before decoding" },
+    { "state_hash", "Determinism test: hash the game's memory per page" },
 };
 
 static const char *const MODES[FZGX_DBG_MODES] = { "off", "once", "always" };

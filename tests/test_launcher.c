@@ -100,7 +100,9 @@ static void test_config(const char *dir)
     EQ(fzgx_dbg_id_from("desc_rewrite"), FZGX_DBG_DESC_REWRITE);
     EQ(fzgx_dbg_id_from("desc_inplace"), FZGX_DBG_DESC_INPLACE);
     EQ(fzgx_dbg_id_from("dl_check"), FZGX_DBG_DL_CHECK);
-    EQ(FZGX_DBG_DL_CHECK, FZGX_DBG_COUNT - 1);   /* added last: the bits of a saved debug mask and the view's order stay */
+    EQ(fzgx_dbg_id_from("state_hash"), FZGX_DBG_STATE_HASH);
+    EQ(FZGX_DBG_DL_CHECK, FZGX_DBG_COUNT - 2);   /* each added last: the bits of a saved debug mask and the view's order stay */
+    EQ(FZGX_DBG_STATE_HASH, FZGX_DBG_COUNT - 1);
     EQ(fzgx_dbg_id_from("nothing"), -1);
     EQ(fzgx_dbg_mode_from("always"), FZGX_DBG_ALWAYS);
     EQ(fzgx_dbg_mode_from("1"), -1);

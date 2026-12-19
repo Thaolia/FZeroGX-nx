@@ -42,6 +42,7 @@
 #include "os_port.h"
 #include "pad_port.h"
 #include "pad_script.h"
+#include "state_hash.h"
 #include "vi_port.h"
 
 #define ARENA_SIZE (32u << 20) /* the console's 24 MiB MEM1, with room for 64-bit structures */
@@ -469,6 +470,89 @@ static void ghost_watch(void)
     first = false;
 }
 
+/* The determinism test (debug option state_hash): every g_sh_every ticks of the main game thread, the arena (the
+ * game's heaps are made in it, between OSGetArenaLo and OSGetArenaHi) and the program's variables (.data to the end of .bss: the game's and the port's, the reader
+ * tells them apart by symbol) are hashed per page into state_hash.bin. A tick is one wait for a retrace by the main
+ * thread, which is what the game counts its frames by; the retrace count is the wall clock's. */
+#define STATE_HASH_PATH "sdmc:/switch/fzerogx/state_hash.bin"
+#define STATE_HASH_PREV "sdmc:/switch/fzerogx/state_hash.prev.bin"
+#define STATE_HASH_OPTION "sdmc:/switch/fzerogx/state_hash"
+#define STATE_DUMP_PATH "sdmc:/switch/fzerogx/state_dump.bin"
+#define STATE_DUMP_PREV "sdmc:/switch/fzerogx/state_dump.prev.bin"
+enum { STATE_HASH_EVERY = 60, STATE_HASH_MAX_SAMPLES = 600 };
+static unsigned g_sh_every; /* 0: no recording */
+static unsigned g_sh_dump;  /* the tick whose memory is also written whole, 0: none */
+extern char __data_start[], __end__[];      /* switch.ld */
+extern char *fake_heap_start, *fake_heap_end; /* libnx: the process heap malloc takes from */
+
+static void start_state_hash(void)
+{
+    if (!fzgx_dbg_on(FZGX_DBG_STATE_HASH)) return;
+    /* The SD file may hold "<interval> [<tick to dump>]"; the tick is rounded up to a sample. */
+    unsigned every = STATE_HASH_EVERY, n = 0, dump = 0;
+    FILE *f = fopen(STATE_HASH_OPTION, "r");
+    if (f) {
+        const int got = fscanf(f, "%u %u", &n, &dump);
+        if (got >= 1 && n) every = n;
+        if (got < 2) dump = 0;
+        fclose(f);
+    }
+    /* Where the program is loaded: the start of the mapping that holds this code (.text is the image's first section). */
+    uintptr_t image = (uintptr_t)__data_start;
+    MemoryInfo mi;
+    u32 page_info;
+    if (R_SUCCEEDED(svcQueryMemory(&mi, &page_info, (u64)(uintptr_t)start_state_hash)) && mi.addr < (uintptr_t)__data_start)
+        image = (uintptr_t)mi.addr;
+    else
+        fzgx_log("state hash: the image's start is not known: pointers to code are hashed as they are");
+    const fzgx_sh_region regions[2] = {
+        {"arena", g_arena_base, ARENA_SIZE, 0},
+        {"image", (const unsigned char *)__data_start, (size_t)(__end__ - __data_start), (uintptr_t)__data_start - image},
+    };
+    /* The arena is part of the process heap: it comes first, a word is given to the first range that holds it. */
+    const fzgx_sh_range ranges[3] = {
+        {(uintptr_t)g_arena_base, (uintptr_t)g_arena_base + ARENA_SIZE, 1},
+        {image, (uintptr_t)__end__, 1},
+        {(uintptr_t)fake_heap_start, (uintptr_t)fake_heap_end, 0},
+    };
+    if (fzgx_sh_start(STATE_HASH_PATH, STATE_HASH_PREV, regions, 2, ranges, 3, STATE_HASH_MAX_SAMPLES) != 0) {
+        fzgx_log("state hash: cannot write %s", STATE_HASH_PATH);
+        return;
+    }
+    g_sh_every = every;
+    g_sh_dump = dump ? (dump + every - 1) / every * every : 0;
+    if (g_sh_dump) fzgx_log("state hash: the memory of tick %u will be written whole to %s", g_sh_dump, STATE_DUMP_PATH);
+    fzgx_log("state hash: recording to %s every %u ticks, %u samples at most; arena %u MiB, image variables %.1f MiB at image offset 0x%llx; "
+             "the previous recording is kept as state_hash.prev.bin",
+             STATE_HASH_PATH, every, (unsigned)STATE_HASH_MAX_SAMPLES, ARENA_SIZE >> 20, MIB(regions[1].bytes),
+             (unsigned long long)regions[1].file_addr);
+}
+
+static void state_hash_tick(void)
+{
+    static unsigned ticks;
+    if (!g_sh_every || !pthread_equal(pthread_self(), g_main)) return;
+    if (++ticks % g_sh_every) return;
+    if (!fzgx_sh_active()) {
+        fzgx_log("state hash: recording over after %u samples", fzgx_sh_samples());
+        fzgx_sh_stop();
+        g_sh_every = 0;
+        return;
+    }
+    const long long t0 = fzgx_platform_get_time_base();
+    fzgx_vi_state vi;
+    fzgx_vi_get_state(&vi);
+    const unsigned frame = fzgx_dk_frames();
+    const uint32_t total = fzgx_sh_sample(ticks, vi.retrace_count, frame, game_mode_state.mode);
+    fzgx_log("state hash: sample %u at tick %u (retrace %u, frame %u, mode %d submode %d): 0x%08x, %.1f ms", fzgx_sh_samples(), ticks,
+             (unsigned)vi.retrace_count, frame, game_mode_state.mode, game_mode_state.submode, (unsigned)total,
+             (double)(fzgx_platform_get_time_base() - t0) * 1000.0 / (double)FZGX_TIME_BASE_HZ);
+    if (ticks == g_sh_dump)
+        fzgx_log(fzgx_sh_dump(STATE_DUMP_PATH, STATE_DUMP_PREV, ticks) == 0 ? "state hash: tick %u written to state_dump.bin"
+                                                                         : "state hash: the dump of tick %u could not be written",
+                 ticks);
+}
+
 /* At each retrace, on the game thread, after the game's own callbacks. */
 static void retrace(void)
 {
@@ -484,6 +568,7 @@ static void retrace(void)
     fzgx_pad_poll();
     fzgx_gx_game_flush();
     ghost_watch();
+    state_hash_tick();
     static long long stat_t0;
     static int stat_logs, cache_on = 1, ab_cache = -1;
     if (ab_cache < 0) ab_cache = fzgx_dbg_on(FZGX_DBG_DRAW_CACHE_AB) != 0;   /* asked once: it may look for an SD file */
@@ -669,6 +754,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     start_draw_trace();
     start_draw_filter();
     start_auto_input();
+    start_state_hash();
 
     got_snapshot();
     fzgx_log("game: entering main");
@@ -692,6 +778,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_dvd_set_open_hook(NULL);
     fzgx_dvd_set_read_hook(NULL);
     fzgx_pad_script_start(NULL, 0);
+    fzgx_sh_stop();
     fzgx_gx_game_stop();
     if (ax == 0) fzgx_ax_stop();
     fzgx_dvd_unmount();
