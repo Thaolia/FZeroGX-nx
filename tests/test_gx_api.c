@@ -94,6 +94,39 @@ static uint32_t bp_of(unsigned base, unsigned map) { return g_gp.bp[base + (map 
 
 /* --- address map ----------------------------------------------------------------------------- */
 
+/* The program's static memory (the NRO image) lies at a random host address: the GX address of what the GPU reads
+ * from it (texture images, display lists) must not depend on where, or two machines store different words in the
+ * game's texture objects. This models game_run.c's start of the map. */
+static void startup(uint8_t *arena, uint8_t *image, size_t image_size)
+{
+    fzgx_gx_addr_clear();
+    CHECK(fzgx_gx_addr_set_arena(arena, ARENA_SIZE) == 0);
+    CHECK(fzgx_gx_addr_add(image, image_size) == 0);
+}
+
+static void test_static_layout(void)
+{
+    enum { IMAGE = 0x180000 };
+    uint8_t *host = aligned_alloc(1u << 20, 4u << 20);
+    uint8_t *heap = malloc(256);
+    CHECK(host && heap);
+    const size_t at[2] = {0x10000, 0xF0000}; /* two load addresses, not the same distance from a 1 MiB boundary */
+    uint32_t got[2][3];
+    for (int k = 0; k < 2; k++) {
+        uint8_t *image = host + at[k];
+        startup(g_arena, image, IMAGE);
+        CHECK(fzgx_gx_addr(heap, 64) != 0); /* a block outside every region, mapped first */
+        got[k][0] = fzgx_gx_addr(image + 0x100, 32);
+        got[k][1] = fzgx_gx_addr(image + 0x120000, 32);
+        got[k][2] = fzgx_gx_addr(image + IMAGE - 32, 32);
+    }
+    CHECK(memcmp(got[0], got[1], sizeof got[0]) == 0);
+    CHECK(got[0][0] != 0 && got[0][1] == got[0][0] + (0x120000 - 0x100) && got[0][2] == got[0][0] + (IMAGE - 32 - 0x100));
+    fzgx_gx_addr_clear();
+    free(heap);
+    free(host);
+}
+
 static void test_addr_map(void)
 {
     static uint8_t stat_a[256] __attribute__((aligned(32))), stat_b[3 << 20];
@@ -600,6 +633,7 @@ int main(void)
     test_arrays();
     test_platform_hooks();
     CHECK(!fzgx_gx_fifo_overflowed());
+    test_static_layout();
 
     fzgx_gp_free(&g_gp);
     fzgx_frame_free(&g_frame);

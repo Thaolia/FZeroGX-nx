@@ -820,6 +820,14 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_platform_virtual_time(g_det);
     fzgx_os_init(arena, ARENA_SIZE, now);
     fzgx_gx_addr_set_arena(arena, ARENA_SIZE);
+    /* The whole program image right after the arena, before anything is mapped on first use: an image pointer's GX
+     * address (the texture images and display lists of the game's static data) is then its offset from the image's
+     * start plus a base that only the arena's size sets, the same on every machine and at every load address. Mapped
+     * on first use, its 1 MiB span was clipped by where the kernel loaded the image, which moved every later base. */
+    fzgx_sh_range image_ranges[3];
+    const uintptr_t image = pointer_ranges(image_ranges);
+    if (fzgx_gx_addr_add((const void *)image, (size_t)((uintptr_t)__end__ - image)) != 0)
+        fzgx_log("game: the program image has no GX addresses of its own: they will depend on the load address");
     fzgx_os_set_report(report);
     fzgx_os_set_exit(on_panic, on_reset);
     fzgx_os_thread_init();
