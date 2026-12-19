@@ -878,6 +878,12 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_card_force_wide(launch->aspect == FZGX_ASPECT_4_3_STRETCH);
     if (launch->aspect == FZGX_ASPECT_4_3_STRETCH) fzgx_log("game: 4:3 stretch: the Wide Screen option of f_zero.dat is read as on");
 
+    /* The REL modules' bss lies between fzgx_gamebss_start and libnx's .bss (game_archive.py), which only the loader
+     * zeroes: registration clears each module's range, but not the alignment padding between two of them, which the
+     * determinism checksum hashes too. Nothing else lies there. */
+    extern char __bss_start__[];
+    const uintptr_t rel_bss = (uintptr_t)fzgx_gamebss_start, libnx_bss = (uintptr_t)__bss_start__;
+    if (libnx_bss > rel_bss) memset(fzgx_gamebss_start, 0, (size_t)(libnx_bss - rel_bss));
     for (size_t i = 0; i < sizeof MODULES / sizeof MODULES[0]; i++)
         if (fzgx_os_register_module(&MODULES[i]) != 0) fzgx_log("game: module %s not registered", MODULES[i].name);
 

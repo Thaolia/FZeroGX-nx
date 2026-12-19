@@ -2911,6 +2911,16 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   et seulement dans le tas de l'autre reçoit une étiquette différente de chacune (ses propres plages sont testées
   d'abord), et deux plages de tas de 3 Go rendent ce cas probable. **Le nouveau hash n'a encore tourné sur aucune des
   deux machines.**
+- Deuxième run console contre Ryujinx (2026-12-19, NRO `58c621d`, decomp `4e6283bd7` avec M-161, le nouveau hash, chaque
+  machine ayant les plages de l'autre, la carte et les réglages de la console des deux côtés) : 46 des 3 300 sommes par
+  tick diffèrent (1 033 au premier run), l'arène est égale au tick 3 560 (0 mot), et le checksum coûte 125 à 150 us par
+  tick en course sur la console (327 au pire). Les ticks qui diffèrent à chaque période sont les tranches du bss du jeu
+  qui tiennent : les trous d'alignement de 16 octets entre les bss des modules REL (restes du menu sur la console, remis à
+  zéro module par module mais pas entre les modules : toute la plage de `fzgx_gamebss_start` au `.bss` de libnx est
+  maintenant remise à zéro avant l'enregistrement des modules, `game_run.c`) ; la table des handles d'archive
+  `lbl_1_bss_8B56C`, où un pas LP64 incohérent laisse la moitié haute d'un pointeur sous un handle (`DECOMP_REQUESTS`
+  M-162) ; et les objets FIFO GX, `fzgx_ord_tbl_pool` et `axrna_obj` (encore ouvert). La tranche 309 de l'arène ne diffère
+  qu'aux ticks 961, 1 613 et 2 265, dans les menus, et redevient égale avant la course.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
