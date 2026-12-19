@@ -90,6 +90,13 @@ def main() -> int:
     probe_build.write_sdk_addresses(decomp, include, args.version)
     flags = gcc_flags(decomp, include, args.version)
     sources = probe_build.unit_sources(decomp, args.version)
+    if args.version != "GFZE01":
+        # The GX library's USA units that the version has no C for (the version's own fragments cover part of each) are
+        # compiled here with the version's defines: GXData has a PAL arm, and a USA-layout object on the one gx object gave
+        # the PAL fragments a different structure (decoder errors on Ryujinx, M-160).
+        have = {s["source"] for s in sources}
+        sources += [s for s in probe_build.unit_sources(decomp, "GFZE01")
+                    if s["source"].startswith("dol/gx/") and s["source"] not in have]
 
     def one(s: dict) -> dict:
         rel = s["source"]

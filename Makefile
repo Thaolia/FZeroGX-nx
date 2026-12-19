@@ -405,8 +405,10 @@ NX_GAME_SRC := src/launcher/game_run.c src/platform/os/os_sdk.c src/compat/mwcc_
 # GFZP01 (experiment): stand-ins for the symbols the decomp's PAL objects reference and nothing defines (M-160), and the raw name
 # of game_mode_state some PAL fragments still use.
 ifneq ($(FZGX_VERSION),GFZE01)
-NX_GAME_SRC += src/compat/pal_stubs.c src/compat/pal_gx.c $(wildcard src/compat/pal_rodata_local.c)
+NX_GAME_SRC += src/compat/pal_stubs.c
 NX_LDFLAGS  += -Wl,--defsym=lbl_1_bss_960=game_mode_state
+# font_b_regional.c names the shadow table by its USA label; the PAL object is lbl_1_rodata_2A98 (the decomp defines it).
+NX_LDFLAGS  += -Wl,--defsym=lbl_1_rodata_27B0=lbl_1_rodata_2A98
 endif
 NX_GAME_OBJ := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_GAME_SRC))
 # The shader compiler for the console: third_party/uam (devkitPro; read only, like the decomp) built by its own meson file
