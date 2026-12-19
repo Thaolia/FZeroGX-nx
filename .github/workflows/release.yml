@@ -7,7 +7,9 @@
 # is devkitPro's own Docker image, pinned by digest. Tag 20260219 holds devkitA64 r29.2 (GCC 15.2.0), libnx 4.12.0,
 # deko3d 0.5.0, uam 1.1.0, switch-tools 1.13.1.
 #
-# The release holds the NRO and its SHA-256, never game data (owner decision 2026-12-18).
+# The release holds one zip on BO-Zombies_switch's model (src/tools/package_release.sh): the SD card tree with the NRO,
+# tools/fzgx_disc.py, README.txt and LISEZMOI.txt (docs/release/), and its SHA-256; never game data (owner decision
+# 2026-12-18).
 name: Release
 
 on:
@@ -144,6 +146,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      # the readme texts, the packaging script and fzgx_disc.py; the commit's time dates the archive's entries
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
           name: nro
@@ -152,20 +156,24 @@ jobs:
         with:
           name: meta
           path: meta
+      - name: Archive (src/tools/package_release.sh)
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          (cd dist && sha256sum -c "fzerogx-usa-$TAG.nro.sha256")
+          src/tools/package_release.sh "dist/fzerogx-usa-$TAG.nro" meta/build.txt "$TAG" out
       - name: Release notes
         env:
           TAG: ${{ inputs.tag }}
         run: |
-          name="fzerogx-usa-$TAG"
-          (cd dist && sha256sum -c "$name.nro.sha256")
+          zip="FZeroGX-nx_${TAG}_usa.zip"
           {
             echo "Native Nintendo Switch port of F-Zero GX for the **USA disc (GFZE01)**, built from the decomp at \`$(cat meta/decomp.txt)\` (port commit \`${GITHUB_SHA::7}\`)."
             echo
-            echo "**No file of the game is included.** You need your own F-Zero GX (USA) disc: see *Preparing the disc* in the README."
+            echo "**No file of the game is included.** You need your own F-Zero GX (USA) disc."
             echo
-            echo "1. Copy \`$name.nro\` to \`sdmc:/switch/fzerogx/fzerogx.nro\`."
-            echo "2. Put the extracted disc in \`sdmc:/switch/fzerogx/disc/GFZE01/\`, or an \`.iso\` / \`.gcm\` image in \`sdmc:/switch/fzerogx/\`."
-            echo "3. Start it in application mode (hold R while launching a game), not from the album."
+            echo "\`$zip\` holds the SD card tree (\`switch/fzerogx/fzerogx.nro\`), \`tools/fzgx_disc.py\` and the instructions: \`README.txt\` in English, \`LISEZMOI.txt\` in French."
+            echo "In short: copy its \`switch\` folder to the root of the SD card, put an \`.iso\` or \`.gcm\` image of your disc in \`sdmc:/switch/fzerogx/\`, and start it in application mode (hold R while launching a game)."
             echo
             echo "Build stamp: \`$(cat meta/build.txt)\`"
             echo
@@ -184,5 +192,5 @@ jobs:
           prerelease: ${{ inputs.prerelease }}
           body_path: notes.md
           files: |
-            dist/fzerogx-usa-${{ inputs.tag }}.nro
-            dist/fzerogx-usa-${{ inputs.tag }}.nro.sha256
+            out/FZeroGX-nx_${{ inputs.tag }}_usa.zip
+            out/FZeroGX-nx_${{ inputs.tag }}_usa.zip.sha256

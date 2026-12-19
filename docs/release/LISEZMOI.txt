@@ -1,0 +1,47 @@
+FZeroGX-nx @TAG@ : portage natif de F-Zero GX sur Nintendo Switch (homebrew, Atmosphère)
+=======================================================================================
+
+Cette archive ne contient aucun fichier du jeu : il vous faut votre propre disque de F-Zero GX,
+version USA (identifiant GFZE01). Le disque européen (GFZP01) ne démarre pas ; le japonais (GFZJ01)
+n'a pas été essayé.
+
+CONTENU
+  switch/fzerogx/fzerogx.nro   le portage : lanceur et jeu
+  tools/fzgx_disc.py           facultatif, sur un PC : vérifie ou décompresse une image du disque (Python 3)
+  LICENSE                      licence MIT du code du portage
+
+INSTALLATION
+  1. Copiez le dossier « switch » de cette archive à la RACINE de la carte SD (il fusionne avec /switch) :
+     /switch/fzerogx/fzerogx.nro
+  2. Ajoutez votre disque, au choix :
+     IMAGE    une image .iso ou .gcm, posée directement dans /switch/fzerogx/
+              Une image .rvz, .wia ou .gcz doit d'abord être convertie en ISO avec Dolphin
+              (clic droit sur le jeu, Convertir le fichier, format ISO).
+     DOSSIER  le disque décompressé dans /switch/fzerogx/disc/GFZE01/ (il contient sys/ et files/) :
+              python3 -I tools/fzgx_disc.py extract "F-Zero GX (USA).iso" GFZE01
+              puis copiez-y le dossier GFZE01.
+     Pour vérifier une image : python3 -I tools/fzgx_disc.py info "F-Zero GX (USA).iso"  (identifiant GFZE01)
+
+LANCEMENT (mode application obligatoire)
+  Depuis le menu HOME, MAINTENEZ R en lançant un jeu installé : le Homebrew Menu s'ouvre avec toute
+  la mémoire. Choisissez FZeroGX-nx. Lancé depuis l'album, le portage refuse de démarrer (mémoire
+  insuffisante). Dans le lanceur, la ligne Disc choisit le disque, puis Start game.
+
+COMMANDES
+  A, B, X, Y comme imprimés ; ZR et ZL : les gâchettes R et L ; R : Z ; plus : START ; stick gauche :
+  stick principal ; stick droit : stick C ; croix : croix. Maintenir moins 3 secondes pour quitter.
+  De deux à quatre joueurs : ligne Controllers du lanceur (une manette Pro ou une paire de Joy-Con chacun).
+
+FICHIERS QUE LE PORTAGE ÉCRIT DANS /switch/fzerogx/
+  MemoryCardA.USA.raw   vos sauvegardes, une image de carte mémoire au format de Dolphin (elle peut
+                        aller dans le dossier GC de Dolphin, et en revenir)
+  shaders/              états de dessin rencontrés en jouant ; la ligne Shaders du lanceur les compile
+                        sur la console (A), le jeu s'en sert dès son lancement suivant
+  fzerogx.log           le journal de la dernière partie : à renvoyer en cas de problème
+                        (https://github.com/Thaolia/FZeroGX-nx/issues)
+
+MISE À JOUR
+  Remplacez /switch/fzerogx/fzerogx.nro ; gardez la carte mémoire, shaders/ et votre disque.
+
+Build : @STAMP@ (première ligne de fzerogx.log). Une version marquée « Pre-release » sur GitHub n'a
+pas encore tourné sur une console.

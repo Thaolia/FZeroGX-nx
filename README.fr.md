@@ -54,11 +54,13 @@ Résultats du probe : [docs/FINDINGS.fr.md](docs/FINDINGS.fr.md). Ce que la déc
 
 ## Versions publiées
 
-La page [Releases](https://github.com/Thaolia/FZeroGX-nx/releases) propose le NRO du jeu pour le disque USA (GFZE01), construit
-par GitHub Actions (`.github/workflows/release.yml`, lancé à la main) à partir du commit publié et de sa décomp épinglée : copiez-le en
-`sdmc:/switch/fzerogx/fzerogx.nro`, préparez votre propre disque comme décrit dans [Préparer le disque](#préparer-le-disque), et lancez-le
-en mode application (maintenir R en lançant un jeu). Une release ne contient aucune donnée du jeu. Une prerelease n'a pas
-encore été lancée sur une console.
+La page [Releases](https://github.com/Thaolia/FZeroGX-nx/releases) propose un zip pour le disque USA (GFZE01), construit par GitHub
+Actions (`.github/workflows/release.yml`, lancé à la main) à partir du commit publié et de sa décomp épinglée. Il contient
+l'arborescence de carte SD (`switch/fzerogx/fzerogx.nro`), l'outil disque `tools/fzgx_disc.py` et les instructions, `README.txt` en
+anglais et `LISEZMOI.txt` en français : copiez son dossier `switch` à la racine de la carte SD, ajoutez votre propre disque comme
+décrit dans [Préparer le disque](#préparer-le-disque) (une image `.iso` ou `.gcm` dans `sdmc:/switch/fzerogx/` suffit), et lancez-le en
+mode application (maintenir R en lançant un jeu). Une release ne contient aucune donnée du jeu. Une prerelease n'a pas encore
+été lancée sur une console.
 
 ## Récupérer les sources
 
