@@ -1,15 +1,17 @@
-/* Scripted controller input for port 1, played back frame by frame: test runs reach a menu
+/* Scripted controller input, played back frame by frame: test runs reach a menu
  * without anyone holding a pad (the launcher loads sdmc:/switch/fzerogx/auto_input).
  *
  * Text format, one step per line, '#' starts a comment:
  *     @<text>                              wait until the game opens a disc file whose path
  *                                          contains <text> (case-insensitive)
- *     <frames to wait> <buttons> [frames held [every]]
+ *     [P<port>] <frames to wait> <buttons> [frames held [every]]
  * Buttons are A B X Y START Z L R UP DOWN LEFT RIGHT, joined with '+'. A button step starts once
  * the previous step is over and `frames to wait` more frames have passed; it is held for
  * `frames held` frames (6 when absent). With `every` the buttons are not held down all that time:
  * they are pressed for the first min(6, every / 2) frames of each `every` frames, so
- * `240 A 1800 50` presses A every 50 frames for 30 seconds, after waiting 240 frames.
+ * `240 A 1800 50` presses A every 50 frames for 30 seconds, after waiting 240 frames. A step presses the
+ * buttons of port 1 unless it starts with P2, P3 or P4 (`P2 60 START`); the steps of all the ports follow one
+ * another in the file's order, and every port a step names counts as connected while the script plays.
  * A frame is one frame the renderer presented: the caller
  * calls fzgx_pad_script_frame once per frame (the launcher: from the retrace hook, per frame
  * fzgx_dk_frames counted). Neither PADRead calls nor retraces would do: the game reads its
@@ -31,6 +33,7 @@ typedef struct fzgx_pad_step {
     uint32_t buttons;                /* FZGX_PAD_IN_* */
     uint32_t hold;                   /* frames the step lasts */
     uint32_t every;                  /* 0: held all along, else a press every `every` frames */
+    uint32_t port;                   /* 0 to 3: whose buttons */
 } fzgx_pad_step;
 
 /* Parses text into steps (at most max). Returns the number of steps, or -1 with *bad_line set to
@@ -46,6 +49,9 @@ uint32_t fzgx_pad_script_frame(int *step);
 
 /* The buttons held now; any thread (PADRead). */
 uint32_t fzgx_pad_script_buttons(void);
+/* The port (0 to 3) those buttons belong to, and the ports the script uses (bit n = port n; port 1 always). */
+int fzgx_pad_script_port(void);
+unsigned fzgx_pad_script_ports(void);
 
 /* A disc file was opened (full path); any thread. */
 void fzgx_pad_script_file_opened(const char *path);

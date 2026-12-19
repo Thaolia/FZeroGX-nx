@@ -184,7 +184,21 @@ def main():
                     f"\t\t*{args.out.name}:rel__{module}__*.o({inputs})",
                     "\t\t. = ALIGN(16);",
                     f"\t\tfzgx_{kind}_{module}_end = .;", "\t} :data", ""]
+    # The rest of the game's variables (main.dol, main_rel, sample) right after the modules', between
+    # fzgx_gamedata_start/_end and fzgx_gamebss_start/_end with them: one range of the image that is the game's
+    # and nothing else, which the determinism checksum hashes (the port's own variables change from run to run).
+    # The data goes in an output section of its own; the bss must stay inside libnx's .bss, the range the loader
+    # and crt0 zero (__bss_start__ is ADDR(.bss)), so it opens that section.
+    data_sections[:0] = ["\t.fzgx_gamedata_head : ALIGN(16)", "\t{", "\t\tfzgx_gamedata_start = .;", "\t} :data", ""]
+    data_sections += ["\t.fzgx_gamedata : ALIGN(16)", "\t{", f"\t\t*{args.out.name}:*(.data .data.*)", "\t\t. = ALIGN(16);",
+                      "\t\tfzgx_gamedata_end = .;", "\t} :data", ""]
+    bss_sections[:0] = ["\t.fzgx_gamebss_head : ALIGN(16)", "\t{", "\t\tfzgx_gamebss_start = .;", "\t} :data", ""]
     script = args.linker_script.read_text()
+    bss_open = "\t.bss :\n\t{\n"
+    if script.count(bss_open) != 1:
+        sys.exit(f"{args.linker_script}: expected one `.bss : {{` opening")
+    script = script.replace(bss_open, bss_open + f"\t\t*{args.out.name}:*(.bss .bss.* COMMON)\n\t\t. = ALIGN(16);\n"
+                            "\t\tfzgx_gamebss_end = .;\n")
     for anchor, sections in (("\t.data :\n", data_sections), ("\t.bss :\n", bss_sections)):
         if script.count(anchor) != 1:
             sys.exit(f"{args.linker_script}: expected one `{anchor.strip()}` output section")

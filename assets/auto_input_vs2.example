@@ -1,0 +1,35 @@
+# auto_input: two players to a VS. BATTLE race (src/platform/pad/pad_script.h); P2 steps press on port 2.
+# Used by the determinism test of the deterministic mode (docs/ARCHITECTURE.md).
+@fze.title.rel
+650 START
+@fze.sel.rel
+120 RIGHT
+60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A

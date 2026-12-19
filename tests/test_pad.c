@@ -91,6 +91,37 @@ static void test_script_parse(void)
     EQ(bad, 3);
 }
 
+/* A step may name its port: the steps of all the ports follow one another, each pressing its own. */
+static void test_script_ports(void)
+{
+    fzgx_pad_step st[8];
+    int bad = 0, step;
+    EQ(fzgx_pad_script_parse("1 A\nP2 0 START 2\n p3 1 B\nP5 1 A\n", st, 8, &bad), -1); /* ports are 1 to 4 */
+    EQ(bad, 4);
+    EQ(fzgx_pad_script_parse("1 A 1\nP2 0 START 2\n p3 1 B 1\n", st, 8, &bad), 3);
+    EQ(st[0].port, 0); EQ(st[1].port, 1); EQ(st[2].port, 2);
+    EQ(st[1].buttons, FZGX_PAD_IN_START); EQ(st[1].hold, 2);
+    fzgx_pad_script_start(st, 3);
+    EQ(fzgx_pad_script_ports(), 7);
+    EQ(fzgx_pad_script_frame(&step), 0);
+    EQ(fzgx_pad_script_frame(&step), FZGX_PAD_IN_A); EQ(fzgx_pad_script_port(), 0);
+    EQ(fzgx_pad_script_frame(&step), FZGX_PAD_IN_START); EQ(fzgx_pad_script_port(), 1); EQ(step, 1);
+    /* PADRead: the buttons go to port 2, and the three ports the script names are there. */
+    fzgx_pad_input none = { 0 };
+    read_port0(&none);
+    read_pads();
+    EQ(g_st[0].button, 0);
+    EQ(g_st[1].button, 0x1000);
+    EQ(g_st[2].err, 0);
+    EQ(g_st[3].err, -1);
+    EQ(fzgx_pad_script_frame(&step), FZGX_PAD_IN_START);
+    EQ(fzgx_pad_script_frame(&step), 0);
+    EQ(fzgx_pad_script_frame(&step), FZGX_PAD_IN_B); EQ(fzgx_pad_script_port(), 2);
+    CHECK(!fzgx_pad_script_active());
+    fzgx_pad_script_start(NULL, 0);
+    EQ(fzgx_pad_script_ports(), 1);
+}
+
 /* The example scripts shipped in assets/ must parse: one stops at SELECT MACHINE, the other goes
  * on to the race load and holds A. */
 static int load_example(const char *path, fzgx_pad_step *st)
@@ -116,6 +147,8 @@ static void test_script_example(void)
     EQ(st[6].wait, 240); EQ(st[6].buttons, FZGX_PAD_IN_A); EQ(st[6].hold, 1800); EQ(st[6].every, 50);
     CHECK(strcmp(st[7].file, "init/race.gma") == 0);
     EQ(st[8].wait, 240); EQ(st[8].buttons, FZGX_PAD_IN_A); EQ(st[8].hold, 1800); EQ(st[8].every, 50);
+    EQ(load_example("assets/auto_input_vs2.example", st), 33);
+    EQ(st[5].port, 0); EQ(st[6].port, 1); EQ(st[6].buttons, FZGX_PAD_IN_A);
 }
 
 /* Plays a script frame by frame: frames waited, buttons held, file steps and their window. */
@@ -519,6 +552,7 @@ int main(void)
     test_ready_and_errors();
     test_buttons();
     test_latched();
+    test_script_ports();
     test_sticks_triggers();
     test_motor();
     test_si();

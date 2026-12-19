@@ -22,6 +22,8 @@ static int g_count;
 static int g_index;        /* step being waited for or held (atomic: read by file opens) */
 static uint32_t g_elapsed; /* frames spent in the current phase */
 static uint32_t g_buttons; /* held until the next frame (atomic) */
+static int g_port;         /* the port of g_buttons (atomic) */
+static unsigned g_ports;   /* ports the steps name, port 1 included */
 static int g_holding;      /* 1 while the current step's buttons are down */
 
 static int parse_uint(const char **p, uint32_t *out)
@@ -83,7 +85,12 @@ int fzgx_pad_script_parse(const char *text, fzgx_pad_step *steps, int max, int *
             memcpy(steps[n].file, p, len);
             n++;
         } else if (p < end && *p != '#') {
-            fzgx_pad_step st = {"", 0, 0, 6, 0};
+            fzgx_pad_step st = {"", 0, 0, 6, 0, 0};
+            if (end - p >= 3 && (p[0] == 'P' || p[0] == 'p') && p[1] >= '1' && p[1] <= '4' && (p[2] == ' ' || p[2] == '\t')) {
+                st.port = (uint32_t)(p[1] - '1');
+                p += 2;
+                while (*p == ' ' || *p == '\t') p++;
+            }
             int ok = parse_uint(&p, &st.wait);
             if (ok) {
                 while (*p == ' ' || *p == '\t') p++;
@@ -116,6 +123,10 @@ void fzgx_pad_script_start(const fzgx_pad_step *steps, int n)
     if (n) memcpy(g_steps, steps, (size_t)n * sizeof *steps);
     memset(g_seen, 0, sizeof g_seen);
     g_count = n;
+    g_ports = 1;
+    for (int i = 0; i < n; i++)
+        if (!g_steps[i].file[0] && g_steps[i].port < 4) g_ports |= 1u << g_steps[i].port;
+    __atomic_store_n(&g_port, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&g_index, 0, __ATOMIC_RELEASE);
     g_elapsed = 0;
     g_holding = 0;
@@ -145,6 +156,7 @@ static uint32_t advance(int *step)
         *step = g_index;
     }
     uint32_t buttons = st->buttons;
+    __atomic_store_n(&g_port, st->port < 4 ? (int)st->port : 0, __ATOMIC_RELEASE);
     if (st->every) {
         uint32_t press = st->every / 2 < 6 ? st->every / 2 : 6;
         if (press == 0) press = 1;
@@ -166,6 +178,8 @@ uint32_t fzgx_pad_script_frame(int *step)
 }
 
 uint32_t fzgx_pad_script_buttons(void) { return __atomic_load_n(&g_buttons, __ATOMIC_ACQUIRE); }
+int fzgx_pad_script_port(void) { return __atomic_load_n(&g_port, __ATOMIC_ACQUIRE); }
+unsigned fzgx_pad_script_ports(void) { return g_ports; }
 
 static int contains_nocase(const char *hay, const char *needle)
 {
