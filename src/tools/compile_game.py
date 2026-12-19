@@ -53,7 +53,7 @@ def classify(err: str) -> str:
     return "other"
 
 
-def gcc_flags(decomp: Path, include: Path) -> list[str]:
+def gcc_flags(decomp: Path, include: Path, version: str = "GFZE01") -> list[str]:
     # -fno-strict-aliasing: game code reads typed objects through byte and struct views (MWCC never
     # used type-based aliasing); GCC otherwise keeps stale values across such writes (replay.c, M-041).
     # -fno-aggressive-loop-optimizations: decompiled code indexes past the end of arrays the retail layout
@@ -70,7 +70,7 @@ def gcc_flags(decomp: Path, include: Path) -> list[str]:
             "-nostdinc", "-ffreestanding", "-fno-builtin", "-w", "-Werror=implicit-function-declaration",
             "-include", str(HERE / "src/compat/mwcc_intrinsics.h"), "-I", str(HERE / "src/compat"),
             "-I", str(decomp / "include"), "-I", str(include),
-            f"-DBUILD_VERSION={probe_build.VERSIONS.index('GFZE01')}", "-DVERSION_GFZE01", "-DNDEBUG=1",
+            f"-DBUILD_VERSION={probe_build.VERSIONS.index(version)}", f"-DVERSION_{version}", "-DNDEBUG=1",
             "-D__declspec(x)="]
 
 
@@ -80,14 +80,16 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True, help="object tree (on ext4)")
     ap.add_argument("--json", type=Path, default=None, help="default: OUT/compile_game.json")
     ap.add_argument("--jobs", type=int, default=os.cpu_count())
+    ap.add_argument("--version", default="GFZE01", choices=probe_build.VERSIONS,
+                    help="the game version to compile (the files configure.py selects for it)")
     args = ap.parse_args()
     if not GCC.exists():
         raise SystemExit(f"error: {GCC} not found (set DEVKITPRO)")
     decomp = args.decomp.resolve()
     include = args.out / "include"
-    probe_build.write_sdk_addresses(decomp, include)
-    flags = gcc_flags(decomp, include)
-    sources = probe_build.unit_sources(decomp)
+    probe_build.write_sdk_addresses(decomp, include, args.version)
+    flags = gcc_flags(decomp, include, args.version)
+    sources = probe_build.unit_sources(decomp, args.version)
 
     def one(s: dict) -> dict:
         rel = s["source"]

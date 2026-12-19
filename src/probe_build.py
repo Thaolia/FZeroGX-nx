@@ -73,8 +73,23 @@ PORT_REPLACED = {
 }
 
 
-def unit_sources(decomp: Path) -> list[dict]:
+def version_sources(decomp: Path, version: str) -> list[dict]:
+    """The C files the decomp's configure.py selects for VERSION, from its version manifest."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "manifest.json"
+        subprocess.run([sys.executable, str(decomp / "tools/portable/version_manifest.py"), "--version", version,
+                        "--out", str(out)], check=True, capture_output=True)
+        files = json.loads(out.read_text())["versions"][version]["files"]
+    return sorted(({"source": f["file"], "module": f["module"], "kind": f["kind"]} for f in files
+                   if f["file"].endswith(".c") and (decomp / "src" / f["file"]).exists() and f["file"] not in PORT_REPLACED),
+                  key=lambda e: e["source"])
+
+
+def unit_sources(decomp: Path, version: str = "GFZE01") -> list[dict]:
     """Every C file the matching build compiles, once: real unit sources and whole TU files."""
+    if version != "GFZE01":
+        return version_sources(decomp, version)
     units = json.loads((decomp / "config/GFZE01/units.json").read_text())
     per_tu = collections.Counter(u["tu"] for u in units if u.get("tu"))
     seen: dict[str, dict] = {}
@@ -94,9 +109,9 @@ def unit_sources(decomp: Path) -> list[dict]:
     return sorted(seen.values(), key=lambda e: e["source"])
 
 
-def write_sdk_addresses(decomp: Path, out_include: Path) -> None:
-    """Same header configure.py generates under build/GFZE01/include."""
-    template = decomp / "config/GFZE01/ldscript.tpl"
+def write_sdk_addresses(decomp: Path, out_include: Path, version: str = "GFZE01") -> None:
+    """Same header configure.py generates under build/<version>/include."""
+    template = decomp / "config" / version / "ldscript.tpl"
     addresses = re.findall(r"^\s*(\w+)\s*=\s*(0x[0-9A-Fa-f]+)\s*;", template.read_text(), re.M)
     content = "/* Generated from ldscript.tpl by fzero-gx-port probe_build.py. */\n" + "".join(
         f"#define FZGX_ADDR_{name} {address}\n" for name, address in addresses)
@@ -588,11 +603,12 @@ def main() -> int:
     ap.add_argument("--clang", default="clang")
     ap.add_argument("--requests", action="store_true",
                     help="regenerate docs/DECOMP_REQUESTS{,.fr}.md from the last probe.json, without probing")
+    ap.add_argument("--version", default="GFZE01", choices=VERSIONS, help="with --sdk-addresses: the game version's linker script")
     ap.add_argument("--sdk-addresses", type=Path, metavar="DIR",
                     help="only write DIR/sdk_addresses.h (dolphin/hw_regs.h includes it) and exit")
     args = ap.parse_args()
     if args.sdk_addresses:
-        write_sdk_addresses(args.decomp.resolve(), args.sdk_addresses)
+        write_sdk_addresses(args.decomp.resolve(), args.sdk_addresses, args.version)
         return 0
     if args.out is None:
         args.out = here / ("build/probe_compat" if args.compat else "build/probe")

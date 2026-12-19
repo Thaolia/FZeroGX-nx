@@ -101,14 +101,16 @@ def library_definitions() -> set[str]:
     return names
 
 
+VERSION = "GFZE01"  # --version: the config directory the symbol and split tables come from
+
+
 def _module_files(decomp: Path, name: str) -> list[tuple[str, Path]]:
-    cfg = decomp / "config/GFZE01"
+    cfg = decomp / "config" / VERSION
     return [("main", cfg / name)] + [(p.parent.name, p) for p in sorted(cfg.glob(f"*/{name}"))]
 
 
 def config_symbols(decomp: Path) -> dict[str, list[dict]]:
     """name -> [{module, type, scope, section, address}] from every module's symbols.txt."""
-    cfg = decomp / "config/GFZE01"
     found = collections.defaultdict(list)
     for module, path in _module_files(decomp, "symbols.txt"):
         for line in path.read_text(errors="replace").splitlines():
@@ -142,7 +144,10 @@ def main() -> int:
     ap.add_argument("--port-objs", type=Path, required=True, help="the port's Switch objects ($(BUILD_DIR)/nx/obj)")
     ap.add_argument("--json", type=Path, default=None, help="default: OBJS/link_game.json")
     ap.add_argument("--md", type=Path, default=None, help="also write the summary as Markdown")
+    ap.add_argument("--version", default="GFZE01", help="the game version whose symbols.txt, splits.txt and ldscript are read")
     args = ap.parse_args()
+    global VERSION
+    VERSION = args.version
     decomp = args.decomp.resolve()
     head = subprocess.run(["git", "-C", str(decomp), "rev-parse", "--short=9", "HEAD"],
                           capture_output=True, text=True).stdout.strip() or "?"
@@ -226,7 +231,7 @@ def main() -> int:
                     break
             if name in unit_of:
                 break
-    ld = set(LDSCRIPT_SYMBOL.findall((decomp / "config/GFZE01/ldscript.tpl").read_text()))
+    ld = set(LDSCRIPT_SYMBOL.findall((decomp / "config" / VERSION / "ldscript.tpl").read_text()))
     undefined = {n: sorted(s) for n, s in refs.items() if n not in defs and n not in weak}
     by_cause = collections.defaultdict(dict)
     for name, users in sorted(undefined.items()):

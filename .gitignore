@@ -20,3 +20,6 @@ __pycache__/
 
 # Console logs and crash dumps dropped here by the owner, never committed
 crash/
+
+# PAL .rodata bytes read from the owner's disc build (game data), see src/compat/pal_stubs.c
+src/compat/pal_rodata_local.c

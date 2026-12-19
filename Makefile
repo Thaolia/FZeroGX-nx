@@ -19,6 +19,10 @@
 BUILD_DIR   ?= $(HOME)/build/fzero-gx-port
 FZGX_DECOMP ?= $(CURDIR)/third_party/fzero-gx-decomp
 export FZGX_DECOMP
+# The game version the decomp's code is compiled for. Only GFZE01 is a supported build; GFZP01 is an experiment
+# (BUILD_DIR of its own, USA_GAME = the compile-game tree of a GFZE01 build, whose objects fill in what PAL has no C for).
+FZGX_VERSION ?= GFZE01
+USA_GAME     ?=
 # dolphin/hw_regs.h includes sdk_addresses.h, which the decomp's configure.py generates from its
 # linker script; the port generates the same header into the build tree.
 SDK_ADDR    := $(BUILD_DIR)/include/sdk_addresses.h
@@ -34,8 +38,8 @@ HOST_GNU_CFLAGS := $(subst -std=c99,-std=gnu11,$(HOST_CFLAGS))
 
 all: check test nro
 
-$(SDK_ADDR): $(FZGX_DECOMP)/config/GFZE01/ldscript.tpl src/probe_build.py
-	python3 src/probe_build.py --decomp $(FZGX_DECOMP) --sdk-addresses $(@D)
+$(SDK_ADDR): $(FZGX_DECOMP)/config/$(FZGX_VERSION)/ldscript.tpl src/probe_build.py
+	python3 src/probe_build.py --decomp $(FZGX_DECOMP) --version $(FZGX_VERSION) --sdk-addresses $(@D)
 
 # Everything compiled against the decomp's headers waits for it.
 $(addprefix $(BUILD_DIR)/tests/,test_card_api test_compat test_os test_os_module test_os_mmu test_os_thread test_os_sdk \
@@ -350,7 +354,7 @@ probe: check
 
 # Every decomp C source compiled to an object with devkitA64 GCC, failures sorted by first error.
 compile-game: check
-	python3 src/tools/compile_game.py --decomp $(FZGX_DECOMP) --out $(BUILD_DIR)/game
+	python3 src/tools/compile_game.py --decomp $(FZGX_DECOMP) --out $(BUILD_DIR)/game --version $(FZGX_VERSION)
 
 # --- Switch (devkitA64 + libnx) -----------------------------------------------------------
 DEVKITPRO ?= /opt/devkitpro
@@ -392,6 +396,12 @@ NX_OBJ    := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_SRC))
 # What the game-nro link adds: the code that calls into the game or into the decomp's GX library.
 NX_GAME_SRC := src/launcher/game_run.c src/platform/os/os_sdk.c src/compat/mwcc_runtime.c src/compat/mwcc_frsqrte.c \
                src/platform/gx/gx_api.c src/platform/gx/gx_misc.c src/platform/gx/gx_game.c
+# GFZP01 (experiment): stand-ins for the symbols the decomp's PAL objects reference and nothing defines (M-160), and the raw name
+# of game_mode_state some PAL fragments still use.
+ifneq ($(FZGX_VERSION),GFZE01)
+NX_GAME_SRC += src/compat/pal_stubs.c src/compat/pal_gx.c $(wildcard src/compat/pal_rodata_local.c)
+NX_LDFLAGS  += -Wl,--defsym=lbl_1_bss_960=game_mode_state
+endif
 NX_GAME_OBJ := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_GAME_SRC))
 # The shader compiler for the console: third_party/uam (devkitPro; read only, like the decomp) built by its own meson file
 # with devkitA64, its objects but its main() put in an archive with the port's entry point (src/platform/uamc). The meson
@@ -413,6 +423,12 @@ APP_AUTHOR  := FZeroGX-nx contributors
 APP_VERSION := 0.1.0
 # The icon is drawn by src/tools/make_icon.py (python3 -I src/tools/make_icon.py assets/icon.jpg).
 APP_ICON    := assets/icon.jpg
+
+# The game id the launcher accepts, and where the disc's main.dol holds the image lbl_80095EC0 stands for (config/<id>/symbols.txt).
+ifneq ($(FZGX_VERSION),GFZE01)
+$(NX_OBJ_DIR)/launcher/game_run.o: NX_CFLAGS += -DFZGX_BUILT_GAME_ID='"$(FZGX_VERSION)"' \
+    -DFZGX_DOL_IMAGE_ADDR=0x$(shell sed -n 's/^lbl_80095EC0 = \.data:0x\([0-9A-F]*\);.*/\1/p' $(FZGX_DECOMP)/config/$(FZGX_VERSION)/symbols.txt)u
+endif
 
 $(NX_OBJ_DIR)/%.o: src/%.c
 	@mkdir -p $(@D)
@@ -437,7 +453,7 @@ endif
 # Link-level analysis of the compile-game objects against the port's own Switch objects.
 link-game: compile-game $(NX_PLAIN_OBJ)
 	python3 src/tools/link_game.py --decomp $(FZGX_DECOMP) --objs $(BUILD_DIR)/game --port-objs $(NX_PLAIN_DIR) \
-		--md $(BUILD_DIR)/game/link_summary.md > /dev/null
+		--md $(BUILD_DIR)/game/link_summary.md --version $(FZGX_VERSION) > /dev/null
 	@echo "link analysis: $(BUILD_DIR)/game/link_summary.md"
 
 # The archive's objects again with -flto, and an LTO partial link: GCC's type merging reports every
@@ -454,6 +470,12 @@ $(NX_DIR)/fzerogx.elf: $(NX_OBJ)
 # The game: every object link-game analysed, minus the sources the port or newlib replaces, as an
 # archive (only what the game's main and module entry points reach is linked).
 GAME_LIB := $(BUILD_DIR)/game/libfzgx_game.a
+ifneq ($(FZGX_VERSION),GFZE01)
+# The version's objects are linked whole, the USA fallback is a second archive (game_archive.py says why).
+GAME_LINK_LIB := -Wl,--whole-archive $(GAME_LIB) -Wl,--no-whole-archive $(BUILD_DIR)/game/libfzgx_game_usa.a
+else
+GAME_LINK_LIB := $(GAME_LIB)
+endif
 # game_archive.py also writes a copy of libnx's linker script with each REL module's writable data in an
 # output section of its own, so OSLink can put the module's variables back at every entry. switch.specs
 # reads the script from $(DEVKITPRO)/libnx: the game links run with DEVKITPRO at the copy (nothing else
@@ -461,13 +483,13 @@ GAME_LIB := $(BUILD_DIR)/game/libfzgx_game.a
 GAME_LD_ENV := DEVKITPRO=$(BUILD_DIR)/game/dkp
 $(GAME_LIB): link-game src/tools/game_archive.py
 	python3 -I src/tools/game_archive.py --game $(BUILD_DIR)/game --prefix $(NX_PREFIX) --out $@ \
-		--linker-script $(DEVKITPRO)/libnx/switch.ld
+		--linker-script $(DEVKITPRO)/libnx/switch.ld --version $(FZGX_VERSION) --decomp $(FZGX_DECOMP) $(if $(USA_GAME),--usa $(USA_GAME))
 
 # src/debug/tev_stages.c wraps fn_80073678 (the stage-count setter) to log a count above 8 with its caller.
 # src/debug/cri_error.c wraps fn_800595A4 (the CRI libraries' error sink) to log each error text.
 $(NX_DIR)/fzerogx_game.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(NX_OBJ_DIR)/debug/tev_stages.o $(NX_OBJ_DIR)/debug/cri_error.o $(GAME_LIB)
 	$(GAME_LD_ENV) $(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_game.map) $(NX_OBJ) $(NX_GAME_OBJ) $(NX_OBJ_DIR)/debug/tev_stages.o \
-		$(NX_OBJ_DIR)/debug/cri_error.o -Wl,--wrap=fn_80073678 -Wl,--wrap=fn_800595A4 $(GAME_LIB) $(NX_LIBS) -o $@
+		$(NX_OBJ_DIR)/debug/cri_error.o -Wl,--wrap=fn_80073678 -Wl,--wrap=fn_800595A4 $(GAME_LINK_LIB) $(NX_LIBS) -o $@
 	@if $(NX_PREFIX)objdump -d $@ | grep -q cntvct_el0; then echo "error: cntvct_el0 traps on the console" >&2; exit 1; fi
 
 # The build stamp lives in romfs, never in a compile definition (it would defeat ccache).
