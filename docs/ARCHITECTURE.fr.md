@@ -2943,11 +2943,19 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   l'entrée d'exception de libnx elle-même pendant qu'elle rangeait `__nx_exceptiondump`, si bien que l'endroit de la
   première faute est perdu. Ryujinx écrit le même dump en 145 ms ; la durée de l'écriture sur la console n'est pas
   connue, et si elle dépasse les 5 s de silence du log du chien de garde, `nx_watchdog.c` met le fil du jeu en pause au
-  milieu. On ne sait pas quel fil a fauté. Cause ouverte. Détecteur : le log donne l'identifiant noyau de chacun des fils
-  du port (game, render, copier, keys, decode, audio out, watchdog, cpuprof) au départ et avant le dump, et date
-  l'écriture du dump (`game_run.c`). Sur Ryujinx il note les sept fils en marche et une écriture de 191 ms au tick 600 ;
-  pas encore exécuté sur la console. (Lister tous les fils du processus avec `svcGetThreadList` arrêtait Ryujinx
-  1.1.1375 : le SVC 0x66 n'y est pas implémenté.)
+  milieu. Détecteur : le log donne l'identifiant noyau de chacun des fils du port (game, render, copier, keys, decode,
+  audio out, watchdog, cpuprof) au départ et avant le dump, et date l'écriture du dump (`game_run.c`). (Lister tous les
+  fils du processus avec `svcGetThreadList` arrêtait Ryujinx 1.1.1375 : le SVC 0x66 n'y est pas implémenté.) Son run
+  console (NRO `f636edb`, 2026-12-21) a fauté de nouveau pendant l'écriture, et le rapport de crash nomme le fil fautif :
+  `0x4c7`, le fil de sortie audio, pas le chien de garde. Son entrée d'exception a fauté sur un simple `str` vers
+  `__nx_exceptiondump`, une variable du bss de l'image. Le dump passait à `fwrite` les 27 Mio de variables de l'image
+  telles quelles ; newlib transmet le tampon d'une grosse écriture, le `fsdev_write` de libnx l'envoie au service FS
+  comme tampon d'IPC, et le noyau retire au processus les pages entières d'un tel tampon pendant l'appel. Le fil audio a
+  alors fauté à sa lecture suivante de `g_stop`, et l'entrée d'exception sur `__nx_exceptiondump`, dans les mêmes
+  pages ; Ryujinx laisse les pages en place et n'a jamais fauté. Correction : le dump sort par un tampon de copie de
+  256 Kio aligné sur la page, alloué avec l'enregistrement (`state_hash.c`) ; `test_state_hash.c` écrit un dump dans un
+  flux sans tampon qui note chaque tampon reçu et échoue quand l'un d'eux est dans une région (il échouait sur l'ancien
+  code). Corrigé, non exécuté sur la console.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

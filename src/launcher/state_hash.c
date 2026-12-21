@@ -17,6 +17,10 @@ static fzgx_sh_region g_regions[FZGX_SH_REGIONS];
 static fzgx_sh_range g_ranges[FZGX_SH_RANGES];
 static int g_nregions, g_nranges;
 static uint32_t *g_hashes; /* one sample's page hashes, allocated once at the start */
+/* The dump's copy buffer, allocated at the start too, page-aligned so that the pages an FS call takes hold nothing
+ * else. */
+#define DUMP_CHUNK (256u << 10)
+static unsigned char *g_chunk_raw, *g_chunk;
 static size_t g_pages;
 static unsigned g_samples, g_max_samples;
 
@@ -94,6 +98,8 @@ void fzgx_sh_stop(void)
     g_file = NULL;
     free(g_hashes);
     g_hashes = NULL;
+    free(g_chunk_raw);
+    g_chunk_raw = g_chunk = NULL;
 }
 
 int fzgx_sh_start(const char *path, const char *prev_path, const fzgx_sh_region *regions, int nregions,
@@ -107,7 +113,12 @@ int fzgx_sh_start(const char *path, const char *prev_path, const fzgx_sh_region 
         pages += pages_of(regions[i].bytes);
     }
     uint32_t *hashes = malloc(pages * sizeof *hashes);
-    if (!hashes) return -1;
+    unsigned char *chunk_raw = malloc(DUMP_CHUNK + FZGX_SH_PAGE - 1);
+    if (!hashes || !chunk_raw) {
+        free(hashes);
+        free(chunk_raw);
+        return -1;
+    }
     if (prev_path) {
         remove(prev_path);
         rename(path, prev_path); /* fails when there is no earlier file, which is fine */
@@ -115,6 +126,7 @@ int fzgx_sh_start(const char *path, const char *prev_path, const fzgx_sh_region 
     FILE *f = fopen(path, "wb");
     if (!f) {
         free(hashes);
+        free(chunk_raw);
         return -1;
     }
     const uint32_t head[2] = {FZGX_SH_PAGE, (uint32_t)nregions};
@@ -128,6 +140,7 @@ int fzgx_sh_start(const char *path, const char *prev_path, const fzgx_sh_region 
     if (!ok || fflush(f) != 0) {
         fclose(f);
         free(hashes);
+        free(chunk_raw);
         return -1;
     }
     memcpy(g_regions, regions, (size_t)nregions * sizeof *regions);
@@ -136,6 +149,8 @@ int fzgx_sh_start(const char *path, const char *prev_path, const fzgx_sh_region 
     g_nregions = nregions;
     g_nranges = nranges;
     g_hashes = hashes;
+    g_chunk_raw = chunk_raw;
+    g_chunk = (unsigned char *)(((uintptr_t)chunk_raw + FZGX_SH_PAGE - 1) & ~(uintptr_t)(FZGX_SH_PAGE - 1));
     g_pages = pages;
     g_samples = 0;
     g_max_samples = max_samples;
@@ -175,18 +190,38 @@ int fzgx_sh_dump(const char *path, const char *prev_path, uint32_t tick)
     }
     FILE *f = fopen(path, "wb");
     if (!f) return -1;
+    int ok = fzgx_sh_dump_file(f, tick) == 0;
+    if (fclose(f) != 0) ok = 0;
+    return ok ? 0 : -1;
+}
+
+int fzgx_sh_dump_file(FILE *f, uint32_t tick)
+{
+    if (!g_file) return -1;
     const uint32_t head[4] = {tick, (uint32_t)g_nregions, (uint32_t)g_nranges, 0};
     int ok = fwrite(DUMP_MAGIC, 8, 1, f) == 1 && fwrite(head, sizeof head, 1, f) == 1;
     for (int i = 0; ok && i < g_nregions; i++) {
+        char name[FZGX_SH_NAME];
+        memcpy(name, g_regions[i].name, sizeof name);
         const uint64_t nums[3] = {g_regions[i].bytes, g_regions[i].file_addr, (uint64_t)(uintptr_t)g_regions[i].base};
-        ok = fwrite(g_regions[i].name, FZGX_SH_NAME, 1, f) == 1 && fwrite(nums, sizeof nums, 1, f) == 1;
+        ok = fwrite(name, sizeof name, 1, f) == 1 && fwrite(nums, sizeof nums, 1, f) == 1;
     }
     for (int i = 0; ok && i < g_nranges; i++) {
         const uint64_t nums[3] = {g_ranges[i].lo, g_ranges[i].hi, (uint64_t)g_ranges[i].keep_offset};
         ok = fwrite(nums, sizeof nums, 1, f) == 1;
     }
-    for (int i = 0; ok && i < g_nregions; i++) ok = fwrite(g_regions[i].base, 1, g_regions[i].bytes, f) == g_regions[i].bytes;
-    if (fclose(f) != 0) ok = 0;
+    /* Through the copy buffer, never from the regions: on the Switch the buffer of a write goes to the FS service as
+     * it is, and the kernel takes its whole pages away from the process for the call. The image's variables handed
+     * over that way made the audio thread fault on its next read of one, and libnx's exception entry fault in turn
+     * on __nx_exceptiondump, which lies in the same pages (console, 2026-12-21). */
+    for (int i = 0; ok && i < g_nregions; i++) {
+        for (size_t at = 0; ok && at < g_regions[i].bytes; at += DUMP_CHUNK) {
+            const size_t n = g_regions[i].bytes - at < DUMP_CHUNK ? g_regions[i].bytes - at : DUMP_CHUNK;
+            memcpy(g_chunk, g_regions[i].base + at, n);
+            ok = fwrite(g_chunk, 1, n, f) == n;
+        }
+    }
+    if (fflush(f) != 0) ok = 0;
     return ok ? 0 : -1;
 }
 

@@ -18,6 +18,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #define FZGX_SH_PAGE 4096u
 #define FZGX_SH_REGIONS 4
@@ -58,6 +59,8 @@ uint32_t fzgx_sh_sample(uint32_t tick, uint32_t retraces, uint32_t frame, int32_
  * ranges: what the reader needs to tell a moved pointer from changed data, word by word. Returns 0, or -1
  * without a recording or when the file cannot be written. */
 int fzgx_sh_dump(const char *path, const char *prev_path, uint32_t tick);
+/* The same dump into an open stream, which stays open (flushed). */
+int fzgx_sh_dump_file(FILE *f, uint32_t tick);
 
 /* Samples written so far, and whether the recording is still open. */
 unsigned fzgx_sh_samples(void);

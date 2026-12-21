@@ -1,5 +1,6 @@
 /* The determinism test's page hashes (src/launcher/state_hash.c): pointers that move from one run to
  * the next must not change a hash, anything else must, and the file must hold what the reader expects. */
+#define _GNU_SOURCE /* fopencookie */
 #include "state_hash.h"
 
 #include <stdio.h>
@@ -119,6 +120,86 @@ static uint64_t rd64(FILE *f)
     return v;
 }
 
+/* A stream that records what reaches its write call. Unbuffered, so stdio hands it the caller's own pointers: on the
+ * Switch, libnx's fsdev passes them on to the FS service, and the kernel takes the whole pages of an IPC buffer away
+ * from the process until the call returns, so any other thread that touches a variable there faults. */
+typedef struct sink {
+    const unsigned char *lo[FZGX_SH_REGIONS], *hi[FZGX_SH_REGIONS];
+    int nregions, region_pointers;
+    unsigned char *bytes;
+    size_t n, cap;
+} sink;
+
+static ssize_t sink_write(void *c, const char *buf, size_t size)
+{
+    sink *s = c;
+    const unsigned char *p = (const unsigned char *)buf;
+    for (int i = 0; i < s->nregions; i++)
+        if (p < s->hi[i] && p + size > s->lo[i]) s->region_pointers++;
+    if (s->n + size > s->cap) return -1;
+    memcpy(s->bytes + s->n, buf, size);
+    s->n += size;
+    return (ssize_t)size;
+}
+
+/* The dump hands the FS copies of the regions, never the regions' own memory. */
+static void test_dump_copies(const fzgx_sh_region *regions, int nregions, const char *file_dump)
+{
+    sink s = {.nregions = nregions, .cap = 1 << 20};
+    for (int i = 0; i < nregions; i++) {
+        s.lo[i] = regions[i].base;
+        s.hi[i] = regions[i].base + regions[i].bytes;
+    }
+    s.bytes = malloc(s.cap);
+    FILE *f = fopencookie(&s, "wb", (cookie_io_functions_t){.write = sink_write});
+    CHECK(f != NULL);
+    if (!f || !s.bytes) return;
+    setvbuf(f, NULL, _IONBF, 0);
+    CHECK(fzgx_sh_dump_file(f, 60) == 0);
+    fclose(f);
+    CHECK(s.region_pointers == 0);
+    /* The same bytes as the file dump of the same tick. */
+    FILE *g = fopen(file_dump, "rb");
+    CHECK(g != NULL);
+    if (g) {
+        unsigned char *want = malloc(s.cap);
+        const size_t n = want ? fread(want, 1, s.cap, g) : 0;
+        CHECK(n == s.n && n > 0 && !memcmp(want, s.bytes, n));
+        free(want);
+        fclose(g);
+    }
+    free(s.bytes);
+}
+
+/* A region larger than the copy buffer goes out whole, in order, still without its own pointers. */
+static void test_dump_chunks(const char *dir)
+{
+    enum { BIG = 600 * 1024 + 24 };
+    char path[512];
+    snprintf(path, sizeof path, "%s/state_hash_big.bin", dir);
+    unsigned char *big = malloc(BIG);
+    if (!big) return;
+    for (unsigned i = 0; i < BIG; i++) big[i] = (unsigned char)(i * 13 + (i >> 11));
+    fzgx_sh_region region = {"big", big, BIG, 0};
+    CHECK(fzgx_sh_start(path, NULL, &region, 1, NULL, 0, 1) == 0);
+    sink s = {.nregions = 1, .lo = {big}, .hi = {big + BIG}, .cap = 1 << 20};
+    s.bytes = malloc(s.cap);
+    FILE *f = s.bytes ? fopencookie(&s, "wb", (cookie_io_functions_t){.write = sink_write}) : NULL;
+    CHECK(f != NULL);
+    if (f) {
+        setvbuf(f, NULL, _IONBF, 0);
+        CHECK(fzgx_sh_dump_file(f, 7) == 0);
+        fclose(f);
+        const size_t head = 8 + 16 + FZGX_SH_NAME + 24;
+        CHECK(s.region_pointers == 0);
+        CHECK(s.n == head + BIG && !memcmp(s.bytes + head, big, BIG));
+    }
+    fzgx_sh_stop();
+    remove(path);
+    free(s.bytes);
+    free(big);
+}
+
 static void test_record(const char *dir)
 {
     char path[512], prev[512];
@@ -152,6 +233,7 @@ static void test_record(const char *dir)
     uint32_t t1 = fzgx_sh_sample(60, 61, 59, 12);
     CHECK(t1 != 0);
     CHECK(fzgx_sh_dump(dump, dump_prev, 60) == 0);
+    test_dump_copies(regions, 2, dump);
     globals[FZGX_SH_PAGE + 99] ^= 1; /* the last byte of the last, short, page */
     uint32_t t2 = fzgx_sh_sample(120, 125, 118, -3);
     CHECK(fzgx_sh_dump(dump, dump_prev, 120) == 0);
@@ -261,6 +343,7 @@ int main(int argc, char **argv)
 {
     test_hash();
     test_record(argc > 1 ? argv[1] : ".");
+    test_dump_chunks(argc > 1 ? argv[1] : ".");
     if (g_failed) {
         printf("test_state_hash: %d FAILED\n", g_failed);
         return 1;

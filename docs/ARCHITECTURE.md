@@ -2668,11 +2668,19 @@ nothing the game can see follows the host's timing any more:
   `fwrite` of `fzgx_sh_dump` (`state_hash.c:188`, called from `det_wait`) and another thread whose exception made libnx's
   own exception entry fault while it stored `__nx_exceptiondump`, so the first fault's place is lost. Ryujinx writes the
   same dump in 145 ms; the console's write time is not known, and if it passes the watchdog's 5 s of log silence,
-  `nx_watchdog.c` pauses the game thread in the middle of it. Which thread faulted is not known. Cause open. Detector:
-  the log gives the kernel id of each of the port's threads (game, render, copier, keys, decode, audio out, watchdog,
-  cpuprof) at start and before the dump, and dates the dump's write (`game_run.c`). On Ryujinx it logs the seven running
-  threads and a 191 ms write at tick 600; not run on the console yet. (Listing every thread of the process with
-  `svcGetThreadList` stopped Ryujinx 1.1.1375: SVC 0x66 is not implemented there.)
+  `nx_watchdog.c` pauses the game thread in the middle of it. Detector: the log gives the kernel id of each of the
+  port's threads (game, render, copier, keys, decode, audio out, watchdog, cpuprof) at start and before the dump, and
+  dates the dump's write (`game_run.c`). (Listing every thread of the process with `svcGetThreadList` stopped Ryujinx
+  1.1.1375: SVC 0x66 is not implemented there.) Its console run (NRO `f636edb`, 2026-12-21) faulted again during the
+  write, and the crash report names the faulting thread: `0x4c7`, the audio output thread, not the watchdog. Its
+  exception entry faulted on a plain `str` to `__nx_exceptiondump`, a variable of the image's bss. The dump handed the
+  image's 27 MiB of variables to `fwrite` as they are; newlib passes a large write's buffer on, libnx's `fsdev_write`
+  sends it to the FS service as an IPC buffer, and the kernel takes a buffer's whole pages away from the process for the
+  call. The audio thread then faulted on its next read of `g_stop`, and the exception entry on `__nx_exceptiondump`,
+  in the same pages; Ryujinx keeps the pages mapped and never faulted. Fix: the dump goes out through a 256 KiB
+  page-aligned copy buffer allocated with the recording (`state_hash.c`); `test_state_hash.c` writes a dump into an
+  unbuffered stream that records each buffer it receives and fails when one lies in a region (it failed on the old
+  code). Fixed, not run on the console.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

@@ -92,6 +92,13 @@ Each rule cost at least one build/test round trip to learn.
 - Ryujinx 1.1.1375 does not implement `svcGetThreadList` (SVC 0x66): the call stops the emulator (`NotImplementedException:
   SVC 0x0066 is not implemented` in its log), and a retail title's permissions may refuse it on the console as well. To tie a
   crash report's thread id to a thread, log `svcGetThreadId` of each handle you created instead (FZeroGX-nx, 2026-12-21).
+- Never `fwrite` a large block of the program's own variables (or of any memory other threads use) straight to the SD.
+  newlib hands a big write's buffer on as it is, libnx's `fsdev_write` sends it to the FS service as an IPC buffer, and
+  the kernel takes the buffer's whole pages away from the process until the call returns. Any other thread that touches
+  a variable there then data-aborts, and libnx's exception entry faults too when `__nx_exceptiondump` lies in those
+  pages, so the crash report shows only a fault inside `__libnx_exception_entry`. Ryujinx keeps the pages mapped and
+  never shows it. Copy through a page-aligned buffer of your own (FZeroGX-nx: a 27 MiB state dump killed the audio
+  thread on the console, 2026-12-21).
 - Audio streams refilled from the game loop starve after any frame longer than their queued
   buffers (~1.1 s here): the log then fills with "source not PLAYING". Treat that as a symptom of
   frame stalls, not an audio bug.
