@@ -416,8 +416,6 @@ ifneq ($(FZGX_VERSION),GFZE01)
 NX_GAME_SRC += src/compat/pal_stubs.c
 # pal_stubs.c uses the decomp's PAL-only declarations (sasnd/axfx_exp.h), which are compiled out unless BUILD_VERSION says PAL.
 $(NX_OBJ_DIR)/compat/pal_stubs.o $(NX_DIR)/obj/compat/pal_stubs.o: NX_CFLAGS += -DBUILD_VERSION=VERSION_PAL
-# font_b_regional.c:1511 names the shadow table by its USA label; the PAL object is lbl_1_rodata_2A98 (the decomp defines it).
-NX_LDFLAGS  += -Wl,--defsym=lbl_1_rodata_27B0=lbl_1_rodata_2A98
 endif
 NX_GAME_OBJ := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_GAME_SRC))
 # The shader compiler for the console: third_party/uam (devkitPro; read only, like the decomp) built by its own meson file
