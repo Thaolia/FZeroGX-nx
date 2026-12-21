@@ -695,12 +695,39 @@ static void ord_watch(void)
                  count, (unsigned long long)((uintptr_t)end - base));
 }
 
+/* Detector for net sum slice 640 (game bss: game_b.c's mota_blocks and the REL bss around it), which differs between
+ * the console and Ryujinx at ticks 640, 1292 and 1944 (intro and menus) and is equal from 2596 on and in the dumps of
+ * tick 3560, so a dump cannot show it. At each tick that hashes it, the hashes of its SLICE_WATCH_PIECE-byte pieces are
+ * logged with the same rule and ranges as the sum, SLICE_WATCH_ROW to a line: the pieces that differ between two logs
+ * give the addresses, and nm the symbols. Cause not known. */
+enum { SLICE_WATCH = 640, SLICE_WATCH_PIECE = 128, SLICE_WATCH_ROW = 32, SLICE_WATCH_PIECES = NET_SUM_SLICE / SLICE_WATCH_PIECE };
+
+static void slice_watch(void)
+{
+    static uint32_t hashes[SLICE_WATCH_PIECES];
+    const uint32_t period = fzgx_ns_period();
+    if (!period || g_ticks % period != SLICE_WATCH) return;
+    const int n = fzgx_ns_pieces(g_ticks, SLICE_WATCH_PIECE, hashes, SLICE_WATCH_PIECES);
+    const size_t data = (size_t)(fzgx_gamedata_end - fzgx_gamedata_start) & ~(size_t)7;
+    const size_t at = (size_t)SLICE_WATCH * NET_SUM_SLICE;
+    char where[32] = " not in the bss";
+    if (at >= (size_t)ARENA_SIZE + data) fifo_word(where, sizeof where, (uint64_t)(uintptr_t)(fzgx_gamebss_start + (at - ARENA_SIZE - data)));
+    fzgx_log("slice watch: tick %u slice %d starts at%s, %d pieces of %d bytes", g_ticks, SLICE_WATCH, where, n, SLICE_WATCH_PIECE);
+    for (int row = 0; row < n; row += SLICE_WATCH_ROW) {
+        char line[400];
+        int len = snprintf(line, sizeof line, "slice watch: tick %u piece %d:", g_ticks, row);
+        for (int k = row; k < n && k < row + SLICE_WATCH_ROW; k++) len += snprintf(line + len, sizeof line - (size_t)len, " %08x", (unsigned)hashes[k]);
+        fzgx_log("%s", line);
+    }
+}
+
 static void net_sum_tick(void)
 {
     static long long spent, worst;
     if (!g_net_sum) return;
     fifo_watch();
     ord_watch();
+    slice_watch();
     const long long t0 = fzgx_platform_real_time_base();
     const unsigned char *racers = fn_1_8C994();
     const unsigned nracers = racers ? fn_1_86624() : 0;

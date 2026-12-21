@@ -2753,6 +2753,13 @@ nothing the game can see follows the host's timing any more:
   between machines. The game does not read padding; the bytes only make the pool differ in memory. The fix belongs to
   the decomp (clearing the block on allocation on the host, or the padding), requested as `DECOMP_REQUESTS` M-166 (2026-12-21); nothing changes in the
   port.
+  Slice 640 (game bss: `game_b.c`'s `mota_blocks` and the REL bss around it) differs in the sixth, seventh and eighth runs
+  only at ticks 640, 1292 and 1944 (intro and menus), and is equal from 2596 on and in the dumps of tick 3560 (compared
+  with the hash rule, not word by word), so a dump cannot show it. A detector logs it (2026-12-21): at each tick that
+  hashes the slice, `fzgx_ns_pieces` (`net_sum.c`, the walk of `fzgx_ns_tick`, a piece also ending where its block ends)
+  hashes its 128-byte pieces with the same rule and ranges, and `slice_watch` in `game_run.c` logs the slice's image
+  offset and the 512 hashes, 32 to a `slice watch:` line. The pieces that differ between two machines' logs give the
+  addresses, `nm` of that build's ELF the symbols. Cause not known.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

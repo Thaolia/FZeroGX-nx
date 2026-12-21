@@ -42,4 +42,10 @@ uint32_t fzgx_ns_tick(uint32_t tick, const void *fixed, size_t fixed_bytes);
 /* Every checksum since fzgx_ns_init, folded in order. */
 uint32_t fzgx_ns_chain(void);
 
+/* A detector's view of the slice a tick hashes: its bytes cut into pieces of piece_bytes (a multiple of 8; a
+ * piece also ends where a block ends), each hashed with the same rule and ranges. Two machines' lists then say
+ * which pieces of a differing slice differ. Writes at most max hashes and returns how many, -1 before
+ * fzgx_ns_init or for a piece size that cannot be used. */
+int fzgx_ns_pieces(uint32_t tick, size_t piece_bytes, uint32_t *hashes, int max);
+
 #endif

@@ -57,3 +57,27 @@ uint32_t fzgx_ns_tick(uint32_t tick, const void *fixed, size_t fixed_bytes)
 }
 
 uint32_t fzgx_ns_chain(void) { return g_chain; }
+
+int fzgx_ns_pieces(uint32_t tick, size_t piece_bytes, uint32_t *hashes, int max)
+{
+    if (!g_period || !piece_bytes || piece_bytes % 8 || g_slice % piece_bytes || max < 0) return -1;
+    /* The same walk as fzgx_ns_tick; a piece also ends where its block ends. */
+    size_t at = (size_t)(tick % g_period) * g_slice, left = g_slice;
+    int count = 0;
+    for (int i = 0; i < g_nblocks && left && count < max; i++) {
+        if (at >= g_blocks[i].bytes) {
+            at -= g_blocks[i].bytes;
+            continue;
+        }
+        size_t n = g_blocks[i].bytes - at < left ? g_blocks[i].bytes - at : left;
+        left -= n;
+        for (const uint8_t *p = g_blocks[i].base + at; n && count < max; count++) {
+            const size_t k = n < piece_bytes ? n : piece_bytes;
+            hashes[count] = fzgx_sh_hash(p, k, g_ranges, g_nranges);
+            p += k;
+            n -= k;
+        }
+        at = 0;
+    }
+    return count;
+}

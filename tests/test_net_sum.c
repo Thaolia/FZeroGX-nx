@@ -107,6 +107,31 @@ int main(void)
     CHECK(sb[PERIOD - 1] != sa[PERIOD - 1] && sb[PERIOD - 2] == sa[PERIOD - 2]);
     b.b[B_BYTES - 1] ^= 1;
 
+    /* The detector's pieces: each the hash of its bytes with the same ranges, a piece ending where a block ends
+     * (slice 31 holds the last 64 bytes of a and the first 192 of b), alike for the two runs, and a changed byte
+     * changes its piece only. */
+    {
+        enum { PIECE = 64, STRADDLE = A_BYTES / SLICE };
+        uint32_t pa[8], pb[8];
+        CHECK(fzgx_ns_init(a.blocks, 2, a.ranges, a.nranges, SLICE) == 0);
+        CHECK(fzgx_ns_pieces(3, PIECE + 4, pa, 8) == -1);
+        CHECK(fzgx_ns_pieces(3, PIECE, pa, 8) == SLICE / PIECE);
+        for (int k = 0; k < SLICE / PIECE; k++)
+            CHECK(pa[k] == fzgx_sh_hash(a.a + 3 * SLICE + k * PIECE, PIECE, a.ranges, a.nranges));
+        CHECK(fzgx_ns_pieces(STRADDLE, PIECE, pa, 8) == 4);
+        CHECK(pa[0] == fzgx_sh_hash(a.a + STRADDLE * SLICE, A_BYTES - STRADDLE * SLICE, a.ranges, a.nranges));
+        CHECK(pa[1] == fzgx_sh_hash(a.b, PIECE, a.ranges, a.nranges));
+        CHECK(fzgx_ns_pieces(STRADDLE, PIECE, pa, 2) == 2);
+        CHECK(fzgx_ns_pieces(0x200 / SLICE, PIECE, pa, 8) == SLICE / PIECE);
+        CHECK(fzgx_ns_init(b.blocks, 2, b.ranges, b.nranges, SLICE) == 0);
+        CHECK(fzgx_ns_pieces(0x200 / SLICE, PIECE, pb, 8) == SLICE / PIECE);
+        CHECK(!memcmp(pa, pb, sizeof(uint32_t) * (SLICE / PIECE))); /* the pointer at 0x200 hashes alike */
+        b.a[0x200 + PIECE + 5] ^= 1;
+        CHECK(fzgx_ns_pieces(0x200 / SLICE, PIECE, pb, 8) == SLICE / PIECE);
+        CHECK(pb[0] == pa[0] && pb[1] != pa[1] && pb[2] == pa[2] && pb[3] == pa[3]);
+        b.a[0x200 + PIECE + 5] ^= 1;
+    }
+
     /* The bytes passed whole change the checksum of the very tick. */
     CHECK(fzgx_ns_init(b.blocks, 2, b.ranges, 2, SLICE) == 0);
     CHECK(fzgx_ns_tick(0, &fixed, sizeof fixed) == sa[0]);
