@@ -50,13 +50,13 @@ uint32_t fzgx_sh_hash(const unsigned char *p, size_t bytes, const fzgx_sh_range 
     while (bytes - at >= 8) {
         uint64_t w;
         memcpy(&w, p + at, 8);
+        /* The range of the lowest tag that holds the window, the first of that tag in order: both machines then
+         * class a value the same way, even when one's heap covers the other's arena (a console launch did,
+         * 2026-12-21). Only ranges of one tag that overlap still depend on the order. */
         int hit = -1;
         if (w - lo < span) {
             for (int i = 0; i < nranges; i++) {
-                if (w >= ranges[i].lo && w < ranges[i].hi) {
-                    hit = i;
-                    break;
-                }
+                if (w >= ranges[i].lo && w < ranges[i].hi && (hit < 0 || ranges[i].tag < ranges[hit].tag)) hit = i;
             }
         }
         if (hit >= 0) {

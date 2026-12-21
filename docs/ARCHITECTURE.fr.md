@@ -2965,9 +2965,13 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   la console sur la console (étiquette 3) et l'arène propre de Ryujinx sur Ryujinx (étiquette 1 avec son décalage) : la
   règle « ses propres plages d'abord » donne deux étiquettes à une même valeur dès qu'une plage d'une machine chevauche
   une plage d'un autre type sur l'autre machine. Au troisième run, le tas de la console était à `0x776082000..`, à
-  l'écart des plages de Ryujinx. Ce sont de fausses différences de la règle de hash, pas du jeu ; ouvert : une
-  classification que les deux machines font de la même façon (plages testées par type, arène puis image puis tas, les
-  siennes d'abord dans un même type, supprimerait ce cas ; des plages du même type qui se chevauchent resteraient).
+  l'écart des plages de Ryujinx. Ce sont de fausses différences de la règle de hash, pas du jeu. Corrigé : une fenêtre
+  va maintenant à la plage de la plus petite étiquette qui la contient (arène, puis image, puis tas), les siennes d'abord
+  dans une même étiquette (`fzgx_sh_hash`, `state_hash.c`), si bien que les deux machines classent une valeur de la même
+  façon ; `test_overlap` dans `test_state_hash.c` hache les mots de ce run avec les plages des deux machines et échouait
+  avec l'ancienne règle. Recalculée hors ligne sur les deux dumps de ce run avec la nouvelle règle, l'arène diffère dans
+  0 tranche (23 avec l'ancienne). Pas encore exécuté sur aucune des deux machines. Des plages d'une même étiquette qui se
+  chevauchent (les deux arènes de 32 Mio, les deux images) seraient encore classées selon l'ordre.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

@@ -120,6 +120,37 @@ static uint64_t rd64(FILE *f)
     return v;
 }
 
+/* The ranges of the fourth console against Ryujinx run (2026-12-21): that launch put the console's heap over Ryujinx's
+ * arena. Each machine passes its own ranges, then the peer's, as game_run.c does. */
+static void test_overlap(void)
+{
+    const fzgx_sh_range console[6] = {
+        {0x1c409de40, 0x1c609de40, 1, 1}, {0xc08ab0000, 0xc0ab28078, 1, 2}, {0x1c4082000, 0x289000000, 0, 3},
+        {0x20001be40, 0x20201be40, 1, 1}, {0x8500000, 0xa578078, 1, 2},       {0x200000000, 0x2cb000000, 0, 3},
+    };
+    const fzgx_sh_range ryujinx[6] = {
+        {0x20001be40, 0x20201be40, 1, 1}, {0x8500000, 0xa578078, 1, 2},       {0x200000000, 0x2cb000000, 0, 3},
+        {0x1c409de40, 0x1c609de40, 1, 1}, {0xc08ab0000, 0xc0ab28078, 1, 2}, {0x1c4082000, 0x289000000, 0, 3},
+    };
+    unsigned char a[64] = {0}, b[64] = {0};
+    /* The same plain data on both: two u32s that read as a value in the console's heap and in Ryujinx's arena. */
+    put(a + 0, 0x20060c000);
+    put(b + 0, 0x20060c000);
+    /* A pointer into each machine's own arena, at the same offset (the console's arena lies in its heap too). */
+    put(a + 8, 0x1c409de40 + 0x1238);
+    put(b + 8, 0x20001be40 + 0x1238);
+    /* Into each one's own image, at the same offset. */
+    put(a + 16, 0xc08ab0000 + 0x4410);
+    put(b + 16, 0x8500000 + 0x4410);
+    /* Into each one's own heap, anywhere. */
+    put(a + 24, 0x1d0000000);
+    put(b + 24, 0x210000040);
+    CHECK(fzgx_sh_hash(a, sizeof a, console, 6) == fzgx_sh_hash(b, sizeof b, ryujinx, 6));
+    /* The arena offset still counts. */
+    put(b + 8, 0x20001be40 + 0x1240);
+    CHECK(fzgx_sh_hash(a, sizeof a, console, 6) != fzgx_sh_hash(b, sizeof b, ryujinx, 6));
+}
+
 /* A stream that records what reaches its write call. Unbuffered, so stdio hands it the caller's own pointers: on the
  * Switch, libnx's fsdev passes them on to the FS service, and the kernel takes the whole pages of an IPC buffer away
  * from the process until the call returns, so any other thread that touches a variable there faults. */
@@ -342,6 +373,7 @@ static void test_record(const char *dir)
 int main(int argc, char **argv)
 {
     test_hash();
+    test_overlap();
     test_record(argc > 1 ? argv[1] : ".");
     test_dump_chunks(argc > 1 ? argv[1] : ".");
     if (g_failed) {

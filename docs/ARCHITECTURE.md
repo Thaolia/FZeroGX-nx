@@ -2689,9 +2689,12 @@ nothing the game can see follows the host's timing any more:
   read as one 64-bit window), is then the console's own heap on the console (tag 3) and Ryujinx's own arena on Ryujinx
   (tag 1 with its offset): the rule "own ranges first" gives two tags to one value as soon as one machine's range
   overlaps a range of the other kind on the other machine. In the third run the console's heap was at
-  `0x776082000..`, clear of Ryujinx's ranges. These are false differences of the hash rule, not of the game; open: a
-  classification that both machines make the same way (ranges checked by kind, arena then image then heap, own first
-  within a kind, would remove this case; same-kind ranges that overlap would remain).
+  `0x776082000..`, clear of Ryujinx's ranges. These are false differences of the hash rule, not of the game. Fixed: a
+  window now goes to the range of the lowest tag that holds it (arena, then image, then heap), own ranges first within a
+  tag (`fzgx_sh_hash`, `state_hash.c`), so both machines class a value alike; `test_overlap` in `test_state_hash.c`
+  hashes this run's words with both machines' ranges and failed on the old rule. Recomputed offline from this run's two
+  dumps with the new rule, the arena differs in 0 slices (23 with the old one). Not run on either machine. Ranges of one
+  tag that overlap (the two 32 MiB arenas, the two images) would still be classed by order.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
