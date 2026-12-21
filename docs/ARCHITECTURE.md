@@ -2771,6 +2771,15 @@ nothing the game can see follows the host's timing any more:
   padding of records 4 (pool+0x2ca..0x2d0) and 5 (pool+0x36a..0x370), so slice 640 is the M-166 pool too, not another
   cause. M-166 is fixed in the decomp at `fdd1b514c` (with M-165, 2026-12-21: `fn_1_548AC` clears each block it hands
   out); not pulled into the port yet, not checked on a machine.
+  Ninth console against Ryujinx run (2026-12-21, NRO `0eb425e` on both, decomp `fdd1b514c` with M-165 and M-166,
+  Ryujinx 1.4.0, same script and setup): 11 of 3,556 per-tick sums differ (24 with `e54fe6a`). Slices 632/633 (the GX
+  FIFO objects) and 640/641 (the pool) no longer differ: the FIFO detector's 247 lines of the ticks both machines logged
+  are equal, the pool detector finds no address-like word on the console (9 at ticks 3000 and 3900 with `e54fe6a`), and
+  no piece of slice 640 differs. What still differs: slice 648 at ticks 648, 1300, 1952, 2604 and 3256, slice 309 at the
+  three menu ticks, and one tick each in slices 71, 646 and 651. In the dumps of tick 3560 slice 648's only differing
+  words are six of `axrna_obj` (`dol/adx/ax_rna.c:227`, 16 `AXRNAHandle`s of 0x158 bytes on the host): +0x8c and +0x9c
+  of handle 0, +0x6c, +0x7c, +0x8c and +0x9c of handle 1, `3` on the console and `0` on Ryujinx. Cause not known; the
+  console finished cleanly (dump in 4,881 ms, `Shutdown complete`).
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

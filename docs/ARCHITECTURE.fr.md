@@ -3057,6 +3057,16 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   remplissage des `ObjPutNode` 4 (réserve+0x2ca..0x2d0) et 5 (réserve+0x36a..0x370) : la tranche 640 est donc elle aussi
   la réserve de M-166, pas une autre cause. M-166 est corrigée dans la décomp en `fdd1b514c` (avec M-165, 2026-12-21 :
   `fn_1_548AC` efface chaque bloc qu'il rend) ; pas encore tirée dans le port, pas vérifiée sur une machine.
+  Neuvième run console contre Ryujinx (2026-12-21, NRO `0eb425e` des deux côtés, décomp `fdd1b514c` avec M-165 et
+  M-166, Ryujinx 1.4.0, même script et même mise en place) : 11 des 3 556 sommes par tick diffèrent (24 avec `e54fe6a`).
+  Les tranches 632/633 (les objets de la FIFO GX) et 640/641 (la réserve) ne diffèrent plus : les 247 lignes du
+  détecteur de FIFO aux ticks notés par les deux machines sont égales, le détecteur de réserve ne trouve aucun mot
+  semblable à une adresse sur la console (9 aux ticks 3000 et 3900 avec `e54fe6a`), et aucun morceau de la tranche 640
+  ne diffère. Ce qui diffère encore : la tranche 648 aux ticks 648, 1300, 1952, 2604 et 3256, la tranche 309 aux trois
+  ticks des menus, et un tick chacune dans les tranches 71, 646 et 651. Dans les dumps du tick 3560, les seuls mots
+  différents de la tranche 648 sont six mots d'`axrna_obj` (`dol/adx/ax_rna.c:227`, 16 `AXRNAHandle` de 0x158 octets
+  sur l'hôte) : +0x8c et +0x9c du handle 0, +0x6c, +0x7c, +0x8c et +0x9c du handle 1, `3` sur la console et `0` sur
+  Ryujinx. Cause inconnue ; la console a fini proprement (dump en 4 881 ms, `Shutdown complete`).
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
