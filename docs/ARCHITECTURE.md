@@ -2865,6 +2865,9 @@ nothing the game can see follows the host's timing any more:
   on both machines and hashes alike. Who wrote those bytes is not established: `fn_80009830` hands the array out
   uncleared (M-170) over memory that `objput.c`'s and `sound.c`'s blocks used before, so they may be stale, and M-170's
   fix would then remove them too.
+  The slice detector watches slice 646 too (2026-12-21): game bss, image 0xdccb00..0xddcb00 in `8bf8644`, which
+  differs at tick 1950 (its third pass, in the race) in all five runs that reached it (`e54fe6a`, `0eb425e`,
+  `48562ea`, `14ac030`, `8bf8644`), and at no other tick. Cause not known; a dump at tick 1950 covers it.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

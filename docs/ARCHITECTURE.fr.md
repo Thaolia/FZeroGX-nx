@@ -3159,6 +3159,10 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   pointe au même décalage de l'arène sur les deux machines et se hashe pareil. Qui a écrit ces octets n'est pas établi :
   `fn_80009830` rend le tableau sans l'effacer (M-170) sur une mémoire que les blocs d'`objput.c` et de `sound.c`
   utilisaient avant, ils peuvent donc être périmés, et la correction de M-170 les supprimerait aussi.
+  Le détecteur de tranche surveille aussi la tranche 646 (2026-12-21) : bss du jeu, image 0xdccb00..0xddcb00 dans
+  `8bf8644`, qui diffère au tick 1950 (son troisième passage, en course) dans les cinq runs qui l'atteignaient
+  (`e54fe6a`, `0eb425e`, `48562ea`, `14ac030`, `8bf8644`), et à aucun autre tick. Cause inconnue ; un dump au tick 1950
+  la couvre.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
