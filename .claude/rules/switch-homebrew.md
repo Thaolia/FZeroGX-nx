@@ -89,6 +89,9 @@ Each rule cost at least one build/test round trip to learn.
   `devoptab_list[STD_OUT]` and `[STD_ERR]` (`<sys/iosupport.h>`) before `consoleInit` and put them back after
   `consoleExit`. After that the renderer (deko3d's swapchain or SDL's EGL) takes `nwindowGetDefault` without trouble.
 - Ryujinx 1.1.1375 cannot receive UDP with `recvfrom(..., from, &len)`: when the first datagram arrives, its `Bsd.IClient.RecvFrom` throws `InvalidMemoryRegionException` while writing the sender's address (`va` = the 16-byte buffer's size shifted into the address bits, `(16 << 42) | addr`), and the emulator stops. Sending, `bind`, `socketInitializeDefault` and `nifmGetCurrentIpAddress` (the host's IP) work. Prove a network client's start-up on Ryujinx (sockets, the `connect` going out, the server logging it) and judge the exchange on the console (BO-Zombies_switch, 2026-10-27).
+- Ryujinx 1.1.1375 does not implement `svcGetThreadList` (SVC 0x66): the call stops the emulator (`NotImplementedException:
+  SVC 0x0066 is not implemented` in its log), and a retail title's permissions may refuse it on the console as well. To tie a
+  crash report's thread id to a thread, log `svcGetThreadId` of each handle you created instead (FZeroGX-nx, 2026-12-21).
 - Audio streams refilled from the game loop starve after any frame longer than their queued
   buffers (~1.1 s here): the log then fills with "source not PLAYING". Treat that as a symptom of
   frame stalls, not an audio bug.

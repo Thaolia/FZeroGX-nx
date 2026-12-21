@@ -7,5 +7,7 @@
 /* A thread given as INVALID_HANDLE is skipped. */
 void fzgx_cpuprof_start(Handle game, Handle decode, Handle render);
 void fzgx_cpuprof_stop(void);
+/* The sampling thread's handle, INVALID_HANDLE when it is not running. */
+Handle fzgx_cpuprof_thread(void);
 
 #endif

@@ -142,3 +142,8 @@ void fzgx_cpuprof_stop(void)
     threadClose(&g_thread);
     g_running = false;
 }
+
+Handle fzgx_cpuprof_thread(void)
+{
+    return g_running ? g_thread.handle : INVALID_HANDLE;
+}

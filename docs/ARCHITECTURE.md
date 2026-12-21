@@ -2656,6 +2656,22 @@ nothing the game can see follows the host's timing any more:
   handle table `lbl_1_bss_8B56C`, where an LP64 stride mismatch leaves the high half of a pointer under a handle
   (`DECOMP_REQUESTS` M-162); and the GX FIFO objects, `fzgx_ord_tbl_pool` and `axrna_obj` (still open). Slice 309 of the
   arena differs at ticks 961, 1,613 and 2,265 only, in the menus, and is equal again before the race.
+- Third console against Ryujinx run (2026-12-21, NRO `96c52d0`, decomp `a945a2e00` with M-162, the zeroed gaps between
+  REL modules' bss, the same script and setup as the second run): 34 of 3,300 per-tick sums differ, and the arena is equal
+  at tick 3,560. Slices 616/617 (the REL gaps) and 634 (the archive handle table, M-162) no longer differ: both fixes hold
+  on the console. Still differing: slices 632/633, 640/641 and 648/649 (the GX FIFO objects, `fzgx_ord_tbl_pool`,
+  `axrna_obj` and `FifoObj`, 5 ticks each), slice 309 at the same three menu ticks, and one tick each in slices 71, 646
+  and 651. The image slices of the dump that differ are the port's own renderer state (`g` of `gx_dk.c`, the ordering
+  table pool, the exception stack) and some `dol` GX variables. The console faulted while it wrote the tick-3,560 dump,
+  in this run and, by the same truncated files, in the second one: the Atmosphère crash report shows the game thread in
+  `fwrite` of `fzgx_sh_dump` (`state_hash.c:188`, called from `det_wait`) and another thread whose exception made libnx's
+  own exception entry fault while it stored `__nx_exceptiondump`, so the first fault's place is lost. Ryujinx writes the
+  same dump in 145 ms; the console's write time is not known, and if it passes the watchdog's 5 s of log silence,
+  `nx_watchdog.c` pauses the game thread in the middle of it. Which thread faulted is not known. Cause open. Detector:
+  the log gives the kernel id of each of the port's threads (game, render, copier, keys, decode, audio out, watchdog,
+  cpuprof) at start and before the dump, and dates the dump's write (`game_run.c`). On Ryujinx it logs the seven running
+  threads and a 191 ms write at tick 600; not run on the console yet. (Listing every thread of the process with
+  `svcGetThreadList` stopped Ryujinx 1.1.1375: SVC 0x66 is not implemented there.)
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

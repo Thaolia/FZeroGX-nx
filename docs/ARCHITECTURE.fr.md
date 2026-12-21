@@ -2929,6 +2929,24 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   `lbl_1_bss_8B56C`, où un pas LP64 incohérent laisse la moitié haute d'un pointeur sous un handle (`DECOMP_REQUESTS`
   M-162) ; et les objets FIFO GX, `fzgx_ord_tbl_pool` et `axrna_obj` (encore ouvert). La tranche 309 de l'arène ne diffère
   qu'aux ticks 961, 1 613 et 2 265, dans les menus, et redevient égale avant la course.
+- Troisième run console contre Ryujinx (2026-12-21, NRO `96c52d0`, decomp `a945a2e00` avec M-162, les trous remis à zéro
+  entre les bss des modules REL, le même script et la même préparation qu'au deuxième run) : 34 des 3 300 sommes par
+  tick diffèrent, et l'arène est égale au tick 3 560. Les tranches 616/617 (les trous REL) et 634 (la table des handles
+  d'archive, M-162) ne diffèrent plus : les deux corrections tiennent sur la console. Diffèrent encore : les tranches
+  632/633, 640/641 et 648/649 (les objets FIFO GX, `fzgx_ord_tbl_pool`, `axrna_obj` et `FifoObj`, 5 ticks chacune), la
+  tranche 309 aux trois mêmes ticks de menu, et un tick chacune dans les tranches 71, 646 et 651. Les tranches de l'image
+  du dump qui diffèrent sont l'état du rendu propre au port (`g` de `gx_dk.c`, le pool de la table d'ordre, la pile
+  d'exception) et quelques variables GX de `dol`. La console a fauté pendant l'écriture du dump du tick 3 560, à ce run
+  et, d'après les mêmes fichiers tronqués, au deuxième : le rapport de crash d'Atmosphère montre le fil du jeu dans le
+  `fwrite` de `fzgx_sh_dump` (`state_hash.c:188`, appelé depuis `det_wait`) et un autre fil dont l'exception a fait fauter
+  l'entrée d'exception de libnx elle-même pendant qu'elle rangeait `__nx_exceptiondump`, si bien que l'endroit de la
+  première faute est perdu. Ryujinx écrit le même dump en 145 ms ; la durée de l'écriture sur la console n'est pas
+  connue, et si elle dépasse les 5 s de silence du log du chien de garde, `nx_watchdog.c` met le fil du jeu en pause au
+  milieu. On ne sait pas quel fil a fauté. Cause ouverte. Détecteur : le log donne l'identifiant noyau de chacun des fils
+  du port (game, render, copier, keys, decode, audio out, watchdog, cpuprof) au départ et avant le dump, et date
+  l'écriture du dump (`game_run.c`). Sur Ryujinx il note les sept fils en marche et une écriture de 191 ms au tick 600 ;
+  pas encore exécuté sur la console. (Lister tous les fils du processus avec `svcGetThreadList` arrêtait Ryujinx
+  1.1.1375 : le SVC 0x66 n'y est pas implémenté.)
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

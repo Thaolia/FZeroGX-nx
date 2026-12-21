@@ -46,6 +46,9 @@ void fzgx_ax_set_pushed(int on);
 unsigned fzgx_ax_push_tick(unsigned video_hz);
 /* Stops and joins the thread, then closes the output. */
 void fzgx_ax_stop(void);
+/* The output thread's kernel handle on the Switch, 0 when it is not running or on the host: lets the log name it
+ * among the process's threads, whose ids a crash report gives. */
+uint32_t fzgx_ax_out_thread(void);
 
 /* What the renderer mixed since the last call (then reset): per voice class, "stream" voices (the game's
  * music, ADX through AXRNA) and "normal" ones (sound effects), the mean and the peak of |sample| each

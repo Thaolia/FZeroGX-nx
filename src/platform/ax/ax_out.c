@@ -180,6 +180,11 @@ void fzgx_ax_stop(void)
     g_running = false;
 }
 
+uint32_t fzgx_ax_out_thread(void)
+{
+    return g_running ? g_thread.handle : 0;
+}
+
 #else
 
 static int16_t g_block[2 * BLOCK_FRAMES];
@@ -220,6 +225,11 @@ void fzgx_ax_stop(void)
     __atomic_store_n(&g_stop, true, __ATOMIC_RELEASE);
     pthread_join(g_thread, NULL);
     g_running = false;
+}
+
+uint32_t fzgx_ax_out_thread(void)
+{
+    return 0;
 }
 
 #endif
