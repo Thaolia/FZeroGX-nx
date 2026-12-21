@@ -40,7 +40,9 @@ typedef struct fzgx_sh_region {
     uint64_t file_addr; /* written to the file for the reader: the block's address in the linked image, 0 when it has none */
 } fzgx_sh_region;
 
-/* The hash of bytes of memory at p (8-byte aligned), never 0. A window is given to the first range that holds it. */
+/* The hash of bytes of memory at p (8-byte aligned), never 0. A window is given to the range of the lowest tag that
+ * holds it, the first one in order among ranges of that tag (own ranges first), so that two machines class a value
+ * alike whatever the other's ranges cover. */
 uint32_t fzgx_sh_hash(const unsigned char *p, size_t bytes, const fzgx_sh_range *ranges, int nranges);
 
 /* Starts a recording in a new file at path (an existing file is renamed to prev_path first when prev_path is
