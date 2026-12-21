@@ -2972,6 +2972,13 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   avec l'ancienne règle. Recalculée hors ligne sur les deux dumps de ce run avec la nouvelle règle, l'arène diffère dans
   0 tranche (23 avec l'ancienne). Pas encore exécuté sur aucune des deux machines. Des plages d'une même étiquette qui se
   chevauchent (les deux arènes de 32 Mio, les deux images) seraient encore classées selon l'ordre.
+- Cinquième run console contre Ryujinx (2026-12-21, NRO `e087ceb` des deux côtés, decomp `3443539d8`, la nouvelle règle,
+  même script et même préparation) : 34 des 3 556 sommes par tick diffèrent, dans les mêmes tranches qu'au troisième
+  run (632/633, 640/641, 648/649, 309 aux trois ticks de menu, un tick chacune dans 71, 646 et 651), et l'arène est
+  égale au tick 3 560. La console a écrit le dump entier en 4 828 ms et s'est arrêtée proprement. Ce lancement a placé
+  le tas de la console à `0x3e5483000..`, à l'écart des plages de Ryujinx : le run montre que la nouvelle règle ne
+  change rien là où les plages ne se chevauchent pas ; le cas du chevauchement n'est vérifié que hors ligne, sur les
+  dumps du quatrième run.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
