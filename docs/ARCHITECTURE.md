@@ -2844,6 +2844,14 @@ nothing the game can see follows the host's timing any more:
   The slice detector watches slice 71 too (2026-12-21): arena+0x470000, which differs once in the runs of `e54fe6a`,
   `0eb425e` and `48562ea`, at tick 2027 (its fourth pass, in the race), and was not reached by the runs that stopped at
   tick 961. Cause not known; a dump at tick 2027 (`state_hash` `2027 2027`) covers it.
+  Thirteenth console against Ryujinx run (2026-12-21, NRO `14ac030` on both, decomp `9e803249d`, Ryujinx 1.4.0, the dump
+  at tick 2027): 4 of 2,056 per-tick sums differ, ticks 961 and 1613 (slice 309, the same 17 pieces, M-170), 1950
+  (slice 646) and 2027 (slice 71). Slice 71 is equal at ticks 71, 723 and 1375 and differs at 2027 in one piece,
+  arena+0x47a680..0x47a700. In the dumps of tick 2027 that piece starts with ASCII names (`..._rainbow_phenix_...`,
+  `steem1_r`) and its differing bytes are at arena+0x47a6c0..0x47a6f8 (and +0x47a718, +0x47a738 just after): words
+  that look like addresses of each machine (a 4 on the console where Ryujinx has a 2, as in the high halves of their
+  arena and heap addresses) but are not stored as little-endian 64-bit pointers. Which allocation holds them and who
+  writes them is not established; the allocation detector watches only slice 309's window.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

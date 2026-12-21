@@ -3137,6 +3137,15 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   Le détecteur de tranche surveille aussi la tranche 71 (2026-12-21) : arena+0x470000, qui diffère une fois dans les
   runs de `e54fe6a`, `0eb425e` et `48562ea`, au tick 2027 (son quatrième passage, en course), et que les runs arrêtés au
   tick 961 n'atteignaient pas. Cause inconnue ; un dump au tick 2027 (`state_hash` `2027 2027`) la couvre.
+  Treizième run console contre Ryujinx (2026-12-21, NRO `14ac030` des deux côtés, décomp `9e803249d`, Ryujinx 1.4.0, le
+  dump au tick 2027) : 4 des 2 056 sommes par tick diffèrent, ticks 961 et 1613 (tranche 309, les mêmes 17 morceaux,
+  M-170), 1950 (tranche 646) et 2027 (tranche 71). La tranche 71 est égale aux ticks 71, 723 et 1375 et diffère à 2027
+  dans un morceau, arena+0x47a680..0x47a700. Dans les dumps du tick 2027, ce morceau commence par des noms ASCII
+  (`..._rainbow_phenix_...`, `steem1_r`) et ses octets différents sont en arena+0x47a6c0..0x47a6f8 (et +0x47a718,
+  +0x47a738 juste après) : des mots qui ressemblent à des adresses de chaque machine (un 4 sur la console là où Ryujinx
+  a un 2, comme dans les moitiés hautes de leurs adresses d'arène et de tas) mais qui ne sont pas rangés comme des
+  pointeurs 64 bits petit-boutistes. Quelle allocation les contient et qui les écrit n'est pas établi ; le détecteur
+  d'allocation ne surveille que la fenêtre de la tranche 309.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
