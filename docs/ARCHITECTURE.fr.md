@@ -3037,14 +3037,23 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   précédente y avait rangé, et les pointeurs diffèrent d'une machine à l'autre. Le jeu ne lit pas le remplissage ; ces
   octets font seulement différer la réserve en mémoire. La correction revient à la décomp (effacer le bloc à
   l'allocation sur l'hôte, ou le remplissage), demandée dans `DECOMP_REQUESTS` M-166 (2026-12-21) ; rien ne change dans le port.
-  La tranche 640 (bss du jeu : `mota_blocks` de `game_b.c` et le bss des REL autour) ne diffère dans les sixième,
-  septième et huitième runs qu'aux ticks 640, 1292 et 1944 (intro et menus), et elle est égale à partir de 2596 et dans
-  les dumps du tick 3560 (comparés selon la règle du hash, pas mot à mot) : un dump ne peut donc pas la montrer. Un
-  détecteur la note (2026-12-21) : à chaque tick qui hashe la tranche, `fzgx_ns_pieces` (`net_sum.c`, le parcours de
-  `fzgx_ns_tick`, un morceau s'arrêtant aussi où finit son bloc) hashe ses morceaux de 128 octets avec la même règle et
-  les mêmes plages, et `slice_watch` dans `game_run.c` note le décalage de la tranche dans l'image et les 512 hash, 32
-  par ligne `slice watch:`. Les morceaux qui diffèrent entre les logs de deux machines donnent les adresses, `nm` de
-  l'ELF de ce build les symboles. Cause inconnue.
+  La tranche 640 ne diffère dans les cinquième, sixième et septième runs qu'aux ticks 640, 1292 et 1944 (intro et menus),
+  et elle est égale à partir de 2596 et dans les dumps du tick 3560 (comparés selon la règle du hash, pas mot à mot) : un
+  dump ne peut donc pas la montrer. Un détecteur la note (2026-12-21) : à chaque tick qui hashe la tranche,
+  `fzgx_ns_pieces` (`net_sum.c`, le parcours de `fzgx_ns_tick`, un morceau s'arrêtant aussi où finit son bloc) hashe ses
+  morceaux de 128 octets avec la même règle et les mêmes plages, et `slice_watch` dans `game_run.c` note le décalage de
+  la tranche dans l'image et les 512 hash, 32 par ligne `slice watch:`. Les morceaux qui diffèrent entre les logs de
+  deux machines donnent les adresses, `nm` de l'ELF de ce build les symboles.
+  Huitième run console contre Ryujinx (2026-12-21, NRO `e54fe6a` des deux côtés, décomp `3443539d8`, Ryujinx 1.4.0, même
+  script et même mise en place) : 24 des 3 856 sommes par tick diffèrent, aux mêmes ticks qu'au septième run (632/633,
+  640/641, 309, 71, 646, 651 ; l'enregistrement `i` de `net_sum.bin` est le tick `i + 1`). La tranche 640 est l'image
+  0xd6cb00..0xd7cb00 (dans `d1fbad4` aussi) ; ses 0xc20 derniers octets sont le début de `fzgx_ord_tbl_pool` (0xd7bee0,
+  0x30000 octets, le reste dans la tranche 641). Sur ses 512 morceaux, un seul diffère à chacun des ticks 640, 1292 et
+  1944 : réserve+0x2a0..0x320 à 640, réserve+0x320..0x3a0 à 1292 et 1944 ; aucun à 2596 et 3248, comme le disent les
+  sommes. Ces morceaux contiennent, pour des enregistrements de 0xa0 octets depuis le début de la réserve, le
+  remplissage des `ObjPutNode` 4 (réserve+0x2ca..0x2d0) et 5 (réserve+0x36a..0x370) : la tranche 640 est donc elle aussi
+  la réserve de M-166, pas une autre cause. M-166 est corrigée dans la décomp en `fdd1b514c` (avec M-165, 2026-12-21 :
+  `fn_1_548AC` efface chaque bloc qu'il rend) ; pas encore tirée dans le port, pas vérifiée sur une machine.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

@@ -695,11 +695,11 @@ static void ord_watch(void)
                  count, (unsigned long long)((uintptr_t)end - base));
 }
 
-/* Detector for net sum slice 640 (game bss: game_b.c's mota_blocks and the REL bss around it), which differs between
+/* Detector for net sum slice 640 (game bss, its last 0xc20 bytes the start of ord_tbl.c's pool), which differs between
  * the console and Ryujinx at ticks 640, 1292 and 1944 (intro and menus) and is equal from 2596 on and in the dumps of
  * tick 3560, so a dump cannot show it. At each tick that hashes it, the hashes of its SLICE_WATCH_PIECE-byte pieces are
  * logged with the same rule and ranges as the sum, SLICE_WATCH_ROW to a line: the pieces that differ between two logs
- * give the addresses, and nm the symbols. Cause not known. */
+ * give the addresses, and nm the symbols. In the run of 2026-12-21 only pool pieces differed (M-166). */
 enum { SLICE_WATCH = 640, SLICE_WATCH_PIECE = 128, SLICE_WATCH_ROW = 32, SLICE_WATCH_PIECES = NET_SUM_SLICE / SLICE_WATCH_PIECE };
 
 static void slice_watch(void)
