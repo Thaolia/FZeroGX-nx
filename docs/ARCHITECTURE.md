@@ -2734,8 +2734,16 @@ nothing the game can see follows the host's timing any more:
   new such value once with its pool offset, the two words before it and the one after (48 values at most), and the
   count every 300 ticks. On Ryujinx (NRO of this change): 16 values in the menus (ticks 381 to 654) and 5 in the race
   (ticks 2,793 to 3,367), 6 to 10 such words in the pool at a time; the words before them read as pairs of floats and
-  the word after as `0xffffffff`, not as `{next, drawFunc}` nodes. The scan costs about 300 us a tick on Ryujinx. Not
-  run on the console.
+  the word after as `0xffffffff`, not as `{next, drawFunc}` nodes. The scan costs about 300 us a tick on Ryujinx.
+  Seventh console against Ryujinx run (2026-12-21, NRO `d1fbad4` on both, Ryujinx 1.4.0, same script and setup): 24 of
+  3,556 per-tick sums differ (632/633, 640/641, 309, and one tick each in 71, 646 and 651; the console ran on to tick
+  39,000 and shut down cleanly, its checksum at 149 us a tick). The 16 values the console logged appear on Ryujinx at the
+  same tick and pool offset with the same neighbouring words, bit for bit; only the rounded word differs (`i+143000` on
+  the console for `i+140000`, `i+da3001` for `i+da0001`, `a+d101c1` for `a+d141c1`), and the records holding them are
+  0xa0 bytes apart. Ryujinx logs 3 more, real pointers that happen to fall on a 64 KiB boundary there. So the pool's
+  difference is one field per record that holds an absolute address rounded down to 64 KiB, with a flag in bit 0, in
+  records whose other words are equal; which code writes that field, and whether the game reads it back, is not known
+  yet.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

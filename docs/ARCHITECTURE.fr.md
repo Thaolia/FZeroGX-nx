@@ -3017,7 +3017,16 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   plus), et le compte tous les 300 ticks. Sur Ryujinx (NRO de ce changement) : 16 valeurs dans les menus (ticks 381 à
   654) et 5 en course (ticks 2 793 à 3 367), 6 à 10 mots de ce genre dans la réserve à la fois ; les mots d'avant se
   lisent comme des paires de flottants et celui d'après comme `0xffffffff`, pas comme des nœuds `{next, drawFunc}`. Le
-  parcours coûte environ 300 us par tick sur Ryujinx. Pas encore exécuté sur la console.
+  parcours coûte environ 300 us par tick sur Ryujinx. Septième run console contre Ryujinx (2026-12-21, NRO `d1fbad4` des
+  deux côtés, Ryujinx 1.4.0, même script et même préparation) : 24 des 3 556 sommes par tick diffèrent (632/633,
+  640/641, 309, et un tick chacune dans 71, 646 et 651 ; la console a continué jusqu'au tick 39 000 et s'est arrêtée
+  proprement, son checksum à 149 us par tick). Les 16 valeurs notées par la console apparaissent sur Ryujinx au même
+  tick et au même décalage de la réserve avec les mêmes mots voisins, au bit près ; seul le mot arrondi diffère
+  (`i+143000` sur la console pour `i+140000`, `i+da3001` pour `i+da0001`, `a+d101c1` pour `a+d141c1`), et les
+  enregistrements qui les contiennent sont espacés de 0xa0 octets. Ryujinx en note 3 de plus, de vrais pointeurs qui y
+  tombent par hasard sur une frontière de 64 Kio. La différence de la réserve est donc un champ par enregistrement qui
+  contient une adresse absolue arrondie à 64 Kio, avec un indicateur au bit 0, dans des enregistrements dont les autres
+  mots sont égaux ; on ne sait pas encore quel code écrit ce champ, ni si le jeu le relit.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
