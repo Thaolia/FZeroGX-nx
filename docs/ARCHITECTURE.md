@@ -2742,8 +2742,17 @@ nothing the game can see follows the host's timing any more:
   the console for `i+140000`, `i+da3001` for `i+da0001`, `a+d101c1` for `a+d141c1`), and the records holding them are
   0xa0 bytes apart. Ryujinx logs 3 more, real pointers that happen to fall on a 64 KiB boundary there. So the pool's
   difference is one field per record that holds an absolute address rounded down to 64 KiB, with a flag in bit 0, in
-  records whose other words are equal; which code writes that field, and whether the game reads it back, is not known
-  yet.
+  records whose other words are equal. Writer found (2026-12-21): the records are `ObjPutNode`s
+  (`include/rel/main_rel/objput_node.h:58-66`), which `objput.c:167`, `:216`, `:330` and `:368` allocate from the pool.
+  Compiled for the host (devkitA64, the decomp's header) an `ObjPutNode` is 0xa0 bytes: the matrix at 0x18 (the two
+  words of floats before the field), the `u16 unk_3C` at 0x48, then 6 bytes of padding, then `state` at 0x50 (its
+  colour, the `0xffffffff` after the field). So the field is not an address the game rounds: its low 16 bits are
+  `unk_3C` (`fn_1_7BE94()`, 0 or 1, written at `objput.c:173`, `:222`, `:336`, `:374`), and its other 6 bytes are
+  padding that nothing writes. The allocator hands out pool memory as earlier frames left it (`fn_1_548AC` does not
+  clear it), so those bytes keep the high bytes of a pointer an earlier allocation stored there, and pointers differ
+  between machines. The game does not read padding; the bytes only make the pool differ in memory. The fix belongs to
+  the decomp (clearing the block on allocation on the host, or the padding), requested as `DECOMP_REQUESTS` M-166 (2026-12-21); nothing changes in the
+  port.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

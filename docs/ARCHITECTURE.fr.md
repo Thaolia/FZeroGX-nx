@@ -3026,7 +3026,17 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   enregistrements qui les contiennent sont espacés de 0xa0 octets. Ryujinx en note 3 de plus, de vrais pointeurs qui y
   tombent par hasard sur une frontière de 64 Kio. La différence de la réserve est donc un champ par enregistrement qui
   contient une adresse absolue arrondie à 64 Kio, avec un indicateur au bit 0, dans des enregistrements dont les autres
-  mots sont égaux ; on ne sait pas encore quel code écrit ce champ, ni si le jeu le relit.
+  mots sont égaux. Auteur trouvé (2026-12-21) : les enregistrements sont des `ObjPutNode`
+  (`include/rel/main_rel/objput_node.h:58-66`), que `objput.c:167`, `:216`, `:330` et `:368` allouent dans la réserve.
+  Compilé pour l'hôte (devkitA64, l'en-tête de la décomp), un `ObjPutNode` fait 0xa0 octets : la matrice à 0x18 (les
+  deux mots de flottants avant le champ), le `u16 unk_3C` à 0x48, puis 6 octets de remplissage, puis `state` à 0x50 (sa
+  couleur, le `0xffffffff` après le champ). Le champ n'est donc pas une adresse que le jeu arrondit : ses 16 bits bas
+  sont `unk_3C` (`fn_1_7BE94()`, 0 ou 1, écrit en `objput.c:173`, `:222`, `:336`, `:374`), et ses 6 autres octets sont
+  du remplissage que rien n'écrit. L'allocateur rend la mémoire de la réserve telle que les images d'avant l'ont laissée
+  (`fn_1_548AC` ne l'efface pas), si bien que ces octets gardent les octets hauts d'un pointeur qu'une allocation
+  précédente y avait rangé, et les pointeurs diffèrent d'une machine à l'autre. Le jeu ne lit pas le remplissage ; ces
+  octets font seulement différer la réserve en mémoire. La correction revient à la décomp (effacer le bloc à
+  l'allocation sur l'hôte, ou le remplissage), demandée dans `DECOMP_REQUESTS` M-166 (2026-12-21) ; rien ne change dans le port.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
