@@ -721,6 +721,46 @@ static void slice_watch(void)
     }
 }
 
+/* Detector for axrna_obj (dol/adx/ax_rna.c, 16 AXRNAHandles of 0x158 bytes on the host, net sum slice 648): in the
+ * dumps of tick 3560 of the ninth console against Ryujinx run its only differing words are the 4 bytes after `len` in
+ * the handles' SJCK chunks (input_chunks and buffer_chunks at +0x60, 16 bytes each on LP64), 3 on the console and 0 on
+ * Ryujinx. A change of a handle's `used` byte or of one of those padding words is logged with the chunks' `len`
+ * (AXRNA_WATCH_LINES lines at most), and every NET_SUM_LOG ticks the handles in use: two machines' logs then show at
+ * which tick and in which handle the padding parts. Cause not known. */
+extern unsigned char axrna_obj[];
+enum { AXRNA_HANDLES = 16, AXRNA_HANDLE = 0x158, AXRNA_CHUNK0 = 0x60, AXRNA_CHUNKS = 4, AXRNA_WATCH_LINES = 150 };
+static uint32_t g_ax_last[AXRNA_HANDLES][1 + AXRNA_CHUNKS];
+static bool g_ax_seen;
+static unsigned g_ax_lines;
+
+static void axrna_watch(void)
+{
+    const bool state = g_ticks % NET_SUM_LOG == 0;
+    for (int h = 0; h < AXRNA_HANDLES; h++) {
+        const unsigned char *o = axrna_obj + h * AXRNA_HANDLE;
+        uint32_t now[1 + AXRNA_CHUNKS], len[AXRNA_CHUNKS];
+        now[0] = o[0];
+        for (int c = 0; c < AXRNA_CHUNKS; c++) {
+            memcpy(&len[c], o + AXRNA_CHUNK0 + c * 16 + 8, 4);
+            memcpy(&now[1 + c], o + AXRNA_CHUNK0 + c * 16 + 12, 4);
+        }
+        const bool changed = !g_ax_seen || memcmp(now, g_ax_last[h], sizeof now) != 0;
+        memcpy(g_ax_last[h], now, sizeof now);
+        const char *why = NULL;
+        if (changed && g_ax_lines < AXRNA_WATCH_LINES) {
+            if (++g_ax_lines == AXRNA_WATCH_LINES) fzgx_log("axrna watch: %u changes logged, only the state every %u ticks from now", g_ax_lines, (unsigned)NET_SUM_LOG);
+            why = "change";
+        } else if (state && now[0]) {
+            why = "state";
+        }
+        if (why)
+            fzgx_log("axrna watch: %s tick %u handle %d: used %u, len/padding in0 %d/%x in1 %d/%x buf0 %d/%x buf1 %d/%x", why, g_ticks, h,
+                     (unsigned)now[0], (int)len[0], (unsigned)now[1], (int)len[1], (unsigned)now[2], (int)len[2], (unsigned)now[3], (int)len[3],
+                     (unsigned)now[4]);
+    }
+    g_ax_seen = true;
+}
+
 static void net_sum_tick(void)
 {
     static long long spent, worst;
@@ -728,6 +768,7 @@ static void net_sum_tick(void)
     fifo_watch();
     ord_watch();
     slice_watch();
+    axrna_watch();
     const long long t0 = fzgx_platform_real_time_base();
     const unsigned char *racers = fn_1_8C994();
     const unsigned nracers = racers ? fn_1_86624() : 0;

@@ -3067,6 +3067,13 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   différents de la tranche 648 sont six mots d'`axrna_obj` (`dol/adx/ax_rna.c:227`, 16 `AXRNAHandle` de 0x158 octets
   sur l'hôte) : +0x8c et +0x9c du handle 0, +0x6c, +0x7c, +0x8c et +0x9c du handle 1, `3` sur la console et `0` sur
   Ryujinx. Cause inconnue ; la console a fini proprement (dump en 4 881 ms, `Shutdown complete`).
+  Ces six mots sont du remplissage (2026-12-21, décalages vérifiés avec devkitA64 sur une copie des premiers champs de la
+  structure) : `AXRNAHandle` contient `SJCK input_chunks[2]` à +0x60 et `buffer_chunks[2]` à +0x80, et un `SJCK`
+  (`ax_rna.c:15`, un pointeur et un `int len`) fait 16 octets en LP64 : +0x6c, +0x7c, +0x8c et +0x9c sont les 4 octets
+  qui suivent chaque `len`. Qui les écrit n'est pas établi. Un détecteur les note (`axrna_watch` dans `game_run.c`) :
+  un changement de l'octet `used` d'un handle ou d'un de ses quatre mots de remplissage, avec les `len` des morceaux
+  (150 lignes au plus), et les handles utilisés tous les 300 ticks : les logs de deux machines montrent alors à quel
+  tick et dans quel handle le remplissage se sépare.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

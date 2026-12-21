@@ -2780,6 +2780,12 @@ nothing the game can see follows the host's timing any more:
   words are six of `axrna_obj` (`dol/adx/ax_rna.c:227`, 16 `AXRNAHandle`s of 0x158 bytes on the host): +0x8c and +0x9c
   of handle 0, +0x6c, +0x7c, +0x8c and +0x9c of handle 1, `3` on the console and `0` on Ryujinx. Cause not known; the
   console finished cleanly (dump in 4,881 ms, `Shutdown complete`).
+  Those six words are padding (2026-12-21, offsets checked with devkitA64 on a copy of the struct's first fields):
+  `AXRNAHandle` holds `SJCK input_chunks[2]` at +0x60 and `buffer_chunks[2]` at +0x80, and an `SJCK` (`ax_rna.c:15`, a
+  pointer and an `int len`) is 16 bytes on LP64, so +0x6c, +0x7c, +0x8c and +0x9c are the 4 bytes after each `len`. Who
+  writes them is not established. A detector logs them (`axrna_watch` in `game_run.c`): a change of a handle's `used`
+  byte or of one of its four padding words, with the chunks' `len` (150 lines at most), and the handles in use every
+  300 ticks, so two machines' logs show at which tick and in which handle the padding parts.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
