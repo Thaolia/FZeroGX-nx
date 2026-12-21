@@ -2841,6 +2841,9 @@ nothing the game can see follows the host's timing any more:
   0x108, so the avline array did not write them. `fn_80009830` does not clear what it hands out, so the bytes are
   either written by `sel.c`'s user of the block or left by an earlier user of that memory; which one is not
   established.
+  The slice detector watches slice 71 too (2026-12-21): arena+0x470000, which differs once in the runs of `e54fe6a`,
+  `0eb425e` and `48562ea`, at tick 2027 (its fourth pass, in the race), and was not reached by the runs that stopped at
+  tick 961. Cause not known; a dump at tick 2027 (`state_hash` `2027 2027`) covers it.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

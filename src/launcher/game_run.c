@@ -700,13 +700,14 @@ static void ord_watch(void)
                  count, (unsigned long long)((uintptr_t)end - base));
 }
 
-/* Detector for net sum slices that differ between the console and Ryujinx only at ticks a dump does not cover: slice 309
- * (arena+0x1350000, at ticks 309, 961 and 1613, intro and menus; cause not known) and slice 640 (its last 0xc20 bytes
- * the start of ord_tbl.c's pool, kept as the check of M-166, whose fix made it equal). At each tick that hashes one of
+/* Detector for net sum slices that differ between the console and Ryujinx only at ticks a dump does not cover: slice 71
+ * (arena+0x470000, at tick 2027 of the VS script in three runs; cause not known), slice 309 (arena+0x1350000, at tick 961;
+ * its records lie in sel.c's heap block, M-170) and slice 640 (its last 0xc20 bytes the start of ord_tbl.c's pool, kept
+ * as the check of M-166, whose fix made it equal). At each tick that hashes one of
  * them, the hashes of its SLICE_WATCH_PIECE-byte pieces are logged with the same rule and ranges as the sum,
  * SLICE_WATCH_ROW to a line: the pieces that differ between two logs give the addresses, and nm the symbols of a slice
  * outside the arena. */
-static const unsigned g_slice_watch[] = {309, 640};
+static const unsigned g_slice_watch[] = {71, 309, 640};
 enum { SLICE_WATCH_PIECE = 128, SLICE_WATCH_ROW = 32, SLICE_WATCH_PIECES = NET_SUM_SLICE / SLICE_WATCH_PIECE };
 
 static void slice_watch(void)

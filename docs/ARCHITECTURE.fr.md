@@ -3134,6 +3134,9 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   aucun pointeur (deux `u16` et 16 sommets de trois flottants et une couleur) et sa période est 0x104, pas 0x108 : le
   tableau avline ne les a pas écrits. `fn_80009830` n'efface pas ce qu'il rend, donc ces octets sont soit écrits par
   l'utilisateur du bloc de `sel.c`, soit laissés par un utilisateur précédent de cette mémoire ; lequel n'est pas établi.
+  Le détecteur de tranche surveille aussi la tranche 71 (2026-12-21) : arena+0x470000, qui diffère une fois dans les
+  runs de `e54fe6a`, `0eb425e` et `48562ea`, au tick 2027 (son quatrième passage, en course), et que les runs arrêtés au
+  tick 961 n'atteignaient pas. Cause inconnue ; un dump au tick 2027 (`state_hash` `2027 2027`) la couvre.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
