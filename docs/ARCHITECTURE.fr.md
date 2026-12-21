@@ -3102,6 +3102,15 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   machine (`0x8435069f0` et `0x2081019f0` tombent dans les plages du tas), si bien que le champ ressemble à un pointeur
   du tas gardé sur 32 bits. Non établi : de quelle structure sont ces enregistrements, qui écrit le champ, et si le jeu
   le relit comme un pointeur.
+  Recherche de l'auteur (2026-12-21, source et carte de lien de `fcdb294`), pas encore trouvé. Lus comme des valeurs de 64
+  bits à des décalages alignés sur 4 octets, les 0x48 premiers octets de chaque enregistrement contiennent le champ de 32
+  bits, puis quatre paires d'une adresse de l'image et d'une adresse du tas : i+0x7f900 (`fn_1_407C`+0xb0 de
+  `main_rel/_prolog_b.o`, l'instruction après `blr x25`, son appel d'une fonction de tâche, donc une adresse de retour),
+  i+0xd210b8 deux fois (`lbl_1_bss_D7C`) et i+0x780b6c (`__OSBusClock`) ; le reste est fait de mots de 32 bits qui
+  ressemblent à des flottants et des couleurs. Des valeurs qu'une fonction garde dans des registres sauvegardés par
+  l'appelé, mais à des décalages qu'un cadre AArch64 natif n'utilise pas (4 modulo 8), et pas sur la pile d'un thread
+  du jeu : le port exécute chaque thread du jeu sur une pile de l'hôte et ignore celle que le jeu donne
+  (`os_thread.c:363`). Étape suivante : trouver quelle allocation contient arena+0x135b7c0 et qui la remplit.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

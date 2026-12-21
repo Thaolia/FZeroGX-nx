@@ -2811,6 +2811,14 @@ nothing the game can see follows the host's timing any more:
   half of an address in that machine's heap (`0x8435069f0` and `0x2081019f0` fall in the heap ranges), so the field
   looks like a heap pointer kept in 32 bits. Not established: which structure the records are, who writes the field,
   and whether the game reads it back as a pointer.
+  Search for the writer (2026-12-21, source and link map of `fcdb294`), not found yet. Read as 64-bit values at 4-byte
+  aligned offsets, each record's first 0x48 bytes hold the 32-bit field, then four pairs of an image address and a heap
+  address: i+0x7f900 (`fn_1_407C`+0xb0 of `main_rel/_prolog_b.o`, the instruction after `blr x25`, its call of a task
+  function, so a return address), i+0xd210b8 twice (`lbl_1_bss_D7C`) and i+0x780b6c (`__OSBusClock`); the rest is
+  32-bit words that look like floats and colours. Values a function keeps in callee-saved registers, but at offsets a
+  native AArch64 frame does not use (4 mod 8), and not on a game thread's stack: the port runs each game thread on a
+  host stack and ignores the one the game gives (`os_thread.c:363`). Next step: find which allocation holds
+  arena+0x135b7c0 and who fills it.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
