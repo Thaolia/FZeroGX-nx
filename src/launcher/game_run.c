@@ -45,6 +45,7 @@
 #include "pad_script.h"
 #include "state_hash.h"
 #include "vi_port.h"
+#include "ord_pool.h"
 
 #define ARENA_SIZE (32u << 20) /* the console's 24 MiB MEM1, with room for 64-bit structures */
 #define SECS_1970_TO_2000 946684800
@@ -643,11 +644,63 @@ static void fifo_watch(void)
     }
 }
 
+/* Detector for the ordering table's node pool (ord_tbl.c's static fzgx_ord_tbl_pool, net sum slice 641): in the two
+ * dumps of 2026-12-21 its only differing words held addresses rounded down to 64 KiB (low 16 bits 0 or 1) in the
+ * image or the arena, so they sit at another offset of each machine's range. Each deterministic tick scans the whole
+ * pool (OrdTblWork's initPtr and initSize, the allocator lbl_801A66CC points at; the game rewinds it every frame, so at
+ * the retrace the nodes of the frames before are still there) for such words. A value seen for the first time is
+ * logged with its offset in the pool, the two words before it and the one after (ORD_WATCH_VALUES values at most:
+ * the same value recurs at many offsets); every NET_SUM_LOG ticks, how many such words the pool holds. Cause not
+ * known. */
+enum { ORD_WATCH_VALUES = 48, ORD_WATCH_BYTES = 0x30000 };
+static uint64_t g_ow_values[ORD_WATCH_VALUES]; /* the values logged, as this machine holds them */
+static unsigned g_ow_nvalues;
+
+static void ord_watch(void)
+{
+    const void *pool, *end;
+    unsigned size;
+    if (fzgx_ord_pool(&pool, &size, &end) != 0) return;
+    const uintptr_t base = (uintptr_t)pool;
+    if (!base || (base & 7) || size > ORD_WATCH_BYTES) return;
+    const size_t words = size / 8;
+    const uint64_t *word = (const uint64_t *)base;
+    unsigned count = 0;
+    for (size_t k = 0; k < words; k++) {
+        const uint64_t v = word[k];
+        if ((v & 0xFFFE) != 0) continue;
+        int hit = -1;
+        for (int i = 0; i < 2; i++) /* arena and image: the heap's offsets are not hashed */
+            if (v >= g_sum_ranges[i].lo && v < g_sum_ranges[i].hi) hit = i;
+        if (hit < 0) continue;
+        count++;
+        bool known = false;
+        for (unsigned j = 0; j < g_ow_nvalues && !known; j++) known = g_ow_values[j] == v;
+        if (known || g_ow_nvalues >= ORD_WATCH_VALUES) continue;
+        g_ow_values[g_ow_nvalues++] = v;
+        char line[256];
+        int len = snprintf(line, sizeof line, "ord watch: tick %u new value at pool+0x%zx:", g_ticks, k * 8);
+        for (long d = -2; d <= 1; d++) {
+            const long at = (long)k + d;
+            if (at < 0 || (size_t)at >= words) continue;
+            len += snprintf(line + len, sizeof line - (size_t)len, "%s", d == 0 ? " [" : "");
+            len += fifo_word(line + len, sizeof line - (size_t)len, word[at]);
+            if (d == 0) len += snprintf(line + len, sizeof line - (size_t)len, " ]");
+        }
+        fzgx_log("%s", line);
+        if (g_ow_nvalues == ORD_WATCH_VALUES) fzgx_log("ord watch: %u values logged, only the counts from now", g_ow_nvalues);
+    }
+    if (g_ticks % NET_SUM_LOG == 0)
+        fzgx_log("ord watch: tick %u, %u words of the pool are addresses rounded to 64 KiB (pool used to +0x%llx)", g_ticks,
+                 count, (unsigned long long)((uintptr_t)end - base));
+}
+
 static void net_sum_tick(void)
 {
     static long long spent, worst;
     if (!g_net_sum) return;
     fifo_watch();
+    ord_watch();
     const long long t0 = fzgx_platform_real_time_base();
     const unsigned char *racers = fn_1_8C994();
     const unsigned nracers = racers ? fn_1_86624() : 0;

@@ -12,7 +12,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | Chemin | Contenu |
 |---|---|
 | `third_party/fzero-gx-decomp/` | sous-module de la décomp, commit épinglé, **lecture seule** |
-| `src/launcher/` | point d'entrée NRO : les lignes et réglages du menu (`menu_model.c`), son image (`menu_view.c`, le peintre `paint.c`, les bitmaps Lato `font_data.c`), scan des disques, le buffer d'écran deko3d (`ui.c`), log, handler d'abort ; démarrage du jeu (`game_run.c`) |
+| `src/launcher/` | point d'entrée NRO : les lignes et réglages du menu (`menu_model.c`), son image (`menu_view.c`, le peintre `paint.c`, les bitmaps Lato `font_data.c`), scan des disques, le buffer d'écran deko3d (`ui.c`), log, handler d'abort ; démarrage du jeu (`game_run.c`, avec `ord_pool.c`, le lecteur de la réserve de la table d'ordre de ses détecteurs, compilé côté jeu seulement) |
 | `src/compat/` | ce dont le code du jeu a besoin hors CodeWarrior : intrinsics MWCC, hooks `fzgx_platform_*` de la décomp, runtime CodeWarrior (`mwcc_runtime.c`) |
 | `src/platform/os/` | bibliothèque OS du SDK : arène, heure et calendrier, reports/panics, modes, reset (`os_core.c`) ; threads (`os_thread.c`) ; modules REL (`os_module.c`) ; interruptions, caches, registres PPC et le reste (`os_sdk.c`) |
 | `src/platform/dvd/` | bibliothèque DVD du SDK : FST et chemins, lectures depuis un dossier extrait ou une ISO, thread d'E/S (`dvd_fs.c`, `dvd.c`) |
@@ -3004,6 +3004,20 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   pointeurs de FIFO faux, et différemment. La correction revient à la décomp : ranger `FZGX_GX_ADDRESS(p)` (la table de
   la plateforme que le côté lecture reflète) avec les mêmes bits d'alignement. Demandé dans `DECOMP_REQUESTS` M-165
   (2026-12-21).
+- Détecteur de la réserve de la table d'ordre (tranche 641 de la somme réseau, `fzgx_ord_tbl_pool`, statique dans
+  `ord_tbl.c`, cause inconnue) : dans les deux dumps du tick 3 560 du sixième run, les seuls mots de la réserve qui
+  diffèrent (9 sur 24 576) sont des adresses arrondies à 64 Kio, 16 bits bas à 0 ou 1, dans l'image ou l'arène
+  (`i+da8000` sur la console pour `i+da0000` sur Ryujinx, `i+148001` pour `i+140001`, `a+10511c1` pour `a+10441c1`) :
+  l'arrondi se fait sur l'adresse absolue, donc la valeur tombe à un autre décalage de la plage de chaque machine (l'image
+  de la console commençait à `0x...48000` à ce lancement, celle de Ryujinx à `0x8500000`). Le détecteur (`game_run.c`,
+  avec `src/launcher/ord_pool.c`, qui lit l'`OrdTblWork` de la décomp dans un fichier à part parce que le `types.h` de
+  la décomp et libnx déclarent `u64` différemment) parcourt toute la réserve à chaque tick déterministe (le jeu
+  rembobine l'allocateur à chaque image, donc à la retrace les nœuds d'avant sont encore là), note chaque nouvelle
+  valeur de ce genre une fois avec son décalage dans la réserve, les deux mots d'avant et celui d'après (48 valeurs au
+  plus), et le compte tous les 300 ticks. Sur Ryujinx (NRO de ce changement) : 16 valeurs dans les menus (ticks 381 à
+  654) et 5 en course (ticks 2 793 à 3 367), 6 à 10 mots de ce genre dans la réserve à la fois ; les mots d'avant se
+  lisent comme des paires de flottants et celui d'après comme `0xffffffff`, pas comme des nœuds `{next, drawFunc}`. Le
+  parcours coûte environ 300 us par tick sur Ryujinx. Pas encore exécuté sur la console.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

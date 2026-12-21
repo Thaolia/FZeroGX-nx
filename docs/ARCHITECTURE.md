@@ -12,7 +12,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | Path | Contents |
 |---|---|
 | `third_party/fzero-gx-decomp/` | decomp submodule, pinned commit, **read only** |
-| `src/launcher/` | NRO entry point: the menu's rows and settings (`menu_model.c`), its picture (`menu_view.c`, the painter `paint.c`, the Lato bitmaps `font_data.c`), disc scan, the deko3d screen buffer (`ui.c`), log, abort handler; the game's start (`game_run.c`) |
+| `src/launcher/` | NRO entry point: the menu's rows and settings (`menu_model.c`), its picture (`menu_view.c`, the painter `paint.c`, the Lato bitmaps `font_data.c`), disc scan, the deko3d screen buffer (`ui.c`), log, abort handler; the game's start (`game_run.c`, with `ord_pool.c`, the ordering table pool reader of its detectors, built on the game side only) |
 | `src/compat/` | what game code needs from any non-CodeWarrior build: MWCC intrinsics, the decomp's `fzgx_platform_*` hooks, the CodeWarrior runtime (`mwcc_runtime.c`) |
 | `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`); threads (`os_thread.c`); REL modules (`os_module.c`); interrupts, caches, PPC registers and the rest (`os_sdk.c`) |
 | `src/platform/dvd/` | SDK DVD library: FST and paths, reads from an extracted folder or an ISO, I/O thread (`dvd_fs.c`, `dvd.c`) |
@@ -2723,6 +2723,19 @@ nothing the game can see follows the host's timing any more:
   `0x17c9ee40`, outside the GX map, so it comes back NULL. Both machines hold wrong FIFO pointers, and differently. The
   fix belongs to the decomp: store `FZGX_GX_ADDRESS(p)` (the platform map the reading side mirrors) with the same
   alignment bits. Requested as `DECOMP_REQUESTS` M-165 (2026-12-21).
+- Ordering table pool detector (net sum slice 641, `ord_tbl.c`'s static `fzgx_ord_tbl_pool`, cause not known): in the
+  sixth run's two tick-3,560 dumps the pool's only differing words (9 of 24,576) are addresses rounded down to 64 KiB,
+  low 16 bits 0 or 1, in the image or the arena (`i+da8000` on the console for `i+da0000` on Ryujinx, `i+148001` for
+  `i+140001`, `a+10511c1` for `a+10441c1`): the rounding is done on the absolute address, so the value sits at another
+  offset of each machine's range (the console's image started at `0x...48000` that launch, Ryujinx's at `0x8500000`).
+  The detector (`game_run.c`, with `src/launcher/ord_pool.c`, which reads the decomp's `OrdTblWork` in a file of its
+  own because the decomp's `types.h` and libnx declare `u64` differently) scans the whole pool at every deterministic
+  tick (the game rewinds the allocator every frame, so at the retrace the earlier nodes are still there), logs each
+  new such value once with its pool offset, the two words before it and the one after (48 values at most), and the
+  count every 300 ticks. On Ryujinx (NRO of this change): 16 values in the menus (ticks 381 to 654) and 5 in the race
+  (ticks 2,793 to 3,367), 6 to 10 such words in the pool at a time; the words before them read as pairs of floats and
+  the word after as `0xffffffff`, not as `{next, drawFunc}` nodes. The scan costs about 300 us a tick on Ryujinx. Not
+  run on the console.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

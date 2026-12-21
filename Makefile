@@ -400,7 +400,7 @@ NX_LIBS   := $(UAM_LIB) -lstdc++ -ldeko3dd -lnx -lm
 else
 NX_LIBS   := $(UAM_LIB) -lstdc++ -ldeko3d -lnx -lm
 endif
-NX_SRC    := $(filter-out src/launcher/game_run.c,$(wildcard src/launcher/*.c)) src/platform/card/gcmc.c src/platform/card/card_api.c \
+NX_SRC    := $(filter-out src/launcher/game_run.c src/launcher/ord_pool.c,$(wildcard src/launcher/*.c)) src/platform/card/gcmc.c src/platform/card/card_api.c \
              src/compat/fzgx_platform.c src/compat/fzgx_debug.c src/platform/os/os_core.c src/platform/os/os_thread.c \
              src/platform/os/os_module.c src/platform/os/os_mmu.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
              src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
@@ -409,7 +409,7 @@ NX_SRC    := $(filter-out src/launcher/game_run.c,$(wildcard src/launcher/*.c)) 
              src/platform/ax/mix.c src/platform/ax/axfx.c src/platform/ax/ax_out.c src/platform/mtx/mtx.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_SRC))
 # What the game-nro link adds: the code that calls into the game or into the decomp's GX library.
-NX_GAME_SRC := src/launcher/game_run.c src/platform/os/os_sdk.c src/compat/mwcc_runtime.c src/compat/mwcc_frsqrte.c \
+NX_GAME_SRC := src/launcher/game_run.c src/launcher/ord_pool.c src/platform/os/os_sdk.c src/compat/mwcc_runtime.c src/compat/mwcc_frsqrte.c \
                src/platform/gx/gx_api.c src/platform/gx/gx_misc.c src/platform/gx/gx_game.c
 # GFZP01 (experiment): stand-ins for the symbols the decomp's PAL objects reference and no object defines (M-160).
 ifneq ($(FZGX_VERSION),GFZE01)
