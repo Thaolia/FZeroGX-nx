@@ -42,6 +42,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `assets/demo.gif` | the illustration at the top of the READMEs: a 24 s phone recording of the port on a Switch (home menu, launcher, logos, title screen, mode selection), made from the unrotated pixels of the video (its rotation tag made players show it sideways), 480 px wide, 10 fps, 64 colours, 9.2 MB |
 | `src/debug/heap_check.c` | `make heapcheck-nro`: the game's `OSCheckHeap` before and after every heap operation |
 | `src/debug/cri_error.c` | in `game-nro` (`-Wl,--wrap=fn_800595A4`): logs every error text of the CRI libraries (ADX, Sofdec) as `cri error N: …` |
+| `src/debug/alloc_watch.c` | in `game-nro` (`-Wl,--wrap=fn_80009830`, `fn_80008E34`): in the deterministic mode, logs the game heap blocks that overlap a watched arena window, with the frame chain, as `alloc watch: …` |
 | `src/debug/tev_stages.c` | in `game-nro` (`-Wl,--wrap=fn_80073678`): logs a TEV stage count above 8 (`tev stages: N …`, the multiply/add colour flags, the material hook, the frame chain) to catch a request for 16 stages (438 such shader keys came from one run of a transient build on 2026-12-05 and were not seen again; they were dropped from the key file) |
 | `src/probe_build.py` | LP64 probe of the decomp, writes `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | host tests (`make test`) |
@@ -2819,6 +2820,14 @@ nothing the game can see follows the host's timing any more:
   native AArch64 frame does not use (4 mod 8), and not on a game thread's stack: the port runs each game thread on a
   host stack and ignores the one the game gives (`os_thread.c:363`). Next step: find which allocation holds
   arena+0x135b7c0 and who fills it.
+  The port's arena allocator does not hand it out: in the Ryujinx log of that run the only large `OSAllocFromArenaLo`
+  block is arena+0x2e40 (0x249ee4 bytes), and the game takes the rest through `OSSetArenaLo` / `OSSetArenaHi` for its
+  own heaps. An allocation detector (`src/debug/alloc_watch.c`, 2026-12-21, game NRO only: the heapcheck link wraps the
+  same functions in `heap_check.c`) wraps the game's allocators `fn_80009830` (heap, size, file, line) and `fn_80008E34`
+  (heap, size) and, in the deterministic mode, logs a block that overlaps arena+0x135b7c0..+0x820 with the tick, heap,
+  size, offset, the file and line passed and the frame chain: `fn_80009830`'s only callers are the main_rel wrappers
+  `fn_1_45D0` and `fn_1_4630`, so the chain, not the direct caller, names the code that asked. `game_state.h` gives
+  it the arena base, the tick and whether the net sum runs.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

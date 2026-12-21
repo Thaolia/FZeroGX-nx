@@ -33,6 +33,7 @@
 #include "gx_frame.h"
 #include "gx_game.h"
 #include "ghost_probe.h"
+#include "game_state.h"
 #include "launch.h"
 #include "net_sum.h"
 #include "log.h"
@@ -531,6 +532,10 @@ extern char fzgx_gamedata_start[], fzgx_gamedata_end[], fzgx_gamebss_start[], fz
 extern uint32_t lbl_801A63C0;
 static bool g_net_sum;
 static unsigned g_ticks; /* waits for a retrace by the main game thread */
+
+const unsigned char *fzgx_game_arena_base(void) { return g_arena_base; }
+uint32_t fzgx_game_ticks(void) { return g_ticks; }
+int fzgx_game_net_sum_on(void) { return g_net_sum; }
 
 static void start_net_sum(void)
 {

@@ -42,6 +42,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `assets/demo.gif` | l'illustration en haut des README : un enregistrement de 24 s au téléphone du portage sur une Switch (menu d'accueil, lanceur, logos, écran titre, choix du mode), fait depuis les pixels non tournés de la vidéo (sa balise de rotation la faisait afficher couchée par les lecteurs), 480 px de large, 10 fps, 64 couleurs, 9,2 Mo |
 | `src/debug/heap_check.c` | `make heapcheck-nro` : l'`OSCheckHeap` du jeu avant et après chaque opération de tas |
 | `src/debug/cri_error.c` | dans `game-nro` (`-Wl,--wrap=fn_800595A4`) : écrit chaque texte d'erreur des bibliothèques CRI (ADX, Sofdec) sous la forme `cri error N: …` |
+| `src/debug/alloc_watch.c` | dans `game-nro` (`-Wl,--wrap=fn_80009830`, `fn_80008E34`) : en mode déterministe, écrit les blocs des tas du jeu qui recouvrent une fenêtre surveillée de l'arène, avec la chaîne des cadres, sous la forme `alloc watch: …` |
 | `src/debug/tev_stages.c` | dans `game-nro` (`-Wl,--wrap=fn_80073678`) : journalise un nombre d'étages TEV supérieur à 8 (`tev stages: N …`, les drapeaux de couleur multiply/add, le hook matériau, la chaîne de trames) pour repérer une demande de 16 étages (438 clés de shader de ce type viennent d'un run d'un build transitoire le 2026-12-05 et ne sont pas revues ; elles sont retirées du fichier de clés) |
 | `src/probe_build.py` | probe LP64 de la décomp, écrit `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | tests host (`make test`) |
@@ -3111,6 +3112,15 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   l'appelé, mais à des décalages qu'un cadre AArch64 natif n'utilise pas (4 modulo 8), et pas sur la pile d'un thread
   du jeu : le port exécute chaque thread du jeu sur une pile de l'hôte et ignore celle que le jeu donne
   (`os_thread.c:363`). Étape suivante : trouver quelle allocation contient arena+0x135b7c0 et qui la remplit.
+  L'allocateur d'arène du port ne la donne pas : dans le log Ryujinx de ce run, le seul gros bloc d'`OSAllocFromArenaLo`
+  est arena+0x2e40 (0x249ee4 octets), et le jeu prend le reste par `OSSetArenaLo` / `OSSetArenaHi` pour ses propres
+  tas. Un détecteur d'allocation (`src/debug/alloc_watch.c`, 2026-12-21, NRO du jeu seulement : le lien heapcheck
+  enveloppe les mêmes fonctions dans `heap_check.c`) enveloppe les allocateurs du jeu `fn_80009830` (tas, taille,
+  fichier, ligne) et `fn_80008E34` (tas, taille) et, en mode déterministe, note un bloc qui recouvre
+  arena+0x135b7c0..+0x820 avec le tick, le tas, la taille, le décalage, le fichier et la ligne passés et la chaîne des
+  cadres : les seuls appelants de `fn_80009830` sont les enveloppes de main_rel `fn_1_45D0` et `fn_1_4630`, donc c'est
+  la chaîne, pas l'appelant direct, qui nomme le code demandeur. `game_state.h` lui donne la base de l'arène, le tick et
+  si la somme réseau tourne.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
