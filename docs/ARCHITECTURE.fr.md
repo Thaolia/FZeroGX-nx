@@ -2987,7 +2987,23 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   (`game_run.c`). Un pointeur s'écrit en décalage dans l'arène ou l'image (`a+...`, `i+...`) ou `heap`, si bien que les
   logs de la console et de Ryujinx se comparent ligne à ligne. Sur Ryujinx (NRO avec les sources d'`e087ceb`) : au
   tick 1, `lbl_8019E18C` et `FifoObj` contiennent des FIFO de l'arène, et leurs pointeurs de lecture et d'écriture
-  bougent à chaque tick ; pas encore exécuté sur la console.
+  bougent à chaque tick.
+- Sixième run console contre Ryujinx (2026-12-21, NRO `669e8bd` des deux côtés, decomp `3443539d8`, Ryujinx 1.4.0 à la
+  demande du propriétaire, même script et même préparation) : 29 des 3 556 sommes par tick diffèrent (tranches
+  632/633, 640/641, 648, 309, et un tick chacune dans 71, 646 et 651), et les logs du détecteur FIFO se séparent au
+  tick 2. Sur la console, la base, la fin et les pointeurs de lecture et d'écriture de `FifoObj` passent à 0 et le
+  pointeur d'écriture de `lbl_8019E18C` à 0, avec un compte de `0xe66461c0` ; ensuite ils valent 0 ou le premier octet
+  de l'arène. Sur Ryujinx, chaque pointeur de FIFO avance d'exactement `0x1be40` à chaque sauvegarde (`a+1e9b000`,
+  `a+1eb6e40`, `a+1ed2c80`). Cause, lue dans la décomp à `3443539d8` : `GXSetCPUFifo` (`GXFifo.c:109-111` et
+  `:122-124`) range la base, la fin et le pointeur d'écriture d'une FIFO dans les registres PI avec le masque du retail,
+  `(uptr)p & 0x3FFFFFFF`, alors que `__GXSaveCPUFifoAux` et `GXGetFifoPtrs` (`:175-177`, `:182`, `:210`, `:216`) les
+  relisent par `FZGX_GX_CPU_POINTER`, la table d'adresses GX du port. Sur l'hôte le masque garde les 30 bits bas d'un
+  pointeur 64 bits, ce qui n'est pas une adresse GX : l'arène de Ryujinx à `0x20001be40` laisse `0x1be40`, une adresse
+  GX dans l'arène, donc un pointeur revient `0x1be40` plus loin à chaque aller-retour ; l'arène de la console à
+  `0x117c9ee40` laisse `0x17c9ee40`, hors de la table GX, donc il revient NULL. Les deux machines tiennent des
+  pointeurs de FIFO faux, et différemment. La correction revient à la décomp : ranger `FZGX_GX_ADDRESS(p)` (la table de
+  la plateforme que le côté lecture reflète) avec les mêmes bits d'alignement. Demandé dans `DECOMP_REQUESTS` M-165
+  (2026-12-21).
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
