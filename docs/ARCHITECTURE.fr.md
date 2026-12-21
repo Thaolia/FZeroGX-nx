@@ -2979,6 +2979,15 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   le tas de la console à `0x3e5483000..`, à l'écart des plages de Ryujinx : le run montre que la nouvelle règle ne
   change rien là où les plages ne se chevauchent pas ; le cas du chevauchement n'est vérifié que hors ligne, sur les
   dumps du quatrième run.
+- Détecteur de la FIFO GX (les tranches 632/633 et 648/649 qui diffèrent encore, cause inconnue) : en mode déterministe,
+  chaque tick compare au tick précédent les octets des objets FIFO du jeu (`lbl_8019E18C`, `FifoObj`), de
+  `lbl_801A6CD8`, `lbl_801A6CD4`, `lbl_801A6CE0`, `lbl_801A6CE4` et `lbl_801A6D30` d'`avsystem.c` et de la table qu'il
+  désigne quand elle est dans l'arène (les FIFO et la table d'images d'`avsystem.c:551-568`), et note un changement
+  sous la forme `fifo watch: change tick N nom: mots` (150 lignes au plus), puis l'état de tous tous les 300 ticks
+  (`game_run.c`). Un pointeur s'écrit en décalage dans l'arène ou l'image (`a+...`, `i+...`) ou `heap`, si bien que les
+  logs de la console et de Ryujinx se comparent ligne à ligne. Sur Ryujinx (NRO avec les sources d'`e087ceb`) : au
+  tick 1, `lbl_8019E18C` et `FifoObj` contiennent des FIFO de l'arène, et leurs pointeurs de lecture et d'écriture
+  bougent à chaque tick ; pas encore exécuté sur la console.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

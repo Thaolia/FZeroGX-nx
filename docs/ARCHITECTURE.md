@@ -2701,6 +2701,14 @@ nothing the game can see follows the host's timing any more:
   dump in 4,828 ms and shut down cleanly. This launch put the console's heap at `0x3e5483000..`, clear of Ryujinx's
   ranges: the run shows the new rule changes nothing where the ranges do not overlap; the overlap case itself is
   checked offline on the fourth run's dumps only.
+- GX FIFO detector (the slices 632/633 and 648/649 that still differ, cause not known): in the deterministic mode each
+  tick compares the bytes of the game's FIFO objects (`lbl_8019E18C`, `FifoObj`), of `avsystem.c`'s `lbl_801A6CD8`,
+  `lbl_801A6CD4`, `lbl_801A6CE0`, `lbl_801A6CE4` and `lbl_801A6D30` and of the table it points to when it lies in the
+  arena (the FIFOs and frame table of `avsystem.c:551-568`) with the tick before, and logs a change as `fifo watch:
+  change tick N name: words` (150 lines at most), then the state of all of them every 300 ticks (`game_run.c`). A
+  pointer is written as an arena or image offset (`a+...`, `i+...`) or `heap`, so the console's and Ryujinx's logs
+  compare line by line. On Ryujinx (NRO with `e087ceb`'s sources): at tick 1 `lbl_8019E18C` and `FifoObj` hold arena
+  FIFOs, and their read and write pointers move every tick; not run on the console yet.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

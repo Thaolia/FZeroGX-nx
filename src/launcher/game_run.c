@@ -570,10 +570,84 @@ static void start_net_sum(void)
              "every %u ticks", NET_SUM_SLICE >> 10, ARENA_SIZE >> 20, MIB(blocks[1].bytes), MIB(blocks[2].bytes), (unsigned)fzgx_ns_period());
 }
 
+/* Detector for the GX FIFO objects whose slices (632/633 and 648/649 of the sum) differ between the console and
+ * Ryujinx at every period: avsystem.c:551-568 allocates the game's FIFOs and the frame table. Each tick of the
+ * deterministic mode a change of their bytes is logged (FIFO_WATCH_LINES lines at most), and their state every
+ * NET_SUM_LOG ticks, pointers written as arena or image offsets or "heap": two machines' logs then compare line by
+ * line and the first line that differs says what, and from which tick. Cause not known yet. */
+extern unsigned char lbl_8019E18C[], FifoObj[], lbl_801A6CD8[];
+extern uint32_t lbl_801A6CE0, lbl_801A6CE4, lbl_801A6CD4;
+extern uintptr_t *lbl_801A6D30;
+enum { FIFO_WATCH_LINES = 150, FIFO_WATCH_TABLE = 7 * sizeof(uintptr_t), FIFO_WATCH_BYTES = 0x98 };
+static struct fifo_watch {
+    const char *name;
+    const unsigned char *at;
+    size_t bytes;
+    unsigned char last[FIFO_WATCH_BYTES];
+    bool seen;
+} g_fw[] = {
+    {"lbl_8019E18C", lbl_8019E18C, 0x84, {0}, false},
+    {"FifoObj", FifoObj, 0x98, {0}, false},
+    {"lbl_801A6CD8", lbl_801A6CD8, 8, {0}, false},
+    {"lbl_801A6CD4", (const unsigned char *)&lbl_801A6CD4, 4, {0}, false},
+    {"lbl_801A6CE0", (const unsigned char *)&lbl_801A6CE0, 4, {0}, false},
+    {"lbl_801A6CE4", (const unsigned char *)&lbl_801A6CE4, 4, {0}, false},
+    {"lbl_801A6D30", (const unsigned char *)&lbl_801A6D30, 8, {0}, false},
+    {"*lbl_801A6D30", NULL, FIFO_WATCH_TABLE, {0}, false}, /* the table it points to, read when it lies in the arena */
+};
+static unsigned g_fw_lines;
+
+/* A 64-bit word as this machine's ranges class it (the lowest tag first, as fzgx_sh_hash does). */
+static int fifo_word(char *out, size_t room, uint64_t w)
+{
+    int hit = -1;
+    for (int i = 0; i < 3; i++)
+        if (w >= g_sum_ranges[i].lo && w < g_sum_ranges[i].hi && (hit < 0 || g_sum_ranges[i].tag < g_sum_ranges[hit].tag)) hit = i;
+    if (hit >= 0 && g_sum_ranges[hit].tag == 1) return snprintf(out, room, " a+%llx", (unsigned long long)(w - g_sum_ranges[hit].lo));
+    if (hit >= 0 && g_sum_ranges[hit].tag == 2) return snprintf(out, room, " i+%llx", (unsigned long long)(w - g_sum_ranges[hit].lo));
+    if (hit >= 0) return snprintf(out, room, " heap");
+    return snprintf(out, room, " %llx", (unsigned long long)w);
+}
+
+static void fifo_watch_log(const char *why, const struct fifo_watch *o, const unsigned char *bytes, size_t n)
+{
+    char line[512];
+    int len = snprintf(line, sizeof line, "fifo watch: %s tick %u %s:", why, g_ticks, o->name);
+    if (!bytes) len += snprintf(line + len, sizeof line - (size_t)len, " not in the arena");
+    for (size_t at = 0; bytes && at < n && len < (int)sizeof line - 24; at += 8) {
+        uint64_t w = 0;
+        memcpy(&w, bytes + at, n - at < 8 ? n - at : 8);
+        len += fifo_word(line + len, sizeof line - (size_t)len, w);
+    }
+    fzgx_log("%s", line);
+}
+
+static void fifo_watch(void)
+{
+    const uintptr_t table = (uintptr_t)lbl_801A6D30, arena = (uintptr_t)g_arena_base;
+    g_fw[7].at = table >= arena && table - arena <= ARENA_SIZE - FIFO_WATCH_TABLE ? (const unsigned char *)table : NULL;
+    const bool state = g_ticks % NET_SUM_LOG == 0;
+    for (size_t k = 0; k < sizeof g_fw / sizeof g_fw[0]; k++) {
+        struct fifo_watch *o = &g_fw[k];
+        unsigned char now[FIFO_WATCH_BYTES] = {0};
+        if (o->at) memcpy(now, o->at, o->bytes);
+        const bool changed = !o->seen || memcmp(now, o->last, o->bytes) != 0;
+        o->seen = true;
+        memcpy(o->last, now, o->bytes);
+        if (changed && g_fw_lines < FIFO_WATCH_LINES) {
+            if (++g_fw_lines == FIFO_WATCH_LINES) fzgx_log("fifo watch: %u changes logged, only the state every %u ticks from now", g_fw_lines, (unsigned)NET_SUM_LOG);
+            fifo_watch_log("change", o, o->at ? now : NULL, o->bytes);
+        } else if (state) {
+            fifo_watch_log("state", o, o->at ? now : NULL, o->bytes);
+        }
+    }
+}
+
 static void net_sum_tick(void)
 {
     static long long spent, worst;
     if (!g_net_sum) return;
+    fifo_watch();
     const long long t0 = fzgx_platform_real_time_base();
     const unsigned char *racers = fn_1_8C994();
     const unsigned nracers = racers ? fn_1_86624() : 0;
