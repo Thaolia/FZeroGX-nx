@@ -2851,7 +2851,8 @@ nothing the game can see follows the host's timing any more:
   `steem1_r`) and its differing bytes are at arena+0x47a6c0..0x47a6f8 (and +0x47a718, +0x47a738 just after): words
   that look like addresses of each machine (a 4 on the console where Ryujinx has a 2, as in the high halves of their
   arena and heap addresses) but are not stored as little-endian 64-bit pointers. Which allocation holds them and who
-  writes them is not established; the allocation detector watches only slice 309's window.
+  writes them is not established; the allocation detector watches only slice 309's window. It now watches a list (2026-12-21):
+  slice 309's window and arena+0x47a680..0x47a740.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

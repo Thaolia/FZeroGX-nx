@@ -3145,7 +3145,8 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   +0x47a738 juste après) : des mots qui ressemblent à des adresses de chaque machine (un 4 sur la console là où Ryujinx
   a un 2, comme dans les moitiés hautes de leurs adresses d'arène et de tas) mais qui ne sont pas rangés comme des
   pointeurs 64 bits petit-boutistes. Quelle allocation les contient et qui les écrit n'est pas établi ; le détecteur
-  d'allocation ne surveille que la fenêtre de la tranche 309.
+  d'allocation ne surveille que la fenêtre de la tranche 309. Il surveille maintenant une liste (2026-12-21) :
+  la fenêtre de la tranche 309 et arena+0x47a680..0x47a740.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
