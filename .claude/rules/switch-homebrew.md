@@ -357,3 +357,11 @@ Each rule cost at least one build/test round trip to learn.
   reads them: OSLink clears a REL module's bss only at its link, so a module the game had not linked yet kept the
   menu's leftovers on the console (500,000 words of four modules differed from Ryujinx's zeros); registration now
   clears it too (`os_module.c`, FZeroGX-nx, 2026-12-19).
+- Ryujinx 1.4.0 has a GDB stub (`enable_gdb_stub`, `gdb_stub_port` in `Config.json`; 1.1.1375 does not). It listens on
+  `0.0.0.0`, so `aarch64-none-elf-gdb` in WSL2 connects to the Windows host's address (`ip route`, the default gateway),
+  not to `127.0.0.1`. It refuses a client while the application is not running (`Connection reset by peer`): retry. It
+  supports software breakpoints with conditions (a condition on a function that is hit thousands of times a second is
+  fine), memory reads and `continue`, and no hardware watchpoint was found in it. The NRO loads at 0x8500000, so an ELF
+  address is ELF + 0x8500000 (check `NRO0` at +0x10). Add the keys to a copy of `Config.json` and put the
+  baseline back by md5; a game that reaches its memory card init also rewrites the PAL card file on the SD (FZeroGX-nx,
+  2026-12-21: `MemoryCardA.EUR.raw` changed in a 126 s run, so keep a copy before a run that may reach it).
