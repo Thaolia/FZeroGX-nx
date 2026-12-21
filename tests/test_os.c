@@ -17,6 +17,8 @@ void *OSAllocFromArenaHi(u32 size, u32 align);
 void OSSetArenaLo(void *addr);
 void OSReport(const char *msg, ...);
 u32 OSGetProgressiveMode(void);
+u32 OSGetEuRgb60Mode(void);
+void OSSetEuRgb60Mode(u32 mode);
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -112,6 +114,27 @@ static void test_time_and_misc(void)
     EQ(OSGetResetCode(), 0);
 }
 
+/* The PAL title code reads the console's EuRGB60 flag at boot, forces it to 0 for the 50 Hz screen, and sets it again
+ * from the player's choice: a stored flag, the way the SDK keeps it in the SRAM, not a function of the video mode. */
+static void test_eurgb60(void)
+{
+    EQ(OSGetEuRgb60Mode(), 0);          /* a fresh SRAM */
+    fzgx_os_set_eurgb60(1);             /* the launcher's 60 Hz choice on a PAL disc */
+    EQ(OSGetEuRgb60Mode(), 1);
+    u32 boot = OSGetEuRgb60Mode();      /* game_main.c: saved, then forced to 0 */
+    OSSetEuRgb60Mode(0);
+    EQ(boot, 1);
+    EQ(OSGetEuRgb60Mode(), 0);
+    OSSetEuRgb60Mode(1);                /* prog.c: OSSetEuRgb60Mode(screen->unk_2 != 0) */
+    EQ(OSGetEuRgb60Mode(), 1);
+    OSSetEuRgb60Mode(0);
+    EQ(OSGetEuRgb60Mode(), 0);
+    OSSetEuRgb60Mode(3);                /* the SDK stores one bit: (mode << 6) & 0x40 */
+    EQ(OSGetEuRgb60Mode(), 1);
+    OSSetEuRgb60Mode(2);
+    EQ(OSGetEuRgb60Mode(), 0);
+}
+
 /* The globals dolphin/hw_regs.h asks the port for: the timer clock is the time base, and the
  * engine's matrices sit at the start of the 32-byte aligned locked cache. */
 static void test_hw_globals(void)
@@ -128,6 +151,7 @@ int main(void)
     test_arena();
     test_calendar();
     test_time_and_misc();
+    test_eurgb60();
     if (failures) {
         fprintf(stderr, "test_os: %d failure(s)\n", failures);
         return 1;

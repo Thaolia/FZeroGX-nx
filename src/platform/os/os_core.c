@@ -17,6 +17,8 @@
 /* Prototypes the decomp's os.h does not carry (the arena ones come from dolphin/os/OSArena.h). */
 void OSReport(const char *msg, ...);
 u32 OSGetProgressiveMode(void);
+u32 OSGetEuRgb60Mode(void);
+void OSSetEuRgb60Mode(u32 mode);
 u32 OSGetSoundMode(void);
 void OSSetSaveRegion(void *start, void *end);
 void OSResetSystem(int reset, u32 resetCode, BOOL forceMenu);
@@ -31,6 +33,7 @@ u8 fzgx_platform_locked_cache[0x4000] __attribute__((aligned(32)));
 static unsigned char *g_arena_lo, *g_arena_hi;
 static long long g_time_offset;  /* OSGetTime() = time base + offset */
 static u32 g_progressive;
+static u32 g_eurgb60;
 
 static void report_stderr(const char *text) { fputs(text, stderr); }
 static void panic_abort(void) { abort(); }
@@ -61,6 +64,7 @@ void fzgx_os_set_exit(void (*panic)(void), void (*reset)(int, unsigned int))
 }
 
 void fzgx_os_set_progressive(unsigned int mode) { g_progressive = mode; }
+void fzgx_os_set_eurgb60(unsigned int mode) { g_eurgb60 = mode & 1; }
 
 /* --- arena --------------------------------------------------------------------------------- */
 
@@ -210,6 +214,11 @@ void OSPanic(const char *file, int line, const char *msg, ...)
 
 void OSSetProgressiveMode(u32 mode) { g_progressive = mode; }
 u32 OSGetProgressiveMode(void) { return g_progressive; }
+
+/* The PAL game reads this flag at boot, forces it to 0 for its 50 Hz screen and sets it from the player's choice; the SDK keeps one
+ * SRAM bit ((mode << 6) & 0x40), and nothing here writes it back to a file. */
+u32 OSGetEuRgb60Mode(void) { return g_eurgb60; }
+void OSSetEuRgb60Mode(u32 mode) { g_eurgb60 = mode & 1; }
 
 /* Stereo: the Switch mixes to stereo (OS_SOUND_MODE_STEREO = 1). */
 u32 OSGetSoundMode(void) { return 1; }

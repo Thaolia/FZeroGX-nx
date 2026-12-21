@@ -120,9 +120,12 @@ def main():
             fallback.add(dst)
 
     pal_sources = set()
+    arm_sources = set()   # USA units compiled with the version's defines (compile_game.json "arm"): stand-ins for the fallback
     for entry in compiled:
         source = entry["source"]
         pal_sources.add(source)
+        if entry.get("arm"):
+            arm_sources.add(source)
         if not entry["ok"] or source in left_out:
             continue
         add_member(args.game, source, False)
@@ -147,7 +150,8 @@ def main():
         subprocess.run(cmd + [str(m)], check=True)
 
     if args.version != "GFZE01":
-        # One owner per symbol: the unit that lists it for the version, else a fragment; the others go weak.
+        # One owner per symbol: the unit that lists it for the version, else a fragment, else any file but an arm file
+        # (which takes over only what nothing else the version compiles defines); the others go weak.
         owners, fragment_files = owners_of(args.decomp.resolve(), args.version)
         file_of = source_of
         strong = defined_globals(args.prefix, [m for m in members if m not in fallback])
@@ -161,7 +165,8 @@ def main():
                 continue
             keep = [m for m in ms if file_of[m] in owners.get(sym, ())]
             if not keep:
-                keep = [m for m in ms if file_of[m] in fragment_files] or ms
+                keep = ([m for m in ms if file_of[m] in fragment_files]
+                        or [m for m in ms if file_of[m] not in arm_sources] or ms)
             for m in ms:
                 if m != sorted(keep)[0]:
                     weaken[m].add(sym)
@@ -175,13 +180,15 @@ def main():
 
     # Member names are <source path with / as __>.o: rel__<module>__<file>.o. A module's name may be a
     # prefix of another's (movie, movie_module): the separator after it keeps them apart.
+    # The glob takes in the USA fallback archive (<stem>_usa.a) too: its variables are the game's like the version's own.
+    archive = f"{args.out.stem}*.a"
     data_sections, bss_sections = [], []
     for module in sorted(modules - RELINKED_ONCE):
         for out, name, kind, inputs in ((data_sections, "data", "reldata", ".data .data.*"),
                                         (bss_sections, "bss", "relbss", ".bss .bss.* COMMON")):
             out += [f"\t.fzgx_rel_{module}_{name} : ALIGN(16)", "\t{",
                     f"\t\tfzgx_{kind}_{module}_start = .;",
-                    f"\t\t*{args.out.name}:rel__{module}__*.o({inputs})",
+                    f"\t\t*{archive}:rel__{module}__*.o({inputs})",
                     "\t\t. = ALIGN(16);",
                     f"\t\tfzgx_{kind}_{module}_end = .;", "\t} :data", ""]
     # The rest of the game's variables (main.dol, main_rel, sample) right after the modules', between
@@ -190,14 +197,14 @@ def main():
     # The data goes in an output section of its own; the bss must stay inside libnx's .bss, the range the loader
     # and crt0 zero (__bss_start__ is ADDR(.bss)), so it opens that section.
     data_sections[:0] = ["\t.fzgx_gamedata_head : ALIGN(16)", "\t{", "\t\tfzgx_gamedata_start = .;", "\t} :data", ""]
-    data_sections += ["\t.fzgx_gamedata : ALIGN(16)", "\t{", f"\t\t*{args.out.name}:*(.data .data.*)", "\t\t. = ALIGN(16);",
+    data_sections += ["\t.fzgx_gamedata : ALIGN(16)", "\t{", f"\t\t*{archive}:*(.data .data.*)", "\t\t. = ALIGN(16);",
                       "\t\tfzgx_gamedata_end = .;", "\t} :data", ""]
     bss_sections[:0] = ["\t.fzgx_gamebss_head : ALIGN(16)", "\t{", "\t\tfzgx_gamebss_start = .;", "\t} :data", ""]
     script = args.linker_script.read_text()
     bss_open = "\t.bss :\n\t{\n"
     if script.count(bss_open) != 1:
         sys.exit(f"{args.linker_script}: expected one `.bss : {{` opening")
-    script = script.replace(bss_open, bss_open + f"\t\t*{args.out.name}:*(.bss .bss.* COMMON)\n\t\t. = ALIGN(16);\n"
+    script = script.replace(bss_open, bss_open + f"\t\t*{archive}:*(.bss .bss.* COMMON)\n\t\t. = ALIGN(16);\n"
                             "\t\tfzgx_gamebss_end = .;\n")
     for anchor, sections in (("\t.data :\n", data_sections), ("\t.bss :\n", bss_sections)):
         if script.count(anchor) != 1:

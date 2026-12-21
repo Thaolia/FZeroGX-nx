@@ -265,6 +265,13 @@ u32 PPCMfhid2(void)
     return 0xF0000000u;
 }
 
+/* WPAR bit 0 says the write-gather pipe still holds data; the PAL GX code spins on it before each FIFO write. The port writes the FIFO
+ * directly, so the pipe is always empty. */
+u32 PPCMfwpar(void)
+{
+    return 0;
+}
+
 /* Performance monitor (THP's decoder timing): counters that never count. */
 void PPCMtmmcr0(u32 newMmcr0) { (void)newMmcr0; }
 void PPCMtmmcr1(u32 newMmcr1) { (void)newMmcr1; }

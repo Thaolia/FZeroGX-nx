@@ -74,16 +74,21 @@ PORT_REPLACED = {
 
 
 def version_sources(decomp: Path, version: str) -> list[dict]:
-    """The C files the decomp's configure.py selects for VERSION, from its version manifest."""
+    """The C files to compile for VERSION, from the decomp's version manifest: the files configure.py selects for it, then
+    its `arm_files` (USA units with `#ifdef VERSION_<ID>` arms that the version does not build, `arm` True): compiled with
+    the version's defines they carry the arms into the link instead of the USA object."""
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "manifest.json"
         subprocess.run([sys.executable, str(decomp / "tools/portable/version_manifest.py"), "--version", version,
                         "--out", str(out)], check=True, capture_output=True)
-        files = json.loads(out.read_text())["versions"][version]["files"]
-    return sorted(({"source": f["file"], "module": f["module"], "kind": f["kind"]} for f in files
-                   if f["file"].endswith(".c") and (decomp / "src" / f["file"]).exists() and f["file"] not in PORT_REPLACED),
-                  key=lambda e: e["source"])
+        entry = json.loads(out.read_text())["versions"][version]
+    seen: dict[str, dict] = {}
+    for arm, rows in ((False, entry["files"]), (True, entry.get("arm_files", []))):
+        for f in rows:
+            if f["file"].endswith(".c") and (decomp / "src" / f["file"]).exists() and f["file"] not in PORT_REPLACED:
+                seen.setdefault(f["file"], {"source": f["file"], "module": f["module"], "kind": f["kind"], "arm": arm})
+    return sorted(seen.values(), key=lambda e: e["source"])
 
 
 def unit_sources(decomp: Path, version: str = "GFZE01") -> list[dict]:

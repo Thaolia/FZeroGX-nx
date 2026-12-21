@@ -20,6 +20,8 @@
 
 #define NUM_CHANS 2
 #define SECS_1970_TO_2000 946684800u
+/* BUSY answers in a row, with no completion between, after which the pending one is delivered. */
+#define BUSY_SPIN_LIMIT 4096u
 
 typedef struct slot {
     char path[512];
@@ -33,6 +35,7 @@ typedef struct slot {
     bool pending;
     s32 pending_result;
     CARDCallback pending_cb;
+    unsigned busy_polls;     /* BUSY answers since the pending operation was queued */
     s32 xferred;             /* bytes of the last read or write (CARDGetXferredBytes) */
     DVDDiskID disk_id;       /* what CARDGetDiskID hands out: game and maker codes */
     s32 probed_mbits;        /* size a probe of the unmounted card read, 0 until one succeeds */
@@ -87,6 +90,22 @@ static s32 from_gcmc(int rc)
     }
 }
 
+static void pump_one(s32 chan);
+
+/* Whether a call must answer BUSY. The SDK finishes an operation from an interrupt, whereas here the
+ * retrace hook does, and a game thread that spins on BUSY (the memory card code loops on CARDMount,
+ * CARDCheck, CARDFreeBlocks and, in the PAL game, CARDGetSerialNo) holds the only CPU, so no retrace
+ * would come. After BUSY_SPIN_LIMIT answers in a row the completion is delivered as the interrupt
+ * would have done; a caller that polls between retraces never gets there. */
+static bool slot_busy(s32 chan)
+{
+    slot *s = &g_slots[chan];
+    if (!s->pending) return false;
+    if (++s->busy_polls < BUSY_SPIN_LIMIT) return true;
+    pump_one(chan);
+    return s->pending;
+}
+
 /* The slot of a call that needs a mounted card, or an error code in *err. */
 static slot *mounted_slot_any(s32 chan, s32 *err)
 {
@@ -95,7 +114,7 @@ static slot *mounted_slot_any(s32 chan, s32 *err)
         return NULL;
     }
     slot *s = &g_slots[chan];
-    if (s->pending) {
+    if (slot_busy(chan)) {
         *err = FZGX_CARD_RESULT_BUSY;
         return NULL;
     }
@@ -145,6 +164,7 @@ static s32 finish_async_(const char *call, slot *s, s32 result, CARDCallback cb)
 {
     trace_call(call, result);
     s->pending = true;
+    s->busy_polls = 0;
     s->pending_result = result;
     s->pending_cb = cb;
     s->result = FZGX_CARD_RESULT_BUSY;
@@ -216,7 +236,7 @@ s32 CARDMountAsync(s32 chan, void *workArea, CARDCallback detachCallback, CARDCa
     (void)detachCallback;
     if (chan < 0 || chan >= NUM_CHANS) return FZGX_CARD_RESULT_FATAL_ERROR;
     slot *s = &g_slots[chan];
-    if (s->pending) return FZGX_CARD_RESULT_BUSY;
+    if (slot_busy(chan)) return FZGX_CARD_RESULT_BUSY;
     if (!s->configured) return finish_sync(s, FZGX_CARD_RESULT_NOCARD);
     if (s->mounted)
         return finish_async(s, s->unreadable ? FZGX_CARD_RESULT_BROKEN : FZGX_CARD_RESULT_READY, attachCallback);
@@ -678,7 +698,7 @@ s32 fn_8002A7C4(s32 chan, const DVDDiskID *diskID)
 {
     if (chan < 0 || chan >= NUM_CHANS) return FZGX_CARD_RESULT_FATAL_ERROR;
     slot *s = &g_slots[chan];
-    if (s->pending) return FZGX_CARD_RESULT_BUSY;
+    if (slot_busy(chan)) return FZGX_CARD_RESULT_BUSY;
     if (diskID) {
         memcpy(s->game, diskID->gameName, 4);
         memcpy(s->maker, diskID->company, 2);

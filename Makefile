@@ -359,6 +359,8 @@ test: $(BUILD_DIR)/tools/spec_build_host $(BUILD_DIR)/tests/test_spec_keys $(BUI
 	python3 -I tests/test_state_diff.py
 	python3 -I tests/test_probe_classify.py
 	python3 -I tests/test_abi_check.py
+	python3 -I tests/test_game_archive.py
+	python3 -I tests/test_pal_arm_files.py
 
 probe: check
 	python3 src/probe_build.py --decomp $(FZGX_DECOMP)
@@ -409,12 +411,12 @@ NX_OBJ    := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_SRC))
 # What the game-nro link adds: the code that calls into the game or into the decomp's GX library.
 NX_GAME_SRC := src/launcher/game_run.c src/platform/os/os_sdk.c src/compat/mwcc_runtime.c src/compat/mwcc_frsqrte.c \
                src/platform/gx/gx_api.c src/platform/gx/gx_misc.c src/platform/gx/gx_game.c
-# GFZP01 (experiment): stand-ins for the symbols the decomp's PAL objects reference and nothing defines (M-160), and the raw name
-# of game_mode_state some PAL fragments still use.
+# GFZP01 (experiment): stand-ins for the symbols the decomp's PAL objects reference and no object defines (M-160).
 ifneq ($(FZGX_VERSION),GFZE01)
 NX_GAME_SRC += src/compat/pal_stubs.c
-NX_LDFLAGS  += -Wl,--defsym=lbl_1_bss_960=game_mode_state
-# font_b_regional.c names the shadow table by its USA label; the PAL object is lbl_1_rodata_2A98 (the decomp defines it).
+# pal_stubs.c uses the decomp's PAL-only declarations (sasnd/axfx_exp.h), which are compiled out unless BUILD_VERSION says PAL.
+$(NX_OBJ_DIR)/compat/pal_stubs.o $(NX_DIR)/obj/compat/pal_stubs.o: NX_CFLAGS += -DBUILD_VERSION=VERSION_PAL
+# font_b_regional.c:1511 names the shadow table by its USA label; the PAL object is lbl_1_rodata_2A98 (the decomp defines it).
 NX_LDFLAGS  += -Wl,--defsym=lbl_1_rodata_27B0=lbl_1_rodata_2A98
 endif
 NX_GAME_OBJ := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_GAME_SRC))

@@ -403,6 +403,195 @@ static void test_session(const char *dir)
     EQ(CARDUnmount(0), READY);
 }
 
+/* CARDMount of the SDK (fn_8002DFE0 in the decomp), which the game spins on while it answers BUSY. */
+s32 fn_8002DFE0(s32 chan, void *workArea, CARDCallback detachCallback);
+
+/* A game thread that spins on a call has the CPU: the retrace that pumps the completions comes only
+ * when it waits for one, so the spin must end on its own. Far above what any spin needs. */
+#define SPIN_BOUND 100000
+
+/* The PAL callback of the decomp (memcard.c, fn_1_AB4F4 PAL arm, retail fn_1_ABFD0): asks for the serial
+ * again while the card answers BUSY. Returns the number of calls, SPIN_BOUND + 1 if it never ended. */
+static int pal_serial_spin(s32 chan, u64 *serial, s32 *last)
+{
+    for (int n = 1; n <= SPIN_BOUND; n++) {
+        *last = CARDGetSerialNo(chan, serial);
+        if (*last != BUSY) return n;
+    }
+    return SPIN_BOUND + 1;
+}
+
+static u64 image_serial(const char *path)
+{
+    gcmc mc;
+    EQ(gcmc_load(&mc, path, NULL), GCMC_OK);
+    u64 serial = gcmc_serial(&mc);
+    gcmc_free(&mc);
+    return serial;
+}
+
+/* The way the decomp's callback is reached: the mount completed through CARDGetResultCode, then the loop. */
+static void test_pal_serial_after_result(const char *dir)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/card_pal.raw", dir);
+    new_card(path, 16, 0);
+    const u64 want = image_serial(path);
+    CHECK(want != 0);
+    fzgx_card_configure(0, path, "GFZP", "8P", 0);
+    cb_calls = 0;
+    EQ(CARDMountAsync(0, NULL, NULL, cb), READY);
+    EQ(CARDGetResultCode(0), READY);
+    u64 serial = 0;
+    s32 last = BUSY;
+    EQ(pal_serial_spin(0, &serial, &last), 1);
+    EQ(last, READY);
+    CHECK(serial == want);
+    EQ(cb_calls, 1);
+    EQ(CARDUnmount(0), READY);
+
+    /* No card: a slot never configured, one configured but not mounted, one mounted then unmounted. */
+    serial = 0x1234;
+    EQ(pal_serial_spin(1, &serial, &last), 1);
+    EQ(last, FZGX_CARD_RESULT_NOCARD);
+    EQ(pal_serial_spin(0, &serial, &last), 1);
+    EQ(last, FZGX_CARD_RESULT_NOCARD);
+    fzgx_card_configure(1, path, "GFZP", "8P", 0);
+    EQ(pal_serial_spin(1, &serial, &last), 1);
+    EQ(last, FZGX_CARD_RESULT_NOCARD);
+    EQ(pal_serial_spin(5, &serial, &last), 1);
+    EQ(last, FZGX_CARD_RESULT_FATAL_ERROR);
+    CHECK(serial == 0x1234);
+
+    /* A file that is not a card image mounts as unreadable: BROKEN, not BUSY. */
+    char junk[512];
+    snprintf(junk, sizeof junk, "%s/card_pal_junk.raw", dir);
+    FILE *f = fopen(junk, "wb");
+    CHECK(f != NULL);
+    if (f) {
+        static const char text[] = "not a memory card";
+        fwrite(text, 1, sizeof text, f);
+        fclose(f);
+    }
+    fzgx_card_configure(0, junk, "GFZP", "8P", 0);
+    EQ(run(CARDMountAsync(0, NULL, NULL, cb)), FZGX_CARD_RESULT_BROKEN);
+    EQ(pal_serial_spin(0, &serial, &last), 1);
+    EQ(last, FZGX_CARD_RESULT_BROKEN);
+    EQ(CARDUnmount(0), READY);
+}
+
+/* The loop entered while the mount, the check or the format is still pending: no retrace comes during the
+ * spin, so BUSY must not last. The completion is then delivered as the SDK's interrupt would. */
+static void test_pal_serial_while_pending(const char *dir)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/card_pal_pending.raw", dir);
+    new_card(path, 16, 0);
+    const u64 want = image_serial(path);
+    fzgx_card_configure(0, path, "GFZP", "8P", 0);
+
+    u64 serial = 0;
+    s32 last = BUSY;
+    cb_calls = 0;
+    EQ(CARDMountAsync(0, NULL, NULL, cb), READY);
+    EQ(cb_calls, 0);
+    CHECK(pal_serial_spin(0, &serial, &last) <= SPIN_BOUND);
+    EQ(last, READY);
+    CHECK(serial == want);
+    EQ(cb_calls, 1);
+    EQ(cb_result, READY);
+    EQ(CARDGetResultCode(0), READY);
+
+    serial = 0;
+    cb_calls = 0;
+    EQ(CARDCheckAsync(0, cb), READY);
+    CHECK(pal_serial_spin(0, &serial, &last) <= SPIN_BOUND);
+    EQ(last, READY);
+    CHECK(serial == want);
+    EQ(cb_calls, 1);
+    EQ(cb_result, READY);
+
+    serial = 0;
+    cb_calls = 0;
+    EQ(CARDFormatAsync(0, cb), READY);
+    CHECK(pal_serial_spin(0, &serial, &last) <= SPIN_BOUND);
+    EQ(last, READY);
+    CHECK(serial != 0);
+    EQ(cb_calls, 1);
+    EQ(CARDUnmount(0), READY);
+
+    /* A mount that fails, still pending: the spin ends with no card, the callback has the error. */
+    fzgx_card_configure(0, "/nonexistent/card.raw", "GFZP", "8P", 0);
+    cb_calls = 0;
+    EQ(CARDMountAsync(0, NULL, NULL, cb), READY);
+    CHECK(pal_serial_spin(0, &serial, &last) <= SPIN_BOUND);
+    EQ(last, FZGX_CARD_RESULT_NOCARD);
+    EQ(cb_calls, 1);
+    EQ(cb_result, FZGX_CARD_RESULT_NOCARD);
+}
+
+/* The other loops of the game's memory card code, which spin on BUSY from CARDMount, CARDCheck and
+ * CARDFreeBlocks (fn_1_B8338 and the callers of fn_1_B800C): with a completion pending they end too. */
+static void test_busy_spins_end(const char *dir)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/card_spins.raw", dir);
+    new_card(path, 16, 0);
+    fzgx_card_configure(0, path, "GFZP", "8P", 0);
+    EQ(run(CARDMountAsync(0, NULL, NULL, cb)), READY);
+
+    s32 r = BUSY;
+    int n = 0;
+    EQ(CARDCheckAsync(0, cb), READY);
+    for (n = 0; n < SPIN_BOUND && (r = CARDCheck(0)) == BUSY; n++) {}
+    EQ(r, READY);
+    EQ(CARDCheckAsync(0, cb), READY);
+    s32 bytes = 0, files = 0;
+    for (n = 0; n < SPIN_BOUND && (r = CARDFreeBlocks(0, &bytes, &files)) == BUSY; n++) {}
+    EQ(r, READY);
+    EQ(files, 127);
+    EQ(CARDCheckAsync(0, cb), READY);
+    for (n = 0; n < SPIN_BOUND && (r = CARDUnmount(0)) == BUSY; n++) {}
+    EQ(r, READY);
+
+    /* CARDMount while another call of the slot is pending: it asks again until it can start. */
+    EQ(run(CARDMountAsync(0, NULL, NULL, cb)), READY);
+    EQ(CARDCheckAsync(0, cb), READY);
+    for (n = 0; n < SPIN_BOUND && (r = fn_8002DFE0(0, NULL, NULL)) == BUSY; n++) {}
+    EQ(r, READY);
+    EQ(CARDUnmount(0), READY);
+}
+
+/* What the guard must not change: a caller that polls once or a few times between retraces sees BUSY
+ * and gets its callback from the pump (or GetResultCode), never earlier. */
+static void test_busy_polls_before_pump(const char *dir)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/card_polls.raw", dir);
+    new_card(path, 16, 0);
+    fzgx_card_configure(0, path, "GFZP", "8P", 0);
+    cb_calls = 0;
+    EQ(CARDMountAsync(0, NULL, NULL, cb), READY);
+    u64 serial = 0;
+    for (int i = 0; i < 16; i++) {
+        EQ(CARDGetSerialNo(0, &serial), BUSY);
+        EQ(CARDCheck(0), BUSY);
+        EQ(CARDMountAsync(0, NULL, NULL, cb), BUSY);
+    }
+    EQ(cb_calls, 0);
+    fzgx_card_pump();
+    EQ(cb_calls, 1);
+    EQ(CARDGetSerialNo(0, &serial), READY);
+    /* a pump between polls starts the count again */
+    for (int round = 0; round < 8; round++) {
+        EQ(CARDCheckAsync(0, cb), READY);
+        for (int i = 0; i < 100; i++) EQ(CARDCheck(0), BUSY);
+        fzgx_card_pump();
+    }
+    EQ(cb_calls, 9);
+    EQ(CARDUnmount(0), READY);
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : ".";
@@ -412,6 +601,10 @@ int main(int argc, char **argv)
     test_probe_cache(dir);
     test_force_wide(dir);
     test_session(dir);
+    test_pal_serial_after_result(dir);
+    test_pal_serial_while_pending(dir);
+    test_busy_spins_end(dir);
+    test_busy_polls_before_pump(dir);
     if (failures) {
         fprintf(stderr, "test_card_api: %d failure(s)\n", failures);
         return 1;

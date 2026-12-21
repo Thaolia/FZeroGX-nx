@@ -14,6 +14,7 @@
 #include <time.h>
 
 u32 LCStoreBlocks(void *dest, void *src, u32 nBlocks);
+u32 PPCMfwpar(void);
 __OSInterruptHandler __OSSetInterruptHandler(__OSInterrupt interrupt, __OSInterruptHandler handler);
 uint32_t __cvt_fp2unsigned(double x);
 int64_t __div2i(int64_t a, int64_t b);
@@ -95,6 +96,12 @@ static int fmt(char *out, const char *f, ...)
     return n;
 }
 
+/* The PAL GX code spins `while (PPCMfwpar() & 1)` before it writes the FIFO: the pipe must read as empty, or the game hangs there. */
+static void test_write_gather(void)
+{
+    EQ(PPCMfwpar() & 1u, 0);
+}
+
 static void test_runtime(void)
 {
     EQ(__cvt_fp2unsigned(-1.0), 0);
@@ -129,6 +136,7 @@ int main(void)
 {
     test_interrupts();
     test_handlers_and_cache();
+    test_write_gather();
     test_runtime();
     if (failures) {
         fprintf(stderr, "test_os_sdk: %d failure(s)\n", failures);

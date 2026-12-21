@@ -859,6 +859,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     if ((d->game_id[3] == 'P') != pal_code)
         fzgx_log("game: %s disc run by %s code: %s video", d->game_id, BUILT_GAME_ID, pal_code ? "PAL" : "NTSC");
     fzgx_vi_init(pal_code, pal_code ? launch->refresh_hz : 60);
+    fzgx_os_set_eurgb60(pal_code && launch->refresh_hz != 50);
     g_video_hz = pal_code && launch->refresh_hz == 50 ? 50 : 60;
     g_frame_skip = launch->frame_skip;
     fzgx_vi_set_frame_skip(launch->frame_skip);   /* the config's FZGX_SKIP_* are vi_port.h's FZGX_VI_SKIP_* */

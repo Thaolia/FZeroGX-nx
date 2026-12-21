@@ -106,7 +106,7 @@ def main() -> int:
                            capture_output=True, text=True, errors="replace")
         errs = [ln for ln in r.stderr.splitlines() if ": error:" in ln or "fatal error:" in ln]
         ok = r.returncode == 0
-        return {"source": rel, "module": s["module"], "ok": ok,
+        return {"source": rel, "module": s["module"], "arm": s.get("arm", False), "ok": ok,
                 "cause": None if ok else classify(errs[0] if errs else r.stderr),
                 "errors": errs[:20]}
 

@@ -32,6 +32,9 @@ void fzgx_os_trace(int *seen, const char *fmt, ...) __attribute__((format(printf
 
 /* Video mode the launcher chose, read back through OSGetProgressiveMode (1 = progressive). */
 void fzgx_os_set_progressive(unsigned int mode);
+/* The console's EuRGB60 flag as it stands at boot (the SDK keeps it in the SRAM; OSGetEuRgb60Mode / OSSetEuRgb60Mode read and
+ * write it): 1 when the launcher runs a PAL disc at 60 Hz. */
+void fzgx_os_set_eurgb60(unsigned int mode);
 
 /* Threads (os_thread.c). The calling host thread becomes the game's default thread
  * (priority 16) and holds the CPU. Call once, before the game's first OS call. */
