@@ -3147,6 +3147,18 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   pointeurs 64 bits petit-boutistes. Quelle allocation les contient et qui les écrit n'est pas établi ; le détecteur
   d'allocation ne surveille que la fenêtre de la tranche 309. Il surveille maintenant une liste (2026-12-21) :
   la fenêtre de la tranche 309 et arena+0x47a680..0x47a740.
+  Quatorzième run console contre Ryujinx (2026-12-21, NRO `8bf8644` des deux côtés, le dump au tick 2027) : le
+  détecteur d'allocation note les mêmes blocs aux mêmes ticks sur les deux machines jusqu'au tick 2165. Autour
+  d'arena+0x47a680, le tas 1 donne tour à tour `som.c` 0x8000 au tick 7, `sound.c` 0x78480 à 10, `objput.c` 0x4da80 à
+  arena+0x460100 à 374, `sound.c` 0x44b220 à arena+0x46c620 à 675, puis au même tick `sel.c` 0xcf90 à arena+0x46d960
+  (l'étiquette 682 est `sel.c:1973`, `lbl_10_bss_49380`, 41 `Car` de 0x510 octets sur l'hôte, `sizeof(Car)` vérifié
+  avec devkitA64 et gdb), le bloc vivant au tick 2027. Les octets différents sont dans son dernier `Car` (indice 40, à
+  arena+0x47a3e0), en +0x2e0..+0x314 : dans `CarJoint unk_208[10..13]` (`car_types.h:181-184`, un `Vec3` et 8 octets
+  de remplissage, 20 octets, dont le jeu lit le vecteur), où une adresse de l'hôte de 64 bits ne peut pas être un champ.
+  Ils se lisent comme des adresses de chaque machine dont la moitié haute a ses octets inversés. `Car.parts` (+0x338)
+  pointe au même décalage de l'arène sur les deux machines et se hashe pareil. Qui a écrit ces octets n'est pas établi :
+  `fn_80009830` rend le tableau sans l'effacer (M-170) sur une mémoire que les blocs d'`objput.c` et de `sound.c`
+  utilisaient avant, ils peuvent donc être périmés, et la correction de M-170 les supprimerait aussi.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

@@ -2853,6 +2853,18 @@ nothing the game can see follows the host's timing any more:
   arena and heap addresses) but are not stored as little-endian 64-bit pointers. Which allocation holds them and who
   writes them is not established; the allocation detector watches only slice 309's window. It now watches a list (2026-12-21):
   slice 309's window and arena+0x47a680..0x47a740.
+  Fourteenth console against Ryujinx run (2026-12-21, NRO `8bf8644` on both, the dump at tick 2027): the allocation
+  detector logs the same blocks at the same ticks on both machines up to tick 2165. Around arena+0x47a680 heap 1 hands
+  out, in turn, `som.c` 0x8000 at tick 7, `sound.c` 0x78480 at 10, `objput.c` 0x4da80 at arena+0x460100 at 374,
+  `sound.c` 0x44b220 at arena+0x46c620 at 675, then at the same tick `sel.c` 0xcf90 at arena+0x46d960 (the tag 682 is
+  `sel.c:1973`, `lbl_10_bss_49380`, 41 `Car`s of 0x510 bytes on the host, `sizeof(Car)` checked with devkitA64 and
+  gdb), which is the block alive at tick 2027. The differing bytes are in its last `Car` (index 40, at
+  arena+0x47a3e0), at +0x2e0..+0x314: inside `CarJoint unk_208[10..13]` (`car_types.h:181-184`, a `Vec3` and 8 bytes
+  of padding, 20 bytes, of which the game reads the vector), where a 64-bit host address cannot be a field. They read
+  as addresses of each machine with the high half byte-swapped. `Car.parts` (+0x338) points to the same arena offset
+  on both machines and hashes alike. Who wrote those bytes is not established: `fn_80009830` hands the array out
+  uncleared (M-170) over memory that `objput.c`'s and `sound.c`'s blocks used before, so they may be stale, and M-170's
+  fix would then remove them too.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
