@@ -2786,6 +2786,18 @@ nothing the game can see follows the host's timing any more:
   writes them is not established. A detector logs them (`axrna_watch` in `game_run.c`): a change of a handle's `used`
   byte or of one of its four padding words, with the chunks' `len` (150 lines at most), and the handles in use every
   300 ticks, so two machines' logs show at which tick and in which handle the padding parts.
+  Tenth console against Ryujinx run (2026-12-21, NRO `48562ea` on both, decomp `22d7b12f8`, Ryujinx 1.4.0, same script
+  and setup): 11 of 3,556 per-tick sums differ, at the same ticks; in this build `axrna_obj` is slice 632 and `FifoObj`
+  633 (the bss moved), so the 5 ticks of slice 632 are `axrna_obj`. Once the padding words are masked, the detector's
+  lines agree: both machines log the same handles (0 and 1), ticks and `len` values; the console logs more changes only
+  because its padding changes more often. Both hold stray padding: the console `a` in the buffer chunks from tick 382 on,
+  `30000000` in the input chunks at tick 384 on both. Writer found (2026-12-21, source): `ax_rna.c:309` and `:310`
+  (`axrna_transfer`) and `:339` (`axrna_flash`) assign whole `SJCK`s from locals of the function (`ax_rna.c:278-281`,
+  `:321`). Nothing writes those locals' padding: the `get_chunk` of the ring buffer (`sj_rbf.c:211-233`) and of the
+  memory stream (`sj_mem.c:172-193`) write `len` and `data` only, and `fn_800589BC` (`SJ_SearchTag.c:55`) copies the
+  chunk into itself and writes the remainder's `len` and `data`. So the 4 bytes after `len` carry whatever the stack held
+  there, which differs between machines. The fix belongs to the decomp (zeroed locals on the host, or copying `data` and
+  `len` only); nothing changes in the port.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

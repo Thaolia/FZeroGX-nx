@@ -3074,6 +3074,19 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   un changement de l'octet `used` d'un handle ou d'un de ses quatre mots de remplissage, avec les `len` des morceaux
   (150 lignes au plus), et les handles utilisés tous les 300 ticks : les logs de deux machines montrent alors à quel
   tick et dans quel handle le remplissage se sépare.
+  Dixième run console contre Ryujinx (2026-12-21, NRO `48562ea` des deux côtés, décomp `22d7b12f8`, Ryujinx 1.4.0, même
+  script et même mise en place) : 11 des 3 556 sommes par tick diffèrent, aux mêmes ticks ; dans ce build `axrna_obj` est
+  la tranche 632 et `FifoObj` la 633 (le bss a bougé), donc les 5 ticks de la tranche 632 sont `axrna_obj`. Une fois les
+  mots de remplissage masqués, les lignes du détecteur concordent : les deux machines notent les mêmes handles (0 et 1),
+  ticks et valeurs de `len` ; la console note plus de changements seulement parce que son remplissage change plus
+  souvent. Les deux ont du remplissage parasite : la console `a` dans les morceaux de tampon à partir du tick 382,
+  `30000000` dans les morceaux d'entrée au tick 384 des deux côtés. Auteur trouvé (2026-12-21, source) : `ax_rna.c:309`
+  et `:310` (`axrna_transfer`) et `:339` (`axrna_flash`) affectent des `SJCK` entiers depuis des locales de la fonction
+  (`ax_rna.c:278-281`, `:321`). Rien n'écrit le remplissage de ces locales : le `get_chunk` du tampon circulaire
+  (`sj_rbf.c:211-233`) et celui du flux mémoire (`sj_mem.c:172-193`) n'écrivent que `len` et `data`, et `fn_800589BC`
+  (`SJ_SearchTag.c:55`) copie le morceau sur lui-même et écrit `len` et `data` du reste. Les 4 octets après `len` portent
+  donc ce que la pile contenait à cet endroit, qui diffère d'une machine à l'autre. La correction revient à la décomp
+  (locales mises à zéro sur l'hôte, ou copie de `data` et `len` seuls) ; rien ne change dans le port.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
