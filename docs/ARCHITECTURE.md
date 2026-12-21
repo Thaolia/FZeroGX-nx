@@ -2695,6 +2695,12 @@ nothing the game can see follows the host's timing any more:
   hashes this run's words with both machines' ranges and failed on the old rule. Recomputed offline from this run's two
   dumps with the new rule, the arena differs in 0 slices (23 with the old one). Not run on either machine. Ranges of one
   tag that overlap (the two 32 MiB arenas, the two images) would still be classed by order.
+- Fifth console against Ryujinx run (2026-12-21, NRO `e087ceb` on both, decomp `3443539d8`, the new rule, same script and
+  setup): 34 of 3,556 per-tick sums differ, in the same slices as the third run (632/633, 640/641, 648/649, 309 at the
+  three menu ticks, one tick each in 71, 646 and 651), and the arena is equal at tick 3,560. The console wrote the whole
+  dump in 4,828 ms and shut down cleanly. This launch put the console's heap at `0x3e5483000..`, clear of Ryujinx's
+  ranges: the run shows the new rule changes nothing where the ranges do not overlap; the overlap case itself is
+  checked offline on the fourth run's dumps only.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
