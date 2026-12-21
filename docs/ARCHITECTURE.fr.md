@@ -3087,6 +3087,11 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   (`SJ_SearchTag.c:55`) copie le morceau sur lui-même et écrit `len` et `data` du reste. Les 4 octets après `len` portent
   donc ce que la pile contenait à cet endroit, qui diffère d'une machine à l'autre. La correction revient à la décomp
   (locales mises à zéro sur l'hôte, ou copie de `data` et `len` seuls) ; rien ne change dans le port.
+  Le détecteur de tranche surveille maintenant une liste (2026-12-21) : la tranche 309 (arena+0x1350000, différente aux
+  ticks 309, 961 et 1613, intro et menus, dans chaque run depuis le cinquième ; cause inconnue) et la tranche 640 (gardée
+  comme contrôle de M-166). Le début d'une tranche de l'arène est noté en décalage d'arène ; ses morceaux donnent des
+  décalages d'arène, pas des symboles. Un run Ryujinx 1.4.0 du NRO de ce changement a noté la tranche 309 aux ticks 309,
+  961, 1613, 2265, 2917 et 3569, et la tranche 640 entre les deux.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

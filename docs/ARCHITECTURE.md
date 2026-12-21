@@ -2798,6 +2798,10 @@ nothing the game can see follows the host's timing any more:
   chunk into itself and writes the remainder's `len` and `data`. So the 4 bytes after `len` carry whatever the stack held
   there, which differs between machines. The fix belongs to the decomp (zeroed locals on the host, or copying `data` and
   `len` only); nothing changes in the port.
+  The slice detector now watches a list (2026-12-21): slice 309 (arena+0x1350000, differing at ticks 309, 961 and 1613,
+  intro and menus, in every run since the fifth; cause not known) and slice 640 (kept as the check of M-166). An arena
+  slice's start is logged as an arena offset; its pieces name arena offsets, not symbols. A Ryujinx 1.4.0 run of the NRO
+  of this change logged slice 309 at ticks 309, 961, 1613, 2265, 2917 and 3569, and slice 640 in between.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

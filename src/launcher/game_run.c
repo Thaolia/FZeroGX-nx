@@ -695,24 +695,31 @@ static void ord_watch(void)
                  count, (unsigned long long)((uintptr_t)end - base));
 }
 
-/* Detector for net sum slice 640 (game bss, its last 0xc20 bytes the start of ord_tbl.c's pool), which differs between
- * the console and Ryujinx at ticks 640, 1292 and 1944 (intro and menus) and is equal from 2596 on and in the dumps of
- * tick 3560, so a dump cannot show it. At each tick that hashes it, the hashes of its SLICE_WATCH_PIECE-byte pieces are
- * logged with the same rule and ranges as the sum, SLICE_WATCH_ROW to a line: the pieces that differ between two logs
- * give the addresses, and nm the symbols. In the run of 2026-12-21 only pool pieces differed (M-166). */
-enum { SLICE_WATCH = 640, SLICE_WATCH_PIECE = 128, SLICE_WATCH_ROW = 32, SLICE_WATCH_PIECES = NET_SUM_SLICE / SLICE_WATCH_PIECE };
+/* Detector for net sum slices that differ between the console and Ryujinx only at ticks a dump does not cover: slice 309
+ * (arena+0x1350000, at ticks 309, 961 and 1613, intro and menus; cause not known) and slice 640 (its last 0xc20 bytes
+ * the start of ord_tbl.c's pool, kept as the check of M-166, whose fix made it equal). At each tick that hashes one of
+ * them, the hashes of its SLICE_WATCH_PIECE-byte pieces are logged with the same rule and ranges as the sum,
+ * SLICE_WATCH_ROW to a line: the pieces that differ between two logs give the addresses, and nm the symbols of a slice
+ * outside the arena. */
+static const unsigned g_slice_watch[] = {309, 640};
+enum { SLICE_WATCH_PIECE = 128, SLICE_WATCH_ROW = 32, SLICE_WATCH_PIECES = NET_SUM_SLICE / SLICE_WATCH_PIECE };
 
 static void slice_watch(void)
 {
     static uint32_t hashes[SLICE_WATCH_PIECES];
     const uint32_t period = fzgx_ns_period();
-    if (!period || g_ticks % period != SLICE_WATCH) return;
+    if (!period) return;
+    const unsigned slice = g_ticks % period;
+    bool watched = false;
+    for (size_t k = 0; k < sizeof g_slice_watch / sizeof g_slice_watch[0]; k++) watched |= g_slice_watch[k] == slice;
+    if (!watched) return;
     const int n = fzgx_ns_pieces(g_ticks, SLICE_WATCH_PIECE, hashes, SLICE_WATCH_PIECES);
     const size_t data = (size_t)(fzgx_gamedata_end - fzgx_gamedata_start) & ~(size_t)7;
-    const size_t at = (size_t)SLICE_WATCH * NET_SUM_SLICE;
-    char where[32] = " not in the bss";
-    if (at >= (size_t)ARENA_SIZE + data) fifo_word(where, sizeof where, (uint64_t)(uintptr_t)(fzgx_gamebss_start + (at - ARENA_SIZE - data)));
-    fzgx_log("slice watch: tick %u slice %d starts at%s, %d pieces of %d bytes", g_ticks, SLICE_WATCH, where, n, SLICE_WATCH_PIECE);
+    const size_t at = (size_t)slice * NET_SUM_SLICE;
+    char where[32] = " the game's data";
+    if (at < ARENA_SIZE) snprintf(where, sizeof where, " a+%zx", at);
+    else if (at >= (size_t)ARENA_SIZE + data) fifo_word(where, sizeof where, (uint64_t)(uintptr_t)(fzgx_gamebss_start + (at - ARENA_SIZE - data)));
+    fzgx_log("slice watch: tick %u slice %u starts at%s, %d pieces of %d bytes", g_ticks, slice, where, n, SLICE_WATCH_PIECE);
     for (int row = 0; row < n; row += SLICE_WATCH_ROW) {
         char line[400];
         int len = snprintf(line, sizeof line, "slice watch: tick %u piece %d:", g_ticks, row);
