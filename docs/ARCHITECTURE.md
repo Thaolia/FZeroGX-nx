@@ -2751,7 +2751,7 @@ nothing the game can see follows the host's timing any more:
   padding that nothing writes. The allocator hands out pool memory as earlier frames left it (`fn_1_548AC` does not
   clear it), so those bytes keep the high bytes of a pointer an earlier allocation stored there, and pointers differ
   between machines. The game does not read padding; the bytes only make the pool differ in memory. The fix belongs to
-  the decomp (clearing the block on allocation on the host, or the padding), not yet requested; nothing changes in the
+  the decomp (clearing the block on allocation on the host, or the padding), requested as `DECOMP_REQUESTS` M-166 (2026-12-21); nothing changes in the
   port.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
