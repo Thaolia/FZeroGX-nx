@@ -2680,7 +2680,18 @@ nothing the game can see follows the host's timing any more:
   in the same pages; Ryujinx keeps the pages mapped and never faulted. Fix: the dump goes out through a 256 KiB
   page-aligned copy buffer allocated with the recording (`state_hash.c`); `test_state_hash.c` writes a dump into an
   unbuffered stream that records each buffer it receives and fails when one lies in a region (it failed on the old
-  code). Fixed, not run on the console.
+  code). Confirmed on the console (NRO `825232b`, 2026-12-21): the whole dump (61,948,200 bytes) written in 3,156 ms,
+  the game went on to tick 3,900 and later, and the log ends with `Shutdown complete`.
+- Fourth console against Ryujinx run (2026-12-21, NRO `825232b` on both, same script and setup): 111 of 3,556 per-tick
+  sums differ and 23 arena slices differ at tick 3,560, all of them in the pointer marks only (the data words are equal).
+  This launch put the console's heap range at `0x1c4082000..0x289000000`, which covers Ryujinx's arena
+  (`0x20001be40..0x20201be40`). A plain word that is the same on both machines, `0x20060c000` for example (two `u32`s
+  read as one 64-bit window), is then the console's own heap on the console (tag 3) and Ryujinx's own arena on Ryujinx
+  (tag 1 with its offset): the rule "own ranges first" gives two tags to one value as soon as one machine's range
+  overlaps a range of the other kind on the other machine. In the third run the console's heap was at
+  `0x776082000..`, clear of Ryujinx's ranges. These are false differences of the hash rule, not of the game; open: a
+  classification that both machines make the same way (ranges checked by kind, arena then image then heap, own first
+  within a kind, would remove this case; same-kind ranges that overlap would remain).
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
