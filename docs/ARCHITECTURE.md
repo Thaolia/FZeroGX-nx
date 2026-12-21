@@ -2708,7 +2708,21 @@ nothing the game can see follows the host's timing any more:
   change tick N name: words` (150 lines at most), then the state of all of them every 300 ticks (`game_run.c`). A
   pointer is written as an arena or image offset (`a+...`, `i+...`) or `heap`, so the console's and Ryujinx's logs
   compare line by line. On Ryujinx (NRO with `e087ceb`'s sources): at tick 1 `lbl_8019E18C` and `FifoObj` hold arena
-  FIFOs, and their read and write pointers move every tick; not run on the console yet.
+  FIFOs, and their read and write pointers move every tick.
+- Sixth console against Ryujinx run (2026-12-21, NRO `669e8bd` on both, decomp `3443539d8`, Ryujinx 1.4.0 at the
+  owner's request, same script and setup): 29 of 3,556 per-tick sums differ (slices 632/633, 640/641, 648, 309, and one
+  tick each in 71, 646 and 651), and the FIFO detector's logs part at tick 2. On the console, `FifoObj`'s base, end,
+  read and write pointers become 0 and `lbl_8019E18C`'s write pointer 0, with a count of `0xe66461c0`; from then on they
+  hold 0 or the arena's first byte. On Ryujinx every FIFO pointer moves by exactly `0x1be40` at each save
+  (`a+1e9b000`, `a+1eb6e40`, `a+1ed2c80`). Cause, read in the decomp at `3443539d8`: `GXSetCPUFifo`
+  (`GXFifo.c:109-111` and `:122-124`) stores a FIFO's base, end and write pointer in the PI registers with retail's
+  mask, `(uptr)p & 0x3FFFFFFF`, while `__GXSaveCPUFifoAux` and `GXGetFifoPtrs` (`:175-177`, `:182`, `:210`, `:216`)
+  read them back through `FZGX_GX_CPU_POINTER`, the port's GX address map. On the host the mask keeps the low 30 bits
+  of a 64-bit pointer, which is not a GX address: Ryujinx's arena at `0x20001be40` leaves `0x1be40`, a GX address inside
+  the arena, so a pointer comes back `0x1be40` further on each round; the console's arena at `0x117c9ee40` leaves
+  `0x17c9ee40`, outside the GX map, so it comes back NULL. Both machines hold wrong FIFO pointers, and differently. The
+  fix belongs to the decomp: store `FZGX_GX_ADDRESS(p)` (the platform map the reading side mirrors) with the same
+  alignment bits. Not yet requested in `DECOMP_REQUESTS`.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
