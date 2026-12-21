@@ -3092,6 +3092,16 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   comme contrôle de M-166). Le début d'une tranche de l'arène est noté en décalage d'arène ; ses morceaux donnent des
   décalages d'arène, pas des symboles. Un run Ryujinx 1.4.0 du NRO de ce changement a noté la tranche 309 aux ticks 309,
   961, 1613, 2265, 2917 et 3569, et la tranche 640 entre les deux.
+  Onzième run console contre Ryujinx (2026-12-21, NRO `fcdb294` des deux côtés, décomp `22d7b12f8`, Ryujinx 1.4.0, même
+  script et même mise en place, le dump au tick 961 au lieu de 3560) : la tranche 309 est égale au tick 309 cette fois et
+  diffère à 961, dans 17 de ses 512 morceaux, arena+0x135b780..0x135c280, trois morceaux sur quatre. Dans les dumps du
+  tick 961, ces octets sont des enregistrements espacés de 0x208 octets (depuis arena+0x135b7c0) qui contiennent des
+  pointeurs à des décalages alignés sur 4 octets (le pointeur image `fn_1_407C`, i+0x7f900 sur les deux machines, et des
+  pointeurs du tas), hashés pareil, et une valeur de 32 bits qui diffère, à +0x4 et +0x10c de chaque enregistrement :
+  `0x435069f0` sur la console, `0x081019f0` sur Ryujinx. Les deux sont la moitié basse d'une adresse du tas de leur
+  machine (`0x8435069f0` et `0x2081019f0` tombent dans les plages du tas), si bien que le champ ressemble à un pointeur
+  du tas gardé sur 32 bits. Non établi : de quelle structure sont ces enregistrements, qui écrit le champ, et si le jeu
+  le relit comme un pointeur.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

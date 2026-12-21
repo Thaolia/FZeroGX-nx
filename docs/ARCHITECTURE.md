@@ -2802,6 +2802,15 @@ nothing the game can see follows the host's timing any more:
   intro and menus, in every run since the fifth; cause not known) and slice 640 (kept as the check of M-166). An arena
   slice's start is logged as an arena offset; its pieces name arena offsets, not symbols. A Ryujinx 1.4.0 run of the NRO
   of this change logged slice 309 at ticks 309, 961, 1613, 2265, 2917 and 3569, and slice 640 in between.
+  Eleventh console against Ryujinx run (2026-12-21, NRO `fcdb294` on both, decomp `22d7b12f8`, Ryujinx 1.4.0, same
+  script and setup, the dump at tick 961 instead of 3560): slice 309 is equal at tick 309 this time and differs at 961,
+  in 17 of its 512 pieces, arena+0x135b780..0x135c280, three pieces of every four. In the dumps of tick 961 the bytes
+  there are records 0x208 bytes apart (from arena+0x135b7c0) that hold pointers at 4-byte aligned offsets (the image
+  pointer `fn_1_407C`, i+0x7f900 on both machines, and heap pointers), which hash alike, and one 32-bit value that
+  differs, at +0x4 and +0x10c of each record: `0x435069f0` on the console, `0x081019f0` on Ryujinx. Both are the low
+  half of an address in that machine's heap (`0x8435069f0` and `0x2081019f0` fall in the heap ranges), so the field
+  looks like a heap pointer kept in 32 bits. Not established: which structure the records are, who writes the field,
+  and whether the game reads it back as a pointer.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
