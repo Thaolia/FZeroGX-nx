@@ -634,6 +634,32 @@ static void start_state_hash(void)
              (unsigned long long)regions[1].file_addr);
 }
 
+/* The kernel ids of the port's threads: a console crash report names the faulting thread by its id only, and the
+ * console's tick-3560 dump ended in a fault of a thread the report could not place. (svcGetThreadList would list the
+ * others too, but Ryujinx 1.1.1375 does not implement it and stops the emulator.) */
+static void log_threads(const char *when)
+{
+    const struct { const char *name; Handle h; } named[] = {
+        {"game", threadGetCurHandle()},
+        {"render", fzgx_dk_thread_handle()},
+        {"copier", fzgx_dk_copier_handle()},
+        {"keys", fzgx_dk_keys_handle()},
+        {"decode", (Handle)fzgx_gx_game_decode_handle()},
+        {"audio out", (Handle)fzgx_ax_out_thread()},
+        {"watchdog", fzgx_watchdog_thread()},
+        {"cpuprof", fzgx_cpuprof_thread()},
+    };
+    char line[512];
+    int len = snprintf(line, sizeof line, "threads (%s):", when);
+    for (size_t k = 0; k < sizeof named / sizeof named[0]; k++) {
+        u64 id;
+        if (named[k].h == INVALID_HANDLE || R_FAILED(svcGetThreadId(&id, named[k].h))) continue;
+        len += snprintf(line + len, sizeof line - (size_t)len, " %s 0x%llx", named[k].name, (unsigned long long)id);
+        if (len >= (int)sizeof line) break;
+    }
+    fzgx_log("%s", line);
+}
+
 static void state_hash_tick(void)
 {
     const unsigned ticks = g_ticks;
@@ -652,10 +678,19 @@ static void state_hash_tick(void)
     fzgx_log("state hash: sample %u at tick %u (retrace %u, frame %u, mode %d submode %d): 0x%08x, %.1f ms", fzgx_sh_samples(), ticks,
              (unsigned)vi.retrace_count, frame, game_mode_state.mode, game_mode_state.submode, (unsigned)total,
              (double)(fzgx_platform_real_time_base() - t0) * 1000.0 / (double)FZGX_TIME_BASE_HZ);
-    if (ticks == g_sh_dump)
-        fzgx_log(fzgx_sh_dump(STATE_DUMP_PATH, STATE_DUMP_PREV, ticks) == 0 ? "state hash: tick %u written to state_dump.bin"
-                                                                         : "state hash: the dump of tick %u could not be written",
-                 ticks);
+    if (ticks == g_sh_dump) {
+        /* On the console the write of about 60 MB outlasts the watchdog's 5 s of log silence, and the game faulted
+         * during it twice: these lines date the write and name the threads around it. */
+        log_threads("before the dump");
+        fzgx_log("state hash: writing the memory of tick %u to state_dump.bin", ticks);
+        const long long w0 = fzgx_platform_real_time_base();
+        const int rc = fzgx_sh_dump(STATE_DUMP_PATH, STATE_DUMP_PREV, ticks);
+        const double ms = (double)(fzgx_platform_real_time_base() - w0) * 1000.0 / (double)FZGX_TIME_BASE_HZ;
+        if (rc == 0)
+            fzgx_log("state hash: tick %u written to state_dump.bin in %.0f ms", ticks, ms);
+        else
+            fzgx_log("state hash: the dump of tick %u could not be written (%.0f ms)", ticks, ms);
+    }
 }
 
 /* The deterministic mode (debug option deterministic): what the game sees no longer depends on the host's
@@ -919,6 +954,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_watchdog_start(threadGetCurHandle(), fzgx_dk_thread_handle());
     if (fzgx_dbg_on(FZGX_DBG_CPU_PROFILE))
         fzgx_cpuprof_start(threadGetCurHandle(), fzgx_gx_game_decode_handle(), fzgx_dk_thread_handle());
+    log_threads("at start");
     if (setjmp(g_exit) == 0) {
         static char arg0[] = "fzerogx";
         static char *argv[] = {arg0, NULL};

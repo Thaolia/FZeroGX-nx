@@ -2779,6 +2779,8 @@ void fzgx_dk_capture_every(unsigned every, const char *dir)
 unsigned fzgx_dk_frames(void) { return g.frames; }
 
 Handle fzgx_dk_thread_handle(void) { return g.running ? g.thread.handle : INVALID_HANDLE; }
+Handle fzgx_dk_copier_handle(void) { return s_cp.started ? s_cp.th.handle : INVALID_HANDLE; }
+Handle fzgx_dk_keys_handle(void) { return s_kw.started ? s_kw.th.handle : INVALID_HANDLE; }
 
 void fzgx_dk_debug(unsigned mode) { g.debug = mode; }
 

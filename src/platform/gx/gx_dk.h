@@ -101,6 +101,9 @@ void fzgx_dk_mem_stats(fzgx_dk_mem *m);
 
 /* The render thread's kernel handle (for the stall watchdog), INVALID_HANDLE when stopped. */
 Handle fzgx_dk_thread_handle(void);
+/* The vertex copy and shader key writer helpers' handles (named in the log's thread list), INVALID_HANDLE when not running. */
+Handle fzgx_dk_copier_handle(void);
+Handle fzgx_dk_keys_handle(void);
 
 /* Diagnostics: replace the XF and/or TEV ubershader with a fixed shader (dbg.vert: position
  * from the attribute for a 640x480 EFB, colour 0 passed through; dbg.frag: constant red) from the

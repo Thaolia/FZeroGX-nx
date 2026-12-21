@@ -7,5 +7,7 @@
 
 void fzgx_watchdog_start(Handle game, Handle render);
 void fzgx_watchdog_stop(void);
+/* The watchdog thread's handle, INVALID_HANDLE when it is not running. */
+Handle fzgx_watchdog_thread(void);
 
 #endif
