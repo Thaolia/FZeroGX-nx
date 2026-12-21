@@ -12,7 +12,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | Chemin | Contenu |
 |---|---|
 | `third_party/fzero-gx-decomp/` | sous-module de la décomp, commit épinglé, **lecture seule** |
-| `src/launcher/` | point d'entrée NRO : les lignes et réglages du menu (`menu_model.c`), son image (`menu_view.c`, le peintre `paint.c`, les bitmaps Lato `font_data.c`), scan des disques, le buffer d'écran deko3d (`ui.c`), log, handler d'abort ; démarrage du jeu (`game_run.c`) |
+| `src/launcher/` | point d'entrée NRO : les lignes et réglages du menu (`menu_model.c`), son image (`menu_view.c`, le peintre `paint.c`, les bitmaps Lato `font_data.c`), scan des disques, le buffer d'écran deko3d (`ui.c`), log, handler d'abort ; démarrage du jeu (`game_run.c`, avec `ord_pool.c`, le lecteur de la réserve de la table d'ordre de ses détecteurs, compilé côté jeu seulement) |
 | `src/compat/` | ce dont le code du jeu a besoin hors CodeWarrior : intrinsics MWCC, hooks `fzgx_platform_*` de la décomp, runtime CodeWarrior (`mwcc_runtime.c`) |
 | `src/platform/os/` | bibliothèque OS du SDK : arène, heure et calendrier, reports/panics, modes, reset (`os_core.c`) ; threads (`os_thread.c`) ; modules REL (`os_module.c`) ; interruptions, caches, registres PPC et le reste (`os_sdk.c`) |
 | `src/platform/dvd/` | bibliothèque DVD du SDK : FST et chemins, lectures depuis un dossier extrait ou une ISO, thread d'E/S (`dvd_fs.c`, `dvd.c`) |

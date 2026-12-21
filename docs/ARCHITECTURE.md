@@ -12,7 +12,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | Path | Contents |
 |---|---|
 | `third_party/fzero-gx-decomp/` | decomp submodule, pinned commit, **read only** |
-| `src/launcher/` | NRO entry point: the menu's rows and settings (`menu_model.c`), its picture (`menu_view.c`, the painter `paint.c`, the Lato bitmaps `font_data.c`), disc scan, the deko3d screen buffer (`ui.c`), log, abort handler; the game's start (`game_run.c`) |
+| `src/launcher/` | NRO entry point: the menu's rows and settings (`menu_model.c`), its picture (`menu_view.c`, the painter `paint.c`, the Lato bitmaps `font_data.c`), disc scan, the deko3d screen buffer (`ui.c`), log, abort handler; the game's start (`game_run.c`, with `ord_pool.c`, the ordering table pool reader of its detectors, built on the game side only) |
 | `src/compat/` | what game code needs from any non-CodeWarrior build: MWCC intrinsics, the decomp's `fzgx_platform_*` hooks, the CodeWarrior runtime (`mwcc_runtime.c`) |
 | `src/platform/os/` | SDK OS library: arena, time and calendar, reports/panics, modes, reset (`os_core.c`); threads (`os_thread.c`); REL modules (`os_module.c`); interrupts, caches, PPC registers and the rest (`os_sdk.c`) |
 | `src/platform/dvd/` | SDK DVD library: FST and paths, reads from an extracted folder or an ISO, I/O thread (`dvd_fs.c`, `dvd.c`) |
