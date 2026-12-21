@@ -3002,8 +3002,8 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   GX dans l'arène, donc un pointeur revient `0x1be40` plus loin à chaque aller-retour ; l'arène de la console à
   `0x117c9ee40` laisse `0x17c9ee40`, hors de la table GX, donc il revient NULL. Les deux machines tiennent des
   pointeurs de FIFO faux, et différemment. La correction revient à la décomp : ranger `FZGX_GX_ADDRESS(p)` (la table de
-  la plateforme que le côté lecture reflète) avec les mêmes bits d'alignement. Pas encore demandé dans
-  `DECOMP_REQUESTS`.
+  la plateforme que le côté lecture reflète) avec les mêmes bits d'alignement. Demandé dans `DECOMP_REQUESTS` M-165
+  (2026-12-21).
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

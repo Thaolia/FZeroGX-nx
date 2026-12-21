@@ -2722,7 +2722,7 @@ nothing the game can see follows the host's timing any more:
   the arena, so a pointer comes back `0x1be40` further on each round; the console's arena at `0x117c9ee40` leaves
   `0x17c9ee40`, outside the GX map, so it comes back NULL. Both machines hold wrong FIFO pointers, and differently. The
   fix belongs to the decomp: store `FZGX_GX_ADDRESS(p)` (the platform map the reading side mirrors) with the same
-  alignment bits. Not yet requested in `DECOMP_REQUESTS`.
+  alignment bits. Requested as `DECOMP_REQUESTS` M-165 (2026-12-21).
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
