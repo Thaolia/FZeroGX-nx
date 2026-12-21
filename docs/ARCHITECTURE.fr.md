@@ -3122,6 +3122,18 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   cadres : les seuls appelants de `fn_80009830` sont les enveloppes de main_rel `fn_1_45D0` et `fn_1_4630`, donc c'est
   la chaîne, pas l'appelant direct, qui nomme le code demandeur. `game_state.h` lui donne la base de l'arène, le tick et
   si la somme réseau tourne.
+  Douzième run console contre Ryujinx (2026-12-21, NRO `2d79f3e` des deux côtés, décomp `9e803249d` avec M-168 et M-169,
+  Ryujinx 1.4.0, le dump au tick 961) : M-169 vérifiée, le détecteur `axrna_obj` note 0 dans chaque mot de remplissage
+  sur les deux machines et aucune somme par tick des 856 premiers ticks ne diffère (le tick 632, `axrna_obj`, différait
+  avant). La tranche 309 diffère toujours au tick 961, dans les mêmes 17 morceaux. Le détecteur d'allocation note les
+  mêmes blocs aux mêmes ticks sur les deux machines : tas 1, 0x6590 octets à arena+0x135b700 au tick 374
+  (`avline.c:288`, 100 `AvLine` de 0x104 octets), puis tas 1, 0x16e3dc0 octets à arena+0x6e0400 au tick 675
+  (`sel.c:2015`, `lbl_10_data_578`, tout le tas 1 moins 0x10000, passé à `fn_1_46BA0` avant le chargement de
+  `vehicle/vehicle_sel.arc.lz`), et sur la console un troisième au tick 1438 (`sel.c`, l'étiquette `0x16AD`). Au tick
+  961, les enregistrements différents sont dans le bloc de `sel.c`, à son décalage 0xc7b3c0 ; un `AvLine` ne contient
+  aucun pointeur (deux `u16` et 16 sommets de trois flottants et une couleur) et sa période est 0x104, pas 0x108 : le
+  tableau avline ne les a pas écrits. `fn_80009830` n'efface pas ce qu'il rend, donc ces octets sont soit écrits par
+  l'utilisateur du bloc de `sel.c`, soit laissés par un utilisateur précédent de cette mémoire ; lequel n'est pas établi.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

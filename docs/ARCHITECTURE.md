@@ -2829,6 +2829,18 @@ nothing the game can see follows the host's timing any more:
   size, offset, the file and line passed and the frame chain: `fn_80009830`'s only callers are the main_rel wrappers
   `fn_1_45D0` and `fn_1_4630`, so the chain, not the direct caller, names the code that asked. `game_state.h` gives
   it the arena base, the tick and whether the net sum runs.
+  Twelfth console against Ryujinx run (2026-12-21, NRO `2d79f3e` on both, decomp `9e803249d` with M-168 and M-169,
+  Ryujinx 1.4.0, the dump at tick 961): M-169 checked, the `axrna_obj` detector logs 0 in every padding word on both
+  machines and no per-tick sum of the first 856 ticks differs (tick 632, `axrna_obj`, did before). Slice 309 still
+  differs at tick 961 in the same 17 pieces. The allocation detector logs the same blocks at the same ticks on both
+  machines: heap 1, 0x6590 bytes at arena+0x135b700 at tick 374 (`avline.c:288`, 100 `AvLine`s of 0x104 bytes), then
+  heap 1, 0x16e3dc0 bytes at arena+0x6e0400 at tick 675 (`sel.c:2015`, `lbl_10_data_578`, all of heap 1 but 0x10000,
+  handed to `fn_1_46BA0` before `vehicle/vehicle_sel.arc.lz` is loaded), and the console a third at tick 1438
+  (`sel.c`, the tag `0x16AD`). At tick 961 the differing records lie in `sel.c`'s block, at its offset 0xc7b3c0; an
+  `AvLine` holds no pointer (two `u16` and 16 vertices of three floats and a colour) and its period is 0x104, not
+  0x108, so the avline array did not write them. `fn_80009830` does not clear what it hands out, so the bytes are
+  either written by `sel.c`'s user of the block or left by an earlier user of that memory; which one is not
+  established.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
