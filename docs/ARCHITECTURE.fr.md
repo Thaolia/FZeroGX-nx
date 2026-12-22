@@ -3205,6 +3205,12 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   (`sel_static_disp.c`), dont le paquet local `struct fn_1_13A460_Loc` fait 0x58 octets (taille d'origine) alors que
   `fn_1_4FC50` en copie 0x68 : 16 octets au-delà sur la pile arrivent dans le tampon. Demandé en M-173 (terminer la
   structure par `FONT_PACKET_HOST_TAIL`).
+  Dix-septième run console (2026-12-22, NRO `da1d08b` avec la décomp `85cdaeea0`, le même script VS, contre Ryujinx
+  1.4.0 avec le `config.ini` et la carte mémoire de la Switch, les deux jusqu'au tick 4500, dumps au tick 1950) : sur
+  les 4 456 ticks enregistrés des deux côtés, deux diffèrent : 2027 (tranche 71, le morceau à a+47a680, toujours
+  ouvert) et 2607 (tranche 651, la dernière tranche du bss du jeu ; égale aux ticks 651, 1303, 1955, 3259 et 3911 ;
+  pas encore surveillée, cause ouverte). La tranche 646 est égale au tick 1950 et le détecteur de paquets ne journalise
+  rien : M-173 est vérifié sur la console. La tranche 309 est aussi égale pendant la course (ticks 2265, 2917 et 3569).
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

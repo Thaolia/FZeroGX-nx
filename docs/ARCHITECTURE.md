@@ -2910,6 +2910,12 @@ nothing the game can see follows the host's timing any more:
   one caller, at tick 1680: `fn_1_4FC50` from `fn_1_8D3F8` (`car.c:9705`), from `fn_1_13A460` (`sel_static_disp.c`),
   whose local packet `struct fn_1_13A460_Loc` is 0x58 bytes (retail size) while `fn_1_4FC50` copies 0x68: 16 bytes
   past it on the stack go into the buffer. Requested as M-173 (end the struct with `FONT_PACKET_HOST_TAIL`).
+  Seventeenth console run (2026-12-22, NRO `da1d08b` with decomp `85cdaeea0`, the same VS script, against Ryujinx
+  1.4.0 with the Switch's `config.ini` and memory card, both run to tick 4500, dumps at tick 1950): of the 4,456 ticks
+  both recorded, two differ: 2027 (slice 71, the piece at a+47a680, still open) and 2607 (slice 651, the last slice of
+  the game's bss; equal at ticks 651, 1303, 1955, 3259 and 3911; not watched yet, cause open). Slice 646 is equal at
+  tick 1950 and the packet detector logs nothing: M-173 is checked on the console. Slice 309 is also equal during the
+  race (ticks 2265, 2917 and 3569).
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
