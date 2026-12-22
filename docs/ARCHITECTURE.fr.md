@@ -3220,6 +3220,13 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   depuis le `RacerStatus` de pile de `game.c` (`game.c:4430`) une fois par image pour chaque coureur. `RacerStatus` fait
   0x1a octets de champs complétés à 0x1c, et sa branche `else` ne remplit que `unk_0` : des octets de pile périmés peuvent
   y être copiés. Quels octets diffèrent n'est pas établi : un dump au tick 2607 les montre.
+  Dix-neuvième run console (2026-12-22, NRO `95e4d24`, la même installation, dumps au tick 2607) : de nouveau seuls les
+  ticks 2027 et 2607 diffèrent. Dans `ranking_entries`, seuls `unk_34` + 4..+0xc de l'entrée 0 diffèrent, soit
+  `RacerStatus.unk_4`..`unk_C` de `fn_1_32A40` (`game.c:4373`), dont la branche `else` (`game.c:4428`) ne remplit que
+  `unk_0` : ils contiennent des octets de pile périmés, la moitié haute d'un pointeur hôte (0xb sur la console, 0x2 sur
+  Ryujinx, une adresse du tas de Ryujinx) et l'adresse de `lbl_1_bss_6D84A` (le même décalage d'image des deux côtés, non
+  alignée). Établi : des pointeurs hôtes laissés sur la pile arrivent dans la copie. Proposé comme demande de remplir tout
+  le `RacerStatus` sur l'hôte.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

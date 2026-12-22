@@ -2923,6 +2923,12 @@ nothing the game can see follows the host's timing any more:
   hold the 0x1c bytes that `fn_1_1566F8` (`ranking.c:823`) copies from `game.c`'s stack `RacerStatus` (`game.c:4430`)
   once a frame for each racer. `RacerStatus` is 0x1a bytes of fields padded to 0x1c, and its `else` branch sets
   `unk_0` only: stale stack bytes may be copied there. Not established which bytes differ: a dump at tick 2607 shows them.
+  Nineteenth console run (2026-12-22, NRO `95e4d24`, the same setup, dumps at tick 2607): again only ticks 2027 and 2607
+  differ. In `ranking_entries`, only entry 0's `unk_34` + 4..+0xc differ, `RacerStatus.unk_4`..`unk_C` of `fn_1_32A40`
+  (`game.c:4373`), whose `else` branch (`game.c:4428`) sets `unk_0` alone: they hold stale stack bytes, the high half of a
+  host pointer (0xb on the console, 0x2 on Ryujinx, a Ryujinx heap address) and the address of `lbl_1_bss_6D84A` (the
+  same image offset on both, unaligned). Established: host pointers left on the stack reach the copy. Proposed as a
+  request to set the whole `RacerStatus` on the host.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
