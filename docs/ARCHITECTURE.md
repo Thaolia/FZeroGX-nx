@@ -2879,6 +2879,21 @@ nothing the game can see follows the host's timing any more:
   The slice detector watches slice 646 too (2026-12-21): game bss, image 0xdccb00..0xddcb00 in `8bf8644`, which
   differs at tick 1950 (its third pass, in the race) in all five runs that reached it (`e54fe6a`, `0eb425e`,
   `48562ea`, `14ac030`, `8bf8644`), and at no other tick. Cause not known; a dump at tick 1950 covers it.
+  Fifteenth console against Ryujinx run (2026-12-22, NRO `10962d2` on both, decomp `047814407` with M-170, Ryujinx
+  1.4.0, the Switch's `config.ini` and memory card copied to Ryujinx, the dump at tick 1950): 2 of 2,056 per-tick sums
+  differ, ticks 1950 (slice 646) and 2027 (slice 71). Slice 309 no longer differs at ticks 961 and 1613, so M-170 is
+  checked on the console. Slice 71 still differs at tick 2027 in the same piece, arena+0x47a680..0x47a700 (open). In
+  slice 646 four pieces differ, image 0xdd6180..0xdd6380: the first four `FontDrawPacket`s of `sprite.c`'s buffer
+  `lbl_1_bss_4E6D0` (0x400 packets of 0x68 bytes on the host). In each, `vertex_callback` (+0x58) holds a 32-bit value
+  with a zero high half (0x6029f4c0 on the console, 0x081034c0 on Ryujinx), and `unk_54` with the padding after it
+  (+0x60) holds an image address 0xb0 bytes into `fn_1_407C`, not a function start: it reads like a return address left
+  on a stack. The other differing words of the slice in the dumps are high halves of pointers that the hash recognises.
+  Who builds these packets is not established: the template `lbl_1_rodata_26F8` is 0x68 bytes with zeros there, and the
+  packets' z (160) and flags (0xa before the bits `fn_1_4FC50` adds) do not match `fn_10_12C14` (`sel_b.c:3575`, z 0.4).
+  A caller probably passes a stack packet whose last 16 bytes it never sets.
+  The first Ryujinx run of this check used Ryujinx's own card and settings (16:9, EFB 2, frame skip off) and was
+  discarded: comparison runs now copy the Switch's `config.ini` (keeping Ryujinx's `disc` line) and memory card to
+  Ryujinx first, and the `launch:` lines of both logs must match.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

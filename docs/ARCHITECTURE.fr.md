@@ -3174,6 +3174,24 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   `8bf8644`, qui diffère au tick 1950 (son troisième passage, en course) dans les cinq runs qui l'atteignaient
   (`e54fe6a`, `0eb425e`, `48562ea`, `14ac030`, `8bf8644`), et à aucun autre tick. Cause inconnue ; un dump au tick 1950
   la couvre.
+  Quinzième run console contre Ryujinx (2026-12-22, NRO `10962d2` des deux côtés, décomp `047814407` avec M-170,
+  Ryujinx 1.4.0, le `config.ini` et la carte mémoire de la Switch copiés sur Ryujinx, le dump au tick 1950) : 2 des
+  2 056 sommes par tick diffèrent, aux ticks 1950 (tranche 646) et 2027 (tranche 71). La tranche 309 ne diffère plus aux
+  ticks 961 et 1613 : M-170 est vérifié sur la console. La tranche 71 diffère toujours au tick 2027 dans le même
+  morceau, arène+0x47a680..0x47a700 (ouvert). Dans la tranche 646, quatre morceaux diffèrent, image 0xdd6180..0xdd6380 :
+  les quatre premiers `FontDrawPacket` du tampon `lbl_1_bss_4E6D0` de `sprite.c` (0x400 paquets de 0x68 octets sur
+  l'hôte). Dans chacun, `vertex_callback` (+0x58) contient une valeur de 32 bits dont la moitié haute est nulle
+  (0x6029f4c0 sur la console, 0x081034c0 sur Ryujinx), et `unk_54` avec le remplissage qui le suit (+0x60) contient une
+  adresse de l'image à 0xb0 octets dans `fn_1_407C`, pas un début de fonction : on dirait une adresse de retour laissée
+  sur une pile. Les autres mots de la tranche qui diffèrent dans les dumps sont des moitiés hautes de pointeurs que le
+  hash reconnaît. Qui construit ces paquets n'est pas établi : le modèle `lbl_1_rodata_26F8` fait 0x68 octets avec des
+  zéros à cet endroit, et le z (160) et les drapeaux (0xa avant les bits qu'ajoute `fn_1_4FC50`) des paquets ne
+  correspondent pas à `fn_10_12C14` (`sel_b.c:3575`, z 0,4). Un appelant passe probablement un paquet de pile dont il ne
+  remplit jamais les 16 derniers octets.
+  Le premier run Ryujinx de cette vérification utilisait la carte et les réglages de Ryujinx (16:9, EFB 2, saut
+  d'images off) et a été écarté : les runs de comparaison copient maintenant d'abord sur Ryujinx le `config.ini` de la
+  Switch (en gardant la ligne `disc` de Ryujinx) et sa carte mémoire, et les lignes `launch:` des deux logs doivent
+  être identiques.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
