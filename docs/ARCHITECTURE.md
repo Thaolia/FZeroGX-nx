@@ -2949,6 +2949,17 @@ nothing the game can see follows the host's timing any more:
   0x47a740: each deterministic tick compares it with the tick before and logs a change with the tick, the game mode and
   each 8-byte word that changed, raw (`arena watch:` lines, 64 changes at most). Two machines' logs give the tick of the
   write that makes slice 71 differ at tick 2027.
+  Twentieth console run (2026-12-22, NRO `968f14c` with decomp `42d454bf0`, the same VS script, against Ryujinx 1.4.0
+  with the Switch's `config.ini` and memory card, dumps at tick 2607): of the 3,952 ticks both recorded, only tick 2027
+  (slice 71) differs. Slice 651 is equal at tick 2607: M-176 is checked on the console; slices 646 and 309 stay equal,
+  and the decomp's `memcard.c` and `name_entry.c` stack fixes move no sum. The arena detector logs the same ticks on both
+  machines (9, 11, 375, 676, 1390, 2161, 2166); only the words written at tick 1390 differ, at `Car` 40 +0x2e0, +0x2e8 and
+  +0x310. At that tick `fn_10_924C` (`sel.c`) loads the 41 machines from `vehicle/vehicle_sel.arc`, and `fn_1_80294`
+  (`car.c`) copies each one's `.fmi` into its `Car` through `fn_1_12A7C4(fmi, car, 0x320)`, which copies 0x320 bytes
+  whatever the file's length. The `.fmi` files are 0x2a0..0x2dd bytes (measured on the owner's disc); the last one of
+  the archive, `Car` 40's, ends 0x2e0 bytes before the archive's block does, so the copy reads 0x40 bytes past the
+  block: host heap addresses of each machine, whose high half the joint swap (`fzgx_fmi_swap`, joints 11..13) then
+  byte-swaps. Established; requested as M-177 (copy the file's length and zero the rest on the host).
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

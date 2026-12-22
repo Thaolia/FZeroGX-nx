@@ -3247,6 +3247,19 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   arena+0x47a680..0x47a740 : à chaque tick déterministe il le compare au tick d'avant et journalise un changement avec le
   tick, le mode du jeu et chaque mot de 8 octets qui a changé, brut (lignes `arena watch:`, 64 changements au plus). Les
   logs de deux machines donnent le tick de l'écriture qui fait différer la tranche 71 au tick 2027.
+  Vingtième run console (2026-12-22, NRO `968f14c` avec la décomp `42d454bf0`, le même script VS, contre Ryujinx 1.4.0
+  avec le `config.ini` et la carte mémoire de la Switch, dumps au tick 2607) : sur les 3 952 ticks enregistrés des deux
+  côtés, seul le tick 2027 (tranche 71) diffère. La tranche 651 est égale au tick 2607 : M-176 est vérifié sur la console ;
+  les tranches 646 et 309 restent égales, et les corrections de pile de `memcard.c` et `name_entry.c` dans la décomp ne
+  font bouger aucune somme. Le détecteur d'arène journalise les mêmes ticks sur les deux machines (9, 11, 375, 676, 1390,
+  2161, 2166) ; seuls les mots écrits au tick 1390 diffèrent, à `Car` 40 +0x2e0, +0x2e8 et +0x310. À ce tick
+  `fn_10_924C` (`sel.c`) charge les 41 machines depuis `vehicle/vehicle_sel.arc`, et `fn_1_80294` (`car.c`) copie le
+  `.fmi` de chacune dans sa `Car` par `fn_1_12A7C4(fmi, car, 0x320)`, qui copie 0x320 octets quelle que soit la longueur
+  du fichier. Les fichiers `.fmi` font 0x2a0..0x2dd octets (mesurés sur le disque du propriétaire) ; le dernier de
+  l'archive, celui de la `Car` 40, finit 0x2e0 octets avant la fin du bloc de l'archive, donc la copie lit 0x40 octets
+  après le bloc : des adresses de tas de chaque machine, dont l'échange des joints (`fzgx_fmi_swap`, joints 11..13)
+  retourne ensuite la moitié haute. Établi ; demandé comme M-177 (copier la longueur du fichier et mettre le reste à
+  zéro sur l'hôte).
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
