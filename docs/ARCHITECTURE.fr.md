@@ -3243,6 +3243,10 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   Ryujinx, une adresse du tas de Ryujinx) et l'adresse de `lbl_1_bss_6D84A` (le même décalage d'image des deux côtés, non
   alignée). Établi : des pointeurs hôtes laissés sur la pile arrivent dans la copie. Demandé en M-176 (remplir tout le
   `RacerStatus` sur l'hôte).
+  Un détecteur d'arène (`arena_watch` dans `game_run.c`, 2026-12-22) surveille le morceau qui diffère dans la tranche 71,
+  arena+0x47a680..0x47a740 : à chaque tick déterministe il le compare au tick d'avant et journalise un changement avec le
+  tick, le mode du jeu et chaque mot de 8 octets qui a changé, brut (lignes `arena watch:`, 64 changements au plus). Les
+  logs de deux machines donnent le tick de l'écriture qui fait différer la tranche 71 au tick 2027.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

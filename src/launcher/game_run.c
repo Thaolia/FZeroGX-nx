@@ -775,6 +775,43 @@ static void axrna_watch(void)
     g_ax_seen = true;
 }
 
+/* Detector for slice 71's differing piece (arena+0x47a680..0x47a740, the last `Car` of sel.c's lbl_10_bss_49380,
+ * inside the padding of its CarJoint unk_208[10..13]): equal at ticks 71, 723 and 1375, different at 2027 in every
+ * console against Ryujinx run, with words that read as each machine's addresses with the high half byte-swapped. Each
+ * deterministic tick compares the window with the tick before; a change is logged with the tick, the game mode and
+ * every 8-byte word that changed, raw, ARENA_WATCH_ROW to a line (ARENA_WATCH_CHANGES changes at most). Two machines'
+ * logs then give the tick of the write and its words. Cause not known. */
+enum { ARENA_WATCH_LO = 0x47a680, ARENA_WATCH_HI = 0x47a740, ARENA_WATCH_CHANGES = 64, ARENA_WATCH_ROW = 8 };
+
+static void arena_watch(void)
+{
+    static unsigned char last[ARENA_WATCH_HI - ARENA_WATCH_LO];
+    static bool seen;
+    static unsigned changes;
+    if (!g_arena_base || changes >= ARENA_WATCH_CHANGES) return;
+    const unsigned char *now = g_arena_base + ARENA_WATCH_LO;
+    if (seen && memcmp(now, last, sizeof last) != 0) {
+        char line[600];
+        int len = 0, words = 0;
+        for (size_t at = 0; at < sizeof last; at += 8) {
+            if (memcmp(now + at, last + at, 8) == 0) continue;
+            if (words % ARENA_WATCH_ROW == 0)
+                len = snprintf(line, sizeof line, "arena watch: tick %u (mode %d submode %d):", g_ticks, game_mode_state.mode,
+                               game_mode_state.submode);
+            uint64_t was, is;
+            memcpy(&was, last + at, 8);
+            memcpy(&is, now + at, 8);
+            len += snprintf(line + len, sizeof line - (size_t)len, " a+%zx %016llx->%016llx", ARENA_WATCH_LO + at,
+                            (unsigned long long)was, (unsigned long long)is);
+            if (++words % ARENA_WATCH_ROW == 0) fzgx_log("%s", line);
+        }
+        if (words % ARENA_WATCH_ROW) fzgx_log("%s", line);
+        if (++changes == ARENA_WATCH_CHANGES) fzgx_log("arena watch: %u changes logged, no more", changes);
+    }
+    memcpy(last, now, sizeof last);
+    seen = true;
+}
+
 static void net_sum_tick(void)
 {
     static long long spent, worst;
@@ -783,6 +820,7 @@ static void net_sum_tick(void)
     ord_watch();
     slice_watch();
     axrna_watch();
+    arena_watch();
     const long long t0 = fzgx_platform_real_time_base();
     const unsigned char *racers = fn_1_8C994();
     const unsigned nracers = racers ? fn_1_86624() : 0;

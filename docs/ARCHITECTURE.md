@@ -2945,6 +2945,10 @@ nothing the game can see follows the host's timing any more:
   host pointer (0xb on the console, 0x2 on Ryujinx, a Ryujinx heap address) and the address of `lbl_1_bss_6D84A` (the
   same image offset on both, unaligned). Established: host pointers left on the stack reach the copy. Requested as M-176
   (set the whole `RacerStatus` on the host).
+  An arena detector (`arena_watch` in `game_run.c`, 2026-12-22) watches slice 71's differing piece, arena+0x47a680..
+  0x47a740: each deterministic tick compares it with the tick before and logs a change with the tick, the game mode and
+  each 8-byte word that changed, raw (`arena watch:` lines, 64 changes at most). Two machines' logs give the tick of the
+  write that makes slice 71 differ at tick 2027.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
