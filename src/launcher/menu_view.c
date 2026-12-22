@@ -337,11 +337,13 @@ static void draw_disc_card(fzgx_canvas *c, const fzgx_view *v)
     fzgx_fill_round_rect_hgrad(c, x + w - 26 - bw, y + 62, bw, 30, 15, C_CYAN, C_BLUE);
     text_center(c, FZGX_FONT_SMALL, x + w - 26 - bw / 2, centered_base(FZGX_FONT_SMALL, y + 62, 30), v->region, C_INK);
     char line[160];
-    snprintf(line, sizeof line, "F-Zero GX  \xC2\xB7  revision %d", v->revision);
-    fzgx_draw_text(c, FZGX_FONT_BODY, x + 26, y + 134, line, FZGX_RGB(214, 222, 246));
+    if (v->disc_ok) snprintf(line, sizeof line, "F-Zero GX  \xC2\xB7  revision %d", v->revision);
+    else snprintf(line, sizeof line, "Needs the %s NRO", v->region);
+    fzgx_draw_text(c, FZGX_FONT_BODY, x + 26, y + 134, line, v->disc_ok ? FZGX_RGB(214, 222, 246) : C_WARN);
     fit_text(c, FZGX_FONT_SMALL, x + 26, y + 164, w - 52, v->file, C_DIM);
     int cx = x + 26;
     cx += chip(c, cx, y + 186, v->kind, FZGX_RGBA(76, 98, 172, 120), C_TEXT) + 8;
+    if (!v->disc_ok) cx += chip(c, cx, y + 186, "Not for this NRO", FZGX_RGBA(251, 191, 36, 50), C_WARN) + 8;
     if (v->has_le) chip(c, cx, y + 186, "LE data", FZGX_RGBA(74, 222, 128, 50), C_GOOD);
 }
 

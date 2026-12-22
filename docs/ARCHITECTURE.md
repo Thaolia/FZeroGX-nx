@@ -2441,7 +2441,11 @@ Everything lives under `sdmc:/switch/fzerogx/`:
   the list with a highlight that slides to the selected row and a debug list that scrolls, the toast, the footer's button hints, the quit window,
   the refusal screen) with `paint.c`, a small 2D painter (anti-aliased rounded rectangles, gradients, glows computed from the distance to the shape,
   circles, triangles, UTF-8 text from the Lato bitmaps of `font_data.c`, cut with an ellipsis to fit); `main.c` keeps the input, the SD and the game's
-  start. Three 1280×720 canvases (the backdrop, the panels of the current screen, the frame) are allocated when the menu is first drawn and freed before
+  start. An NRO runs one disc version, the one its game code is built from (`built_id.h`: GFZE01 for the USA NRO, GFZP01 for the EUR build): the
+  model marks a disc of another version in the Disc row and the disc card ("not for this NRO", "Needs the EUR NRO"), greys Start, refuses it with a
+  message naming the NRO it needs (`menu_can_start`, the same text goes to the log as `launch refused`), and starts on the first disc it can run
+  (`menu_first_compatible`) when the saved one is not; the check is a game ID comparison, written 2026-12-22 after a USA NRO was started on the EUR disc
+  and crashed in `OSLink` (the log said `GFZP01 is not the version the code was built from`). Not run on the console. Three 1280×720 canvases (the backdrop, the panels of the current screen, the frame) are allocated when the menu is first drawn and freed before
   the game starts. The backdrop and the panels, whose shadows cost the most, are painted once per screen; each frame copies them, draws the text, the
   highlight and the overlays, and `fzgx_ui_blit` copies it into the buffer (the libnx console is still stdout's device; the menus print nothing to it).
   The log says what this costs: `gui: backdrop painted in N ms`, `gui: panels of screen S painted in N ms`, and the first six frames and any frame over

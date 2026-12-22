@@ -36,7 +36,7 @@ AArch64. Everything below was seen on a console run by the owner (Ryujinx 1.1.13
 - **Saves.** A Dolphin `.raw` memory card image on the SD card: the game reads and writes its saves (records, options,
   custom machines) and the same file moves between Dolphin and the console.
 - **Disc formats.** Extracted folders and `.iso` / `.gcm` images; RVZ, WIA and GCZ through the disc tool. Only GFZE01 (USA), the disc the
-  game code is built from, starts: the European disc GFZP01 is recognised but stays on a black screen (console run), and GFZJ01 was not tried.
+  game code is built from, starts: the European disc GFZP01 is recognised but stays on a black screen (console run), and GFZJ01 was not tried. The launcher marks a disc the NRO cannot run ("not for this NRO"), greys Start for it and says which NRO it needs.
 
 ### Performance
 

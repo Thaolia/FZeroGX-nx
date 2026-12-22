@@ -9,6 +9,7 @@
 
 #include <switch.h>
 
+#include "built_id.h"
 #include "config.h"
 #include "discscan.h"
 #include "fzgx_debug.h"
@@ -306,6 +307,10 @@ static bool g_game_ran;
 static int start(menu *m)
 {
     if (m->ndiscs == 0) return 0;
+    if (!menu_can_start(m)) {
+        fzgx_log("launch refused: %s", m->message);
+        return 0;
+    }
     const fzgx_disc *d = &m->discs[m->disc];
     copy_path(m->cfg.disc, d->path);
     if (fzgx_config_save(&m->cfg, CONFIG_PATH) != 0) fzgx_log("config: cannot write " CONFIG_PATH);
@@ -471,11 +476,15 @@ int main(int argc, char **argv)
     memset(&m, 0, sizeof m);
     snprintf(m.build, sizeof m.build, "%s", g_build);
     if (fzgx_config_load(&m.cfg, CONFIG_PATH) < 0) fzgx_log("config: cannot read " CONFIG_PATH);
+    snprintf(m.built_id, sizeof m.built_id, "%s", FZGX_BUILT_ID);
     m.ndiscs = fzgx_scan_discs(ROOT, m.discs, FZGX_MAX_DISCS);
     for (int i = 0; i < m.ndiscs; i++) {
-        fzgx_log("disc %d: %s %s", i, m.discs[i].game_id, m.discs[i].path);
+        fzgx_log("disc %d: %s %s%s", i, m.discs[i].game_id, m.discs[i].path, strcmp(m.discs[i].game_id, m.built_id) ? " (not for this NRO)" : "");
         if (!strcmp(m.discs[i].path, m.cfg.disc)) m.disc = i;
     }
+    /* The saved disc may be one this NRO cannot run (the EUR disc chosen in the USA NRO, or the reverse): start on one it can. */
+    if (!menu_disc_ok(&m) && menu_first_compatible(&m) >= 0) m.disc = menu_first_compatible(&m);
+    fzgx_log("this NRO runs %s discs only", m.built_id);
     card_refresh(&m);
     m.row = m.ndiscs ? ROW_START : ROW_DISC;
     g_menu_pad = &pad;

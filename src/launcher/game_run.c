@@ -23,6 +23,7 @@
 #include <switch.h>
 
 #include "ax_port.h"
+#include "built_id.h"
 #include "card_port.h"
 #include "dvd_fs.h"
 #include "dvd_port.h"
@@ -116,11 +117,10 @@ extern unsigned char lbl_80095EC0[0x8C000];
 extern unsigned int __OSTVMode; /* vi.c: the TV format fzgx_vi_init chose */
 #ifdef FZGX_BUILT_GAME_ID /* the Makefile's FZGX_VERSION, for a version other than GFZE01 */
 #define DOL_IMAGE_ADDR FZGX_DOL_IMAGE_ADDR
-#define BUILT_GAME_ID FZGX_BUILT_GAME_ID
 #else
 #define DOL_IMAGE_ADDR 0x80095EC0u
-#define BUILT_GAME_ID "GFZE01"
 #endif
+#define BUILT_GAME_ID FZGX_BUILT_ID
 #define CAPTURE_PATH "sdmc:/switch/fzerogx/capture_frames"
 #define CAPTURE_DIR "sdmc:/switch/fzerogx/captures"
 #define DRAW_TRACE_PATH "sdmc:/switch/fzerogx/trace_draws"

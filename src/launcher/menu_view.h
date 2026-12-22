@@ -40,6 +40,7 @@ typedef struct fzgx_view {
 
     /* The main screen's side panels. */
     bool has_disc;
+    bool disc_ok;                   /* the selected disc is the version this NRO runs */
     char game_id[16], region[16], kind[16], file[96];
     int revision, disc_index, disc_count;
     bool has_le;

@@ -1,7 +1,7 @@
 /* Draws the launcher's screens into PPM files on the host, with the code the console runs (menu_model.c,
  * menu_view.c, paint.c): the way to see a layout change without a console.
  *
- *     ui_preview OUT_DIR       writes OUT_DIR/main.ppm, main_pal.ppm, nodisc.ppm, debug.ppm, quit.ppm, notice.ppm,
+ *     ui_preview OUT_DIR       writes OUT_DIR/main.ppm, main_pal.ppm, main_wrong_nro.ppm, nodisc.ppm, debug.ppm, quit.ppm, notice.ppm,
  *                              compile.ppm and compiled.ppm */
 #include <stdio.h>
 #include <stdlib.h>
@@ -98,6 +98,16 @@ int main(int argc, char **argv)
     fzgx_view_anim_reset(&a, &v);
     fzgx_view_draw(&out, &layer, &v, &a);
     write_ppm(argv[1], "main_pal", &out);
+
+    /* The same PAL disc in the USA NRO: marked in the row and the panel, Start greyed, the toast says why. */
+    snprintf(m.built_id, sizeof m.built_id, "GFZE01");
+    m.row = ROW_START;
+    menu_can_start(&m);
+    menu_build_view(&m, -1, 3000, &v);
+    fzgx_view_anim_reset(&a, &v);
+    fzgx_view_draw(&out, &layer, &v, &a);
+    write_ppm(argv[1], "main_wrong_nro", &out);
+    m.built_id[0] = 0;
 
     base_menu(&m);
     m.row = ROW_DISC;

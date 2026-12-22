@@ -31,12 +31,21 @@ typedef struct menu {
     int card_blocks, card_free;
     char message[160];
     char build[64];     /* the build line of the log */
+    char built_id[7];   /* the game ID this NRO's game code was built from ("GFZE01" for the USA NRO, "GFZP01" for the EUR one); empty: no check */
     int shaders_pending;   /* shader keys the game found in no pack, waiting to be compiled (shader_build.h) */
     bool player_on[4];  /* the controllers of players 1 to 4 as the console reports them */
     char players[4][32];
 } menu;
 
 int menu_is_pal(const fzgx_disc *d);
+
+/* Whether the selected disc is the version this NRO runs (always true while built_id is empty). */
+bool menu_disc_ok(const menu *m);
+/* The first disc this NRO can run, or -1: the launcher starts on it rather than on a disc it would refuse. */
+int menu_first_compatible(const menu *m);
+/* True if Start may run the selected disc. When it may not, says why in m->message (a disc of another version
+ * would run the game code on data it was not built for and crash). */
+bool menu_can_start(menu *m);
 
 /* Left (-1) or right (+1) on the selected row of the main view. Returns true when the disc changed: the
  * caller refreshes the memory card of the new one. */

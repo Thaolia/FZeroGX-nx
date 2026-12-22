@@ -163,6 +163,70 @@ int main(void)
     menu_build_progress("b", 5, 5, 4, "xf", 2000, 18700, &v);
     CHECK(!strcmp(v.notes[0], "1 shader compiled in 18 s") && strstr(v.notes[1], "4 did not compile"));
 
+    /* ---- a disc this NRO cannot run: the NRO's game code is one version (USA NRO: GFZE01, EUR NRO: GFZP01) ---- */
+    {
+        menu k;
+        base(&k);
+        snprintf(k.built_id, sizeof k.built_id, "GFZE01");
+        add_disc(&k, "GFZP01", FZGX_DISC_IMAGE, FZGX_ROOT "/f-zero-pal.iso");
+        add_disc(&k, "GFZE01", FZGX_DISC_FOLDER, FZGX_ROOT "/disc/GFZE01");
+        k.row = ROW_START;
+
+        k.disc = 0;                                             /* the EUR disc in the USA NRO */
+        CHECK(!menu_disc_ok(&k));
+        CHECK(menu_first_compatible(&k) == 1);                  /* the launcher starts on a disc it can run */
+        fzgx_view kv;
+        menu_build_view(&k, -1, 3000, &kv);
+        CHECK(kv.has_disc && !kv.disc_ok);
+        CHECK(strstr(kv.rows[ROW_DISC].value, "not for this NRO") && kv.rows[ROW_DISC].tone == FZGX_TONE_WARN);
+        CHECK(!kv.rows[ROW_START].enabled && strstr(kv.rows[ROW_START].value, "GFZE01"));
+        k.message[0] = 0;
+        CHECK(!menu_can_start(&k));                             /* refused, and the toast says why */
+        CHECK(strstr(k.message, "GFZP01") && strstr(k.message, "GFZE01") && strstr(k.message, "USA") && strstr(k.message, "EUR"));
+
+        k.disc = 1;                                             /* the USA disc in the USA NRO */
+        k.message[0] = 0;
+        CHECK(menu_disc_ok(&k) && menu_can_start(&k) && !k.message[0]);
+        menu_build_view(&k, -1, 3000, &kv);
+        CHECK(kv.disc_ok && kv.rows[ROW_START].enabled && !strstr(kv.rows[ROW_DISC].value, "not for this NRO"));
+        CHECK(kv.rows[ROW_DISC].tone == FZGX_TONE_NORMAL);
+
+        snprintf(k.built_id, sizeof k.built_id, "GFZP01");      /* the EUR NRO: the other way round */
+        CHECK(!menu_disc_ok(&k) && menu_first_compatible(&k) == 0);
+        k.disc = 0;
+        CHECK(menu_disc_ok(&k) && menu_can_start(&k));
+
+        k.built_id[0] = 0;                                      /* no build id (the host tools): nothing is refused */
+        k.disc = 1;
+        CHECK(menu_disc_ok(&k) && menu_can_start(&k) && menu_first_compatible(&k) == 0);
+
+        snprintf(k.built_id, sizeof k.built_id, "GFZP01");      /* only discs of the other version: none is compatible */
+        k.ndiscs = 1;
+        k.disc = 0;
+        k.discs[0] = k.discs[1];
+        CHECK(!menu_disc_ok(&k) && menu_first_compatible(&k) == -1);
+        k.ndiscs = 0;
+        CHECK(!menu_disc_ok(&k) && menu_first_compatible(&k) == -1 && !menu_can_start(&k));
+
+        /* The disc panel shows the verdict: the same disc drawn for the NRO that runs it and for the one that does not. */
+        fzgx_canvas kbg = new_canvas(), klayer = new_canvas(), kout = new_canvas(), kout2 = new_canvas();
+        fzgx_view_paint_background(&kbg);
+        k.ndiscs = 1;
+        k.disc = 0;
+        snprintf(k.built_id, sizeof k.built_id, "GFZE01");
+        menu_build_view(&k, -1, 3000, &kv);
+        fzgx_view_paint_static(&klayer, &kbg, kv.screen);
+        fzgx_view_draw(&kout, &klayer, &kv, NULL);
+        snprintf(k.built_id, sizeof k.built_id, "GFZP01");
+        menu_build_view(&k, -1, 3000, &kv);
+        fzgx_view_draw(&kout2, &klayer, &kv, NULL);
+        CHECK(diff(&kout, &kout2, 48, 140, 400, 232) > 300);    /* a warning chip in the disc panel */
+        free(kbg.px);
+        free(klayer.px);
+        free(kout.px);
+        free(kout2.px);
+    }
+
     /* ---- the animation ---- */
     base(&m);
     add_disc(&m, "GFZE01", FZGX_DISC_FOLDER, FZGX_ROOT "/disc/GFZE01");

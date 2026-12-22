@@ -441,6 +441,7 @@ APP_ICON    := assets/icon.jpg
 
 # The game id the launcher accepts, and where the disc's main.dol holds the image lbl_80095EC0 stands for (config/<id>/symbols.txt).
 ifneq ($(FZGX_VERSION),GFZE01)
+$(NX_OBJ_DIR)/launcher/main.o: NX_CFLAGS += -DFZGX_BUILT_GAME_ID='"$(FZGX_VERSION)"'
 $(NX_OBJ_DIR)/launcher/game_run.o: NX_CFLAGS += -DFZGX_BUILT_GAME_ID='"$(FZGX_VERSION)"' \
     -DFZGX_DOL_IMAGE_ADDR=0x$(shell sed -n 's/^lbl_80095EC0 = \.data:0x\([0-9A-F]*\);.*/\1/p' $(FZGX_DECOMP)/config/$(FZGX_VERSION)/symbols.txt)u
 endif

@@ -10,6 +10,27 @@ static const int CARD_SIZES[] = { 59, 123, 251, 507, 1019, 2043 };
 
 int menu_is_pal(const fzgx_disc *d) { return d->game_id[3] == 'P'; }
 
+static bool disc_matches(const menu *m, int i) { return !m->built_id[0] || !strcmp(m->discs[i].game_id, m->built_id); }
+
+bool menu_disc_ok(const menu *m) { return m->disc >= 0 && m->disc < m->ndiscs && disc_matches(m, m->disc); }
+
+int menu_first_compatible(const menu *m)
+{
+    for (int i = 0; i < m->ndiscs; i++)
+        if (disc_matches(m, i)) return i;
+    return -1;
+}
+
+bool menu_can_start(menu *m)
+{
+    if (m->disc < 0 || m->disc >= m->ndiscs) return false;
+    if (disc_matches(m, m->disc)) return true;
+    const char *have = fzgx_region(m->discs[m->disc].game_id), *want = fzgx_region(m->built_id);
+    snprintf(m->message, sizeof m->message, "%s (%s) cannot run in this NRO: it runs %s (%s) discs only.%s%s%s", m->discs[m->disc].game_id,
+             have ? have : "?", m->built_id, want ? want : "?", have ? " Use the " : "", have ? have : "", have ? " NRO." : "");
+    return false;
+}
+
 bool menu_change(menu *m, int dir)
 {
     switch (m->row) {
@@ -89,8 +110,11 @@ static void build_main(const menu *m, fzgx_view *v)
         set_row(v, ROW_DISC, "Disc", "none found", FZGX_ROW_CYCLE, FZGX_TONE_WARN, true);
     } else {
         const fzgx_disc *d = &m->discs[m->disc];
-        snprintf(value, sizeof value, "%s  " MIDDOT "  %s  " MIDDOT "  %d/%d", d->game_id, fzgx_region(d->game_id), m->disc + 1, m->ndiscs);
-        set_row(v, ROW_DISC, "Disc", value, FZGX_ROW_CYCLE, FZGX_TONE_NORMAL, true);
+        const char *region = fzgx_region(d->game_id);
+        bool ok = menu_disc_ok(m);
+        snprintf(value, sizeof value, "%s  " MIDDOT "  %s  " MIDDOT "  %d/%d%s", d->game_id, region ? region : "?", m->disc + 1, m->ndiscs,
+                 ok ? "" : "  " MIDDOT "  not for this NRO");
+        set_row(v, ROW_DISC, "Disc", value, FZGX_ROW_CYCLE, ok ? FZGX_TONE_NORMAL : FZGX_TONE_WARN, true);
     }
     set_row(v, ROW_ASPECT, "Aspect", fzgx_aspect_name(m->cfg.aspect), FZGX_ROW_CYCLE, FZGX_TONE_NORMAL, true);
     if (m->ndiscs && menu_is_pal(&m->discs[m->disc])) {
@@ -124,9 +148,12 @@ static void build_main(const menu *m, fzgx_view *v)
     for (int i = 0; i < FZGX_DBG_COUNT; i++) dbg_on += m->cfg.debug[i] != FZGX_DBG_OFF;
     snprintf(value, sizeof value, dbg_on ? "%d on" : "all off", dbg_on);
     set_row(v, ROW_DEBUG, "Debug options", value, FZGX_ROW_OPEN, dbg_on ? FZGX_TONE_WARN : FZGX_TONE_DIM, true);
-    set_row(v, ROW_START, "Start game", m->ndiscs ? "" : "no disc", FZGX_ROW_START, FZGX_TONE_NORMAL, m->ndiscs > 0);
+    char start_note[40] = "";
+    if (m->ndiscs && !menu_disc_ok(m)) snprintf(start_note, sizeof start_note, "this NRO runs %s", m->built_id);
+    set_row(v, ROW_START, "Start game", m->ndiscs ? start_note : "no disc", FZGX_ROW_START, FZGX_TONE_NORMAL, m->ndiscs > 0 && menu_disc_ok(m));
 
     v->has_disc = m->ndiscs > 0;
+    v->disc_ok = menu_disc_ok(m);
     if (v->has_disc) {
         const fzgx_disc *d = &m->discs[m->disc];
         snprintf(v->game_id, sizeof v->game_id, "%s", d->game_id);

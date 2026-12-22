@@ -38,7 +38,7 @@ ne prouve que le démarrage, le rendu et les logs).
 - **Sauvegardes.** Une image de carte mémoire `.raw` de Dolphin sur la carte SD : le jeu lit et écrit ses sauvegardes
   (records, options, machines personnalisées) et le même fichier passe de Dolphin à la console.
 - **Formats de disque.** Dossiers extraits et images `.iso` / `.gcm` ; RVZ, WIA et GCZ par l'outil disque. Seul GFZE01 (USA), le disque dont
-  le code du jeu est issu, démarre : le disque européen GFZP01 est reconnu mais reste sur un écran noir (run console), et GFZJ01 n'a pas été essayé.
+  le code du jeu est issu, démarre : le disque européen GFZP01 est reconnu mais reste sur un écran noir (run console), et GFZJ01 n'a pas été essayé. Le lanceur marque un disque que le NRO ne peut pas lancer (« not for this NRO »), grise Start pour lui et dit quel NRO il faut.
 
 ### Performances
 
