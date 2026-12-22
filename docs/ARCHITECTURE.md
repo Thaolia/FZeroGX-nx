@@ -2915,7 +2915,8 @@ nothing the game can see follows the host's timing any more:
   both recorded, two differ: 2027 (slice 71, the piece at a+47a680, still open) and 2607 (slice 651, the last slice of
   the game's bss; equal at ticks 651, 1303, 1955, 3259 and 3911; not watched yet, cause open). Slice 646 is equal at
   tick 1950 and the packet detector logs nothing: M-173 is checked on the console. Slice 309 is also equal during the
-  race (ticks 2265, 2917 and 3569).
+  race (ticks 2265, 2917 and 3569). The slice detector watches slice 651 too (2026-12-22): its pieces at tick 2607 in
+  two logs give the differing addresses, and nm the symbols.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

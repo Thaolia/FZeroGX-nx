@@ -3211,6 +3211,8 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   ouvert) et 2607 (tranche 651, la dernière tranche du bss du jeu ; égale aux ticks 651, 1303, 1955, 3259 et 3911 ;
   pas encore surveillée, cause ouverte). La tranche 646 est égale au tick 1950 et le détecteur de paquets ne journalise
   rien : M-173 est vérifié sur la console. La tranche 309 est aussi égale pendant la course (ticks 2265, 2917 et 3569).
+  Le détecteur de tranche surveille aussi la tranche 651 (2026-12-22) : ses morceaux au tick 2607 dans deux logs donnent
+  les adresses qui diffèrent, et nm les symboles.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
