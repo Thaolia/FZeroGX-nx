@@ -3252,11 +3252,12 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   côtés, seul le tick 2027 (tranche 71) diffère. La tranche 651 est égale au tick 2607 : M-176 est vérifié sur la console ;
   les tranches 646 et 309 restent égales, et les corrections de pile de `memcard.c` et `name_entry.c` dans la décomp ne
   font bouger aucune somme. Le détecteur d'arène journalise les mêmes ticks sur les deux machines (9, 11, 375, 676, 1390,
-  2161, 2166) ; seuls les mots écrits au tick 1390 diffèrent, à `Car` 40 +0x2e0, +0x2e8 et +0x310. À ce tick
+  2161, 2166) ; seuls des mots écrits au tick 1390 diffèrent, à `Car` 40 +0x2e0, +0x2e8, +0x308
+  et +0x310 (et deux pointeurs de tas ordinaires, +0x338 et +0x358, que la somme reconnaît). À ce tick
   `fn_10_924C` (`sel.c`) charge les 41 machines depuis `vehicle/vehicle_sel.arc`, et `fn_1_80294` (`car.c`) copie le
   `.fmi` de chacune dans sa `Car` par `fn_1_12A7C4(fmi, car, 0x320)`, qui copie 0x320 octets quelle que soit la longueur
   du fichier. Les fichiers `.fmi` font 0x2a0..0x2dd octets (mesurés sur le disque du propriétaire) ; le dernier de
-  l'archive, celui de la `Car` 40, finit 0x2e0 octets avant la fin du bloc de l'archive, donc la copie lit 0x40 octets
+  l'archive, celui de la `Car` 40, commence 0x2e0 octets avant la fin du bloc de l'archive, donc la copie lit 0x40 octets
   après le bloc : des adresses de tas de chaque machine, dont l'échange des joints (`fzgx_fmi_swap`, joints 11..13)
   retourne ensuite la moitié haute. Établi ; demandé comme M-177 (copier la longueur du fichier et mettre le reste à
   zéro sur l'hôte).

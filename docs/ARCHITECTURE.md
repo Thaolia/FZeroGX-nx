@@ -2953,11 +2953,11 @@ nothing the game can see follows the host's timing any more:
   with the Switch's `config.ini` and memory card, dumps at tick 2607): of the 3,952 ticks both recorded, only tick 2027
   (slice 71) differs. Slice 651 is equal at tick 2607: M-176 is checked on the console; slices 646 and 309 stay equal,
   and the decomp's `memcard.c` and `name_entry.c` stack fixes move no sum. The arena detector logs the same ticks on both
-  machines (9, 11, 375, 676, 1390, 2161, 2166); only the words written at tick 1390 differ, at `Car` 40 +0x2e0, +0x2e8 and
-  +0x310. At that tick `fn_10_924C` (`sel.c`) loads the 41 machines from `vehicle/vehicle_sel.arc`, and `fn_1_80294`
+  machines (9, 11, 375, 676, 1390, 2161, 2166); only words written at tick 1390 differ, at `Car` 40 +0x2e0, +0x2e8, +0x308
+  and +0x310 (and two plain heap pointers, +0x338 and +0x358, which the hash recognises). At that tick `fn_10_924C` (`sel.c`) loads the 41 machines from `vehicle/vehicle_sel.arc`, and `fn_1_80294`
   (`car.c`) copies each one's `.fmi` into its `Car` through `fn_1_12A7C4(fmi, car, 0x320)`, which copies 0x320 bytes
   whatever the file's length. The `.fmi` files are 0x2a0..0x2dd bytes (measured on the owner's disc); the last one of
-  the archive, `Car` 40's, ends 0x2e0 bytes before the archive's block does, so the copy reads 0x40 bytes past the
+  the archive, `Car` 40's, starts 0x2e0 bytes before the end of the archive's block, so the copy reads 0x40 bytes past the
   block: host heap addresses of each machine, whose high half the joint swap (`fzgx_fmi_swap`, joints 11..13) then
   byte-swaps. Established; requested as M-177 (copy the file's length and zero the rest on the host).
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
