@@ -43,6 +43,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/debug/heap_check.c` | `make heapcheck-nro`: the game's `OSCheckHeap` before and after every heap operation |
 | `src/debug/cri_error.c` | in `game-nro` (`-Wl,--wrap=fn_800595A4`): logs every error text of the CRI libraries (ADX, Sofdec) as `cri error N: …` |
 | `src/debug/alloc_watch.c` | in `game-nro` (`-Wl,--wrap=fn_80009830`, `fn_80008E34`): in the deterministic mode, logs the game heap blocks that overlap a watched arena window, with the frame chain, as `alloc watch: …` |
+| `src/debug/packet_watch.c` | in `game-nro` (`-Wl,--wrap=fn_1_4FC50`, `fn_1_4F734`): in the deterministic mode, logs once for each caller a font packet whose `vertex_callback` is neither 0 nor an image address, with the frame chain, as `packet watch: …` |
 | `src/debug/tev_stages.c` | in `game-nro` (`-Wl,--wrap=fn_80073678`): logs a TEV stage count above 8 (`tev stages: N …`, the multiply/add colour flags, the material hook, the frame chain) to catch a request for 16 stages (438 such shader keys came from one run of a transient build on 2026-12-05 and were not seen again; they were dropped from the key file) |
 | `src/probe_build.py` | LP64 probe of the decomp, writes `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | host tests (`make test`) |
@@ -2894,6 +2895,10 @@ nothing the game can see follows the host's timing any more:
   The first Ryujinx run of this check used Ryujinx's own card and settings (16:9, EFB 2, frame skip off) and was
   discarded: comparison runs now copy the Switch's `config.ini` (keeping Ryujinx's `disc` line) and memory card to
   Ryujinx first, and the `launch:` lines of both logs must match.
+  A packet detector (`src/debug/packet_watch.c`, 2026-12-22, game NRO only) wraps `fn_1_4FC50` and `fn_1_4F734`: in
+  the deterministic mode it logs, once for each caller, a packet whose `vertex_callback` is neither 0 nor an image
+  address, with the 16 bytes at +0x58, flags, z, format, size and the frame chain. All 15 calls of `fn_1_4FC50` go
+  through it; 30 calls of `fn_1_4F734` inside `sprite.c` do not.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

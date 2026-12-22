@@ -43,6 +43,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/debug/heap_check.c` | `make heapcheck-nro` : l'`OSCheckHeap` du jeu avant et après chaque opération de tas |
 | `src/debug/cri_error.c` | dans `game-nro` (`-Wl,--wrap=fn_800595A4`) : écrit chaque texte d'erreur des bibliothèques CRI (ADX, Sofdec) sous la forme `cri error N: …` |
 | `src/debug/alloc_watch.c` | dans `game-nro` (`-Wl,--wrap=fn_80009830`, `fn_80008E34`) : en mode déterministe, écrit les blocs des tas du jeu qui recouvrent une fenêtre surveillée de l'arène, avec la chaîne des cadres, sous la forme `alloc watch: …` |
+| `src/debug/packet_watch.c` | dans `game-nro` (`-Wl,--wrap=fn_1_4FC50`, `fn_1_4F734`) : en mode déterministe, journalise une fois par appelant un paquet de police dont le `vertex_callback` n'est ni 0 ni une adresse de l'image, avec la chaîne des appelants, sous la forme `packet watch: …` |
 | `src/debug/tev_stages.c` | dans `game-nro` (`-Wl,--wrap=fn_80073678`) : journalise un nombre d'étages TEV supérieur à 8 (`tev stages: N …`, les drapeaux de couleur multiply/add, le hook matériau, la chaîne de trames) pour repérer une demande de 16 étages (438 clés de shader de ce type viennent d'un run d'un build transitoire le 2026-12-05 et ne sont pas revues ; elles sont retirées du fichier de clés) |
 | `src/probe_build.py` | probe LP64 de la décomp, écrit `docs/DECOMP_REQUESTS*.md` |
 | `tests/` | tests host (`make test`) |
@@ -3192,6 +3193,10 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   d'images off) et a été écarté : les runs de comparaison copient maintenant d'abord sur Ryujinx le `config.ini` de la
   Switch (en gardant la ligne `disc` de Ryujinx) et sa carte mémoire, et les lignes `launch:` des deux logs doivent
   être identiques.
+  Un détecteur de paquets (`src/debug/packet_watch.c`, 2026-12-22, NRO du jeu seulement) enveloppe `fn_1_4FC50` et
+  `fn_1_4F734` : en mode déterministe, il journalise une fois par appelant un paquet dont le `vertex_callback` n'est ni
+  0 ni une adresse de l'image, avec les 16 octets à +0x58, les drapeaux, z, le format, la taille et la chaîne des
+  appelants. Les 15 appels de `fn_1_4FC50` passent par lui ; 30 appels de `fn_1_4F734` internes à `sprite.c` non.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et

@@ -504,11 +504,14 @@ $(GAME_LIB): link-game src/tools/game_archive.py
 # src/debug/cri_error.c wraps fn_800595A4 (the CRI libraries' error sink) to log each error text.
 # src/debug/alloc_watch.c wraps the game's allocators fn_80009830 and fn_80008E34 to log, in the deterministic mode, the
 # blocks that overlap a watched arena window (heap_check.c wraps them in the heapcheck link instead).
+# src/debug/packet_watch.c wraps fn_1_4FC50 and fn_1_4F734 (sprite.c's packet copies) to log, in the deterministic mode,
+# each caller whose packet has an unset tail (net sum slice 646).
 $(NX_DIR)/fzerogx_game.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(NX_OBJ_DIR)/debug/tev_stages.o $(NX_OBJ_DIR)/debug/cri_error.o \
-		$(NX_OBJ_DIR)/debug/alloc_watch.o $(GAME_LIB)
+		$(NX_OBJ_DIR)/debug/alloc_watch.o $(NX_OBJ_DIR)/debug/packet_watch.o $(GAME_LIB)
 	$(GAME_LD_ENV) $(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_game.map) $(NX_OBJ) $(NX_GAME_OBJ) $(NX_OBJ_DIR)/debug/tev_stages.o \
-		$(NX_OBJ_DIR)/debug/cri_error.o $(NX_OBJ_DIR)/debug/alloc_watch.o -Wl,--wrap=fn_80073678 -Wl,--wrap=fn_800595A4 \
-		-Wl,--wrap=fn_80009830 -Wl,--wrap=fn_80008E34 $(GAME_LINK_LIB) $(NX_LIBS) -o $@
+		$(NX_OBJ_DIR)/debug/cri_error.o $(NX_OBJ_DIR)/debug/alloc_watch.o $(NX_OBJ_DIR)/debug/packet_watch.o \
+		-Wl,--wrap=fn_80073678 -Wl,--wrap=fn_800595A4 -Wl,--wrap=fn_80009830 -Wl,--wrap=fn_80008E34 \
+		-Wl,--wrap=fn_1_4FC50 -Wl,--wrap=fn_1_4F734 $(GAME_LINK_LIB) $(NX_LIBS) -o $@
 	@if $(NX_PREFIX)objdump -d $@ | grep -q cntvct_el0; then echo "error: cntvct_el0 traps on the console" >&2; exit 1; fi
 
 # The build stamp lives in romfs, never in a compile definition (it would defeat ccache).
