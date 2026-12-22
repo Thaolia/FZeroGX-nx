@@ -2903,6 +2903,10 @@ nothing the game can see follows the host's timing any more:
   the deterministic mode it logs, once for each caller, a packet whose `vertex_callback` is neither 0 nor an image
   address, with the 16 bytes at +0x58, flags, z, format, size and the frame chain. All 15 calls of `fn_1_4FC50` go
   through it; 30 calls of `fn_1_4F734` inside `sprite.c` do not.
+  Sixteenth console run (2026-12-22, NRO `ac58fc0` on the Switch alone, the same VS script): the packet detector logs
+  one caller, at tick 1680: `fn_1_4FC50` from `fn_1_8D3F8` (`car.c:9705`), from `fn_1_13A460` (`sel_static_disp.c`),
+  whose local packet `struct fn_1_13A460_Loc` is 0x58 bytes (retail size) while `fn_1_4FC50` copies 0x68: 16 bytes
+  past it on the stack go into the buffer. Requested as M-173 (end the struct with `FONT_PACKET_HOST_TAIL`).
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

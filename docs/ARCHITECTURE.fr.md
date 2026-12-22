@@ -3197,6 +3197,11 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   `fn_1_4F734` : en mode déterministe, il journalise une fois par appelant un paquet dont le `vertex_callback` n'est ni
   0 ni une adresse de l'image, avec les 16 octets à +0x58, les drapeaux, z, le format, la taille et la chaîne des
   appelants. Les 15 appels de `fn_1_4FC50` passent par lui ; 30 appels de `fn_1_4F734` internes à `sprite.c` non.
+  Seizième run console (2026-12-22, NRO `ac58fc0` sur la Switch seule, le même script VS) : le détecteur de paquets
+  journalise un seul appelant, au tick 1680 : `fn_1_4FC50` depuis `fn_1_8D3F8` (`car.c:9705`), depuis `fn_1_13A460`
+  (`sel_static_disp.c`), dont le paquet local `struct fn_1_13A460_Loc` fait 0x58 octets (taille d'origine) alors que
+  `fn_1_4FC50` en copie 0x68 : 16 octets au-delà sur la pile arrivent dans le tampon. Demandé en M-173 (terminer la
+  structure par `FONT_PACKET_HOST_TAIL`).
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
