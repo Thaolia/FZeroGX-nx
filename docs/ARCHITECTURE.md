@@ -2917,6 +2917,12 @@ nothing the game can see follows the host's timing any more:
   tick 1950 and the packet detector logs nothing: M-173 is checked on the console. Slice 309 is also equal during the
   race (ticks 2265, 2917 and 3569). The slice detector watches slice 651 too (2026-12-22): its pieces at tick 2607 in
   two logs give the differing addresses, and nm the symbols.
+  Eighteenth console run (2026-12-22, NRO `95e4d24`, the same setup; the console run ended at tick 4232): again ticks
+  2027 (slice 71, the same piece) and 2607 (slice 651) differ, and no other. In slice 651 one piece of 128 bytes differs,
+  `ranking_entries`+0x38..+0xb8 (`RankingEntry`, 0x58 bytes on the host): the end of entry 0 and all of entry 1, which
+  hold the 0x1c bytes that `fn_1_1566F8` (`ranking.c:823`) copies from `game.c`'s stack `RacerStatus` (`game.c:4430`)
+  once a frame for each racer. `RacerStatus` is 0x1a bytes of fields padded to 0x1c, and its `else` branch sets
+  `unk_0` only: stale stack bytes may be copied there. Not established which bytes differ: a dump at tick 2607 shows them.
 - Not covered yet: a save during the session, the end of a race and the menus after it (a script holds buttons, not the
   stick: in a run whose player 1 held A for the whole race, 32,100 ticks, its machine stayed against a wall of the first
   lap), two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a

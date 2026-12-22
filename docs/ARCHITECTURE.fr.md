@@ -3213,6 +3213,13 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   rien : M-173 est vérifié sur la console. La tranche 309 est aussi égale pendant la course (ticks 2265, 2917 et 3569).
   Le détecteur de tranche surveille aussi la tranche 651 (2026-12-22) : ses morceaux au tick 2607 dans deux logs donnent
   les adresses qui diffèrent, et nm les symboles.
+  Dix-huitième run console (2026-12-22, NRO `95e4d24`, la même installation ; le run console s'est arrêté au tick 4232) :
+  de nouveau les ticks 2027 (tranche 71, le même morceau) et 2607 (tranche 651) diffèrent, et aucun autre. Dans la
+  tranche 651 un morceau de 128 octets diffère, `ranking_entries`+0x38..+0xb8 (`RankingEntry`, 0x58 octets sur l'hôte) :
+  la fin de l'entrée 0 et toute l'entrée 1, qui contiennent les 0x1c octets que `fn_1_1566F8` (`ranking.c:823`) copie
+  depuis le `RacerStatus` de pile de `game.c` (`game.c:4430`) une fois par image pour chaque coureur. `RacerStatus` fait
+  0x1a octets de champs complétés à 0x1c, et sa branche `else` ne remplit que `unk_0` : des octets de pile périmés peuvent
+  y être copiés. Quels octets diffèrent n'est pas établi : un dump au tick 2607 les montre.
 - Pas encore couvert : une sauvegarde pendant la session, la fin d'une course et les menus qui suivent (un script tient
   des boutons, pas le stick : dans un run dont le joueur 1 tenait A pendant toute la course, 32 100 ticks, sa machine est
   restée contre un mur du premier tour), deux consoles différentes (deux runs d'une même machine partagent son CPU et
