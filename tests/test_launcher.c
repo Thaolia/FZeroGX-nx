@@ -207,12 +207,64 @@ static void test_scan(const char *dir)
     EQ(fzgx_scan_discs(p, discs, FZGX_MAX_DISCS), 0);
 }
 
+/* The PAL NRO sits in its own folder: the discs of the data folder come first, its own folder's after. */
+static void test_scan_dirs(const char *dir)
+{
+    char data[512], own[512], p[700];
+    snprintf(data, sizeof data, "%s/data", dir);
+    snprintf(own, sizeof own, "%s/own", dir);
+    mkdir(data, 0777);
+    mkdir(own, 0777);
+    uint8_t boot[0x440];
+    make_boot(boot, "GFZE01", 0);
+    snprintf(p, sizeof p, "%s/usa.iso", data);
+    write_file(p, boot, sizeof boot);
+    make_boot(boot, "GFZP01", 0);
+    snprintf(p, sizeof p, "%s/pal.iso", own);
+    write_file(p, boot, sizeof boot);
+
+    fzgx_disc discs[FZGX_MAX_DISCS];
+    EQ(fzgx_scan_disc_dirs(data, own, discs, FZGX_MAX_DISCS), 2);
+    CHECK(!strcmp(discs[0].game_id, "GFZE01"));
+    CHECK(!strcmp(discs[1].game_id, "GFZP01"));
+    EQ(fzgx_scan_disc_dirs(data, NULL, discs, FZGX_MAX_DISCS), 1);
+    EQ(fzgx_scan_disc_dirs(data, "", discs, FZGX_MAX_DISCS), 1);
+    EQ(fzgx_scan_disc_dirs(data, data, discs, FZGX_MAX_DISCS), 1); /* never listed twice */
+    snprintf(p, sizeof p, "%s/", data);
+    EQ(fzgx_scan_disc_dirs(data, p, discs, FZGX_MAX_DISCS), 1);
+    EQ(fzgx_scan_disc_dirs(data, own, discs, 1), 1);
+    CHECK(!strcmp(discs[0].game_id, "GFZE01"));
+    EQ(fzgx_scan_disc_dirs(data, p, discs, FZGX_MAX_DISCS), 1);
+    CHECK(strstr(discs[0].path, "//") == NULL);
+    EQ(fzgx_scan_discs(p, discs, FZGX_MAX_DISCS), 1); /* a folder given with its slash */
+    CHECK(strstr(discs[0].path, "//") == NULL);
+
+    /* One folder on the SD card, whatever the case argv[0] spells it with (two folders here, to see the skip). */
+    char upper[512];
+    snprintf(upper, sizeof upper, "%s/DATA", dir);
+    mkdir(upper, 0777);
+    make_boot(boot, "GFZJ01", 0);
+    snprintf(p, sizeof p, "%s/jpn.iso", upper);
+    write_file(p, boot, sizeof boot);
+    EQ(fzgx_scan_disc_dirs(data, upper, discs, FZGX_MAX_DISCS), 1);
+
+    char d[64];
+    EQ(fzgx_program_dir("sdmc:/switch/fzerogx_pal/fzerogx.nro", d, sizeof d), 1);
+    CHECK(!strcmp(d, "sdmc:/switch/fzerogx_pal"));
+    EQ(fzgx_program_dir("sdmc:/fzerogx.nro", d, sizeof d), 1);
+    CHECK(!strcmp(d, "sdmc:/"));
+    EQ(fzgx_program_dir("fzerogx.nro", d, sizeof d), 0);
+    EQ(fzgx_program_dir(NULL, d, sizeof d), 0);
+    EQ(fzgx_program_dir("sdmc:/switch/fzerogx_pal/fzerogx.nro", d, 8), 0); /* does not fit */
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : ".";
     test_config(dir);
     test_boot();
     test_scan(dir);
+    test_scan_dirs(dir);
     if (failures) {
         fprintf(stderr, "test_launcher: %d failure(s)\n", failures);
         return 1;

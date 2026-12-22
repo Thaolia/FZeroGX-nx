@@ -28,7 +28,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/tools/check_third_party.sh` | fails if the submodule is modified or not at the pinned commit |
 | `src/tools/compile_game.py`, `link_game.py`, `game_archive.py` | every decomp source compiled for the Switch, the link analysis (duplicates, undefined references, retail objects split into several copies), the game's archive for `make game-nro` |
 | `src/tools/abi_check.py`, `wrap_trace.py` | cross-file declaration mismatches (`make abi-check`); the call tracer of `make trace-nro` |
-| `src/tools/make_icon.py`, `assets/icon.jpg` | the NRO's icon (256x256 JPEG, an original picture: a neon track and a hover machine); `elf2nro --icon` takes it through `APP_ICON`, and `python3 -I src/tools/make_icon.py assets/icon.jpg` draws it again |
+| `src/tools/make_icon.py`, `assets/icon_{USA,PAL,JPN}.jpg` | the NRO's icon, one per region (256x256 JPEG, an original picture: a neon track and a hover machine, the region in a band at the bottom); the Makefile takes the icon (`APP_ICON`) and the title (`FZeroGX-nx (PAL)`) from `FZGX_VERSION`, and `python3 -I src/tools/make_icon.py PAL assets/icon_PAL.jpg` draws one again |
 | `src/tools/gen_font.py`, `assets/fonts/` | renders the launcher's five text faces from Lato (SIL OFL 1.1) into `src/launcher/font_data.c`, 4 bits of coverage a pixel; the generated file is committed, so building the port needs neither Pillow nor the font; the font's licence text |
 | `third_party/uam/` | devkitPro's shader compiler (submodule, zlib licence, Mesa's MIT for `mesa-imported/`), built for the PC by devkitPro's package and for the Switch by `make` (`libuam_nx.a`), unmodified |
 | `src/platform/uamc/` | the one C entry point of the Switch build of uam: `fzgx_uam_compile` (GLSL text and stage in, DKSH file out), on uam's `DekoCompiler` class |
@@ -2369,7 +2369,7 @@ PAL, measured: the link succeeds (3,712 of 3,714 sources compile, 49 `arm_files`
     `gx_copy.c`, host-tested with the log's values: it failed on the old rule, picking image 1 where image 3 was wanted) now takes the image of the map's own address and size, else the most recently copied one at that address;
     `gx_copy.c` joins the NRO sources. The `[cf]` trace and its pixel readback served their purpose and are not kept in the code (a scratch copy stays outside the tree). The Grand Prix Machine Settings GPU fault did not appear in
     the runs of the diag v6 to v9 (four visits), and stays open as an intermittent defect.
-  - The NRO has its own icon: `assets/icon.jpg` (256x256, drawn by `src/tools/make_icon.py`, an original picture), taken by every `elf2nro` rule through `APP_ICON`. The owner saw it on the console on 2026-12-10 (diag builds) and approved it.
+  - The NRO has its own icon: `assets/icon.jpg` (256x256, drawn by `src/tools/make_icon.py`, an original picture), taken by every `elf2nro` rule through `APP_ICON`. The owner saw it on the console on 2026-12-10 (diag builds) and approved it. Since 2026-12-22 there is one per region (see the file table).
   - The decomp's new platform hooks `fzgx_platform_init_context` (`uptr` pc and sp) and
     `fzgx_platform_set_context_entry` are called only by `dol/os/OSContext.c` and
     `dol/os/OSThread.c`, which the port replaces (`src/platform/os/os_thread.c`): the link analysis
@@ -2466,7 +2466,7 @@ Everything lives under `sdmc:/switch/fzerogx/`:
   model marks a disc of another version in the Disc row and the disc card ("not for this NRO", "Needs the EUR NRO"), greys Start, refuses it with a
   message naming the NRO it needs (`menu_can_start`, the same text goes to the log as `launch refused`), and starts on the first disc it can run
   (`menu_first_compatible`) when the saved one is not; the check is a game ID comparison, written 2026-12-22 after a USA NRO was started on the EUR disc
-  and crashed in `OSLink` (the log said `GFZP01 is not the version the code was built from`). Not run on the console. Three 1280×720 canvases (the backdrop, the panels of the current screen, the frame) are allocated when the menu is first drawn and freed before
+  and crashed in `OSLink` (the log said `GFZP01 is not the version the code was built from`). Not run on the console. The launcher reads the discs of `sdmc:/switch/fzerogx/` first, then those of the folder the NRO was started from (`fzgx_scan_disc_dirs`, the folder taken from `argv[0]`; the same folder, whatever its case, is read once); settings, cards, logs and shaders stay in `sdmc:/switch/fzerogx/`, so a PAL NRO in `sdmc:/switch/fzerogx_pal/` shares them with the USA one, and the log says `discs: N found, looked in ... (started as ...)`. Written 2026-12-22, proved by a host test, not run on the console. Three 1280×720 canvases (the backdrop, the panels of the current screen, the frame) are allocated when the menu is first drawn and freed before
   the game starts. The backdrop and the panels, whose shadows cost the most, are painted once per screen; each frame copies them, draws the text, the
   highlight and the overlays, and `fzgx_ui_blit` copies it into the buffer (the libnx console is still stdout's device; the menus print nothing to it).
   The log says what this costs: `gui: backdrop painted in N ms`, `gui: panels of screen S painted in N ms`, and the first six frames and any frame over

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draw the NRO icon (256x256 JPEG, the size the Switch's homebrew menu shows): an original picture, a neon
-track in perspective with a hover machine seen from behind, and the port's name. Nothing is taken from the
-game's artwork. Usage: make_icon.py OUT.jpg [FONT.ttf]"""
+track in perspective with a hover machine seen from behind, the port's name and the region of the disc the
+NRO runs. Nothing is taken from the game's artwork. Usage: make_icon.py USA|PAL|JPN OUT.jpg [FONT.ttf]"""
 import math
 import os
 import sys
@@ -18,6 +18,13 @@ FONTS = (
     "/usr/share/fonts/truetype/freefont/FreeSansBoldOblique.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf",
 )
+# The band at the bottom: (band, letters) per region.
+REGIONS = {
+    "USA": ((204, 26, 48), (255, 255, 255)),
+    "PAL": ((18, 72, 204), (255, 214, 0)),
+    "JPN": ((244, 244, 244), (204, 0, 36)),
+}
+BAND_TOP = int(W * 0.865)
 
 
 def lerp(a, b, t):
@@ -50,8 +57,10 @@ def glow(layer, radius, strength=1.0):
 
 
 def main():
-    out = sys.argv[1]
-    font_path = sys.argv[2] if len(sys.argv) > 2 else next((f for f in FONTS if os.path.exists(f)), None)
+    if len(sys.argv) < 3 or sys.argv[1] not in REGIONS:
+        sys.exit(__doc__)
+    region, out = sys.argv[1], sys.argv[2]
+    font_path = sys.argv[3] if len(sys.argv) > 3 else next((f for f in FONTS if os.path.exists(f)), None)
     img = gradient_sky().convert("RGBA")
 
     # sun on the horizon
@@ -130,7 +139,7 @@ def main():
     img = Image.alpha_composite(img, streaks.filter(ImageFilter.GaussianBlur(S * 0.6)))
 
     # hover machine seen from behind
-    mx, my = CX, int(W * 0.775)
+    mx, my = CX, int(W * 0.745)
     u = W / 256.0
     m = Image.new("RGBA", (W, W), (0, 0, 0, 0))
     d = ImageDraw.Draw(m)
@@ -182,6 +191,14 @@ def main():
     td.text(((W - sw) / 2, int(W * 0.245)), sub, font=f_small, fill=(255, 224, 120, 255))
     img = Image.alpha_composite(img, glow(title, 4 * S, 0.9))
     img = Image.alpha_composite(img, title)
+
+    # region band, large enough to read on the menu's small tiles
+    band_col, text_col = REGIONS[region]
+    bd = ImageDraw.Draw(img)
+    bd.rectangle((0, BAND_TOP, W, W), fill=band_col + (255,))
+    bd.line((0, BAND_TOP, W, BAND_TOP), fill=(255, 255, 255, 255), width=S)
+    f_band = ImageFont.truetype(font_path, int(W * 0.125)) if font_path else ImageFont.load_default()
+    bd.text((CX, (BAND_TOP + W) // 2), " ".join(region), font=f_band, fill=text_col + (255,), anchor="mm")
 
     out_img = img.convert("RGB").resize((256, 256), Image.LANCZOS)
     out_img.save(out, "JPEG", quality=92, optimize=True)

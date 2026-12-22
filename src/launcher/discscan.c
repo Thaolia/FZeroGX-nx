@@ -82,8 +82,10 @@ int fzgx_scan_discs(const char *root, fzgx_disc *out, int max)
     int count = 0;
     char path[FZGX_PATH_MAX], file[FZGX_PATH_MAX + 32];
     uint8_t boot[BOOT_SIZE];
+    size_t len = strlen(root);
+    const char *sep = len && root[len - 1] == '/' ? "" : "/";
 
-    snprintf(path, sizeof path, "%s/disc", root);
+    snprintf(path, sizeof path, "%s%sdisc", root, sep);
     DIR *dir = opendir(path);
     if (dir) {
         struct dirent *e;
@@ -102,10 +104,38 @@ int fzgx_scan_discs(const char *root, fzgx_disc *out, int max)
         struct dirent *e;
         while ((e = readdir(dir)) != NULL && count < max) {
             if (!has_suffix(e->d_name, ".iso") && !has_suffix(e->d_name, ".gcm")) continue;
-            if (snprintf(file, sizeof file, "%s/%s", root, e->d_name) >= (int)sizeof file) continue;
+            if (snprintf(file, sizeof file, "%s%s%s", root, sep, e->d_name) >= (int)sizeof file) continue;
             if (read_boot(file, boot)) count = add(out, count, max, FZGX_DISC_IMAGE, file, boot);
         }
         closedir(dir);
     }
     return count;
+}
+
+/* The SD card's names are case-insensitive, and a root folder ends in the slash the others do not have. */
+static int same_dir(const char *a, const char *b)
+{
+    size_t n = strlen(a), m = strlen(b);
+    while (n && a[n - 1] == '/') n--;
+    while (m && b[m - 1] == '/') m--;
+    return n == m && !strncasecmp(a, b, n);
+}
+
+int fzgx_scan_disc_dirs(const char *first, const char *second, fzgx_disc *out, int max)
+{
+    int count = fzgx_scan_discs(first, out, max);
+    if (second && second[0] && !same_dir(first, second)) count += fzgx_scan_discs(second, out + count, max - count);
+    return count;
+}
+
+int fzgx_program_dir(const char *path, char *dir, size_t size)
+{
+    const char *slash = path ? strrchr(path, '/') : NULL;
+    if (!slash) return 0;
+    size_t n = (size_t)(slash - path);
+    if (n == 0 || path[n - 1] == ':') n++; /* a root keeps its slash: "sdmc:" alone is not a folder */
+    if (n >= size) return 0;
+    memcpy(dir, path, n);
+    dir[n] = 0;
+    return 1;
 }

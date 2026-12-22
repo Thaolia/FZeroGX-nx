@@ -35,8 +35,10 @@ AArch64. Everything below was seen on a console run by the owner (Ryujinx 1.1.13
 - **Controls.** The GameCube pad on the Switch's controllers (see Controls below), the sticks, the triggers, rumble.
 - **Saves.** A Dolphin `.raw` memory card image on the SD card: the game reads and writes its saves (records, options,
   custom machines) and the same file moves between Dolphin and the console.
-- **Disc formats.** Extracted folders and `.iso` / `.gcm` images; RVZ, WIA and GCZ through the disc tool. Only GFZE01 (USA), the disc the
-  game code is built from, starts: the European disc GFZP01 is recognised but stays on a black screen (console run), and GFZJ01 was not tried. The launcher marks a disc the NRO cannot run ("not for this NRO"), greys Start for it and says which NRO it needs.
+- **Disc formats.** Extracted folders and `.iso` / `.gcm` images; RVZ, WIA and GCZ through the disc tool. Each NRO runs the disc of one
+  region, the one its game code is built from: the released NRO is the USA one (GFZE01); a PAL NRO (GFZP01) is an experiment built from
+  source, which has run races on a console and is far less tested; GFZJ01 was not tried. The launcher marks a disc the NRO cannot run
+  ("not for this NRO"), greys Start for it and says which NRO it needs.
 
 ### Performance
 
@@ -106,12 +108,17 @@ python3 -I src/tools/fzgx_disc.py convert-le ~/fzgx-disc/GFZE01
 ```
 
 RVZ, WIA and GCZ images need Dolphin's `DolphinTool` (on `PATH`, or `FZGX_DOLPHINTOOL=/path`).
-Copy the result to `sdmc:/switch/fzerogx/disc/GFZE01/`. Supported disc: GFZE01 (USA). GFZP01
-does not start (the USA code asks for files a European disc names differently); GFZJ01 was not tried.
+Copy the result to `sdmc:/switch/fzerogx/disc/GFZE01/`. Supported disc: GFZE01 (USA), and GFZP01 with the PAL NRO below
+(experimental); GFZJ01 was not tried.
 
 An `.iso` or `.gcm` image can also be put straight into `sdmc:/switch/fzerogx/`: the launcher's Disc row lists the
 folders and the images, and the Debug options row holds the switches for tracing a fault (off, next run only, or always).
 `fzgx_disc.py pack <folder> <image.iso>` builds an image back from an extracted folder.
+
+A PAL NRO can sit beside the USA one: `make game-nro FZGX_VERSION=GFZP01 BUILD_DIR=<its own directory>
+USA_GAME=<the game directory of a GFZE01 build>` builds it; copy `fzerogx_game.nro` to `sdmc:/switch/fzerogx_pal/fzerogx.nro`.
+Its icon and title say PAL. Every NRO reads the discs of `sdmc:/switch/fzerogx/` first, then those of its own folder, and keeps
+its settings, saves, logs and shaders in `sdmc:/switch/fzerogx/` (the two NROs share `config.ini` and the log file).
 
 ### Saves
 

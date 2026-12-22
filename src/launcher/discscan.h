@@ -1,4 +1,4 @@
-/* Finds the user's F-Zero GX discs under sdmc:/switch/fzerogx/: folders written by
+/* Finds the user's F-Zero GX discs under sdmc:/switch/fzerogx/ and the NRO's own folder: folders written by
  * src/tools/fzgx_disc.py (disc/<ID>/sys/boot.bin) and raw ISO/GCM images. */
 #ifndef FZGX_DISCSCAN_H
 #define FZGX_DISCSCAN_H
@@ -29,5 +29,12 @@ const char *fzgx_region(const char *game_id);
 
 /* Scans root (e.g. "sdmc:/switch/fzerogx"). Returns the number of discs found. */
 int fzgx_scan_discs(const char *root, fzgx_disc *out, int max);
+
+/* The data folder first, then the folder the NRO was started from (NULL or the same folder: skipped). */
+int fzgx_scan_disc_dirs(const char *first, const char *second, fzgx_disc *out, int max);
+
+/* The folder of the started program ("sdmc:/switch/x/y.nro" gives "sdmc:/switch/x"). Returns 1 when dir was
+ * set; 0 (dir untouched) when path is NULL, names no folder or the folder does not fit. */
+int fzgx_program_dir(const char *path, char *dir, size_t size);
 
 #endif

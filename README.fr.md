@@ -37,8 +37,10 @@ ne prouve que le démarrage, le rendu et les logs).
 - **Commandes.** La manette GameCube sur les manettes de la Switch (voir Commandes plus bas), les sticks, les gâchettes, les vibrations.
 - **Sauvegardes.** Une image de carte mémoire `.raw` de Dolphin sur la carte SD : le jeu lit et écrit ses sauvegardes
   (records, options, machines personnalisées) et le même fichier passe de Dolphin à la console.
-- **Formats de disque.** Dossiers extraits et images `.iso` / `.gcm` ; RVZ, WIA et GCZ par l'outil disque. Seul GFZE01 (USA), le disque dont
-  le code du jeu est issu, démarre : le disque européen GFZP01 est reconnu mais reste sur un écran noir (run console), et GFZJ01 n'a pas été essayé. Le lanceur marque un disque que le NRO ne peut pas lancer (« not for this NRO »), grise Start pour lui et dit quel NRO il faut.
+- **Formats de disque.** Dossiers extraits et images `.iso` / `.gcm` ; RVZ, WIA et GCZ par l'outil disque. Chaque NRO fait tourner le disque
+  d'une seule région, celle dont son code de jeu est issu : le NRO publié est l'USA (GFZE01) ; un NRO PAL (GFZP01) est une expérience à
+  compiler depuis les sources, qui a fait tourner des courses sur console et est bien moins testée ; GFZJ01 n'a pas été essayé. Le lanceur
+  marque un disque que le NRO ne peut pas lancer (« not for this NRO »), grise Start pour lui et dit quel NRO il faut.
 
 ### Performances
 
@@ -111,12 +113,17 @@ python3 -I src/tools/fzgx_disc.py convert-le ~/fzgx-disc/GFZE01
 
 Les images RVZ, WIA et GCZ demandent `DolphinTool` de Dolphin (dans le `PATH`, ou
 `FZGX_DOLPHINTOOL=/chemin`). Copier le résultat dans `sdmc:/switch/fzerogx/disc/GFZE01/`. Disque
-pris en charge : GFZE01 (USA). GFZP01 ne démarre pas (le code USA demande des fichiers qu'un disque européen nomme autrement) ; GFZJ01 n'a pas été essayé.
+pris en charge : GFZE01 (USA), et GFZP01 avec le NRO PAL ci-dessous (expérimental) ; GFZJ01 n'a pas été essayé.
 
 Une image `.iso` ou `.gcm` peut aussi être posée directement dans `sdmc:/switch/fzerogx/` : la ligne Disc du lanceur
 liste les dossiers et les images, et la ligne Debug options contient les interrupteurs pour traquer une faute (off, au
 prochain lancement seulement, ou toujours). `fzgx_disc.py pack <dossier> <image.iso>` reconstruit une image depuis un dossier
 extrait.
+
+Un NRO PAL peut se ranger à côté de l'USA : `make game-nro FZGX_VERSION=GFZP01 BUILD_DIR=<un dossier à lui>
+USA_GAME=<le dossier game d'un build GFZE01>` le construit ; copier `fzerogx_game.nro` en `sdmc:/switch/fzerogx_pal/fzerogx.nro`.
+Son icône et son titre disent PAL. Chaque NRO lit d'abord les disques de `sdmc:/switch/fzerogx/`, puis ceux de son propre dossier, et
+garde ses réglages, sauvegardes, logs et shaders dans `sdmc:/switch/fzerogx/` (les deux NRO partagent `config.ini` et le fichier log).
 
 ### Sauvegardes
 

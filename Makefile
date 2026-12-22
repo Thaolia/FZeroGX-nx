@@ -433,11 +433,15 @@ $(UAM_LIB): $(UAM_NX)/build.ninja src/platform/uamc/uam_compile.cpp src/platform
 $(NX_DIR)/fzerogx.elf $(NX_DIR)/fzerogx_game.elf $(NX_DIR)/fzerogx_trace.elf $(NX_DIR)/fzerogx_heapcheck.elf: | $(UAM_LIB)
 
 $(NX_OBJ) $(NX_GAME_OBJ): | $(SDK_ADDR)
-APP_TITLE   := FZeroGX-nx
+# Each NRO runs one region's disc: its title and icon say which. The icons are drawn by src/tools/make_icon.py
+# (python3 -I src/tools/make_icon.py PAL assets/icon_PAL.jpg).
+REGION_GFZE01 := USA
+REGION_GFZP01 := PAL
+REGION_GFZJ01 := JPN
+APP_TITLE   := FZeroGX-nx ($(REGION_$(FZGX_VERSION)))
 APP_AUTHOR  := FZeroGX-nx contributors
 APP_VERSION := 0.1.0
-# The icon is drawn by src/tools/make_icon.py (python3 -I src/tools/make_icon.py assets/icon.jpg).
-APP_ICON    := assets/icon.jpg
+APP_ICON    := assets/icon_$(REGION_$(FZGX_VERSION)).jpg
 
 # The game id the launcher accepts, and where the disc's main.dol holds the image lbl_80095EC0 stands for (config/<id>/symbols.txt).
 ifneq ($(FZGX_VERSION),GFZE01)
@@ -634,7 +638,7 @@ ROMFS_SHADERS := $(addprefix $(NX_DIR)/romfs/shaders/,$(SHADERS)) $(NX_DIR)/romf
 # Keep uam's own output next to the rewritten module (make would delete it as intermediate).
 .SECONDARY: $(addprefix $(SHADER_DIR)/,$(SHADERS:.dksh=.uam))
 
-$(NX_DIR)/fzerogx.nacp:
+$(NX_DIR)/fzerogx.nacp: Makefile
 	@mkdir -p $(@D)
 	$(DEVKITPRO)/tools/bin/nacptool --create "$(APP_TITLE)" "$(APP_AUTHOR)" "$(APP_VERSION)" $@
 

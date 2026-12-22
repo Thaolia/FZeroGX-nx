@@ -458,8 +458,6 @@ static int wait_quit(PadState *pad, const char *const *lines, int nlines)
 int main(int argc, char **argv)
 {
     int kept_log = 0;
-    (void)argc;
-    (void)argv;
     mkdir("sdmc:/switch", 0777);
     mkdir(ROOT, 0777);
     {   /* keep_logs: read from the saved config before the log is opened, since a run's own options come after */
@@ -504,7 +502,12 @@ int main(int argc, char **argv)
     snprintf(m.build, sizeof m.build, "%s", g_build);
     if (fzgx_config_load(&m.cfg, CONFIG_PATH) < 0) fzgx_log("config: cannot read " CONFIG_PATH);
     snprintf(m.built_id, sizeof m.built_id, "%s", FZGX_BUILT_ID);
-    m.ndiscs = fzgx_scan_discs(ROOT, m.discs, FZGX_MAX_DISCS);
+    /* Every NRO reads the discs of ROOT, then those of its own folder (a second region's NRO sits in one). */
+    const char *started = argc > 0 && argv[0] ? argv[0] : "";
+    char own[FZGX_PATH_MAX] = "";
+    fzgx_program_dir(started, own, sizeof own);
+    m.ndiscs = fzgx_scan_disc_dirs(ROOT, own, m.discs, FZGX_MAX_DISCS);
+    fzgx_log("discs: %d found, looked in " ROOT " then the NRO's folder (started as %s)", m.ndiscs, started);
     for (int i = 0; i < m.ndiscs; i++) {
         fzgx_log("disc %d: %s %s%s", i, m.discs[i].game_id, m.discs[i].path, strcmp(m.discs[i].game_id, m.built_id) ? " (not for this NRO)" : "");
         if (!strcmp(m.discs[i].path, m.cfg.disc)) m.disc = i;
