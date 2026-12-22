@@ -41,6 +41,10 @@ void fzgx_os_set_eurgb60(unsigned int mode);
 void fzgx_os_thread_init(void);
 /* Host threads started so far for game threads (they are reused: this stays small). For tests and logs. */
 int fzgx_os_thread_workers(void);
+/* At the game's end, from the main thread: ends every game thread and joins the pooled host threads. A host thread
+ * left behind keeps its stack lent out of the process heap, which the next NRO of the same hbloader process then
+ * faults on. Returns how many host threads are still running after timeout_ms (0: all joined). */
+int fzgx_os_thread_shutdown(unsigned timeout_ms);
 
 /* Around a host wait in the platform layer (vsync, DVD transfer...): the CPU goes to the best
  * ready game thread meanwhile, and comes back by priority once the wait is over. */

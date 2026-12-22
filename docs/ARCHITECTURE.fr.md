@@ -138,6 +138,13 @@ code de jeu ; les autres sont garés.
   de la console (`ENOMEM`) après quelques dizaines : plus de chiffres du compte à rebours, un
   accélérateur sans effet (FZeroGX-nx, console, 2026-12-04). Un create qui ne trouve aucun worker
   échoue et journalise la taille du pool.
+- Le pool est rejoint quand le jeu quitte `main` (`fzgx_os_thread_shutdown`, appelé par `game_run.c` avant l'arrêt du
+  rendu, du son et du disque, pour que la dernière attente d'un thread soit encore servie). libnx prend la pile d'un
+  thread dans le tas du processus et la prête au noyau jusqu'au join du thread, et hbloader donne le même tas au NRO
+  suivant : avec les workers laissés en attente, le deuxième lancement sans fermer hbmenu plantait sur ces pages
+  (console, 2026-12-22, `_malloc_r`, à environ 396 Mio dans le tas). Le lanceur journalise `heap at start` /
+  `heap at exit` avec le nombre de blocs qui ne sont pas en lecture-écriture : sous Ryujinx 4 blocs de 266 240 octets
+  sans l'arrêt, 0 avec. Corrigé, non exécuté sur la console.
 - Fonctions utilisées par le jeu : `OSCreateThread`, `OSResumeThread`, `OSCancelThread`,
   `OSIsThreadTerminated` ; fournies en plus : `OSGetCurrentThread`, `OSYieldThread`. La décomp
   déclare les quatre premières dans `dolphin/os/OSThread.h` (demande M-007, corrigée).

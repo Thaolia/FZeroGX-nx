@@ -132,6 +132,13 @@ stack; the game's stack buffer is too small for 64-bit code), but only the threa
   every gantry JPEG frame (`bg_common.c`), and one detached pthread each ran the console out of
   memory (`ENOMEM`) after a few dozen: no race countdown digits, an accelerator that did nothing
   (FZeroGX-nx, console, 2026-12-04). A create that finds no worker fails and logs the pool size.
+- The pool is joined when the game leaves `main` (`fzgx_os_thread_shutdown`, called by `game_run.c` before the
+  renderer, the sound and the disc stop, so that a thread's last wait is still served). libnx takes a thread's stack
+  from the process heap and lends it to the kernel until the thread is joined, and hbloader gives the same process
+  heap to the next NRO: with the workers left parked, the second launch without closing hbmenu faulted on those pages
+  (console, 2026-12-22, `_malloc_r`, about 396 MiB into the heap). The launcher logs `heap at start` / `heap at exit`
+  with the number of blocks that are not read/write: on Ryujinx 4 blocks of 266,240 bytes without the shutdown, 0 with
+  it. Fixed, not run on the console.
 - Game functions used: `OSCreateThread`, `OSResumeThread`, `OSCancelThread`, `OSIsThreadTerminated`;
   also provided: `OSGetCurrentThread`, `OSYieldThread`. The decomp declares the first four in
   `dolphin/os/OSThread.h` (request M-007, fixed).

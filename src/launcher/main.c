@@ -380,6 +380,32 @@ static void log_build(void)
     fzgx_log("image at %p", (void *)_start);
 }
 
+extern char *fake_heap_start, *fake_heap_end; /* libnx: the process heap malloc takes from */
+
+/* Heap pages that are not read/write are lent to the kernel (a thread stack, a transfer memory): by this NRO,
+ * or left so by an earlier one of the same hbloader process. malloc faults on them sooner or later, so none may
+ * be left when the NRO returns. */
+static void log_lent_heap(const char *when)
+{
+    unsigned blocks = 0;
+    u64 lent = 0, a = (u64)(uintptr_t)fake_heap_start, end = (u64)(uintptr_t)fake_heap_end;
+    while (a < end) {
+        MemoryInfo mi;
+        u32 page;
+        if (R_FAILED(svcQueryMemory(&mi, &page, a)) || mi.addr + mi.size <= a) break;
+        u64 stop = mi.addr + mi.size < end ? mi.addr + mi.size : end;
+        if (mi.perm != Perm_Rw) {
+            if (blocks++ < 16)
+                fzgx_log("heap %s: lent block at 0x%lx, %lu bytes, type 0x%x, attr 0x%x, perm 0x%x", when,
+                         (unsigned long)a, (unsigned long)(stop - a), (unsigned)mi.type, (unsigned)mi.attr,
+                         (unsigned)mi.perm);
+            lent += stop - a;
+        }
+        a = stop;
+    }
+    fzgx_log("heap %s: %u block(s) lent, %lu bytes", when, blocks, (unsigned long)lent);
+}
+
 static volatile bool g_quit_requested;
 
 bool fzgx_applet_running(void)
@@ -447,6 +473,7 @@ int main(int argc, char **argv)
     if (kept_log) fzgx_log("keep_logs: the previous run's log is fzerogx.log.%d", kept_log);
     bool romfs = R_SUCCEEDED(romfsInit());
     log_build();
+    log_lent_heap("at start");
 
     fzgx_pad_nx_configure();
     PadState pad;
@@ -573,6 +600,7 @@ int main(int argc, char **argv)
     gui_release();
     fzgx_ui_close();
     if (romfs) romfsExit();
+    log_lent_heap("at exit");
     fzgx_log("Shutdown complete");
     fzgx_log_close();
     return 0;

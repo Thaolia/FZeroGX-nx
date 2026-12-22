@@ -1187,8 +1187,12 @@ int fzgx_game_run(const fzgx_launch *launch)
         fclose(g_sum_file);
         g_sum_file = NULL;
     }
+    /* While the renderer, the sound and the disc still serve their waits. */
+    int left = fzgx_os_thread_shutdown(2000);
     fzgx_gx_game_stop();
     if (ax == 0) fzgx_ax_stop();
     fzgx_dvd_unmount();
+    if (left != 0) left = fzgx_os_thread_shutdown(2000); /* those whose wait ended with the teardown */
+    if (left != 0) fzgx_log("game: %d game host thread(s) did not stop: close hbmenu before the next game", left);
     return g_exit_code;
 }

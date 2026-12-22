@@ -59,6 +59,11 @@ Each rule cost at least one build/test round trip to learn.
   current, destroy the context, close the device — this joins openal-soft's SDL audio thread),
   `psmExit()` and other services you opened, then EGL. Log a final "Shutdown complete" line so a
   user's log proves the exit was clean.
+- "Every thread" includes parked pool workers and detached pthreads: libnx takes a thread stack from the process heap
+  and lends it to the kernel until `threadClose`, and hbloader hands that heap to the next NRO. A thread left behind
+  shows only on the second launch without closing hbmenu, as a data abort inside `malloc` on an unmapped heap page.
+  Detector: at start and at exit, walk `[fake_heap_start, fake_heap_end)` with `svcQueryMemory` and log every block
+  that is not read/write (FZeroGX-nx, console and Ryujinx, 2026-12-22).
 - Input: `padConfigureInput(1, HidNpadStyleSet_NpadStandard)` + `padInitializeDefault()` covers
   the attached Joy-Cons (handheld) and player 1. Read the touch screen too and arbitrate: a finger
   resting on the screen keeps a synthesised left button down, which makes the pad's "click" a no-op.

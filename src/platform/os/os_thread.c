@@ -16,12 +16,17 @@
  * second): the host threads are kept in a pool and handed from one OSThread to the next. Creating
  * a detached pthread each time ran the console out of threads after a few dozen (pthread_create
  * failed with ENOMEM), the game's job queue stopped for good and the countdown never drew.
+ *
+ * The pool is joined when the game ends (fzgx_os_thread_shutdown): libnx takes a thread's stack
+ * from the process heap and lends it to the kernel until the thread is joined, and hbloader hands
+ * the same process heap to the next NRO, which faulted on the stacks left behind.
  */
 #include <pthread.h>
 #include <setjmp.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "os_port.h"
 
@@ -74,6 +79,8 @@ typedef struct worker {
     pthread_cond_t wake;
     size_t stack;
     rec *job;      /* NULL: idle */
+    bool left;     /* the host thread is on its way out: it can be joined */
+    bool joined;
     jmp_buf home;  /* where a finished or cancelled thread returns to */
 } worker;
 
@@ -92,6 +99,8 @@ static _Thread_local worker *t_worker;
  * through a disc or renderer wait, and the retrace is one event for all the threads (fzgx_os_retrace_wait). */
 static bool g_det;
 static bool g_firing; /* a thread is pacing the retrace it is about to deliver */
+static pthread_cond_t g_left = PTHREAD_COND_INITIALIZER; /* a pooled host thread is leaving */
+static bool g_quit;   /* the game is over: no more game code, the pooled host threads end */
 
 /* Leaves the game thread's code for good (cancel, or end through a platform wait); the host thread
  * goes back to the pool. Called with g_lock released. */
@@ -146,7 +155,7 @@ static void finish_locked(rec *r, void *result)
 /* Waits for the CPU; a thread cancelled meanwhile ends here. */
 static void wait_turn_locked(rec *self)
 {
-    while (g_running != self) {
+    while (g_running != self || (g_quit && self->cancel)) { /* at the game's end, even if it had the CPU */
         if (self->cancel) {
             finish_locked(self, NULL);
             pthread_mutex_unlock(&g_lock);
@@ -198,6 +207,7 @@ void fzgx_os_thread_init(void)
     pthread_mutex_lock(&g_lock);
     memset(&g_default_thread, 0, sizeof g_default_thread);
     rec *r = alloc_locked(&g_default_thread);
+    g_quit = false;
     r->host = pthread_self();
     r->priority = DEFAULT_PRIORITY;
     g_default_thread.priority = g_default_thread.base = DEFAULT_PRIORITY;
@@ -309,13 +319,17 @@ static void *worker_main(void *arg)
     t_worker = w;
     pthread_mutex_lock(&g_lock);
     for (;;) {
-        while (!w->job) pthread_cond_wait(&w->wake, &g_lock);
+        while (!w->job && !g_quit) pthread_cond_wait(&w->wake, &g_lock);
+        if (!w->job) break;
         rec *volatile job = w->job;
         pthread_mutex_unlock(&g_lock);
         if (setjmp(w->home) == 0) run_job(job);
         t_self = NULL; /* the job ended (here or through end_thread), its lock released */
         pthread_mutex_lock(&g_lock);
     }
+    w->left = true;
+    pthread_cond_broadcast(&g_left);
+    pthread_mutex_unlock(&g_lock);
     return NULL;
 }
 
@@ -340,7 +354,6 @@ static int assign_worker_locked(rec *r, size_t stack)
     pthread_attr_t pa;
     pthread_attr_init(&pa);
     pthread_attr_setstacksize(&pa, stack);
-    pthread_attr_setdetachstate(&pa, PTHREAD_CREATE_DETACHED);
     int rc = pthread_create(&w->host, &pa, worker_main, w);
     pthread_attr_destroy(&pa);
     if (rc != 0) return rc;
@@ -357,6 +370,61 @@ int fzgx_os_thread_workers(void)
     return n;
 }
 
+static int workers_left_locked(void)
+{
+    int n = 0;
+    for (int i = 0; i < g_nworkers; i++) n += !g_workers[i].left;
+    return n;
+}
+
+int fzgx_os_thread_shutdown(unsigned timeout_ms)
+{
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += timeout_ms / 1000;
+    until.tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
+    if (until.tv_nsec >= 1000000000L) {
+        until.tv_sec++;
+        until.tv_nsec -= 1000000000L;
+    }
+
+    pthread_mutex_lock(&g_lock);
+    g_quit = true;
+    for (int i = 0; i < MAX_THREADS; i++) {
+        rec *r = &g_recs[i];
+        if (!r->used || !r->worker || r->cancel) continue;
+        /* As OSCancelThread: the game's OSThread reads terminated, the host thread ends on a copy. */
+        r->cancel = true;
+        set_os_state(r, (r->thread->attr & OS_THREAD_ATTR_DETACH) ? 0 : OS_THREAD_STATE_MORIBUND);
+        r->zombie = *r->thread;
+        r->thread = &r->zombie;
+    }
+    pthread_cond_broadcast(&g_turn);
+    for (int i = 0; i < g_nworkers; i++) pthread_cond_signal(&g_workers[i].wake);
+    while (workers_left_locked() > 0)
+        if (pthread_cond_timedwait(&g_left, &g_lock, &until) != 0) break;
+    int n = g_nworkers;
+    pthread_mutex_unlock(&g_lock);
+
+    for (int i = 0; i < n; i++) {
+        worker *w = &g_workers[i];
+        pthread_mutex_lock(&g_lock);
+        bool join = w->left && !w->joined;
+        if (join) w->joined = true;
+        pthread_mutex_unlock(&g_lock);
+        if (join) pthread_join(w->host, NULL);
+    }
+
+    pthread_mutex_lock(&g_lock);
+    int left = workers_left_locked();
+    if (left == 0) { /* every one is joined: the pool can start again */
+        g_nworkers = 0;
+        g_quit = false;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return left;
+}
+
 BOOL OSCreateThread(OSThread *thread, void *(*func)(void *), void *param, void *stack, u32 stackSize,
                     OSPriority priority, u16 attr)
 {
@@ -364,7 +432,7 @@ BOOL OSCreateThread(OSThread *thread, void *(*func)(void *), void *param, void *
     FZGX_TRACE("OSCreateThread(priority %d, stack 0x%x)", (int)priority, stackSize);
     if (!thread || !func || priority < 0 || priority > 31) return FALSE;
     pthread_mutex_lock(&g_lock);
-    if (find_locked(thread)) {
+    if (g_quit || find_locked(thread)) {
         pthread_mutex_unlock(&g_lock);
         return FALSE;
     }

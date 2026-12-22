@@ -3,9 +3,11 @@
 
 #include <dolphin/os.h>
 
+#include <dirent.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 BOOL OSCreateThread(OSThread *thread, void *(*func)(void *), void *param, void *stack, u32 stackSize,
                     OSPriority priority, u16 attr);
@@ -262,6 +264,71 @@ static void test_deterministic_retrace(void)
     fzgx_os_set_deterministic(0);
 }
 
+/* Threads of this process, the sanitizer's own included. */
+static int host_threads(void)
+{
+    DIR *d = opendir("/proc/self/task");
+    if (!d) return -1;
+    int n = 0;
+    for (const struct dirent *e; (e = readdir(d)) != NULL;)
+        if (e->d_name[0] != '.') n++;
+    closedir(d);
+    return n;
+}
+
+static void host_sleep(long ms)
+{
+    struct timespec d = { ms / 1000, ms % 1000 * 1000 * 1000 };
+    nanosleep(&d, NULL);
+}
+
+static void *long_wait(void *arg)
+{
+    mark('w');
+    fzgx_os_block_begin();
+    host_sleep(300);
+    fzgx_os_block_end();
+    mark(*(char *)arg); /* never: the thread ends with its wait once the game is over */
+    return NULL;
+}
+
+/* The game leaves main with threads in every state: none of their host threads may survive the NRO. */
+static void test_shutdown_ends_every_host_thread(void)
+{
+    static OSThread never_resumed, suspended, waiting;
+    static char z = 'Z';
+    reset_log();
+    CHECK(OSCreateThread(&suspended, suspends_itself, NULL, NULL, 0, 20, 1));
+    CHECK(OSCreateThread(&never_resumed, worker, &z, NULL, 0, 30, 1));
+    CHECK(OSCreateThread(&waiting, long_wait, &z, NULL, 0, 20, 1));
+    OSResumeThread(&suspended);
+    OSResumeThread(&waiting);
+    host_wait(); /* 'suspended' parks itself, 'waiting' enters its platform wait */
+    EQ(strcmp(g_log, "sw"), 0);
+
+    int pooled = fzgx_os_thread_workers();
+    int before = host_threads();
+    CHECK(pooled >= 3 && before > pooled);
+    EQ(fzgx_os_thread_shutdown(20), 1);   /* 'waiting' is still asleep: bounded, and counted */
+    alarm(5);    /* the main thread goes on to tear the game down: its own waits must still return */
+    host_wait();
+    alarm(0);
+    EQ(fzgx_os_thread_shutdown(2000), 0); /* its wait ends, so does it */
+    EQ(fzgx_os_thread_workers(), 0);
+    for (int i = 0; i < 100 && host_threads() != before - pooled; i++) host_sleep(10);
+    EQ(host_threads(), before - pooled);
+    EQ(strcmp(g_log, "sw"), 0); /* no game code ran after the shutdown */
+    CHECK(OSIsThreadTerminated(&suspended) && OSIsThreadTerminated(&never_resumed) && OSIsThreadTerminated(&waiting));
+
+    /* The pool starts again if threads are created afterwards. */
+    static char a = 'a';
+    reset_log();
+    CHECK(OSCreateThread(&t1, worker, &a, NULL, 0, 10, 1));
+    OSResumeThread(&t1);
+    EQ(strcmp(g_log, "a"), 0);
+    EQ(fzgx_os_thread_shutdown(2000), 0);
+}
+
 int main(void)
 {
     fzgx_os_thread_init();
@@ -273,6 +340,7 @@ int main(void)
     test_suspend_priority_scheduler();
     test_pool_reuses_host_threads();
     test_deterministic_retrace();
+    test_shutdown_ends_every_host_thread();
     if (failures) {
         fprintf(stderr, "test_os_thread: %d failure(s)\n", failures);
         return 1;
