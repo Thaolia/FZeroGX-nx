@@ -12,6 +12,9 @@
  * `240 A 1800 50` presses A every 50 frames for 30 seconds, after waiting 240 frames. A step presses the
  * buttons of port 1 unless it starts with P2, P3 or P4 (`P2 60 START`); the steps of all the ports follow one
  * another in the file's order, and every port a step names counts as connected while the script plays.
+ * The word CPU in the place of a button (`600 CPU 60`) presses nothing: fzgx_pad_script_frame returns FZGX_PAD_SCRIPT_CPU
+ * while it is held, and the launcher then hands the players' machines to the game's computer driver (cpu_drive.h).
+ * Hold it during a race, after the countdown.
  * A frame is one frame the renderer presented: the caller
  * calls fzgx_pad_script_frame once per frame (the launcher: from the retrace hook, per frame
  * fzgx_dk_frames counted). Neither PADRead calls nor retraces would do: the game reads its
@@ -26,6 +29,7 @@
 
 #define FZGX_PAD_SCRIPT_MAX 256
 #define FZGX_PAD_SCRIPT_FILE 48
+#define FZGX_PAD_SCRIPT_CPU (1u << 31) /* the word CPU, no button (see above) */
 
 typedef struct fzgx_pad_step {
     char file[FZGX_PAD_SCRIPT_FILE]; /* non-empty: a file step, the fields below are unused */
@@ -43,7 +47,7 @@ int fzgx_pad_script_parse(const char *text, fzgx_pad_step *steps, int max, int *
 /* Starts playing steps (copied) from the next frame; n = 0 stops. Not while frames run. */
 void fzgx_pad_script_start(const fzgx_pad_step *steps, int n);
 
-/* One frame: advances the script and returns the buttons it holds until the next frame. *step is
+/* One frame: advances the script and returns the buttons it holds until the next frame (and FZGX_PAD_SCRIPT_CPU). *step is
  * set to the index of the last step that started on this frame, else -1. */
 uint32_t fzgx_pad_script_frame(int *step);
 

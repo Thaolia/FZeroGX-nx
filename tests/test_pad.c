@@ -122,6 +122,24 @@ static void test_script_ports(void)
     EQ(fzgx_pad_script_ports(), 1);
 }
 
+/* CPU is not a button: the frame call gives it to the launcher, PADRead never sees it. */
+static void test_script_cpu(void)
+{
+    fzgx_pad_step st[2];
+    int bad = 0, step;
+    EQ(fzgx_pad_script_parse("1 cpu 2\n0 A+CPU 1\n", st, 2, &bad), 2);
+    EQ(st[0].buttons, FZGX_PAD_SCRIPT_CPU); EQ(st[0].hold, 2);
+    fzgx_pad_script_start(st, 2);
+    EQ(fzgx_pad_script_frame(&step), 0);
+    EQ(fzgx_pad_script_frame(&step), FZGX_PAD_SCRIPT_CPU); EQ(step, 0);
+    EQ(fzgx_pad_script_buttons(), 0);
+    EQ(fzgx_pad_script_frame(&step), FZGX_PAD_SCRIPT_CPU);
+    EQ(fzgx_pad_script_frame(&step), FZGX_PAD_SCRIPT_CPU | FZGX_PAD_IN_A);
+    EQ(fzgx_pad_script_buttons(), FZGX_PAD_IN_A);
+    EQ(fzgx_pad_script_frame(&step), 0);
+    fzgx_pad_script_start(NULL, 0);
+}
+
 /* The example scripts shipped in assets/ must parse: one stops at SELECT MACHINE, the other goes
  * on to the race load and holds A. */
 static int load_example(const char *path, fzgx_pad_step *st)
@@ -149,6 +167,9 @@ static void test_script_example(void)
     EQ(st[8].wait, 240); EQ(st[8].buttons, FZGX_PAD_IN_A); EQ(st[8].hold, 1800); EQ(st[8].every, 50);
     EQ(load_example("assets/auto_input_vs2.example", st), 33);
     EQ(st[5].port, 0); EQ(st[6].port, 1); EQ(st[6].buttons, FZGX_PAD_IN_A);
+    EQ(load_example("assets/auto_input_vs_race.example", st), 29);
+    EQ(st[20].buttons, FZGX_PAD_SCRIPT_CPU); EQ(st[20].wait, 900); EQ(st[20].hold, 60);
+    EQ(st[21].buttons, FZGX_PAD_IN_START); EQ(st[27].buttons, FZGX_PAD_IN_LEFT); EQ(st[28].buttons, FZGX_PAD_IN_A);
 }
 
 /* Plays a script frame by frame: frames waited, buttons held, file steps and their window. */
@@ -553,6 +574,7 @@ int main(void)
     test_buttons();
     test_latched();
     test_script_ports();
+    test_script_cpu();
     test_sticks_triggers();
     test_motor();
     test_si();

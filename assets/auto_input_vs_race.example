@@ -1,0 +1,34 @@
+# auto_input: a whole two-player VS. BATTLE race and back to SELECT MODE (src/platform/pad/pad_script.h).
+# Used by the determinism test of the deterministic mode (docs/ARCHITECTURE.md), which counts ticks, not frames:
+# the race ends near tick 15,000 with the Blue Falcon and the Golden Fox on Fire Field. Touch no controller meanwhile.
+@fze.title.rel
+650 START
+@fze.sel.rel
+120 RIGHT
+60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+P2 60 A
+120 A
+# The race runs: both machines go to the game's computer driver, which finishes the three laps.
+900 CPU 60
+# Both have finished: START opens the race menu, four times DOWN is Quit; A asks, LEFT is YES, A confirms.
+12400 START
+34 DOWN
+34 DOWN
+34 DOWN
+34 DOWN
+60 A
+60 LEFT
+40 A

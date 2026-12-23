@@ -14,6 +14,7 @@ static const struct {
     {"Y", FZGX_PAD_IN_Y},         {"START", FZGX_PAD_IN_START}, {"Z", FZGX_PAD_IN_Z},
     {"L", FZGX_PAD_IN_L},         {"R", FZGX_PAD_IN_R},       {"UP", FZGX_PAD_IN_UP},
     {"DOWN", FZGX_PAD_IN_DOWN},   {"LEFT", FZGX_PAD_IN_LEFT}, {"RIGHT", FZGX_PAD_IN_RIGHT},
+    {"CPU", FZGX_PAD_SCRIPT_CPU},
 };
 
 static fzgx_pad_step g_steps[FZGX_PAD_SCRIPT_MAX];
@@ -173,7 +174,7 @@ static uint32_t advance(int *step)
 uint32_t fzgx_pad_script_frame(int *step)
 {
     uint32_t b = advance(step);
-    __atomic_store_n(&g_buttons, b, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_buttons, b & ~FZGX_PAD_SCRIPT_CPU, __ATOMIC_RELEASE);
     return b;
 }
 

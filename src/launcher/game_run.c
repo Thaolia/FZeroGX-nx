@@ -25,6 +25,7 @@
 #include "ax_port.h"
 #include "built_id.h"
 #include "card_port.h"
+#include "cpu_drive.h"
 #include "dvd_fs.h"
 #include "dvd_port.h"
 #include "fzgx_debug.h"
@@ -294,6 +295,7 @@ struct game_mode_view {
     int32_t unk_C;
 };
 extern struct game_mode_view game_mode_state;
+enum { MODE_RACE = 2 }; /* game_mode_state.mode while a race is loaded and runs */
 extern int32_t lbl_1_bss_26C28;
 extern unsigned char live_camera_state[];
 extern unsigned char lbl_1_data_5B7C;
@@ -954,17 +956,18 @@ static uint32_t det_card_clock(void) { return (uint32_t)(DET_START + fzgx_platfo
 static void retrace(void)
 {
     static unsigned seen;
+    static uint32_t held;
     if (g_det) {
         /* one script step per retrace: the frames the renderer presented are the host's business */
         int step;
-        fzgx_pad_script_frame(&step);
+        held = fzgx_pad_script_frame(&step);
         seen++;
         if (step >= 0) fzgx_log("game: auto_input step %d at tick %u", step + 1, seen);
     } else {
         /* auto_input counts presented frames: retraces run far faster than frames while the game boots */
         for (unsigned now = fzgx_dk_frames(); seen != now; seen++) {
             int step;
-            fzgx_pad_script_frame(&step);
+            held = fzgx_pad_script_frame(&step);
             if (step >= 0) fzgx_log("game: auto_input step %d at frame %u", step + 1, seen + 1);
         }
     }
@@ -976,6 +979,8 @@ static void retrace(void)
     ghost_watch();
     if (pthread_equal(pthread_self(), g_main)) {
         g_ticks++;
+        const uint32_t handed = fzgx_cpu_drive_tick((held & FZGX_PAD_SCRIPT_CPU) && game_mode_state.mode == MODE_RACE);
+        if (handed) fzgx_log("game: machines 0x%x handed to the computer driver at tick %u", handed, g_ticks);
         net_sum_tick();
         state_hash_tick();
     }

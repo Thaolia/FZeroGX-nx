@@ -42,7 +42,7 @@ $(SDK_ADDR): $(FZGX_DECOMP)/config/$(FZGX_VERSION)/ldscript.tpl src/probe_build.
 	python3 src/probe_build.py --decomp $(FZGX_DECOMP) --version $(FZGX_VERSION) --sdk-addresses $(@D)
 
 # Everything compiled against the decomp's headers waits for it.
-$(addprefix $(BUILD_DIR)/tests/,test_card_api test_compat test_os test_os_module test_os_mmu test_os_thread test_os_sdk \
+$(addprefix $(BUILD_DIR)/tests/,test_card_api test_compat test_cpu_drive test_os test_os_module test_os_mmu test_os_thread test_os_sdk \
     test_dvd_asan test_dvd_tsan test_vi_asan test_vi_tsan test_gx_gp test_pad \
     test_ar_asan test_ar_tsan test_ax_asan test_ax_tsan): | $(SDK_ADDR)
 
@@ -66,6 +66,11 @@ $(BUILD_DIR)/tests/test_ghost_probe: src/launcher/ghost_probe.c src/launcher/gho
 	@mkdir -p $(@D)
 	$(HOST_CC) -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc/launcher $(DECOMP_INC) \
 		-include src/compat/mwcc_intrinsics.h src/launcher/ghost_probe.c tests/test_ghost_probe.c -o $@
+
+$(BUILD_DIR)/tests/test_cpu_drive: src/launcher/cpu_drive.c src/launcher/cpu_drive.h tests/test_cpu_drive.c
+	@mkdir -p $(@D)
+	$(HOST_CC) -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc/launcher $(DECOMP_INC) \
+		-include src/compat/mwcc_intrinsics.h src/launcher/cpu_drive.c tests/test_cpu_drive.c -o $@
 
 $(BUILD_DIR)/tests/test_launcher: src/launcher/config.c src/launcher/discscan.c src/launcher/config.h \
                                   src/launcher/discscan.h src/compat/fzgx_debug.c src/compat/fzgx_debug.h tests/test_launcher.c
@@ -311,7 +316,8 @@ test: $(BUILD_DIR)/tools/spec_build_host $(BUILD_DIR)/tests/test_spec_keys $(BUI
       $(BUILD_DIR)/tests/test_gx_xf $(BUILD_DIR)/tests/test_gx_copy $(BUILD_DIR)/tests/test_gx_frame_asan \
       $(BUILD_DIR)/tests/test_gx_frame_tsan $(BUILD_DIR)/tests/test_pad $(BUILD_DIR)/tests/test_ar_asan \
       $(BUILD_DIR)/tests/test_ar_tsan $(BUILD_DIR)/tests/test_ax_asan $(BUILD_DIR)/tests/test_ax_tsan \
-      $(BUILD_DIR)/tests/test_gx_api_asan $(BUILD_DIR)/tests/test_gx_api_tsan $(BUILD_DIR)/tests/test_mtx $(BUILD_DIR)/tests/test_ghost_probe
+      $(BUILD_DIR)/tests/test_gx_api_asan $(BUILD_DIR)/tests/test_gx_api_tsan $(BUILD_DIR)/tests/test_mtx $(BUILD_DIR)/tests/test_ghost_probe \
+      $(BUILD_DIR)/tests/test_cpu_drive
 	$(BUILD_DIR)/tests/test_compat
 	$(BUILD_DIR)/tests/test_os
 	$(BUILD_DIR)/tests/test_os_thread
@@ -327,6 +333,7 @@ test: $(BUILD_DIR)/tools/spec_build_host $(BUILD_DIR)/tests/test_spec_keys $(BUI
 	$(BUILD_DIR)/tests/test_gx_api_tsan
 	$(BUILD_DIR)/tests/test_mtx
 	$(BUILD_DIR)/tests/test_ghost_probe
+	$(BUILD_DIR)/tests/test_cpu_drive
 	$(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/dvdfix
 	$(BUILD_DIR)/tests/test_dvd_tsan $(BUILD_DIR)/tests/dvdfix
 	$(BUILD_DIR)/tests/test_vi_asan
