@@ -19,6 +19,7 @@ du jeu : la décomp est un sous-module git, et les assets viennent du disque de 
 | `src/platform/vi/` | bibliothèque VI du SDK : cadence des retraces, état du frame buffer pour le renderer (`vi.c`) |
 | `src/platform/gx/` | GX : réceptacle FIFO, décodeur du flux de commandes, décodeur de textures, ubershaders TEV et XF, enregistreur et file de frames, thread de rendu deko3d, carte des adresses GX et vues MEM1, objets texture, palettes et listes d'affichage (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `gx_xf.c`, `gx_frame.c`, `gx_dk.c`, `gx_addr.c`, `gx_api.c`, synchronisation et PE (`gx_misc.c`), chemin de rendu du jeu (`gx_game.c`), `shaders/`) |
 | `src/platform/pad/` | bibliothèques PAD et SI du SDK : un état de manette par port, lu par PADRead et par les appels SI bruts (`pad.c`), backend libnx (`pad_nx.c`) |
+| `src/platform/net/` | la session en ligne : protocole, transport UDP, échange des manettes (voir Jeu en ligne, étape 2) |
 | `src/platform/ar/` | bibliothèques AR et ARQ du SDK : l'ARAM en tampon hôte de 16 Mio, allocateur en pile, ARQ synchrone (`ar.c`) |
 | `src/platform/ax/` | AX, MIX, AXFX et AI du SDK : mixeur de voix en C (`ax.c`), niveaux MIX (`mix.c`), API des effets (`axfx.c`), thread de sortie et rééchantillonnage 32→48 kHz (`ax_out.c`) |
 | `src/platform/mtx/` | les fonctions MTX du SDK que la décomp n'a qu'en assembleur paired-single : identité, échelle, quaternion, projections de lumière (`mtx.c`) |
@@ -2825,7 +2826,7 @@ numéro, renommage.
 
 Le jeu en ligne est prévu en lockstep d'entrées entre deux consoles qui exécutent le même NRO : les deux démarrent le jeu
 ensemble et échangent les pads de chaque tick, ce qui ne marche que si les mêmes entrées donnent le même jeu des deux
-côtés. Rien du réseau n'existe encore. Cette étape mesure d'abord cette propriété, sur une seule console, avec deux runs du
+côtés. Cette étape mesure d'abord cette propriété, sur une seule console, avec deux runs du
 même script de boutons.
 
 - Ce qui est enregistré (option de debug `state_hash`, `src/launcher/state_hash.c`, branchée dans le hook de retrace de
@@ -3316,6 +3317,57 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   deux consoles différentes (deux runs d'une même machine partagent son CPU et
   son build). Les hash de pages coûtent 480 à 590 ms par
   échantillon sur Ryujinx : un outil de diagnostic, pas un contrôle de netplay.
+
+### La session en ligne (étape 2)
+
+Lockstep à délai : au tick T chaque console met sa propre manette en file pour le tick T + `delay` (2 par défaut, choisi
+par l'hôte) et joue T avec ce que les deux ont mis en file pour lui. Les ticks 1 à `delay` se jouent les deux manettes au
+repos. Une session en ligne allume le mode déterministe ; rien d'autre que les manettes ne passe par le réseau pendant le
+jeu. Une manette par console : l'hôte est le joueur 1, l'invité le joueur 2, et chaque console affiche l'écran partagé du jeu.
+
+| Fichier | Rôle |
+|---|---|
+| `src/platform/net/net_session.c` | le protocole, sans socket, horloge ni thread : poignée de main, carte partagée, lockstep, sommes |
+| `src/platform/net/net_udp.c` | une socket UDP et un pair (port 41990) ; celle de l'invité est connectée et utilise `recv`, car Ryujinx 1.1.1375 s'arrête sur un `recvfrom` qui rend une adresse |
+| `src/platform/net/net_play.c` | ce que le launcher et le jeu appellent ; l'attente de la manette de l'autre console |
+| `src/launcher/net_lobby.c` | le réseau de la console, son identité, la carte partagée par l'hôte et la copie de l'invité |
+| `src/tools/net_peer.c` | un hôte sans jeu, sur le PC, pour essayer une console seule (`make $BUILD_DIR/tools/net_peer`) |
+
+- Rencontre (`main.c`, `meet_online`) : la ligne « Online » du launcher vaut Off, Host ou Join (A tape l'adresse de l'hôte
+  sur le clavier du système) ; clés de config `online` (`off`, `host`, `join`), `online_address` (`a.b.c.d` ou
+  `a.b.c.d:port`) et `online_delay` (1 à 10). Start ouvre alors la session et un écran dit où elle en est ; B abandonne.
+  L'invité est refusé, avec la raison sur son écran, si les deux n'ont pas la même ligne de build (heure de link
+  comprise), le même ID et la même révision de disque, et le même fichier `auto_input`. Il prend la fréquence, l'option
+  Wide Screen, le réglage du son, le délai et la carte mémoire de l'hôte : la carte arrive par morceaux de 1 Kio, est
+  vérifiée par CRC-32 et écrite dans `online_card.raw`, jamais sur celle de l'invité. Aucune carte n'est écrite pendant la
+  session (le mode déterministe).
+- Départ : une console ne sait où est sa mémoire qu'une fois son jeu en place, donc les deux échangent les plages de
+  pointeurs de la somme (`net_sum_peer.txt` le faisait à la main) juste avant le premier tick, chacune attendant celles de
+  l'autre (90 s au plus).
+- Chaque tick : l'échantillon de `pad.c` passe par `fzgx_np_exchange` (`fzgx_pad_set_exchange`), sur le thread principal du
+  jeu, dans le hook de retrace. Il met la manette de cette console en file, envoie toutes celles que l'autre n'a pas
+  confirmées, et attend. Pendant l'attente il répète son paquet toutes les 15 ms, si bien qu'un paquet perdu coûte
+  quelques millisecondes, et sert toujours Moins et HOME. La console en avance attend l'autre : la paire va au rythme de
+  la plus lente. Les vibrations du port de cette console vont à sa première manette. D'un script `auto_input` chaque
+  console n'envoie que les boutons de son port, donc les deux peuvent avoir le même script.
+- Fin : une console qui part dit au revoir, une console muette pendant 15 s est abandonnée. L'autre continue seule, la
+  manette du joueur absent débranchée.
+- Sommes : chaque paquet porte les sommes `net_sum.c` des 16 derniers ticks ; un tick qui diffère est journalisé avec sa
+  tranche (`online: tick N differs`), le jeu continue. La tranche 319 est connue pour différer pendant une course tant que
+  M-178 n'est pas corrigé dans la décomp. Tous les 600 ticks le log dit combien cette console a attendu et combien de
+  sommes ont été comparées.
+- Tests : `test_net_session` (un lien qui perd 20 % des paquets, les répète et les mélange, du bruit, des paquets forgés, les
+  refus, le silence ; seize fautes mises exprès dans le protocole sont toutes vues), `test_net_play` (deux processus sur
+  127.0.0.1, avec un inconnu qui envoie tout du long), `test_pad` (l'échange), `test_launcher`, `test_menu_view`.
+- Premiers runs (2026-12-23, Ryujinx 1.4.0 invité de `net_peer` sur le même PC, un build de ce changement avec la décomp
+  `e918c15a7` ; **non exécuté sur la console, ni entre deux jeux**) : la carte de 2 Mio arrive en 2 s environ, les deux
+  côtés sont prêts 1 s plus tard, et les boutons du script VS, ceux du joueur 1 depuis le PC et ceux du joueur 2 depuis
+  l'émulateur, mènent à la course à deux. Deux tels runs ont la même somme aux 4 156 ticks que contiennent les deux
+  fichiers. Dans le second l'hôte est parti au tick 4 239 de la course : le jeu l'a journalisé et a continué au-delà du
+  tick 5 100. Aucune somme n'a été comparée entre les deux côtés, puisque `net_peer` n'a pas de jeu.
+- Pas fait : un écran propre à chaque console (chacune montre les deux joueurs), plus d'un joueur par console, un message dans
+  le jeu quand l'autre console part (le log seulement), une session par Internet (le port UDP 41990 de l'hôte doit être
+  joignable), le rollback.
 
 ## Affichage et cadence
 

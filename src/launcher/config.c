@@ -16,6 +16,7 @@ void fzgx_config_defaults(fzgx_config *c)
     c->audio = 1;
     c->overclock = 0;
     c->frame_skip = FZGX_SKIP_AUTO;
+    c->online_delay = 2;
 }
 
 unsigned fzgx_config_debug_take(fzgx_config *c)
@@ -32,6 +33,12 @@ const char *fzgx_skip_name(int mode)
 {
     static const char *const names[FZGX_SKIP_COUNT] = { "off", "auto", "half", "third" };
     return mode >= 0 && mode < FZGX_SKIP_COUNT ? names[mode] : names[FZGX_SKIP_OFF];
+}
+
+const char *fzgx_online_name(int mode)
+{
+    static const char *const names[FZGX_ONLINE_COUNT] = { "off", "host", "join" };
+    return mode >= 0 && mode < FZGX_ONLINE_COUNT ? names[mode] : names[FZGX_ONLINE_OFF];
 }
 
 int fzgx_memcard_mbits(int blocks)
@@ -107,6 +114,23 @@ static int apply(fzgx_config *c, const char *key, const char *val)
         c->overclock = n;
         return 1;
     }
+    if (!strcmp(key, "online")) {
+        int i = 0;
+        while (i < FZGX_ONLINE_COUNT && strcmp(val, fzgx_online_name(i))) i++;
+        if (i == FZGX_ONLINE_COUNT) return 0;
+        c->online = i;
+        return 1;
+    }
+    if (!strcmp(key, "online_address")) {
+        if (strlen(val) >= sizeof c->online_address) return 0;
+        strcpy(c->online_address, val);
+        return 1;
+    }
+    if (!strcmp(key, "online_delay")) {
+        if (!parse_int(val, &n) || n < 1 || n > 10) return 0;
+        c->online_delay = n;
+        return 1;
+    }
     if (!strncmp(key, "debug_", 6)) {
         int id = fzgx_dbg_id_from(key + 6), mode = fzgx_dbg_mode_from(val);
         if (id < 0 || mode < 0) return 0;
@@ -168,10 +192,13 @@ int fzgx_config_format(const fzgx_config *c, char *buf, size_t size)
                      "show_fps = %d\n"
                      "audio = %d\n"
                      "overclock = %d\n"
-                     "frame_skip = %s\n",
+                     "frame_skip = %s\n"
+                     "online = %s\n"
+                     "online_address = %s\n"
+                     "online_delay = %d\n",
                      c->disc, fzgx_aspect_name(c->aspect), c->refresh_hz,
                      c->memcard_blocks, c->efb_scale, c->show_fps, c->audio, c->overclock,
-                     fzgx_skip_name(c->frame_skip));
+                     fzgx_skip_name(c->frame_skip), fzgx_online_name(c->online), c->online_address, c->online_delay);
     for (int i = 0; n >= 0 && (size_t)n < size && i < FZGX_DBG_COUNT; i++) {
         int k = snprintf(buf + n, size - (size_t)n, "debug_%s = %s\n", fzgx_dbg_name(i), fzgx_dbg_mode_name(c->debug[i]));
         n = k < 0 ? -1 : n + k;

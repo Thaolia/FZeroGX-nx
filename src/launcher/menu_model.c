@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "net_session.h"
+
 #define MIDDOT "\xC2\xB7"
 
 static const int CARD_SIZES[] = { 59, 123, 251, 507, 1019, 2043 };
@@ -58,6 +60,9 @@ bool menu_change(menu *m, int dir)
         break;
     case ROW_FRAME_SKIP:
         m->cfg.frame_skip = (m->cfg.frame_skip + dir + FZGX_SKIP_COUNT) % FZGX_SKIP_COUNT;
+        break;
+    case ROW_ONLINE:
+        m->cfg.online = (m->cfg.online + dir + FZGX_ONLINE_COUNT) % FZGX_ONLINE_COUNT;
         break;
     default:   /* controllers, debug options and Start answer to A only (the main loop) */
         break;
@@ -134,6 +139,15 @@ static void build_main(const menu *m, fzgx_view *v)
         "Third  " MIDDOT "  20 images/s" };
     int skip = m->cfg.frame_skip >= 0 && m->cfg.frame_skip < FZGX_SKIP_COUNT ? m->cfg.frame_skip : 0;
     set_row(v, ROW_FRAME_SKIP, "Frame skip", SKIP_TEXT[skip], FZGX_ROW_CYCLE, skip == FZGX_SKIP_OFF ? FZGX_TONE_NORMAL : FZGX_TONE_WARN, true);
+    if (m->cfg.online == FZGX_ONLINE_HOST) {
+        snprintf(value, sizeof value, "Host  " MIDDOT "  player 1, delay %d", m->cfg.online_delay);
+        set_row(v, ROW_ONLINE, "Online", value, FZGX_ROW_CYCLE, FZGX_TONE_GOOD, true);
+    } else if (m->cfg.online == FZGX_ONLINE_JOIN) {
+        snprintf(value, sizeof value, "Join %s  " MIDDOT "  A to change", m->cfg.online_address[0] ? m->cfg.online_address : "(no address)");
+        set_row(v, ROW_ONLINE, "Online", value, FZGX_ROW_CYCLE, m->cfg.online_address[0] ? FZGX_TONE_GOOD : FZGX_TONE_WARN, true);
+    } else {
+        set_row(v, ROW_ONLINE, "Online", "Off", FZGX_ROW_CYCLE, FZGX_TONE_NORMAL, true);
+    }
     int pads = 0;
     for (int i = 0; i < 4; i++) pads += m->player_on[i];
     snprintf(value, sizeof value, "%d connected  " MIDDOT "  A to set up", pads);
@@ -252,5 +266,32 @@ void menu_build_progress(const char *build, int done, int total, int failed, con
         if (failed) snprintf(v->notes[1], sizeof v->notes[1], "%d did not compile and will not be tried again (see the log).", failed);
         else snprintf(v->notes[1], sizeof v->notes[1], "The game uses them from its next start.");
         v->notes[2][0] = 0;
+    }
+}
+
+void menu_build_online(const char *build, int role, const char *address, int state, unsigned done, unsigned total, int quit_left_ms,
+                       int quit_total_ms, fzgx_view *v)
+{
+    memset(v, 0, sizeof *v);
+    snprintf(v->build, sizeof v->build, "%s", build);
+    v->screen = FZGX_SCREEN_NOTICE;
+    v->quit_left_ms = quit_left_ms;
+    v->quit_total_ms = quit_total_ms;
+    v->cancel = true;
+    v->nnotes = 3;
+    if (role == FZGX_ONLINE_HOST) {
+        snprintf(v->notes[0], sizeof v->notes[0], "Online  " MIDDOT "  this console hosts, as player 1");
+        snprintf(v->notes[1], sizeof v->notes[1], "On the other console, choose Join and enter %s", address);
+    } else {
+        snprintf(v->notes[0], sizeof v->notes[0], "Online  " MIDDOT "  joining as player 2");
+        snprintf(v->notes[1], sizeof v->notes[1], "Calling %s", address);
+    }
+    const char *text = "Waiting for the other console";
+    if (state == FZGX_NET_CARD) text = role == FZGX_ONLINE_HOST ? "The other console is here, sending it the memory card" : "Receiving the host's memory card";
+    else if (state == FZGX_NET_DONE || state == FZGX_NET_LAUNCH) text = "Both consoles are ready, starting the game";
+    snprintf(v->notes[2], sizeof v->notes[2], "%s", text);
+    if (state == FZGX_NET_CARD && total) {
+        v->progress_done = (int)done;
+        v->progress_total = (int)total;
     }
 }

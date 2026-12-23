@@ -2,12 +2,13 @@
  * menu_view.c, paint.c): the way to see a layout change without a console.
  *
  *     ui_preview OUT_DIR       writes OUT_DIR/main.ppm, main_pal.ppm, main_wrong_nro.ppm, nodisc.ppm, debug.ppm, quit.ppm, notice.ppm,
- *                              compile.ppm and compiled.ppm */
+ *                              compile.ppm, compiled.ppm, online_row.ppm, online_host.ppm and online_join.ppm */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "menu_model.h"
+#include "net_session.h"
 
 static void write_ppm(const char *dir, const char *name, const fzgx_canvas *c)
 {
@@ -136,6 +137,25 @@ int main(int argc, char **argv)
     fzgx_view_anim_reset(&a, &v);
     fzgx_view_draw(&out, &layer, &v, &a);
     write_ppm(argv[1], "quit", &out);
+
+    base_menu(&m);
+    add_disc(&m, "GFZE01", FZGX_DISC_FOLDER, FZGX_ROOT "/disc/GFZE01", 0, 1);
+    m.row = ROW_ONLINE;
+    m.cfg.online = FZGX_ONLINE_JOIN;
+    snprintf(m.cfg.online_address, sizeof m.cfg.online_address, "192.168.100.200:41990");
+    menu_build_view(&m, -1, 3000, &v);
+    fzgx_view_paint_static(&layer, &bg, v.screen);
+    fzgx_view_anim_reset(&a, &v);
+    fzgx_view_draw(&out, &layer, &v, &a);
+    write_ppm(argv[1], "online_row", &out);
+
+    menu_build_online(m.build, FZGX_ONLINE_HOST, "192.168.1.200", FZGX_NET_LISTEN, 0, 0, -1, 3000, &v);
+    fzgx_view_paint_static(&layer, &bg, v.screen);
+    fzgx_view_draw(&out, &layer, &v, NULL);
+    write_ppm(argv[1], "online_host", &out);
+    menu_build_online(m.build, FZGX_ONLINE_JOIN, "192.168.1.200", FZGX_NET_CARD, 700, 2048, -1, 3000, &v);
+    fzgx_view_draw(&out, &layer, &v, NULL);
+    write_ppm(argv[1], "online_join", &out);
 
     static const char *const LINES[] = { "FZeroGX-nx needs the memory of application mode.",
                                           "Start it by holding R while launching a game, not from the album.",

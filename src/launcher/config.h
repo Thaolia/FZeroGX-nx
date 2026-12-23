@@ -19,6 +19,10 @@ const char *fzgx_aspect_name(fzgx_aspect a);
  * those of vi_port.h's FZGX_VI_SKIP_*). */
 enum { FZGX_SKIP_OFF = 0, FZGX_SKIP_AUTO = 1, FZGX_SKIP_HALF = 2, FZGX_SKIP_THIRD = 3, FZGX_SKIP_COUNT };
 
+/* Online play (net_play.h): this console alone, waiting for another one, or calling the one at online_address. */
+enum { FZGX_ONLINE_OFF = 0, FZGX_ONLINE_HOST = 1, FZGX_ONLINE_JOIN = 2, FZGX_ONLINE_COUNT };
+enum { FZGX_ADDRESS_MAX = 24 }; /* "255.255.255.255:65535" */
+
 typedef struct fzgx_config {
     char disc[FZGX_PATH_MAX];  /* extracted disc folder or ISO/GCM path; empty: first one found */
     fzgx_aspect aspect;        /* default 4:3 stretch (owner decision, 2026-12-12) */
@@ -29,6 +33,9 @@ typedef struct fzgx_config {
     int audio;                 /* 1 (default): sound, 0: no audio thread at all (the game runs silent) */
     int overclock;             /* 0 (default): the system's clocks; 1: CPU 1785 MHz, GPU 768 MHz while the game runs */
     int frame_skip;            /* FZGX_SKIP_*: off, auto (when behind; default), half (1 frame of 2), third (1 of 3) */
+    int online;                /* FZGX_ONLINE_*: off (default), host, join */
+    char online_address[FZGX_ADDRESS_MAX]; /* join: "a.b.c.d" or "a.b.c.d:port"; empty: none yet */
+    int online_delay;          /* host: ticks between a press and its effect, 1 to 10; 2 by default, both consoles use the host's */
     int debug[FZGX_DBG_COUNT]; /* fzgx_dbg_mode of each debug option (config keys debug_<name>): off, once or always */
 } fzgx_config;
 
@@ -48,6 +55,8 @@ unsigned fzgx_config_debug_take(fzgx_config *c);
 
 /* The config text of a frame skip mode ("off", "auto", "half", "third"); "off" for a value out of range. */
 const char *fzgx_skip_name(int mode);
+/* The same for online: "off", "host", "join". */
+const char *fzgx_online_name(int mode);
 
 /* Card size in Mbit for a block count (59 -> 4 ... 2043 -> 128), 0 if not a valid count. */
 int fzgx_memcard_mbits(int blocks);

@@ -26,6 +26,7 @@
 #include "built_id.h"
 #include "card_port.h"
 #include "cpu_drive.h"
+#include "net_play.h"
 #include "dvd_fs.h"
 #include "dvd_port.h"
 #include "fzgx_debug.h"
@@ -518,7 +519,7 @@ enum { NET_SUM_SLICE = 64 * 1024, NET_SUM_LOG = 300, RACER_BLOCK = 0x620 };
 void *fn_1_8C994(void);         /* car.c: the racers' blocks */
 unsigned char fn_1_86624(void); /* car.c: how many there are */
 /* The checksum's pointer ranges: this console's three, then the peer's (net_sum.h: data one console's ranges would
- * take for a pointer is then hashed alike by both). Until the online session's handshake carries them, the peer's
+ * take for a pointer is then hashed alike by both). An online session's handshake brings the peer's; without one they
  * come from NET_SUM_PEER, a copy of the "net sum: ranges" line of the other machine's log. */
 static fzgx_sh_range g_sum_ranges[6];
 static int g_nsum_ranges;
@@ -548,7 +549,10 @@ static void start_net_sum(void)
              (unsigned long long)ranges[0].hi, ranges[0].keep_offset, ranges[0].tag, (unsigned long long)ranges[1].lo,
              (unsigned long long)ranges[1].hi, ranges[1].keep_offset, ranges[1].tag, (unsigned long long)ranges[2].lo,
              (unsigned long long)ranges[2].hi, ranges[2].keep_offset, ranges[2].tag);
-    FILE *peer = fopen(NET_SUM_PEER, "r");
+    const fzgx_net_range *theirs = fzgx_np_session() ? fzgx_net_peer_ranges(fzgx_np_session()) : NULL;
+    for (int i = 0; theirs && i < FZGX_NET_RANGES; i++)
+        ranges[g_nsum_ranges++] = (fzgx_sh_range){(uintptr_t)theirs[i].lo, (uintptr_t)theirs[i].hi, theirs[i].keep_offset, theirs[i].tag};
+    FILE *peer = theirs ? NULL : fopen(NET_SUM_PEER, "r");
     if (peer) {
         unsigned long long lo, hi;
         int keep, tag;
@@ -832,6 +836,7 @@ static void net_sum_tick(void)
     } fixed = {nracers ? fzgx_sh_hash(racers, (size_t)nracers * RACER_BLOCK, g_sum_ranges, g_nsum_ranges) : 0, nracers, lbl_801A63C0,
                game_mode_state};
     const uint32_t sum = fzgx_ns_tick(g_ticks, &fixed, sizeof fixed);
+    fzgx_np_sum(g_ticks, sum, fzgx_ns_period()); /* compared with the other console's, online */
     const long long dt = fzgx_platform_real_time_base() - t0;
     spent += dt;
     if (dt > worst) worst = dt;
@@ -1098,6 +1103,21 @@ static void retrace(void)
     }
 }
 
+/* Online: waits for the other console's game to be loaded too, gives it this one's pointer ranges for the checksum, and
+ * hands the pads to the session. False when it did not come. */
+static bool join_other_console(void)
+{
+    fzgx_sh_range own[3];
+    fzgx_net_range ranges[FZGX_NET_RANGES];
+    pointer_ranges(own);
+    for (int i = 0; i < FZGX_NET_RANGES; i++)
+        ranges[i] = (fzgx_net_range){own[i].lo, own[i].hi, (uint8_t)own[i].keep_offset, (uint8_t)own[i].tag};
+    fzgx_log("online: this console's game is loaded, waiting for the other one");
+    if (!fzgx_np_enter_game(ranges)) return false;
+    fzgx_pad_set_exchange(fzgx_net_player(fzgx_np_session()), fzgx_np_exchange);
+    return true;
+}
+
 int fzgx_game_run(const fzgx_launch *launch)
 {
     static bool ran;
@@ -1113,7 +1133,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     memset(arena, 0, ARENA_SIZE);
     g_arena_base = arena;
     fzgx_dbg_set_run(launch->debug);
-    g_det = fzgx_dbg_on(FZGX_DBG_DETERMINISTIC) != 0;
+    g_det = fzgx_dbg_on(FZGX_DBG_DETERMINISTIC) != 0 || launch->online;
     g_pilot = !g_det && fzgx_dbg_on(FZGX_DBG_CPU_PILOT) != 0;
     if (g_pilot) fzgx_log("game: cpu pilot on: L hands a player's machine to the computer driver and back");
     long long now = g_det ? DET_START : (long long)time(NULL) - SECS_1970_TO_2000;
@@ -1176,8 +1196,8 @@ int fzgx_game_run(const fzgx_launch *launch)
     /* 4:3 stretch stretches the game's 4:3 picture over the screen, which only looks right with the game's own Wide
      * Screen option on (it draws 16:9 into that picture): the save is read with the option set, the card image is not
      * changed. Choosing normal in the options menu holds for the session only. */
-    fzgx_card_force_wide(launch->aspect == FZGX_ASPECT_4_3_STRETCH);
-    if (launch->aspect == FZGX_ASPECT_4_3_STRETCH) fzgx_log("game: 4:3 stretch: the Wide Screen option of f_zero.dat is read as on");
+    fzgx_card_force_wide(launch->wide);
+    if (launch->wide) fzgx_log("game: 4:3 stretch: the Wide Screen option of f_zero.dat is read as on");
 
     /* The REL modules' bss lies between fzgx_gamebss_start and libnx's .bss (game_archive.py), which only the loader
      * zeroes: registration clears each module's range, but not the alignment padding between two of them, which the
@@ -1212,6 +1232,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     start_draw_filter();
     start_auto_input();
     start_state_hash();
+    const bool alone = launch->online && !join_other_console();
     if (g_det) start_net_sum();
 
     got_snapshot();
@@ -1220,7 +1241,9 @@ int fzgx_game_run(const fzgx_launch *launch)
     if (fzgx_dbg_on(FZGX_DBG_CPU_PROFILE))
         fzgx_cpuprof_start(threadGetCurHandle(), fzgx_gx_game_decode_handle(), fzgx_dk_thread_handle());
     log_threads("at start");
-    if (setjmp(g_exit) == 0) {
+    if (alone) {
+        g_exit_code = 0; /* the other console's game never came: nothing to play */
+    } else if (setjmp(g_exit) == 0) {
         static char arg0[] = "fzerogx";
         static char *argv[] = {arg0, NULL};
         fzgx_game_main(1, argv);
@@ -1231,6 +1254,8 @@ int fzgx_game_run(const fzgx_launch *launch)
     fzgx_clock_stop();
     fzgx_log("game: left main (%d)", g_exit_code);
 
+    fzgx_pad_set_exchange(0, NULL);
+    fzgx_np_close();
     fzgx_vi_set_skip_callback(NULL);
     fzgx_vi_set_backlog_callback(NULL);
     fzgx_vi_set_retrace_hook(NULL);

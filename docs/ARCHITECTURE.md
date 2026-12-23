@@ -19,6 +19,7 @@ and no game data: the decomp is a git submodule, and assets come from the user's
 | `src/platform/vi/` | SDK VI library: retrace pacing, frame buffer state for the renderer (`vi.c`) |
 | `src/platform/gx/` | GX: FIFO sink, command stream decoder, texture decoder, TEV and XF ubershaders, frame recorder and queue, deko3d render thread, GX address map and MEM1 views, texture objects, palettes and display lists (`gx_fifo.c`, `gx_gp.c`, `gx_texture.c`, `gx_tev.c`, `gx_xf.c`, `gx_frame.c`, `gx_dk.c`, `gx_addr.c`, `gx_api.c`, sync and PE (`gx_misc.c`), the game's render path (`gx_game.c`), `shaders/`) |
 | `src/platform/pad/` | SDK PAD and SI libraries: one controller state per port feeding PADRead and the raw SI calls (`pad.c`), libnx backend (`pad_nx.c`) |
+| `src/platform/net/` | the online session: protocol, UDP transport, exchange of the controllers (see Online play, step 2) |
 | `src/platform/ar/` | SDK AR and ARQ libraries: ARAM as a 16 MiB host buffer, stack allocator, synchronous ARQ (`ar.c`) |
 | `src/platform/ax/` | SDK AX, MIX, AXFX and AI: voice mixer in C (`ax.c`), MIX levels (`mix.c`), effects API (`axfx.c`), output thread and 32→48 kHz resampler (`ax_out.c`) |
 | `src/platform/mtx/` | the SDK's MTX functions the decomp has only in paired-single assembly: identity, scale, quaternion, light projections (`mtx.c`) |
@@ -2566,8 +2567,8 @@ name or number, rename.
 ## Online play: the determinism test (step 0)
 
 Online play is planned as input lockstep between two consoles running the same NRO: both start the game together and
-exchange the pads of every tick, which only works if the same inputs give the same game on both. Nothing of the network
-exists yet. This step measures that property first, on one console, with two runs of the same button script.
+exchange the pads of every tick, which only works if the same inputs give the same game on both. This step
+measures that property first, on one console, with two runs of the same button script.
 
 - What is recorded (debug option `state_hash`, `src/launcher/state_hash.c`, hooked in `game_run.c`'s retrace hook): every
   60 ticks of the main game thread (the number in the SD file `state_hash` sets another interval), one hash per 4 KiB page
@@ -3008,6 +3009,53 @@ nothing the game can see follows the host's timing any more:
   (`gen_cpu_rates.py`). Off in the deterministic mode, which two machines playing together need. Checked on Ryujinx 1.4.0 with a script in a two-player VS. BATTLE (both players given over, player 1 taken back and given again: the label, the given-back machine stopped at 0 km/h for want of input, no guest fault). A second run, on the heapcheck build, retries the race and then quits with player 1 piloted: each time the machine comes back to the player and is not taken again until the next press, no heap report and no fault. First console run (2026-12-24, PAL NRO `20b3e27`, the owner): L gave the machine over and took it back, but a Grand Prix finished under the pilot never ended (no result screen, Continue only closed the pause menu). The status callback (`fn_1_32A40`) reads the machine's port before it counts a finished player, and the pilot's machine carried -1. `cpu_drive.c` now wraps `fn_1_835E0`, which registers that callback (`--wrap`), and shows the pilot's port during the call until the finish is processed; the player's ranking entry is kept up during the race the same way. Reproduced, then checked, on Ryujinx 1.4.0 with a Grand Prix script (USA): with `20b3e27` the finish camera is still up 75 s after the finish; with the fix the result screen comes (no button pressed past it). The script word `CPU` is left as it was: a race it finishes is not counted either, and the test scripts leave it with Quit. Checked on the console (2026-12-24, PAL NRO `cf597e4`, the owner): a Grand Prix of five races with the pilot on in each; it finished races 2 to 5 (no L press before the label went), each next race loaded, the winning screen (mode 14) came, and the game returned 0. Race 1 was taken back with L. The USA NRO of that commit has not run on the console, and the top level's effect on the lap times is not measured.
 - Not covered yet: a save during the session, other courses and modes, custom parts, two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
   diagnostic, not a netplay check.
+
+### The online session (step 2)
+
+Lockstep with an input delay: at tick T each console queues its own controller for tick T + `delay` (2 by default, set by
+the host) and plays T with what both queued for it. Ticks 1 to `delay` are played with both controllers at rest. An
+online session turns the deterministic mode on; nothing else than the controllers crosses the network while the game
+runs. One controller per console: the host is player 1, the guest player 2, and each console shows the game's split screen.
+
+| File | Role |
+|---|---|
+| `src/platform/net/net_session.c` | the protocol, with no socket, clock or thread: handshake, shared card, lockstep, checksums |
+| `src/platform/net/net_udp.c` | one UDP socket and one peer (port 41990); the guest's socket is connected and uses `recv`, since Ryujinx 1.1.1375 stops at a `recvfrom` that returns an address |
+| `src/platform/net/net_play.c` | what the launcher and the game call; the wait for the other console's controller |
+| `src/launcher/net_lobby.c` | the console's network, its identity, the card shared by the host and the guest's copy of it |
+| `src/tools/net_peer.c` | a host without a game, on the PC, to try one console alone (`make $BUILD_DIR/tools/net_peer`) |
+
+- Meeting (`main.c`, `meet_online`): the launcher's "Online" row is Off, Host or Join (A types the host's address on the
+  system keyboard); config keys `online` (`off`, `host`, `join`), `online_address` (`a.b.c.d` or `a.b.c.d:port`) and
+  `online_delay` (1 to 10). Start then opens the session and a screen shows where it is at; B gives up. The guest is
+  refused, with the reason on its screen, unless both have the same build line (link time included), disc ID and
+  revision, and the same `auto_input` file. It takes the host's refresh rate, Wide Screen option, audio setting, delay and
+  memory card: the card comes in pieces of 1 KiB, is checked by CRC-32 and is written to `online_card.raw`, never over the
+  guest's own. No card is written during the session (the deterministic mode).
+- Starting: a console knows where its memory lies only once its game is laid out, so the two exchange the checksum's
+  pointer ranges (`net_sum_peer.txt` did it by hand) just before the first tick, each waiting for the other's (90 s at most).
+- Each tick: `pad.c`'s sample goes to `fzgx_np_exchange` (`fzgx_pad_set_exchange`), on the main game thread, in the retrace
+  hook. It queues this console's controller, sends every one the other has not acknowledged, and waits. While it waits
+  it repeats its packet every 15 ms, so a lost packet costs a few milliseconds, and still serves Minus and HOME. The
+  game on the console that is ahead waits for the other one: the pair runs at the pace of the slower. Rumble of this
+  console's port goes to its first controller. Of an `auto_input` script each console sends only its own port's buttons,
+  so both can hold the same script.
+- End: a console that leaves says goodbye, one that is silent for 15 s is given up. The other one plays on alone, the
+  missing player's controller unplugged.
+- Checksums: every packet carries the last 16 ticks' `net_sum.c` sums; a tick that differs is logged with its slice
+  (`online: tick N differs`), the game goes on. Slice 319 is known to differ while a race runs until M-178 is fixed in the
+  decomp. Every 600 ticks the log says how long this console waited and how many sums were compared.
+- Tests: `test_net_session` (a link that loses 20 % of the packets, repeats and reorders them, noise, forged packets,
+  refusals, silence; sixteen deliberate faults put in the protocol are each caught), `test_net_play` (two processes over
+  127.0.0.1, with a stranger sending all along), `test_pad` (the exchange), `test_launcher`, `test_menu_view`.
+- First runs (2026-12-23, Ryujinx 1.4.0 as the guest of `net_peer` on the same PC, a build of this change with the decomp
+  `e918c15a7`; **not run on the console, and not between two games**): the 2 MiB card arrives in about 2 s, both sides are
+  ready 1 s later, and the VS script's buttons, player 1's from the PC and player 2's from the emulator, lead to the
+  two-player race. Two such runs have the same checksum at the 4,156 ticks both files hold. In the second one the host left
+  at tick 4,239 of the race: the game logged it and played on past tick 5,100. No checksum was compared between the two
+  sides, since `net_peer` has no game.
+- Not done: the consoles' own screens (each shows both players), more than one player per console, a message in the game when
+  the other console leaves (the log only), a session over the Internet (the host's UDP port 41990 must reach it), rollback.
 
 ## Display and timing
 

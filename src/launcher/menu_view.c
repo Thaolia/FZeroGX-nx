@@ -26,7 +26,7 @@ typedef struct list_geom {
 static list_geom geometry(int screen)
 {
     if (screen == FZGX_SCREEN_DEBUG) return (list_geom){ 64, 144, 1152, 32, 28, 14 };
-    return (list_geom){ 496, 150, 720, 46, 42, 10 };
+    return (list_geom){ 496, 148, 720, 42, 38, 11 };
 }
 
 static float target_scroll(const fzgx_view *v)
@@ -220,7 +220,8 @@ static void draw_footer(fzgx_canvas *c, const fzgx_view *v)
 {
     int x = 48;
     if (v->screen == FZGX_SCREEN_NOTICE) {
-        if (v->progress_total > 0 && v->progress_done < v->progress_total) hint(c, x, HINT_BUTTON, "B", "Hold to stop");
+        if (v->cancel) hint(c, x, HINT_BUTTON, "B", "Cancel");
+        else if (v->progress_total > 0 && v->progress_done < v->progress_total) hint(c, x, HINT_BUTTON, "B", "Hold to stop");
         else if (v->progress_total > 0) hint(c, x, HINT_BUTTON, "A", "Back");
         else hint(c, x, HINT_BUTTON, "+", "Quit");
         return;

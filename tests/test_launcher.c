@@ -52,6 +52,30 @@ static void test_config(const char *dir)
     EQ(c.frame_skip, FZGX_SKIP_HALF);
     CHECK(!strcmp(c.disc, "sdmc:/x y"));
 
+    EQ(c.online, FZGX_ONLINE_OFF);
+    EQ(c.online_delay, 2);
+    CHECK(!c.online_address[0]);
+    EQ(fzgx_config_parse(&c, "online = join\nonline_address = 192.168.100.200:41990\nonline_delay = 10\n"), 0);
+    EQ(c.online, FZGX_ONLINE_JOIN);
+    EQ(c.online_delay, 10);
+    CHECK(!strcmp(c.online_address, "192.168.100.200:41990"));
+    EQ(fzgx_config_parse(&c, "online = yes\nonline_address = 192.168.100.200.192.168.100\nonline_delay = 0\nonline_delay = 11\n"), 4);
+    EQ(c.online, FZGX_ONLINE_JOIN);
+    EQ(c.online_delay, 10);
+    CHECK(!strcmp(c.online_address, "192.168.100.200:41990"));   /* kept, and saved with the rest below */
+    {   /* the longest config there can be is saved and read back whole */
+        fzgx_config big = c, r;
+        memset(big.disc, 'd', sizeof big.disc - 1);
+        big.disc[sizeof big.disc - 1] = 0;
+        for (int i = 0; i < FZGX_DBG_COUNT; i++) big.debug[i] = FZGX_DBG_ALWAYS;
+        char file[600];
+        snprintf(file, sizeof file, "%s/big.ini", dir);
+        EQ(fzgx_config_save(&big, file), 0);
+        EQ(fzgx_config_load(&r, file), 0);
+        CHECK(!memcmp(&big, &r, sizeof r));
+        remove(file);
+    }
+
     fzgx_config d;
     fzgx_config_defaults(&d);
     EQ(fzgx_config_parse(&d, "aspect = 21:9\nrefresh = 75\nmemcard_blocks = 250\nbogus\nunknown = 1\nrefresh = 6x\nefb_scale = 3\nshow_fps = 2\naudio = 2\noverclock = 2\nframe_skip = 2\n"), 11);

@@ -128,6 +128,13 @@ $(BUILD_DIR)/tests/test_net_play: src/platform/net/net_session.c src/platform/ne
 	$(HOST_CC) $(HOST_CFLAGS) -D_DEFAULT_SOURCE -Isrc/platform/net -Isrc/platform/pad src/platform/net/net_session.c src/platform/net/net_udp.c \
 		src/platform/net/net_play.c tests/test_net_play.c -o $@
 
+# net_peer: a host without a game, to try one console's online play from the PC (see the header of src/tools/net_peer.c)
+$(BUILD_DIR)/tools/net_peer: src/platform/net/net_session.c src/platform/net/net_session.h src/platform/net/net_udp.c src/platform/net/net_udp.h \
+                             src/platform/net/net_play.c src/platform/net/net_play.h src/platform/pad/pad_port.h src/tools/net_peer.c
+	@mkdir -p $(@D)
+	$(HOST_CC) -std=c99 -O2 -Wall -Wextra -Werror -D_DEFAULT_SOURCE -Isrc/platform/net -Isrc/platform/pad src/platform/net/net_session.c \
+		src/platform/net/net_udp.c src/platform/net/net_play.c src/tools/net_peer.c -o $@
+
 # ARAM and audio. ARQ serves requests on the posting thread; the AX test runs its output thread.
 AR_SRC := src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/ar/ar.c
 AX_SRC := $(AR_SRC) src/platform/ax/ax.c src/platform/ax/mix.c src/platform/ax/axfx.c src/platform/ax/ax_out.c
@@ -201,7 +208,7 @@ $(BUILD_DIR)/tests/test_cpuprof: src/launcher/cpuprof_table.c src/launcher/cpupr
 LAUNCHER_VIEW_SRC := src/launcher/paint.c src/launcher/font_data.c src/launcher/menu_view.c src/launcher/menu_model.c \
                      src/launcher/config.c src/launcher/discscan.c src/compat/fzgx_debug.c
 LAUNCHER_VIEW_HDR := src/launcher/paint.h src/launcher/menu_view.h src/launcher/menu_model.h src/launcher/config.h \
-                     src/launcher/discscan.h src/compat/fzgx_debug.h
+                     src/launcher/discscan.h src/compat/fzgx_debug.h src/platform/net/net_session.h
 
 $(BUILD_DIR)/tests/test_spec_keys: src/platform/gx/gx_spec_keys.c src/platform/gx/gx_spec_keys.h tests/test_spec_keys.c
 	@mkdir -p $(@D)
@@ -218,14 +225,14 @@ $(BUILD_DIR)/tests/test_paint: src/launcher/paint.c src/launcher/font_data.c src
 
 $(BUILD_DIR)/tests/test_menu_view: $(LAUNCHER_VIEW_SRC) $(LAUNCHER_VIEW_HDR) tests/test_menu_view.c
 	@mkdir -p $(@D)
-	$(HOST_CC) $(HOST_CFLAGS) -D_DEFAULT_SOURCE -fsanitize=address,undefined -Isrc/launcher -Isrc/compat $(LAUNCHER_VIEW_SRC) \
+	$(HOST_CC) $(HOST_CFLAGS) -D_DEFAULT_SOURCE -fsanitize=address,undefined -Isrc/launcher -Isrc/compat -Isrc/platform/net $(LAUNCHER_VIEW_SRC) \
 		tests/test_menu_view.c -lm -o $@
 
 # The launcher's screens as PPM files, drawn on the host with the code the console runs: `make ui-preview`, then look at
 # $(BUILD_DIR)/ui_preview/*.ppm (src/tools/ui_preview.c).
 $(BUILD_DIR)/tools/ui_preview: $(LAUNCHER_VIEW_SRC) $(LAUNCHER_VIEW_HDR) src/tools/ui_preview.c
 	@mkdir -p $(@D)
-	$(HOST_CC) $(HOST_CFLAGS) -D_DEFAULT_SOURCE -O2 -Isrc/launcher -Isrc/compat $(LAUNCHER_VIEW_SRC) src/tools/ui_preview.c -lm -o $@
+	$(HOST_CC) $(HOST_CFLAGS) -D_DEFAULT_SOURCE -O2 -Isrc/launcher -Isrc/compat -Isrc/platform/net $(LAUNCHER_VIEW_SRC) src/tools/ui_preview.c -lm -o $@
 
 ui-preview: $(BUILD_DIR)/tools/ui_preview
 	@mkdir -p $(BUILD_DIR)/ui_preview
@@ -408,7 +415,7 @@ NX_ARCH   := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 # -fsigned-char: GameCube code assumes a signed plain char, AArch64's is unsigned.
 NX_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror -fsigned-char -ffunction-sections $(NX_ARCH) \
              -D__SWITCH__ -I$(DEVKITPRO)/libnx/include -I$(DEVKITPRO)/portlibs/switch/include \
-             -Isrc/launcher -Isrc/platform/uamc -Isrc/platform/card -Isrc/platform/os -Isrc/platform/dvd -Isrc/platform/vi -Isrc/platform/gx -Isrc/platform/pad -Isrc/platform/ar -Isrc/platform/ax -Isrc/compat \
+             -Isrc/launcher -Isrc/platform/uamc -Isrc/platform/card -Isrc/platform/os -Isrc/platform/dvd -Isrc/platform/vi -Isrc/platform/gx -Isrc/platform/pad -Isrc/platform/net -Isrc/platform/ar -Isrc/platform/ax -Isrc/compat \
              $(DECOMP_SYS)
 NX_LDFLAGS := -specs=$(DEVKITPRO)/libnx/switch.specs -g $(NX_ARCH) -Wl,-Map,$(NX_DIR)/fzerogx.map \
               -L$(DEVKITPRO)/libnx/lib -L$(DEVKITPRO)/portlibs/switch/lib
@@ -429,7 +436,7 @@ NX_SRC    := $(filter-out src/launcher/game_run.c src/launcher/ord_pool.c src/la
              src/platform/os/os_module.c src/platform/os/os_mmu.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
              src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
              src/platform/gx/gx_tev.c src/platform/gx/gx_xf.c src/platform/gx/gx_frame.c src/platform/gx/gx_dk.c src/platform/gx/gx_spec_keys.c src/platform/gx/gx_spec_build.c src/platform/gx/gx_copy.c \
-             src/platform/gx/gx_addr.c src/platform/gx/gx_platform.c src/platform/pad/pad.c src/platform/pad/pad_script.c src/platform/pad/pad_nx.c src/platform/ar/ar.c src/platform/ax/ax.c \
+             src/platform/gx/gx_addr.c src/platform/gx/gx_platform.c src/platform/pad/pad.c src/platform/pad/pad_script.c src/platform/pad/pad_nx.c src/platform/net/net_session.c src/platform/net/net_udp.c src/platform/net/net_play.c src/platform/ar/ar.c src/platform/ax/ax.c \
              src/platform/ax/mix.c src/platform/ax/axfx.c src/platform/ax/ax_out.c src/platform/mtx/mtx.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_SRC))
 # What the game-nro link adds: the code that calls into the game or into the decomp's GX library.

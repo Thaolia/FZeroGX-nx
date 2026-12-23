@@ -50,6 +50,7 @@ typedef struct fzgx_view {
     bool player_on[4];
     char players[4][32];
 
+    bool cancel;                    /* the notice screen's button is B, Cancel */
     int progress_done, progress_total;   /* the notice screen draws a progress bar while total is above 0 */
 
     char message[200];              /* shown in the toast under the list while not empty */

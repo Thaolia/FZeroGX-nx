@@ -12,7 +12,7 @@
 
 #define FZGX_ROOT "sdmc:/switch/fzerogx"
 
-enum { ROW_DISC, ROW_ASPECT, ROW_REFRESH, ROW_CARD_SIZE, ROW_CLOCKS, ROW_FRAME_SKIP, ROW_CONTROLLERS, ROW_SHADERS, ROW_DEBUG, ROW_START, ROW_COUNT };
+enum { ROW_DISC, ROW_ASPECT, ROW_REFRESH, ROW_CARD_SIZE, ROW_CLOCKS, ROW_FRAME_SKIP, ROW_ONLINE, ROW_CONTROLLERS, ROW_SHADERS, ROW_DEBUG, ROW_START, ROW_COUNT };
 /* The debug view: one row per option with a state of its own (fzgx_debug.h), then the settings that only
  * matter when looking for a fault, then the way back. */
 enum { DROW_FPS = FZGX_DBG_COUNT, DROW_AUDIO, DROW_EFB, DROW_BACK, DROW_COUNT };
@@ -55,6 +55,10 @@ void menu_change_debug(menu *m, int dir);
 
 /* Fills v with the screen of m. quit_left_ms is what is left of the Minus hold (below 0 while it is up). */
 void menu_build_view(const menu *m, int quit_left_ms, int quit_total_ms, fzgx_view *v);
+/* The screen shown while the two consoles meet: role is FZGX_ONLINE_HOST or _JOIN, address the one to give (host) or the
+ * one called (join), state a fzgx_net_state (net_session.h), done of total the card's pieces. */
+void menu_build_online(const char *build, int role, const char *address, int state, unsigned done, unsigned total, int quit_left_ms,
+                       int quit_total_ms, fzgx_view *v);
 /* A screen of lines under the title, for the refusal to run outside application mode. */
 void menu_build_notice(const char *build, const char *const *lines, int nlines, int quit_left_ms, int quit_total_ms, fzgx_view *v);
 /* The screen shown while the launcher compiles shaders: done of total, how long the last one took and the whole run so far. */

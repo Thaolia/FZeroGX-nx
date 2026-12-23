@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "menu_model.h"
+#include "net_session.h"
 
 static int g_fail;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); g_fail = 1; } } while (0)
@@ -91,6 +92,13 @@ int main(void)
     CHECK(m.cfg.frame_skip == FZGX_SKIP_COUNT - 1);
     menu_change(&m, 1);
     CHECK(m.cfg.frame_skip == FZGX_SKIP_OFF);
+    m.row = ROW_ONLINE;
+    menu_change(&m, 1);
+    CHECK(m.cfg.online == FZGX_ONLINE_HOST);
+    menu_change(&m, 1);
+    CHECK(m.cfg.online == FZGX_ONLINE_JOIN);
+    menu_change(&m, 1);
+    CHECK(m.cfg.online == FZGX_ONLINE_OFF);
     m.row = ROW_START;
     fzgx_config before = m.cfg;
     CHECK(!menu_change(&m, 1) && !memcmp(&before, &m.cfg, sizeof before));   /* Start, Controllers and Debug change nothing */
@@ -226,6 +234,26 @@ int main(void)
         free(kout.px);
         free(kout2.px);
     }
+
+    /* ---- online ---- */
+    base(&m);
+    add_disc(&m, "GFZE01", FZGX_DISC_FOLDER, FZGX_ROOT "/disc/GFZE01");
+    menu_build_view(&m, -1, 3000, &v);
+    CHECK(!strcmp(v.rows[ROW_ONLINE].value, "Off"));
+    m.cfg.online = FZGX_ONLINE_HOST;
+    menu_build_view(&m, -1, 3000, &v);
+    CHECK(strstr(v.rows[ROW_ONLINE].value, "Host") && strstr(v.rows[ROW_ONLINE].value, "delay 2"));
+    m.cfg.online = FZGX_ONLINE_JOIN;
+    menu_build_view(&m, -1, 3000, &v);
+    CHECK(strstr(v.rows[ROW_ONLINE].value, "no address") && v.rows[ROW_ONLINE].tone == FZGX_TONE_WARN);
+    snprintf(m.cfg.online_address, sizeof m.cfg.online_address, "10.0.0.7");
+    menu_build_view(&m, -1, 3000, &v);
+    CHECK(strstr(v.rows[ROW_ONLINE].value, "Join 10.0.0.7") && v.rows[ROW_ONLINE].tone == FZGX_TONE_GOOD);
+    menu_build_online("b", FZGX_ONLINE_HOST, "10.0.0.7", FZGX_NET_LISTEN, 0, 0, -1, 3000, &v);
+    CHECK(v.screen == FZGX_SCREEN_NOTICE && v.cancel && v.nnotes == 3 && strstr(v.notes[1], "10.0.0.7") && strstr(v.notes[2], "Waiting"));
+    CHECK(v.progress_total == 0);
+    menu_build_online("b", FZGX_ONLINE_JOIN, "10.0.0.7", FZGX_NET_CARD, 5, 2048, -1, 3000, &v);
+    CHECK(strstr(v.notes[1], "Calling") && strstr(v.notes[2], "Receiving") && v.progress_done == 5 && v.progress_total == 2048);
 
     /* ---- the animation ---- */
     base(&m);

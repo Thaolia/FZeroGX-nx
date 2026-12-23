@@ -20,6 +20,9 @@
 #include "log_rotate.h"
 #include "menu_model.h"
 #include "menu_view.h"
+#include "net_lobby.h"
+#include "net_play.h"
+#include "net_udp.h"
 #include "pad_port.h"
 #include "paint.h"
 #include "quit_hold.h"
@@ -301,6 +304,80 @@ static void compile_shaders(menu *m)
     else snprintf(m->message, sizeof m->message, "%d shader%s compiled, %d failed, %d left.", r.compiled, r.compiled == 1 ? "" : "s", r.failed, m->shaders_pending);
 }
 
+static char g_build[64];   /* the build line of the log, shown in the corner of the menus */
+static int quit_popup_key(void);
+
+/* The other console's address, typed on the system keyboard. */
+static void edit_address(menu *m)
+{
+    char text[FZGX_ADDRESS_MAX];
+    SwkbdConfig kbd;
+    Result rc = swkbdCreate(&kbd, 0);
+    if (R_SUCCEEDED(rc)) {
+        swkbdConfigMakePresetDefault(&kbd);
+        swkbdConfigSetHeaderText(&kbd, "Address of the console that hosts");
+        swkbdConfigSetGuideText(&kbd, "192.168.1.20");
+        swkbdConfigSetInitialText(&kbd, m->cfg.online_address);
+        swkbdConfigSetStringLenMax(&kbd, sizeof text - 1);
+        rc = swkbdShow(&kbd, text, sizeof text);
+        swkbdClose(&kbd);
+    }
+    if (R_FAILED(rc)) { /* cancelled as well */
+        fzgx_log("online: the keyboard returned 0x%x", (unsigned)rc);
+        return;
+    }
+    uint8_t ip[4];
+    uint16_t port;
+    if (!fzgx_udp_parse(text, ip, &port)) {
+        snprintf(m->message, sizeof m->message, "\"%s\" is not an address: four numbers, as in 192.168.1.20", text);
+        return;
+    }
+    snprintf(m->cfg.online_address, sizeof m->cfg.online_address, "%s", text);
+}
+
+/* Meets the other console before the game starts, with a screen that says where it is at. True once both are to start. */
+static bool meet_online(menu *m, fzgx_launch *l)
+{
+    const int role = m->cfg.online;
+    char address[FZGX_ADDRESS_MAX];
+    if (!fzgx_lobby_open(role, m->cfg.online_address, m->cfg.online_delay, m->build, l, address)) {
+        snprintf(m->message, sizeof m->message, "Online play could not start: is the console on a network? (see the log)");
+        return false;
+    }
+    int shown_state = -1, shown_quit = -2;
+    unsigned shown_done = 0, done, total;
+    fzgx_net_state state;
+    while ((state = fzgx_np_status()) < FZGX_NET_LAUNCH) {
+        padUpdate(g_menu_pad);
+        fzgx_minus_poll((padGetButtons(g_menu_pad) & HidNpadButton_Minus) != 0);
+        if (!fzgx_applet_running() || (padGetButtonsDown(g_menu_pad) & HidNpadButton_B)) {
+            fzgx_log("online: given up in the launcher (state %d)", (int)state);
+            fzgx_lobby_close();
+            return false;
+        }
+        fzgx_net_progress(fzgx_np_session(), &done, &total);
+        if ((int)state != shown_state || done / 64 != shown_done / 64 || quit_popup_key() != shown_quit) {
+            if ((int)state != shown_state) fzgx_log("online: state %d", (int)state);
+            shown_state = (int)state;
+            shown_done = done;
+            shown_quit = quit_popup_key();
+            fzgx_view v;
+            menu_build_online(g_build, role, address, (int)state, done, total, g_quit_left_ms, QUIT_HOLD_S * 1000, &v);
+            gui_show(&v, 0);
+        }
+        fzgx_np_step(8);
+    }
+    if (state == FZGX_NET_LAUNCH && fzgx_lobby_finish(l)) return true;
+    if (state == FZGX_NET_REFUSED)
+        snprintf(m->message, sizeof m->message, "Online: %s.", fzgx_net_reason_text(fzgx_net_refusal(fzgx_np_session())));
+    else if (state == FZGX_NET_LEFT) snprintf(m->message, sizeof m->message, "Online: the other console left.");
+    else if (state == FZGX_NET_LOST) snprintf(m->message, sizeof m->message, "Online: %s does not answer.", address);
+    else snprintf(m->message, sizeof m->message, "Online: the shared memory card could not be written (see the log).");
+    fzgx_log("online: no session: %s", m->message);
+    fzgx_lobby_close();
+    return false;
+}
+
 /* Returns 1 if the game ran (or was attempted), 0 if nothing could start. */
 static bool g_game_ran;
 
@@ -343,13 +420,20 @@ static int start(menu *m)
     l.audio = m->cfg.audio;
     l.overclock = m->cfg.overclock;
     l.frame_skip = m->cfg.frame_skip;
+    l.wide = l.aspect == FZGX_ASPECT_4_3_STRETCH;
     fzgx_log("launch: %s (%s), %s, %d Hz, EFB scale %d, clocks %s, frame skip %s, debug mask 0x%x, card %s", d->game_id, d->path,
              fzgx_aspect_name(l.aspect), l.refresh_hz, l.efb_scale,
              l.overclock ? "boost" : "system default", fzgx_skip_name(l.frame_skip), l.debug, l.memcard_a);
 
+    if (m->cfg.online != FZGX_ONLINE_OFF && !meet_online(m, &l)) {
+        m->cfg = before; /* nothing ran: the "next run only" options are still to be used */
+        if (l.debug && fzgx_config_save(&m->cfg, CONFIG_PATH) != 0) fzgx_log("config: cannot write " CONFIG_PATH);
+        return 0;
+    }
     gui_release();
     fzgx_ui_close();
     int rc = fzgx_game_run(&l);
+    fzgx_lobby_close();
     fzgx_log("launch: game returned %d", rc);
     /* A game that ran leaves its threads and memory behind: the launcher quits after it. */
     if (rc >= 0) g_game_ran = true;
@@ -364,7 +448,6 @@ static int start(menu *m)
 
 extern char _start[]; /* the image start, relocated: every address of a log resolves against the ELF with it */
 
-static char g_build[64];   /* the build line of the log, shown in the corner of the menus */
 
 static void log_build(void)
 {
@@ -577,6 +660,7 @@ int main(int argc, char **argv)
                 else if (m.row == ROW_DEBUG) { m.view = VIEW_DEBUG; m.drow = 0; }
                 else if (m.row == ROW_CONTROLLERS) open_controller_applet(&m);
                 else if (m.row == ROW_SHADERS) compile_shaders(&m);
+                else if (m.row == ROW_ONLINE && m.cfg.online == FZGX_ONLINE_JOIN) edit_address(&m);
                 else change(&m, 1);
                 dirty = true;
             }
