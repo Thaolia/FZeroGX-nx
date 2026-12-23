@@ -373,6 +373,71 @@ static void test_latched(void)
     EQ(read_port0(&in).button, 0x0400);
 }
 
+static fzgx_pad_input g_mine;
+static int g_exchanges;
+static void fake_exchange(const fzgx_pad_input *mine, fzgx_pad_input in[FZGX_PAD_PORTS])
+{
+    for (int i = 0; i < FZGX_PAD_PORTS; i++) CHECK(!in[i].connected && !in[i].buttons);
+    g_exchanges++;
+    g_mine = *mine;
+    in[0].connected = in[1].connected = true;
+    in[0].buttons = FZGX_PAD_IN_X;
+    in[1].buttons = FZGX_PAD_IN_Y;
+}
+
+/* Online play: the game sees what the exchange gives, the exchange what this console's player holds. */
+static void test_exchange(void)
+{
+    memset(g_fake, 0, sizeof g_fake);
+    fzgx_pad_set_latched(1);
+    fzgx_pad_poll(); /* nothing connected here */
+    fzgx_pad_set_exchange(1, fake_exchange);
+    g_fake[0].buttons = FZGX_PAD_IN_B;
+    g_fake[0].stick_x = 1234;
+    g_fake[1].connected = true; /* a second controller here does not play */
+    g_fake[1].buttons = FZGX_PAD_IN_START;
+    fzgx_pad_poll();
+    CHECK(g_mine.connected); /* unplugged or not, this console's player stays in the game */
+    EQ(g_mine.buttons, FZGX_PAD_IN_B);
+    EQ(g_mine.stick_x, 1234);
+    read_pads(); /* newly connected: not ready once */
+    read_pads();
+    EQ(g_exchanges, 1); /* one a tick, however often the game reads */
+    EQ(g_st[0].button, 0x0400);
+    EQ(g_st[1].button, 0x0800);
+    EQ(g_st[2].err, -1);
+
+    /* a script's buttons reach the exchange for this console's port only */
+    fzgx_pad_step st[4];
+    int bad = 0, step;
+    EQ(fzgx_pad_script_parse("0 A 1\nP2 0 Z 1\n", st, 4, &bad), 2);
+    fzgx_pad_script_start(st, 2);
+    fzgx_pad_script_frame(&step);
+    fzgx_pad_poll();
+    EQ(g_mine.buttons, FZGX_PAD_IN_B);
+    fzgx_pad_script_frame(&step);
+    fzgx_pad_poll();
+    EQ(g_mine.buttons, FZGX_PAD_IN_B | FZGX_PAD_IN_Z);
+    fzgx_pad_script_start(NULL, 0);
+
+    /* port 2 is this console's: its rumble shakes the first controller here, port 1's nothing */
+    g_motor_calls = 0;
+    PADControlMotor(0, 1);
+    EQ(g_motor_calls, 0);
+    PADControlMotor(1, 1);
+    EQ(g_motor_calls, 1); EQ(g_motor_port, 0); CHECK(g_motor_on);
+    PADControlMotor(1, 0);
+    EQ(g_motor_calls, 2); EQ(g_motor_port, 0); CHECK(!g_motor_on);
+    PADControlMotor(0, 0);
+
+    fzgx_pad_set_exchange(0, NULL);
+    memset(g_fake, 0, sizeof g_fake);
+    fzgx_pad_poll();
+    read_pads();
+    for (int i = 0; i < 4; i++) EQ(g_st[i].err, -1);
+    fzgx_pad_set_latched(0);
+}
+
 static void test_sticks_triggers(void)
 {
     static const struct { int16_t in; s8 out; } axes[] = {
@@ -600,6 +665,7 @@ int main(void)
     test_script_play();
     test_script_every();
     test_script_pad();
+    test_exchange();
 
     /* no backend: nothing connected anywhere */
     fzgx_pad_set_backend(NULL, NULL);

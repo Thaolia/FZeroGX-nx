@@ -117,6 +117,17 @@ $(BUILD_DIR)/tests/test_pad: src/platform/pad/pad.c src/platform/pad/pad_port.h 
 		$(DECOMP_INC) src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/pad/pad.c src/platform/pad/pad_script.c \
 		tests/test_pad.c -o $@
 
+# The online session: the protocol over a simulated link, then the whole of it between two processes over UDP.
+$(BUILD_DIR)/tests/test_net_session: src/platform/net/net_session.c src/platform/net/net_session.h tests/test_net_session.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -D_DEFAULT_SOURCE -Isrc/platform/net src/platform/net/net_session.c tests/test_net_session.c -o $@
+
+$(BUILD_DIR)/tests/test_net_play: src/platform/net/net_session.c src/platform/net/net_session.h src/platform/net/net_udp.c src/platform/net/net_udp.h \
+                                  src/platform/net/net_play.c src/platform/net/net_play.h src/platform/pad/pad_port.h tests/test_net_play.c
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -D_DEFAULT_SOURCE -Isrc/platform/net -Isrc/platform/pad src/platform/net/net_session.c src/platform/net/net_udp.c \
+		src/platform/net/net_play.c tests/test_net_play.c -o $@
+
 # ARAM and audio. ARQ serves requests on the posting thread; the AX test runs its output thread.
 AR_SRC := src/compat/fzgx_platform.c src/platform/os/os_core.c src/platform/ar/ar.c
 AX_SRC := $(AR_SRC) src/platform/ax/ax.c src/platform/ax/mix.c src/platform/ax/axfx.c src/platform/ax/ax_out.c
@@ -312,7 +323,7 @@ $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/o
 		-Isrc/compat -Isrc/platform/os $(DECOMP_INC) src/compat/fzgx_platform.c \
 		src/platform/os/os_core.c src/platform/os/os_thread.c tests/test_os_thread.c -lpthread -o $@
 
-test: $(BUILD_DIR)/tools/spec_build_host $(BUILD_DIR)/tests/test_spec_keys $(BUILD_DIR)/tests/test_paint $(BUILD_DIR)/tests/test_menu_view $(BUILD_DIR)/tests/test_quit_hold $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_log_rotate $(BUILD_DIR)/tests/test_state_hash $(BUILD_DIR)/tests/test_net_sum $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
+test: $(BUILD_DIR)/tools/spec_build_host $(BUILD_DIR)/tests/test_net_session $(BUILD_DIR)/tests/test_net_play $(BUILD_DIR)/tests/test_spec_keys $(BUILD_DIR)/tests/test_paint $(BUILD_DIR)/tests/test_menu_view $(BUILD_DIR)/tests/test_quit_hold $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_log_rotate $(BUILD_DIR)/tests/test_state_hash $(BUILD_DIR)/tests/test_net_sum $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
       $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread $(BUILD_DIR)/tests/test_os_sdk \
       $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_os_mmu $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
@@ -350,6 +361,8 @@ test: $(BUILD_DIR)/tools/spec_build_host $(BUILD_DIR)/tests/test_spec_keys $(BUI
 	$(BUILD_DIR)/tests/test_log_rotate
 	$(BUILD_DIR)/tests/test_state_hash $(BUILD_DIR)/tests
 	$(BUILD_DIR)/tests/test_net_sum
+	$(BUILD_DIR)/tests/test_net_session
+	$(BUILD_DIR)/tests/test_net_play
 	$(BUILD_DIR)/tests/test_gx_texture
 	$(BUILD_DIR)/tests/test_gx_gp
 	$(BUILD_DIR)/tests/test_gx_tev

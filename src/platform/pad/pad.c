@@ -77,6 +77,9 @@ static void (*g_sample)(fzgx_pad_input in[FZGX_PAD_PORTS]);
 static void (*g_motor_hook)(int port, bool on);
 #endif
 
+static void (*g_exchange)(const fzgx_pad_input *mine, fzgx_pad_input in[FZGX_PAD_PORTS]); /* online play */
+static int g_exchange_port;
+
 static fzgx_pad_input g_in[FZGX_PAD_PORTS];
 static bool g_pad_on;                     /* PADInit done: the PAD library reads the ports */
 static bool g_latched;                    /* PADRead uses the last poll's sample (fzgx_pad_set_latched) */
@@ -100,11 +103,19 @@ void fzgx_pad_set_backend(void (*sample)(fzgx_pad_input in[FZGX_PAD_PORTS]), voi
     g_motor_hook = motor;
 }
 
+void fzgx_pad_set_exchange(int port, void (*exchange)(const fzgx_pad_input *mine, fzgx_pad_input in[FZGX_PAD_PORTS]))
+{
+    g_exchange_port = port;
+    g_exchange = exchange;
+}
+
 static void set_motor(int chan, bool on)
 {
     if (g_motor[chan] == on) return;
     g_motor[chan] = on;
-    if (g_motor_hook) g_motor_hook(chan, on);
+    if (!g_motor_hook) return;
+    if (!g_exchange) g_motor_hook(chan, on);
+    else if (chan == g_exchange_port) g_motor_hook(0, on);
 }
 
 static void sample(void)
@@ -113,7 +124,13 @@ static void sample(void)
     memset(in, 0, sizeof in);
     if (g_sample) g_sample(in);
     u32 scripted = fzgx_pad_script_buttons(); /* auto_input */
-    if (scripted || fzgx_pad_script_active()) {
+    if (g_exchange) {
+        fzgx_pad_input mine = in[0];
+        mine.connected = true;
+        if (fzgx_pad_script_port() == g_exchange_port) mine.buttons |= scripted;
+        memset(in, 0, sizeof in);
+        g_exchange(&mine, in);
+    } else if (scripted || fzgx_pad_script_active()) {
         const unsigned ports = fzgx_pad_script_ports();
         for (int chan = 0; chan < FZGX_PAD_PORTS; chan++)
             if (ports >> chan & 1u) in[chan].connected = true;

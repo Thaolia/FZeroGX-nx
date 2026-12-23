@@ -52,6 +52,12 @@ void fzgx_pad_poll(void);
  * exchange of inputs between two consoles needs). */
 void fzgx_pad_set_latched(int on);
 
+/* Online play: this console has one controller in the game, on `port` (0 to 3). At each sample `exchange` gets it
+ * (player 1's controller here, with the buttons auto_input holds for that port) and fills all the ports with what the
+ * game plays; it may wait. in arrives zeroed. The port's rumble goes to player 1's controller, the other ports' nowhere.
+ * Use it with the latch on: one sample per tick. NULL: back to this console's own controllers. */
+void fzgx_pad_set_exchange(int port, void (*exchange)(const fzgx_pad_input *mine, fzgx_pad_input in[FZGX_PAD_PORTS]));
+
 #ifdef __SWITCH__
 /* libnx backend (pad_nx.c): players 1-4, the handheld Joy-Cons on player 1. */
 void fzgx_pad_nx_sample(fzgx_pad_input in[FZGX_PAD_PORTS]);
