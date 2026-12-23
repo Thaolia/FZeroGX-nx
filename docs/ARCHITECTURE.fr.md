@@ -3273,8 +3273,8 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   dans les variables du port. Cela couvre un script d'environ 53 secondes de temps de jeu, une console contre un émulateur, et ce
   que contiennent les sommes et les dumps : l'arène et les variables du jeu, pas le tas du port, et un pointeur dans le
   tas seulement comme « un pointeur de tas ».
-- Une course entière (2026-12-23, `assets/auto_input_vs_race.example`, sous Ryujinx 1.4.0 seulement, **non exécuté sur la
-  console**) : un script presse des boutons et ne sait pas diriger (une machine dont le joueur ne faisait que tenir A
+- Une course entière (2026-12-23, `assets/auto_input_vs_race.example`, d'abord sous Ryujinx 1.4.0 seulement, puis sur la
+  console, plus bas) : un script presse des boutons et ne sait pas diriger (une machine dont le joueur ne faisait que tenir A
   pendant 32 100 ticks est restée contre un mur du premier tour), et un ghost ne peut pas la conduire non plus : il
   contient des positions et des angles, pas les manettes. Le mot de script `CPU` (`src/launcher/cpu_drive.c`) confie donc
   les machines des joueurs au pilote ordinateur du jeu, par `fn_1_8D894`, la fonction que le jeu appelle lui-même pour une
@@ -3285,7 +3285,16 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
   bouton pressé ni faute invitée ; le run continue jusqu'au tick 17 356. Deux runs dont les scripts ne diffèrent qu'après
   l'arrivée ont la même somme aux 16 067 ticks qui précèdent le premier appui différent. Les boutons d'une vraie manette
   s'ajoutent à ceux du script : ne pas y toucher pendant un tel run.
-- Pas encore couvert : une sauvegarde pendant la session, une course entière sur la console, les pièces personnalisées,
+  Vingt-deuxième run console (2026-12-23, NRO `90117c1` avec la décomp `e918c15a7`, ce script, contre Ryujinx 1.4.0 avec
+  le même NRO, le `config.ini` et la carte mémoire de la Switch, dumps au tick 13035) : la console joue tout le script,
+  17 755 ticks, et le jeu rend 0. Sur ces 17 755 ticks, tous enregistrés des deux côtés, 17 735 ont la même somme, et
+  chaque somme contient les blocs des concurrents en entier : la course est la même des deux côtés. Les 20 autres sont les
+  ticks de la tranche 319 pendant la course (3579 à 15967, tous les 652). Dans les dumps, les seuls mots de l'arène, des
+  données et du bss du jeu qu'aucun pointeur vers le même endroit n'explique sont 49 copies d'une même adresse de pile
+  dans cette tranche, dans la réserve de lignes que dessinent les effets (`lbl_1_bss_6C840`) : `fn_1_581AC` copie 16
+  sommets depuis un tableau de pile de 12 entrées. Le jeu ne dessine que les 12 ; demandé en M-178. Cela reste une console
+  contre un émulateur, un script et un circuit.
+- Pas encore couvert : une sauvegarde pendant la session, d'autres circuits et modes, les pièces personnalisées,
   deux consoles différentes (deux runs d'une même machine partagent son CPU et
   son build). Les hash de pages coûtent 480 à 590 ms par
   échantillon sur Ryujinx : un outil de diagnostic, pas un contrôle de netplay.

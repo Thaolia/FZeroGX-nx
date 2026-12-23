@@ -2971,7 +2971,7 @@ nothing the game can see follows the host's timing any more:
   pointer, to the same offset when it points into the arena or the image; the other differences are in the port's own variables. This covers one
   script of about 53 seconds of game time, a console against an emulator, and what the sums and dumps hold: the arena
   and the game's variables, not the port's heap, and a pointer into the heap only as "a heap pointer".
-- A whole race (2026-12-23, `assets/auto_input_vs_race.example`, Ryujinx 1.4.0 only, **not run on the console**): a script
+- A whole race (2026-12-23, `assets/auto_input_vs_race.example`, first on Ryujinx 1.4.0 only, then on the console, below): a script
   presses buttons and cannot steer (a machine whose player only held A for 32,100 ticks stayed against a wall of the
   first lap), and a ghost cannot drive one either: it holds positions and angles, not the pads. The script word `CPU`
   (`src/launcher/cpu_drive.c`) therefore hands the players' machines to the game's own computer driver, with
@@ -2982,7 +2982,15 @@ nothing the game can see follows the host's timing any more:
   button pressed and no guest fault; the run goes on to tick 17,356. Two runs whose scripts differ only after the finish
   have the same sum at the 16,067 ticks before the first press that differs. A real controller's buttons add to the
   script's: leave it alone during such a run.
-- Not covered yet: a save during the session, a whole race on the console, custom parts, two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
+  Twenty-second console run (2026-12-23, NRO `90117c1` with decomp `e918c15a7`, this script, against Ryujinx 1.4.0 with
+  the same NRO and the Switch's `config.ini` and memory card, dumps at tick 13035): the console plays the whole script,
+  17,755 ticks, and the game returns 0. Of those 17,755 ticks, all recorded on both sides, 17,735 have the same sum, and
+  each sum holds the racers' blocks whole: the race is the same on both. The 20 others are the ticks of slice 319 while
+  the race runs (3579 to 15967, every 652). In the dumps, the only words of the arena, the game's data and the game's bss
+  that no pointer to the same place explains are 49 copies of one stack address in that slice, in the pool of lines the
+  effects draw (`lbl_1_bss_6C840`): `fn_1_581AC` copies 16 vertices from a 12-entry stack array. The game draws the 12
+  only; requested as M-178. This is still a console against an emulator, one script and one course.
+- Not covered yet: a save during the session, other courses and modes, custom parts, two different consoles (two runs of one machine share its CPU and its build). The page hashes cost 480 to 590 ms a sample on Ryujinx: a
   diagnostic, not a netplay check.
 
 ## Display and timing
