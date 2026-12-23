@@ -56,6 +56,8 @@ void fzgx_pad_set_latched(int on);
 /* libnx backend (pad_nx.c): players 1-4, the handheld Joy-Cons on player 1. */
 void fzgx_pad_nx_sample(fzgx_pad_input in[FZGX_PAD_PORTS]);
 void fzgx_pad_nx_motor(int port, bool on);
+/* The ports whose Switch L was down at the last sample (bit n = port n): no GameCube button, the CPU pilot's key. */
+unsigned fzgx_pad_nx_l_held(void);
 /* The four players and the styles they may use (whole controllers only); the launcher calls it too, before its Controller screen. */
 void fzgx_pad_nx_configure(void);
 #endif

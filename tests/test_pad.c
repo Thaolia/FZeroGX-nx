@@ -140,6 +140,21 @@ static void test_script_cpu(void)
     fzgx_pad_script_start(NULL, 0);
 }
 
+/* NXL is the Switch's own L, no GameCube button: like CPU, only the launcher sees it. */
+static void test_script_nxl(void)
+{
+    fzgx_pad_step st[2];
+    int bad = 0, step;
+    EQ(fzgx_pad_script_parse("0 nxl 1\n0 A+NXL 1\n", st, 2, &bad), 2);
+    EQ(st[0].buttons, FZGX_PAD_SCRIPT_NXL);
+    fzgx_pad_script_start(st, 2);
+    EQ(fzgx_pad_script_frame(&step), FZGX_PAD_SCRIPT_NXL);
+    EQ(fzgx_pad_script_buttons(), 0);
+    EQ(fzgx_pad_script_frame(&step), FZGX_PAD_SCRIPT_NXL | FZGX_PAD_IN_A);
+    EQ(fzgx_pad_script_buttons(), FZGX_PAD_IN_A);
+    fzgx_pad_script_start(NULL, 0);
+}
+
 /* The example scripts shipped in assets/ must parse: one stops at SELECT MACHINE, the other goes
  * on to the race load and holds A. */
 static int load_example(const char *path, fzgx_pad_step *st)
@@ -575,6 +590,7 @@ int main(void)
     test_latched();
     test_script_ports();
     test_script_cpu();
+    test_script_nxl();
     test_sticks_triggers();
     test_motor();
     test_si();

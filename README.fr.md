@@ -143,7 +143,9 @@ tourne pas.
 ![Manette Switch vers manette GameCube](docs/controls.fr.svg)
 
 Les boutons suivent leur étiquette imprimée : A, B, X et Y vers A, B, X et Y de la GameCube, ZR et ZL vers les gâchettes R et L, R vers Z, plus vers START, croix vers croix, stick gauche vers le
-stick principal, stick droit vers le stick C. L ne sert pas. Maintenir moins 3 secondes quitte, dans les menus comme en jeu.
+stick principal, stick droit vers le stick C. L ne sert pas, sauf au pilote CPU ci-dessous. Maintenir moins 3 secondes quitte, dans les menus comme en jeu.
+
+**Pilote CPU** (Debug options, désactivé par défaut) : en course, L confie ta machine au pilote ordinateur du jeu, et L de nouveau te la rend, chaque joueur avec sa manette ; le choix vaut pour une course. `CPU PILOT` s'affiche en haut à gauche tant que l'ordinateur conduit. Il conduit au niveau le plus difficile du jeu (Master, Very Hard en mode histoire) ; les adversaires gardent le niveau choisi. Pour le jeu, c'est toi qui as couru : un record, un fantôme ou un déblocage obtenu par l'ordinateur va sur ta carte mémoire, par-dessus les tiens. Copie d'abord le fichier de la carte si tu tiens à tes temps. Indisponible en mode déterministe.
 
 Deux à quatre joueurs : la ligne Controllers du launcher montre ce que tient chaque joueur et ouvre l'écran Manettes de la console, où chaque joueur reçoit une Pro Controller ou
 une paire de Joy-Con (un Joy-Con seul n'est pas accepté). Exécuté sur la console à deux joueurs (une paire de Joy-Con et une Pro Controller). En mode portable, détacher d'abord les Joy-Con : l'écran de la console attribue les manettes détachées.

@@ -27,6 +27,7 @@ USA_GAME     ?=
 # linker script; the port generates the same header into the build tree.
 SDK_ADDR    := $(BUILD_DIR)/include/sdk_addresses.h
 DECOMP_INC  := -I$(FZGX_DECOMP)/include -I$(BUILD_DIR)/include
+CPU_RATES   := $(BUILD_DIR)/include/cpu_rates.h
 # The port's own sources include the decomp's headers like any other (with -Werror since M-029).
 DECOMP_SYS  := $(DECOMP_INC)
 
@@ -40,6 +41,9 @@ all: check test nro
 
 $(SDK_ADDR): $(FZGX_DECOMP)/config/$(FZGX_VERSION)/ldscript.tpl src/probe_build.py
 	python3 src/probe_build.py --decomp $(FZGX_DECOMP) --version $(FZGX_VERSION) --sdk-addresses $(@D)
+
+$(CPU_RATES): $(FZGX_DECOMP)/src/rel/main_rel/enemy_ctrl.c src/tools/gen_cpu_rates.py
+	python3 -I src/tools/gen_cpu_rates.py $(FZGX_DECOMP) $@
 
 # Everything compiled against the decomp's headers waits for it.
 $(addprefix $(BUILD_DIR)/tests/,test_card_api test_compat test_cpu_drive test_os test_os_module test_os_mmu test_os_thread test_os_sdk \
@@ -67,7 +71,7 @@ $(BUILD_DIR)/tests/test_ghost_probe: src/launcher/ghost_probe.c src/launcher/gho
 	$(HOST_CC) -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc/launcher $(DECOMP_INC) \
 		-include src/compat/mwcc_intrinsics.h src/launcher/ghost_probe.c tests/test_ghost_probe.c -o $@
 
-$(BUILD_DIR)/tests/test_cpu_drive: src/launcher/cpu_drive.c src/launcher/cpu_drive.h tests/test_cpu_drive.c
+$(BUILD_DIR)/tests/test_cpu_drive: src/launcher/cpu_drive.c src/launcher/cpu_drive.h tests/test_cpu_drive.c $(CPU_RATES)
 	@mkdir -p $(@D)
 	$(HOST_CC) -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc/launcher $(DECOMP_INC) \
 		-include src/compat/mwcc_intrinsics.h src/launcher/cpu_drive.c tests/test_cpu_drive.c -o $@
@@ -407,7 +411,7 @@ NX_LIBS   := $(UAM_LIB) -lstdc++ -ldeko3dd -lnx -lm
 else
 NX_LIBS   := $(UAM_LIB) -lstdc++ -ldeko3d -lnx -lm
 endif
-NX_SRC    := $(filter-out src/launcher/game_run.c src/launcher/ord_pool.c,$(wildcard src/launcher/*.c)) src/platform/card/gcmc.c src/platform/card/card_api.c \
+NX_SRC    := $(filter-out src/launcher/game_run.c src/launcher/ord_pool.c src/launcher/cpu_drive.c,$(wildcard src/launcher/*.c)) src/platform/card/gcmc.c src/platform/card/card_api.c \
              src/compat/fzgx_platform.c src/compat/fzgx_debug.c src/platform/os/os_core.c src/platform/os/os_thread.c \
              src/platform/os/os_module.c src/platform/os/os_mmu.c src/platform/dvd/dvd_fs.c src/platform/dvd/dvd.c \
              src/platform/vi/vi.c src/platform/gx/gx_texture.c src/platform/gx/gx_gp.c src/platform/gx/gx_fifo.c \
@@ -416,7 +420,7 @@ NX_SRC    := $(filter-out src/launcher/game_run.c src/launcher/ord_pool.c,$(wild
              src/platform/ax/mix.c src/platform/ax/axfx.c src/platform/ax/ax_out.c src/platform/mtx/mtx.c
 NX_OBJ    := $(patsubst src/%.c,$(NX_OBJ_DIR)/%.o,$(NX_SRC))
 # What the game-nro link adds: the code that calls into the game or into the decomp's GX library.
-NX_GAME_SRC := src/launcher/game_run.c src/launcher/ord_pool.c src/platform/os/os_sdk.c src/compat/mwcc_runtime.c src/compat/mwcc_frsqrte.c \
+NX_GAME_SRC := src/launcher/game_run.c src/launcher/ord_pool.c src/launcher/cpu_drive.c src/platform/os/os_sdk.c src/compat/mwcc_runtime.c src/compat/mwcc_frsqrte.c \
                src/platform/gx/gx_api.c src/platform/gx/gx_misc.c src/platform/gx/gx_game.c
 # GFZP01 (experiment): stand-ins for the symbols the decomp's PAL objects reference and no object defines (M-160).
 ifneq ($(FZGX_VERSION),GFZE01)
@@ -440,6 +444,7 @@ $(UAM_LIB): $(UAM_NX)/build.ninja src/platform/uamc/uam_compile.cpp src/platform
 $(NX_DIR)/fzerogx.elf $(NX_DIR)/fzerogx_game.elf $(NX_DIR)/fzerogx_trace.elf $(NX_DIR)/fzerogx_heapcheck.elf: | $(UAM_LIB)
 
 $(NX_OBJ) $(NX_GAME_OBJ): | $(SDK_ADDR)
+$(NX_OBJ_DIR)/launcher/cpu_drive.o: $(CPU_RATES)
 # Each NRO runs one region's disc: its title and icon say which. The icons are drawn by src/tools/make_icon.py
 # (python3 -I src/tools/make_icon.py PAL assets/icon_PAL.jpg).
 REGION_GFZE01 := USA
@@ -475,6 +480,7 @@ $(NX_PLAIN_DIR)/%.o: src/%.c
 
 -include $(NX_PLAIN_OBJ:.o=.d)
 $(NX_PLAIN_OBJ): | $(SDK_ADDR)
+$(NX_PLAIN_DIR)/launcher/cpu_drive.o: $(CPU_RATES)
 endif
 
 # Link-level analysis of the compile-game objects against the port's own Switch objects.
@@ -512,6 +518,9 @@ $(GAME_LIB): link-game src/tools/game_archive.py
 	python3 -I src/tools/game_archive.py --game $(BUILD_DIR)/game --prefix $(NX_PREFIX) --out $@ \
 		--linker-script $(DEVKITPRO)/libnx/switch.ld --version $(FZGX_VERSION) --decomp $(FZGX_DECOMP) $(if $(USA_GAME),--usa $(USA_GAME))
 
+# src/launcher/cpu_drive.c wraps the computer driver's setup and step (fn_1_C487C, fn_1_C4ABC): the CPU pilot's machine
+# runs them at the game's top level. Every game link needs both.
+CPU_WRAPS := -Wl,--wrap=fn_1_C487C -Wl,--wrap=fn_1_C4ABC
 # src/debug/tev_stages.c wraps fn_80073678 (the stage-count setter) to log a count above 8 with its caller.
 # src/debug/cri_error.c wraps fn_800595A4 (the CRI libraries' error sink) to log each error text.
 # src/debug/alloc_watch.c wraps the game's allocators fn_80009830 and fn_80008E34 to log, in the deterministic mode, the
@@ -523,7 +532,7 @@ $(NX_DIR)/fzerogx_game.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(NX_OBJ_DIR)/debug/tev_sta
 	$(GAME_LD_ENV) $(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_game.map) $(NX_OBJ) $(NX_GAME_OBJ) $(NX_OBJ_DIR)/debug/tev_stages.o \
 		$(NX_OBJ_DIR)/debug/cri_error.o $(NX_OBJ_DIR)/debug/alloc_watch.o $(NX_OBJ_DIR)/debug/packet_watch.o \
 		-Wl,--wrap=fn_80073678 -Wl,--wrap=fn_800595A4 -Wl,--wrap=fn_80009830 -Wl,--wrap=fn_80008E34 \
-		-Wl,--wrap=fn_1_4FC50 -Wl,--wrap=fn_1_4F734 $(GAME_LINK_LIB) $(NX_LIBS) -o $@
+		-Wl,--wrap=fn_1_4FC50 -Wl,--wrap=fn_1_4F734 $(CPU_WRAPS) $(GAME_LINK_LIB) $(NX_LIBS) -o $@
 	@if $(NX_PREFIX)objdump -d $@ | grep -q cntvct_el0; then echo "error: cntvct_el0 traps on the console" >&2; exit 1; fi
 
 # The build stamp lives in romfs, never in a compile definition (it would defeat ccache).
@@ -676,7 +685,7 @@ $(NX_DIR)/trace_wrap.o: $(NX_DIR)/trace_wrap.S
 
 $(NX_DIR)/fzerogx_trace.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB) $(NX_DIR)/trace_wrap.o
 	$(GAME_LD_ENV) $(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_trace.map) $(NX_OBJ) $(NX_GAME_OBJ) $(NX_DIR)/trace_wrap.o \
-		$(foreach f,$(TRACE_FUNCS),-Wl,--wrap=$(f) -Wl,-u,$(f)) $(GAME_LIB) $(NX_LIBS) -o $@
+		$(foreach f,$(TRACE_FUNCS),-Wl,--wrap=$(f) -Wl,-u,$(f)) $(CPU_WRAPS) $(GAME_LIB) $(NX_LIBS) -o $@
 
 $(NX_DIR)/fzerogx_trace.nro: $(NX_DIR)/fzerogx_trace.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt $(APP_ICON) \
                              $(ROMFS_SHADERS)
@@ -693,7 +702,7 @@ HEAP_CHECK_TRACE := $(if $(strip $(TRACE_FUNCS)),$(NX_DIR)/trace_wrap.o)
 $(NX_DIR)/fzerogx_heapcheck.elf: $(NX_OBJ) $(NX_GAME_OBJ) $(GAME_LIB) $(NX_OBJ_DIR)/debug/heap_check.o $(HEAP_CHECK_TRACE)
 	$(GAME_LD_ENV) $(NX_CC) $(NX_LDFLAGS:fzerogx.map=fzerogx_heapcheck.map) $(NX_OBJ) $(NX_GAME_OBJ) \
 		$(NX_OBJ_DIR)/debug/heap_check.o $(HEAP_CHECK_TRACE) \
-		$(foreach f,$(HEAP_CHECK_FUNCS) $(TRACE_FUNCS),-Wl,--wrap=$(f)) $(GAME_LIB) $(NX_LIBS) -o $@
+		$(foreach f,$(HEAP_CHECK_FUNCS) $(TRACE_FUNCS),-Wl,--wrap=$(f)) $(CPU_WRAPS) $(GAME_LIB) $(NX_LIBS) -o $@
 
 $(NX_DIR)/fzerogx_heapcheck.nro: $(NX_DIR)/fzerogx_heapcheck.elf $(NX_DIR)/fzerogx.nacp $(NX_DIR)/romfs/build.txt $(APP_ICON) \
                                  $(ROMFS_SHADERS)

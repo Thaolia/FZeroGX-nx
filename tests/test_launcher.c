@@ -102,9 +102,11 @@ static void test_config(const char *dir)
     EQ(fzgx_dbg_id_from("dl_check"), FZGX_DBG_DL_CHECK);
     EQ(fzgx_dbg_id_from("state_hash"), FZGX_DBG_STATE_HASH);
     EQ(fzgx_dbg_id_from("deterministic"), FZGX_DBG_DETERMINISTIC);
-    EQ(FZGX_DBG_DL_CHECK, FZGX_DBG_COUNT - 3);   /* each added last: the bits of a saved debug mask and the view's order stay */
-    EQ(FZGX_DBG_STATE_HASH, FZGX_DBG_COUNT - 2);
-    EQ(FZGX_DBG_DETERMINISTIC, FZGX_DBG_COUNT - 1);
+    EQ(fzgx_dbg_id_from("cpu_pilot"), FZGX_DBG_CPU_PILOT);
+    EQ(FZGX_DBG_DL_CHECK, FZGX_DBG_COUNT - 4);   /* each added last: the bits of a saved debug mask and the view's order stay */
+    EQ(FZGX_DBG_STATE_HASH, FZGX_DBG_COUNT - 3);
+    EQ(FZGX_DBG_DETERMINISTIC, FZGX_DBG_COUNT - 2);
+    EQ(FZGX_DBG_CPU_PILOT, FZGX_DBG_COUNT - 1);
     EQ(fzgx_dbg_id_from("nothing"), -1);
     EQ(fzgx_dbg_mode_from("always"), FZGX_DBG_ALWAYS);
     EQ(fzgx_dbg_mode_from("1"), -1);
@@ -135,6 +137,15 @@ static void test_config(const char *dir)
     EQ(fzgx_config_save(&c, path), 0);
     EQ(fzgx_config_load(&e, path), 0);
     CHECK(!memcmp(&e, &c, sizeof c));
+
+    /* the longest file: a disc path that fills the field and every debug option on */
+    fzgx_config big = c;
+    memset(big.disc, 'x', sizeof big.disc - 1);
+    big.disc[sizeof big.disc - 1] = 0;
+    for (int i = 0; i < FZGX_DBG_COUNT; i++) big.debug[i] = FZGX_DBG_ALWAYS;
+    EQ(fzgx_config_save(&big, path), 0);
+    EQ(fzgx_config_load(&e, path), 0);
+    CHECK(!memcmp(&e, &big, sizeof big));
 
     EQ(fzgx_memcard_mbits(59), 4);
     EQ(fzgx_memcard_mbits(251), 16);

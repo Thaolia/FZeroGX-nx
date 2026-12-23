@@ -1776,10 +1776,11 @@ static void write_ppm(const char *path, int step)
 static volatile int s_show_fps;
 /* The quit countdown of the launcher (Minus held): milliseconds left and the whole delay, left < 0 when no hold is running. */
 static volatile int s_quit_left_ms = -1, s_quit_total_ms = 1;
+static volatile unsigned s_pilot_ports; /* the CPU pilot's label: ports the computer drives */
 
-/* 5x7 glyphs of the overlays (rate counter, quit countdown): the digits, then F, P, S, Q, U, I, T, N (rows top to bottom,
- * bit 4 on the left). */
-static const uint8_t FPS_FONT[18][7] = {
+/* 5x7 glyphs of the overlays (rate counter, quit countdown, CPU pilot): the digits, then F, P, S, Q, U, I, T, N, C, L, O
+ * (rows top to bottom, bit 4 on the left). */
+static const uint8_t FPS_FONT[21][7] = {
     {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E},
     {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}, {0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E},
     {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}, {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E},
@@ -1789,13 +1790,15 @@ static const uint8_t FPS_FONT[18][7] = {
     {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E}, {0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D},
     {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}, {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E},
     {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}, {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11},
+    {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E}, {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F},
+    {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E},
 };
 
-/* The glyph of a character (the digits, F, P, S, Q, U, I, T, N), or -1: a space or anything else draws nothing. */
+/* The glyph of a character (the digits, F, P, S, Q, U, I, T, N, C, L, O), or -1: a space or anything else draws nothing. */
 static int glyph_of(char c)
 {
     if (c >= '0' && c <= '9') return c - '0';
-    static const char LETTERS[] = "FPSQUITN";
+    static const char LETTERS[] = "FPSQUITNCLO";
     for (int i = 0; LETTERS[i]; i++)
         if (LETTERS[i] == c) return 10 + i;
     return -1;
@@ -1881,6 +1884,24 @@ static void quit_overlay(DkCmdBuf cmd)
     dkCmdBufSetScissors(cmd, 0, &full, 1);
 }
 
+/* "CPU PILOT" in the top left corner of the screen image while the computer drives a player's machine; with more
+ * than player 1 alone, the players' numbers follow. */
+static void pilot_overlay(DkCmdBuf cmd)
+{
+    const unsigned ports = s_pilot_ports;
+    if (!ports) return;
+    char text[32] = "CPU PILOT";
+    size_t len = strlen(text);
+    for (int port = 0; ports != 1u && port < 4; port++)
+        if (ports >> port & 1u) len += (size_t)snprintf(text + len, sizeof text - len, " P%d", port + 1);
+    const uint32_t S = 3, pad = 6, x0 = 16, y0 = 14;
+    dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
+    fill_rect(cmd, x0 - pad, y0 - pad, (uint32_t)len * 6 * S - S + 2 * pad, 7 * S + 2 * pad, 0.0f, 0.0f, 0.0f);
+    draw_text(cmd, x0, y0, S, text);
+    DkScissor full = {0, 0, SCREEN_W, SCREEN_H};
+    dkCmdBufSetScissors(cmd, 0, &full, 1);
+}
+
 static void display_copy(DkCmdBuf cmd, const fzgx_fr_copy *k, int screen, bool capture)
 {
     dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);
@@ -1901,6 +1922,7 @@ static void display_copy(DkCmdBuf cmd, const fzgx_fr_copy *k, int screen, bool c
     DkImageRect dr = {(SCREEN_W - w) / 2, 0, 0, w, h, 1};
     dkCmdBufBlitImage(cmd, &src, &sr, &dst, &dr, DkBlitFlag_FilterLinear, 0);
     fps_overlay(cmd);
+    pilot_overlay(cmd);
     quit_overlay(cmd);
     if (capture) {
         dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
@@ -2729,6 +2751,7 @@ void fzgx_dk_capture_next(const char *path)
 void fzgx_dk_capture_ab(int on) { g.capture_ab = on; }
 
 void fzgx_dk_set_show_fps(int on) { s_show_fps = on; }
+void fzgx_dk_set_pilot(unsigned ports) { s_pilot_ports = ports; }
 void fzgx_dk_set_quit_countdown(int left_ms, int total_ms)
 {
     s_quit_total_ms = total_ms;

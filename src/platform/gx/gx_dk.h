@@ -73,6 +73,8 @@ void fzgx_dk_cost_experiment(void);
 
 /* Frames per second, in the top right corner of the screen (1) or not (0), from the next frame on. */
 void fzgx_dk_set_show_fps(int on);
+/* "CPU PILOT" in the top left corner while the computer drives a player's machine (bit n of ports = port n). */
+void fzgx_dk_set_pilot(unsigned ports);
 /* The launcher's quit hold (Minus): the milliseconds left of total_ms while it runs, a negative left when it does not;
  * a box with the count and a bar is drawn on the screen image. Safe to call before the renderer starts. */
 void fzgx_dk_set_quit_countdown(int left_ms, int total_ms);

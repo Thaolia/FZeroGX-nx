@@ -295,7 +295,7 @@ struct game_mode_view {
     int32_t unk_C;
 };
 extern struct game_mode_view game_mode_state;
-enum { MODE_RACE = 2 }; /* game_mode_state.mode while a race is loaded and runs */
+enum { MODE_RACE = 2, MODE_STORY = 9 }; /* game_mode_state.mode while a race, or the story module, is loaded and runs */
 extern int32_t lbl_1_bss_26C28;
 extern unsigned char live_camera_state[];
 extern unsigned char lbl_1_data_5B7C;
@@ -948,6 +948,7 @@ static void state_hash_tick(void)
  * the retrace; the memory card is the image read at the mount, never written back. */
 #define DET_START 820540800ll /* 2026-01-01 00:00:00, in seconds since 2000 */
 static bool g_det;
+static bool g_pilot; /* debug option cpu_pilot, never in the deterministic mode */
 static unsigned g_video_hz = 60;
 
 static uint32_t det_card_clock(void) { return (uint32_t)(DET_START + fzgx_platform_get_time_base() / FZGX_TIME_BASE_HZ); }
@@ -979,8 +980,18 @@ static void retrace(void)
     ghost_watch();
     if (pthread_equal(pthread_self(), g_main)) {
         g_ticks++;
-        const uint32_t handed = fzgx_cpu_drive_tick((held & FZGX_PAD_SCRIPT_CPU) && game_mode_state.mode == MODE_RACE);
+        const int racing = game_mode_state.mode == MODE_RACE;
+        unsigned l_held = fzgx_pad_nx_l_held();
+        if (held & FZGX_PAD_SCRIPT_NXL) l_held |= 1u << fzgx_pad_script_port();
+        const uint32_t handed = fzgx_cpu_drive_tick((held & FZGX_PAD_SCRIPT_CPU) && racing,
+                                                    g_pilot && (racing || game_mode_state.mode == MODE_STORY), l_held);
         if (handed) fzgx_log("game: machines 0x%x handed to the computer driver at tick %u", handed, g_ticks);
+        static unsigned piloted;
+        if (piloted != fzgx_cpu_pilot_ports()) {
+            piloted = fzgx_cpu_pilot_ports();
+            fzgx_dk_set_pilot(piloted);
+            fzgx_log("game: cpu pilot drives ports 0x%x at tick %u", piloted, g_ticks);
+        }
         net_sum_tick();
         state_hash_tick();
     }
@@ -1103,6 +1114,8 @@ int fzgx_game_run(const fzgx_launch *launch)
     g_arena_base = arena;
     fzgx_dbg_set_run(launch->debug);
     g_det = fzgx_dbg_on(FZGX_DBG_DETERMINISTIC) != 0;
+    g_pilot = !g_det && fzgx_dbg_on(FZGX_DBG_CPU_PILOT) != 0;
+    if (g_pilot) fzgx_log("game: cpu pilot on: L hands a player's machine to the computer driver and back");
     long long now = g_det ? DET_START : (long long)time(NULL) - SECS_1970_TO_2000;
     fzgx_platform_virtual_time(g_det);
     fzgx_os_init(arena, ARENA_SIZE, now);

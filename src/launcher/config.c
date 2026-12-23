@@ -196,7 +196,7 @@ int fzgx_config_load(fzgx_config *c, const char *path)
 
 int fzgx_config_save(const fzgx_config *c, const char *path)
 {
-    char buf[FZGX_PATH_MAX + 512];
+    char buf[FZGX_PATH_MAX + 1536]; /* the disc path, then every key and debug option at its longest */
     int n = fzgx_config_format(c, buf, sizeof buf);
     if (n < 0) return -1;
     FILE *f = fopen(path, "wb");

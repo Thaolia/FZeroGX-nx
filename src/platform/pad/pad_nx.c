@@ -4,7 +4,8 @@
  * B bottom, X top... on Nintendo's layout): A/B/X/Y to A/B/X/Y (B and Y were swapped from 2026-12-08 to 2026-12-09 at the
  * owner's request, then put back), Plus to Start, R to Z, ZR and ZL
  * to the R and L triggers (digital on the Switch: fully pressed, with the end-of-travel click),
- * D-pad to D-pad, left stick to the main stick, right stick to the C stick. L is unused. Minus
+ * D-pad to D-pad, left stick to the main stick, right stick to the C stick. L is no GameCube button:
+ * the CPU pilot's key (fzgx_pad_nx_l_held). Minus
  * is not a GameCube button: held for 3 seconds on any pad it quits the app (fzgx_minus_poll). Rumble is one fixed vibration, on or off; a controller that refuses it only logs.
  */
 #include <switch.h>
@@ -28,6 +29,7 @@ static u64 g_last_raw[FZGX_PAD_PORTS];   /* the Switch's own button word at the 
 static unsigned g_raw_logs;
 #define RAW_LOG_MAX 400
 static bool g_started;
+static unsigned g_l_held;
 static bool g_connected[FZGX_PAD_PORTS];
 static HidVibrationDeviceHandle g_vib[FZGX_PAD_PORTS][2];
 static int g_vib_count[FZGX_PAD_PORTS];
@@ -54,6 +56,7 @@ void fzgx_pad_nx_sample(fzgx_pad_input in[FZGX_PAD_PORTS])
 {
     if (!g_started) start();
     bool minus = false;
+    unsigned l_held = 0;
     for (int port = 0; port < FZGX_PAD_PORTS; port++) {
         PadState *pad = &g_pad[port];
         padUpdate(pad);
@@ -68,6 +71,7 @@ void fzgx_pad_nx_sample(fzgx_pad_input in[FZGX_PAD_PORTS])
         if (!o->connected) continue;
         u64 held = padGetButtons(pad);
         minus |= (held & HidNpadButton_Minus) != 0;
+        if (held & HidNpadButton_L) l_held |= 1u << port;
         u64 raw = held & 0xFFFF;   /* A B X Y, the stick clicks, L R ZL ZR, plus, minus and the D-pad: not the sticks' direction bits */
         if (raw != g_last_raw[port] && g_raw_logs < RAW_LOG_MAX) {
             OSReport("pad: port %d Switch buttons 0x%x -> 0x%x\n", port + 1, (unsigned)g_last_raw[port], (unsigned)raw);
@@ -85,8 +89,11 @@ void fzgx_pad_nx_sample(fzgx_pad_input in[FZGX_PAD_PORTS])
         o->trigger_l = (held & HidNpadButton_ZL) ? 255 : 0;
         o->trigger_r = (held & HidNpadButton_ZR) ? 255 : 0;
     }
+    g_l_held = l_held;
     fzgx_minus_poll(minus);
 }
+
+unsigned fzgx_pad_nx_l_held(void) { return g_l_held; }
 
 /* Vibration handles depend on the style the player holds now: (re)initialise them when it
  * changed since the last command. */

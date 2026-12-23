@@ -137,7 +137,9 @@ of the card and put it back on the SD while the game is not running.
 ![Switch controller to GameCube controller](docs/controls.svg)
 
 Buttons follow their printed labels: A, B, X and Y to the GameCube's A, B, X and Y, ZR and ZL to the R and L triggers, R to Z, plus to START, D-pad to D-pad, left stick to the
-main stick, right stick to the C stick. L is unused. Holding minus for 3 seconds quits, in the menus and in the game.
+main stick, right stick to the C stick. L is unused, except by the CPU pilot below. Holding minus for 3 seconds quits, in the menus and in the game.
+
+**CPU pilot** (Debug options, off by default): during a race, L gives your machine to the game's computer driver, and L again gives it back, each player with their own controller; the choice lasts one race. `CPU PILOT` shows in the top left corner while the computer drives. It drives at the game's hardest level (Master, Very Hard in the story mode); the opponents keep the level you chose. The game counts the race as yours: a record, a ghost or an unlock made by the computer goes to your memory card, over your own. Copy the card file first if you care about your times. Not available in the deterministic mode.
 
 Two to four players: the launcher's Controllers row shows what each player holds and opens the console's own Controller screen, where each player gets a Pro Controller or a
 pair of Joy-Cons (a Joy-Con on its own is not accepted). Run on the console with two players (a pair of Joy-Cons and a Pro Controller). In handheld mode, detach the Joy-Cons first: the console's screen assigns detached controllers.

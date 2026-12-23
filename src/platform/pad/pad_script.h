@@ -15,6 +15,8 @@
  * The word CPU in the place of a button (`600 CPU 60`) presses nothing: fzgx_pad_script_frame returns FZGX_PAD_SCRIPT_CPU
  * while it is held, and the launcher then hands the players' machines to the game's computer driver (cpu_drive.h).
  * Hold it during a race, after the countdown.
+ * The word NXL is the Switch's own L (no GameCube button either): it presses the CPU pilot's key for the step's port
+ * (debug option cpu_pilot).
  * A frame is one frame the renderer presented: the caller
  * calls fzgx_pad_script_frame once per frame (the launcher: from the retrace hook, per frame
  * fzgx_dk_frames counted). Neither PADRead calls nor retraces would do: the game reads its
@@ -30,6 +32,7 @@
 #define FZGX_PAD_SCRIPT_MAX 256
 #define FZGX_PAD_SCRIPT_FILE 48
 #define FZGX_PAD_SCRIPT_CPU (1u << 31) /* the word CPU, no button (see above) */
+#define FZGX_PAD_SCRIPT_NXL (1u << 30) /* the word NXL: the Switch's own L, for the CPU pilot */
 
 typedef struct fzgx_pad_step {
     char file[FZGX_PAD_SCRIPT_FILE]; /* non-empty: a file step, the fields below are unused */
