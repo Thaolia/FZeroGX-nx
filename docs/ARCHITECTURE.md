@@ -3043,8 +3043,8 @@ runs. One controller per console: the host is player 1, the guest player 2, and 
 - End: a console that leaves says goodbye, one that is silent for 15 s is given up. The other one plays on alone, the
   missing player's controller unplugged.
 - Checksums: every packet carries the last 16 ticks' `net_sum.c` sums; a tick that differs is logged with its slice
-  (`online: tick N differs`), the game goes on. Slice 319 is known to differ while a race runs until M-178 is fixed in the
-  decomp. Every 600 ticks the log says how long this console waited and how many sums were compared.
+  (`online: tick N differs`), the game goes on. Slice 319 differed while a race ran up to the decomp
+  `e918c15a7` (M-178, fixed in `69f61a34d`; not measured again yet). Every 600 ticks the log says how long this console waited and how many sums were compared.
 - Tests: `test_net_session` (a link that loses 20 % of the packets, repeats and reorders them, noise, forged packets,
   refusals, silence; sixteen deliberate faults put in the protocol are each caught), `test_net_play` (two processes over
   127.0.0.1, with a stranger sending all along), `test_pad` (the exchange), `test_launcher`, `test_menu_view`.

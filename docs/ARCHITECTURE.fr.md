@@ -3353,8 +3353,8 @@ jeu. Une manette par console : l'hôte est le joueur 1, l'invité le joueur 2, e
 - Fin : une console qui part dit au revoir, une console muette pendant 15 s est abandonnée. L'autre continue seule, la
   manette du joueur absent débranchée.
 - Sommes : chaque paquet porte les sommes `net_sum.c` des 16 derniers ticks ; un tick qui diffère est journalisé avec sa
-  tranche (`online: tick N differs`), le jeu continue. La tranche 319 est connue pour différer pendant une course tant que
-  M-178 n'est pas corrigé dans la décomp. Tous les 600 ticks le log dit combien cette console a attendu et combien de
+  tranche (`online: tick N differs`), le jeu continue. La tranche 319 différait pendant une course jusqu'à la décomp
+  `e918c15a7` (M-178, corrigée dans `69f61a34d` ; pas encore mesuré de nouveau). Tous les 600 ticks le log dit combien cette console a attendu et combien de
   sommes ont été comparées.
 - Tests : `test_net_session` (un lien qui perd 20 % des paquets, les répète et les mélange, du bruit, des paquets forgés, les
   refus, le silence ; seize fautes mises exprès dans le protocole sont toutes vues), `test_net_play` (deux processus sur
