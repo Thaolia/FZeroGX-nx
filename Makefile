@@ -246,6 +246,10 @@ $(BUILD_DIR)/tests/test_state_hash: src/launcher/state_hash.c src/launcher/state
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -fsanitize=address,undefined -Isrc/launcher src/launcher/state_hash.c tests/test_state_hash.c -o $@
 
+$(BUILD_DIR)/tests/test_arena: src/launcher/arena.h tests/test_arena.c
+	@mkdir -p $(dir $@)
+	$(HOST_CC) $(HOST_CFLAGS) -std=c11 -Isrc/launcher tests/test_arena.c -o $@
+
 $(BUILD_DIR)/tests/test_net_sum: src/launcher/net_sum.c src/launcher/net_sum.h src/launcher/state_hash.c src/launcher/state_hash.h \
                                  tests/test_net_sum.c
 	@mkdir -p $(@D)
@@ -330,7 +334,7 @@ $(BUILD_DIR)/tests/test_os_thread: src/platform/os/os_thread.c src/platform/os/o
 		-Isrc/compat -Isrc/platform/os $(DECOMP_INC) src/compat/fzgx_platform.c \
 		src/platform/os/os_core.c src/platform/os/os_thread.c tests/test_os_thread.c -lpthread -o $@
 
-test: $(BUILD_DIR)/tools/spec_build_host $(BUILD_DIR)/tests/test_net_session $(BUILD_DIR)/tests/test_net_play $(BUILD_DIR)/tests/test_spec_keys $(BUILD_DIR)/tests/test_paint $(BUILD_DIR)/tests/test_menu_view $(BUILD_DIR)/tests/test_quit_hold $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_log_rotate $(BUILD_DIR)/tests/test_state_hash $(BUILD_DIR)/tests/test_net_sum $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
+test: $(BUILD_DIR)/tools/spec_build_host $(BUILD_DIR)/tests/test_net_session $(BUILD_DIR)/tests/test_net_play $(BUILD_DIR)/tests/test_spec_keys $(BUILD_DIR)/tests/test_paint $(BUILD_DIR)/tests/test_menu_view $(BUILD_DIR)/tests/test_quit_hold $(BUILD_DIR)/tests/test_cpuprof $(BUILD_DIR)/tests/test_log_rotate $(BUILD_DIR)/tests/test_state_hash $(BUILD_DIR)/tests/test_net_sum $(BUILD_DIR)/tests/test_arena $(BUILD_DIR)/tests/test_memcard $(BUILD_DIR)/tests/test_gci_import $(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests/test_card_api \
       $(BUILD_DIR)/tests/test_compat $(BUILD_DIR)/tests/test_os $(BUILD_DIR)/tests/test_os_thread $(BUILD_DIR)/tests/test_os_sdk \
       $(BUILD_DIR)/tests/test_os_module $(BUILD_DIR)/tests/test_os_mmu $(BUILD_DIR)/tests/test_dvd_asan $(BUILD_DIR)/tests/test_dvd_tsan \
       $(BUILD_DIR)/tests/dvdfix/disc.iso $(BUILD_DIR)/tests/test_vi_asan $(BUILD_DIR)/tests/test_vi_tsan \
@@ -368,6 +372,7 @@ test: $(BUILD_DIR)/tools/spec_build_host $(BUILD_DIR)/tests/test_net_session $(B
 	$(BUILD_DIR)/tests/test_log_rotate
 	$(BUILD_DIR)/tests/test_state_hash $(BUILD_DIR)/tests
 	$(BUILD_DIR)/tests/test_net_sum
+	$(BUILD_DIR)/tests/test_arena
 	$(BUILD_DIR)/tests/test_net_session
 	$(BUILD_DIR)/tests/test_net_play
 	$(BUILD_DIR)/tests/test_gx_texture

@@ -22,6 +22,7 @@
 
 #include <switch.h>
 
+#include "arena.h"
 #include "ax_port.h"
 #include "built_id.h"
 #include "card_port.h"
@@ -51,7 +52,6 @@
 #include "vi_port.h"
 #include "ord_pool.h"
 
-#define ARENA_SIZE (32u << 20) /* the console's 24 MiB MEM1, with room for 64-bit structures */
 #define SECS_1970_TO_2000 946684800
 
 void fzgx_game_main(int argc, char **argv); /* the game's main, renamed when the game is archived */
@@ -1125,7 +1125,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     ran = true;
     const fzgx_disc *d = &launch->disc;
 
-    void *arena = aligned_alloc(32, ARENA_SIZE);
+    void *arena = fzgx_arena_alloc();
     if (!arena) {
         fzgx_log("game: no memory for the %u MiB arena", ARENA_SIZE >> 20);
         return -1;

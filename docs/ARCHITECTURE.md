@@ -3043,17 +3043,28 @@ runs. One controller per console: the host is player 1, the guest player 2, and 
 - End: a console that leaves says goodbye, one that is silent for 15 s is given up. The other one plays on alone, the
   missing player's controller unplugged.
 - Checksums: every packet carries the last 16 ticks' `net_sum.c` sums; a tick that differs is logged with its slice
-  (`online: tick N differs`), the game goes on. Slice 319 differed while a race ran up to the decomp
-  `e918c15a7` (M-178, fixed in `69f61a34d`; not measured again yet). Every 600 ticks the log says how long this console waited and how many sums were compared.
+  (`online: tick N differs`), the game goes on. Every 600 ticks the log says how long this
+  console waited and how many sums were compared.
 - Tests: `test_net_session` (a link that loses 20 % of the packets, repeats and reorders them, noise, forged packets,
   refusals, silence; sixteen deliberate faults put in the protocol are each caught), `test_net_play` (two processes over
-  127.0.0.1, with a stranger sending all along), `test_pad` (the exchange), `test_launcher`, `test_menu_view`.
+  127.0.0.1, with a stranger sending all along), `test_pad` (the exchange), `test_launcher`, `test_menu_view`, `test_arena`.
 - First runs (2026-12-23, Ryujinx 1.4.0 as the guest of `net_peer` on the same PC, a build of this change with the decomp
   `e918c15a7`; **not run on the console, and not between two games**): the 2 MiB card arrives in about 2 s, both sides are
   ready 1 s later, and the VS script's buttons, player 1's from the PC and player 2's from the emulator, lead to the
   two-player race. Two such runs have the same checksum at the 4,156 ticks both files hold. In the second one the host left
   at tick 4,239 of the race: the game logged it and played on past tick 5,100. No checksum was compared between the two
   sides, since `net_peer` has no game.
+- First session between two games (2026-12-24, NRO `8fb59c3`, decomp `69f61a34d`, `assets/auto_input_vs_race.example`; the
+  owner's Switch as host, Ryujinx 1.4.0 on a PC of the same network as guest): the whole VS race and back to SELECT MODE.
+  The Switch left at tick 16,685 and both logs have it at that tick. Ryujinx is the slower one: the Switch waited at
+  most ticks. Of the 16,685 sums both `net_sum.bin` hold, 550 differ, always in the same 27 slices and never because of the
+  racers (they are in every sum, and the sums between those slices are equal). Slice 319 is equal at its 26 ticks: M-178 is
+  fixed. The log lists the first 200 differing ticks only, the files have them all.
+- Cause of the 550: the arena was aligned to 32 bytes only, and the game rounds the arena's end down to 0x1000
+  (`_prolog.c:838`), so the size of its heap depends on where the C library put the arena. It was at `...a40` on the Switch
+  and at `...9e0` on Ryujinx: the first big allocation (`sel.c:749`) had 0x16e41c0 and 0x16e4220 bytes, 0x60 apart as the
+  two addresses are. The Switch had `...e40` in the five runs compared before it, with the
+  same size as Ryujinx in the last one. The arena now starts on a page (`arena.h`, `ARENA_ALIGN`; `test_arena` fails with 32). Not run on the console yet: whether all 550 come from this is open.
 - Not done: the consoles' own screens (each shows both players), more than one player per console, a message in the game when
   the other console leaves (the log only), a session over the Internet (the host's UDP port 41990 must reach it), rollback.
 

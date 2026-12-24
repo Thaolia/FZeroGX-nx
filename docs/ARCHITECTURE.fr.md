@@ -3353,18 +3353,30 @@ jeu. Une manette par console : l'hôte est le joueur 1, l'invité le joueur 2, e
 - Fin : une console qui part dit au revoir, une console muette pendant 15 s est abandonnée. L'autre continue seule, la
   manette du joueur absent débranchée.
 - Sommes : chaque paquet porte les sommes `net_sum.c` des 16 derniers ticks ; un tick qui diffère est journalisé avec sa
-  tranche (`online: tick N differs`), le jeu continue. La tranche 319 différait pendant une course jusqu'à la décomp
-  `e918c15a7` (M-178, corrigée dans `69f61a34d` ; pas encore mesuré de nouveau). Tous les 600 ticks le log dit combien cette console a attendu et combien de
-  sommes ont été comparées.
+  tranche (`online: tick N differs`), le jeu continue. Tous les 600 ticks le log dit combien
+  cette console a attendu et combien de sommes ont été comparées.
 - Tests : `test_net_session` (un lien qui perd 20 % des paquets, les répète et les mélange, du bruit, des paquets forgés, les
   refus, le silence ; seize fautes mises exprès dans le protocole sont toutes vues), `test_net_play` (deux processus sur
-  127.0.0.1, avec un inconnu qui envoie tout du long), `test_pad` (l'échange), `test_launcher`, `test_menu_view`.
+  127.0.0.1, avec un inconnu qui envoie tout du long), `test_pad` (l'échange), `test_launcher`, `test_menu_view`, `test_arena`.
 - Premiers runs (2026-12-23, Ryujinx 1.4.0 invité de `net_peer` sur le même PC, un build de ce changement avec la décomp
   `e918c15a7` ; **non exécuté sur la console, ni entre deux jeux**) : la carte de 2 Mio arrive en 2 s environ, les deux
   côtés sont prêts 1 s plus tard, et les boutons du script VS, ceux du joueur 1 depuis le PC et ceux du joueur 2 depuis
   l'émulateur, mènent à la course à deux. Deux tels runs ont la même somme aux 4 156 ticks que contiennent les deux
   fichiers. Dans le second l'hôte est parti au tick 4 239 de la course : le jeu l'a journalisé et a continué au-delà du
   tick 5 100. Aucune somme n'a été comparée entre les deux côtés, puisque `net_peer` n'a pas de jeu.
+- Première session entre deux jeux (2026-12-24, NRO `8fb59c3`, décomp `69f61a34d`, `assets/auto_input_vs_race.example` ; la
+  Switch du propriétaire en hôte, Ryujinx 1.4.0 sur un PC du même réseau en invité) : la course VS entière et le retour à
+  SELECT MODE. La Switch est partie au tick 16 685 et les deux logs l'ont à ce tick. Ryujinx est le plus lent : la Switch
+  a attendu à la plupart des ticks. Sur les 16 685 sommes que contiennent les deux `net_sum.bin`, 550 diffèrent, toujours dans
+  les mêmes 27 tranches et jamais à cause des machines en course (elles sont dans chaque somme, et les sommes entre ces
+  tranches sont égales). La tranche 319 est égale à ses 26 ticks : M-178 est corrigée. Le log ne liste que les 200 premiers
+  ticks qui diffèrent, les fichiers les ont tous.
+- Cause des 550 : l'arène n'était alignée que sur 32 octets, et le jeu arrondit la fin de l'arène vers le bas à 0x1000
+  (`_prolog.c:838`), donc la taille de son tas dépend de l'endroit où la bibliothèque C a mis l'arène. Elle était en `...a40`
+  sur la Switch et en `...9e0` sur Ryujinx : la première grosse allocation (`sel.c:749`) faisait 0x16e41c0 et 0x16e4220
+  octets, soit 0x60 d'écart, comme les deux adresses. La Switch avait `...e40` dans les cinq runs comparés avant, avec la même taille que
+  Ryujinx dans le dernier. L'arène commence maintenant sur une page (`arena.h`, `ARENA_ALIGN` ; `test_arena` échoue avec 32). Pas encore
+  exécuté sur la console : que les 550 viennent toutes de là reste ouvert.
 - Pas fait : un écran propre à chaque console (chacune montre les deux joueurs), plus d'un joueur par console, un message dans
   le jeu quand l'autre console part (le log seulement), une session par Internet (le port UDP 41990 de l'hôte doit être
   joignable), le rollback.
