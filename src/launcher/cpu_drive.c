@@ -19,8 +19,11 @@ void __real_fn_1_C487C(CarBody *car);
 void __real_fn_1_C4ABC(CarBody *car);
 void __wrap_fn_1_C487C(CarBody *car);
 void __wrap_fn_1_C4ABC(CarBody *car);
+void __real_fn_1_835E0(void *context, void *state, void *callback); /* car.c: keeps the race's status callback */
+void __wrap_fn_1_835E0(void *context, void *state, void *callback);
 
-enum { CAR_NO_INPUT = 0x80, CAR_GOAL = 0x10000, CAR_CPU = 0x04000000 }; /* CarBody.unk_0 */
+/* CarBody.unk_0; CAR_GOAL_DONE is what the status callback sets once it has processed the finish. */
+enum { CAR_GOAL_DONE = 0x1, CAR_NO_INPUT = 0x80, CAR_GOAL = 0x10000, CAR_CPU = 0x04000000 };
 enum { DRIVE_REPLAY = 4 };    /* CarBody.unk_590: driven from a recording */
 enum { MODE_STORY = 9 };      /* game_mode_state.mode */
 enum { MACHINES = 32, RECENT_TICKS = 30 }; /* half a second: a slow frame's retraces fit, a race's reload does not */
@@ -32,6 +35,7 @@ typedef struct {
     int pilot;     /* the computer drives it because that port pressed L */
     int finished;
     int recorded;  /* driven from a recording */
+    int counted;   /* the game has processed the pilot's finish for the port */
 } machine;
 
 static machine g_machine[MACHINES];
@@ -39,6 +43,7 @@ static int g_installed, g_all, g_pilot;
 static uint32_t g_handed, g_tick;
 static unsigned g_wanted, g_l_held; /* ports that asked for the pilot; L at the last tick */
 static const CarBody *g_handing;    /* the pilot's machine while the game sets its driver up */
+static void (*g_status)(CarBody *);  /* each machine's status and finish, game.c's fn_1_32A40 */
 
 static int index_of(const CarBody *car) { return car->index >= 0 && car->index < MACHINES ? car->index : -1; }
 
@@ -74,6 +79,29 @@ void __wrap_fn_1_C4ABC(CarBody *car)
 {
     if (pilot_drives(car)) at_top_level(__real_fn_1_C4ABC, car);
     else __real_fn_1_C4ABC(car);
+}
+
+/* The game counts a player finished, without which the race does not end, and keeps the player's ranking entry only
+ * for a machine that carries its port. The pilot's machine shows it there until its finish is processed, as a player's
+ * own does: the game reads the port first and hands the machine to the computer after. */
+static void machine_status(CarBody *car)
+{
+    const int i = index_of(car);
+    machine *m = i >= 0 && g_machine[i].car == car && g_machine[i].pilot && !g_machine[i].counted ? &g_machine[i] : NULL;
+    if (!m) {
+        g_status(car);
+        return;
+    }
+    car->unk_474 = (s8)m->port;
+    g_status(car);
+    if (car->unk_0 & CAR_CPU) car->unk_474 = -1; /* a give-back inside the call keeps the port */
+    if ((car->unk_0 & (CAR_GOAL | CAR_GOAL_DONE)) == (CAR_GOAL | CAR_GOAL_DONE)) m->counted = 1;
+}
+
+void __wrap_fn_1_835E0(void *context, void *state, void *callback)
+{
+    g_status = (void (*)(CarBody *))callback;
+    __real_fn_1_835E0(context, state, callback ? (void *)machine_status : NULL);
 }
 
 static void hand_over(machine *m, int pilot)
@@ -113,6 +141,7 @@ static void after_input(CarBody *car)
     }
     m->seen = g_tick;
     m->finished = (car->unk_0 & CAR_GOAL) != 0;
+    if (!m->finished) m->counted = 0;
     m->recorded = car->unk_590 == DRIVE_REPLAY;
     if (car->unk_474 != -1) m->port = car->unk_474;
     if (m->pilot && !(car->unk_0 & CAR_CPU)) { /* the game took it back by itself: a retry, a quit, the race's end */

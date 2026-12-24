@@ -30,6 +30,9 @@ void __real_fn_1_C487C(CarBody *car) { (void)car; g_init_level = lbl_1_bss_7AC64
 void __real_fn_1_C4ABC(CarBody *car) { (void)car; g_drive_level = lbl_1_bss_7AC64.unk_0; g_drive_rate = lbl_1_bss_7AC64.unk_4; }
 void __wrap_fn_1_C487C(CarBody *car);
 void __wrap_fn_1_C4ABC(CarBody *car);
+static car_fn g_status; /* what the race calls for each machine's status and finish */
+void __real_fn_1_835E0(void *context, void *state, void *callback) { (void)context; (void)state; g_status = (car_fn)callback; }
+void __wrap_fn_1_835E0(void *context, void *state, void *callback);
 
 void fn_1_8D894(CarBody *car)
 {
@@ -236,6 +239,58 @@ static void pilot_story(void)
     EQ(lbl_1_bss_7AC64.unk_0, 5);
 }
 
+static int g_seen_port;       /* the port the game's status callback saw */
+static unsigned g_counted;    /* ports the game counted as finished */
+
+/* game.c's fn_1_32A40 at a finish: the player is read before the machine goes to the computer. */
+static void game_status(CarBody *car)
+{
+    const int player = car->unk_474;
+    g_seen_port = player;
+    if (!(car->unk_0 & GOAL)) return;
+    if (!(car->unk_0 & CPU)) fn_1_8D894(car);
+    if (player != -1) g_counted |= 1u << player;
+    car->unk_0 |= 1;
+}
+
+static int status_port(CarBody *car)
+{
+    g_status(car);
+    return g_seen_port;
+}
+
+/* The race ends when the game has counted every player: a machine the pilot drives must count for its own. */
+static void pilot_finish(void)
+{
+    game_mode_state.mode = 2;
+    __wrap_fn_1_835E0(NULL, NULL, (void *)game_status);
+    for (int race = 0; race < 2; race++) { /* the same machines again in the next race */
+        grid();
+        g_counted = 0;
+        tick(0, 0, 0);
+        tick(0, 1, 0);
+        EQ(status_port(&cars[0]), 0);
+        press(1u << 0);
+        EQ(status_port(&cars[0]), 0); /* the game's entry for the player goes on */
+        EQ(cars[0].unk_474, -1);      /* and the machine stays the computer's */
+        EQ(status_port(&cars[2]), -1);
+        cars[0].unk_0 |= GOAL;
+        tick(0, 1, 0);
+        g_status(&cars[0]);
+        EQ(g_counted, 1u << 0);
+        EQ(cars[0].unk_474, -1);
+        EQ(cars[0].unk_0 & CPU, CPU);
+        EQ(status_port(&cars[0]), -1); /* counted once: after it, what a finished player's machine shows */
+        fn_1_8DAB4(); /* the race's end */
+    }
+
+    grid(); /* the script's word CPU is left as it was */
+    tick(0, 0, 0);
+    tick(1, 0, 0);
+    EQ(status_port(&cars[0]), -1);
+    tick(0, 0, 0);
+}
+
 /* The launcher's ticks while no machine takes an input step: a pause, the results, a menu. */
 static void idle(unsigned l_held, int ticks)
 {
@@ -299,6 +354,7 @@ int main(void)
     pilot_limits();
     pilot_story();
     pilot_one_race();
+    pilot_finish();
     puts(g_failed ? "test_cpu_drive: FAILED" : "test_cpu_drive: OK");
     return g_failed != 0;
 }

@@ -520,7 +520,7 @@ $(GAME_LIB): link-game src/tools/game_archive.py
 
 # src/launcher/cpu_drive.c wraps the computer driver's setup and step (fn_1_C487C, fn_1_C4ABC): the CPU pilot's machine
 # runs them at the game's top level. Every game link needs both.
-CPU_WRAPS := -Wl,--wrap=fn_1_C487C -Wl,--wrap=fn_1_C4ABC
+CPU_WRAPS := -Wl,--wrap=fn_1_C487C -Wl,--wrap=fn_1_C4ABC -Wl,--wrap=fn_1_835E0
 # src/debug/tev_stages.c wraps fn_80073678 (the stage-count setter) to log a count above 8 with its caller.
 # src/debug/cri_error.c wraps fn_800595A4 (the CRI libraries' error sink) to log each error text.
 # src/debug/alloc_watch.c wraps the game's allocators fn_80009830 and fn_80008E34 to log, in the deterministic mode, the
