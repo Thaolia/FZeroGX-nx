@@ -3057,7 +3057,7 @@ runs. One controller per console: the host is player 1, the guest player 2, and 
 - First session between two games (2026-12-24, NRO `8fb59c3`, decomp `69f61a34d`, `assets/auto_input_vs_race.example`; the
   owner's Switch as host, Ryujinx 1.4.0 on a PC of the same network as guest): the whole VS race and back to SELECT MODE.
   The Switch left at tick 16,685 and both logs have it at that tick. Ryujinx is the slower one: the Switch waited at
-  most ticks. Of the 16,685 sums both `net_sum.bin` hold, 550 differ, always in the same 27 slices and never because of the
+  most ticks. Of the 16,685 sums both `net_sum.bin` hold, 550 differ, always in the same 28 slices and never because of the
   racers (they are in every sum, and the sums between those slices are equal). Slice 319 is equal at its 26 ticks: M-178 is
   fixed. The log lists the first 200 differing ticks only, the files have them all.
 - Cause of the 550: the arena was aligned to 32 bytes only, and the game rounds the arena's end down to 0x1000

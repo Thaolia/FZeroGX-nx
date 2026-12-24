@@ -3368,7 +3368,7 @@ jeu. Une manette par console : l'hôte est le joueur 1, l'invité le joueur 2, e
   Switch du propriétaire en hôte, Ryujinx 1.4.0 sur un PC du même réseau en invité) : la course VS entière et le retour à
   SELECT MODE. La Switch est partie au tick 16 685 et les deux logs l'ont à ce tick. Ryujinx est le plus lent : la Switch
   a attendu à la plupart des ticks. Sur les 16 685 sommes que contiennent les deux `net_sum.bin`, 550 diffèrent, toujours dans
-  les mêmes 27 tranches et jamais à cause des machines en course (elles sont dans chaque somme, et les sommes entre ces
+  les mêmes 28 tranches et jamais à cause des machines en course (elles sont dans chaque somme, et les sommes entre ces
   tranches sont égales). La tranche 319 est égale à ses 26 ticks : M-178 est corrigée. Le log ne liste que les 200 premiers
   ticks qui diffèrent, les fichiers les ont tous.
 - Cause des 550 : l'arène n'était alignée que sur 32 octets, et le jeu arrondit la fin de l'arène vers le bas à 0x1000
