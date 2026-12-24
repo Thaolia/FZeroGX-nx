@@ -1,4 +1,5 @@
-# Release build of the USA port (GFZE01): the game NRO, built from the pinned decomp commit.
+# Release build of the port for the USA (GFZE01) and PAL (GFZP01) discs: one game NRO each, built from the pinned
+# decomp commit.
 #
 # Started by hand only (Actions > Release > Run workflow), as BO-Zombies_switch's release: the tag is created by the
 # release step on the commit the workflow built, so a failed run leaves no tag behind.
@@ -7,9 +8,9 @@
 # is devkitPro's own Docker image, pinned by digest. Tag 20260219 holds devkitA64 r29.2 (GCC 15.2.0), libnx 4.12.0,
 # deko3d 0.5.0, uam 1.1.0, switch-tools 1.13.1.
 #
-# The release holds one zip on BO-Zombies_switch's model (src/tools/package_release.sh): the SD card tree with the NRO,
-# tools/fzgx_disc.py, README.txt and LISEZMOI.txt (docs/release/), and its SHA-256; never game data (owner decision
-# 2026-12-18).
+# The release holds one zip per region on BO-Zombies_switch's model (src/tools/package_release.sh): the SD card tree with
+# the NRO, tools/fzgx_disc.py, README.txt and LISEZMOI.txt (docs/release/), and its SHA-256; never game data (owner
+# decision 2026-12-18; PAL added at the owner's request, 2026-12-24).
 name: Release
 
 on:
@@ -96,30 +97,41 @@ jobs:
           restore-keys: ccache-r29.2-
       - name: Decomp checkout unmodified and at the pinned commit
         run: make check
-      - name: Game NRO (LTO)
+      - name: Game NRO, USA (LTO)
         env:
           TAG: ${{ inputs.tag }}
         run: make game-nro LTO=1 APP_VERSION="${TAG#v}"
+      # PAL has no C for part of the game: its link takes those objects from the USA build just made (USA_GAME). The shader
+      # work directory and the uam library are the USA build's too, so the shaders are compiled once.
+      - name: Game NRO, PAL (LTO)
+        env:
+          TAG: ${{ inputs.tag }}
+        run: >-
+          make game-nro LTO=1 FZGX_VERSION=GFZP01 BUILD_DIR="$BUILD_DIR-pal" USA_GAME="$BUILD_DIR/game"
+          SHADER_DIR="$BUILD_DIR/shaders" UAM_NX="$BUILD_DIR/uam-nx" APP_VERSION="${TAG#v}"
       - name: Check and package
         env:
           TAG: ${{ inputs.tag }}
         run: |
-          nx="$BUILD_DIR/nx"
-          stamp="$(cat "$nx/romfs/build.txt")"
-          echo "build stamp: $stamp"
-          case "$stamp" in
-            nogit*|*-dirty*) echo "error: build stamp '$stamp' does not name a clean commit" >&2; exit 1 ;;
-          esac
-          # grep reads the whole stream: grep -q would stop at the first match, and strings's SIGPIPE fails the step
-          # under the runner's bash -eo pipefail.
-          strings "$nx/fzerogx_game.nro" | grep -F "$stamp" > /dev/null || { echo "error: build stamp not in the NRO" >&2; exit 1; }
-          name="fzerogx-usa-$TAG"
           mkdir -p dist elf
-          cp "$nx/fzerogx_game.nro" "dist/$name.nro"
-          (cd dist && sha256sum "$name.nro" > "$name.nro.sha256" && cat "$name.nro.sha256")
-          cp "$nx/fzerogx_game.elf" "elf/$name.elf"
-          cp "$nx/romfs/build.txt" "elf/$name.build.txt"
-          cp "$nx/romfs/build.txt" meta/build.txt
+          for region in usa pal; do
+            nx="$BUILD_DIR/nx"
+            [ "$region" = usa ] || nx="$BUILD_DIR-$region/nx"
+            stamp="$(cat "$nx/romfs/build.txt")"
+            echo "$region build stamp: $stamp"
+            case "$stamp" in
+              nogit*|*-dirty*) echo "error: build stamp '$stamp' does not name a clean commit" >&2; exit 1 ;;
+            esac
+            # grep reads the whole stream: grep -q would stop at the first match, and strings's SIGPIPE fails the step
+            # under the runner's bash -eo pipefail.
+            strings "$nx/fzerogx_game.nro" | grep -F "$stamp" > /dev/null || { echo "error: build stamp not in the NRO" >&2; exit 1; }
+            name="fzerogx-$region-$TAG"
+            cp "$nx/fzerogx_game.nro" "dist/$name.nro"
+            (cd dist && sha256sum "$name.nro" > "$name.nro.sha256" && cat "$name.nro.sha256")
+            cp "$nx/fzerogx_game.elf" "elf/$name.elf"
+            cp "$nx/romfs/build.txt" "elf/$name.build.txt"
+            cp "$nx/romfs/build.txt" "meta/build-$region.txt"
+          done
           git -C third_party/fzero-gx-decomp rev-parse --short=9 HEAD > meta/decomp.txt
       - name: NRO artifact
         uses: actions/upload-artifact@v4
@@ -136,7 +148,7 @@ jobs:
       - name: ELF artifact (symbols)
         uses: actions/upload-artifact@v4
         with:
-          name: fzerogx-usa-${{ inputs.tag }}-elf
+          name: fzerogx-${{ inputs.tag }}-elf
           path: elf/
           retention-days: 90
 
@@ -160,22 +172,26 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
         run: |
-          (cd dist && sha256sum -c "fzerogx-usa-$TAG.nro.sha256")
-          sh src/tools/package_release.sh "dist/fzerogx-usa-$TAG.nro" meta/build.txt "$TAG" out
+          for region in usa pal; do
+            (cd dist && sha256sum -c "fzerogx-$region-$TAG.nro.sha256")
+            sh src/tools/package_release.sh "$region" "dist/fzerogx-$region-$TAG.nro" "meta/build-$region.txt" "$TAG" out
+          done
       - name: Release notes
         env:
           TAG: ${{ inputs.tag }}
         run: |
-          zip="FZeroGX-nx_${TAG}_usa.zip"
           {
-            echo "Native Nintendo Switch port of F-Zero GX for the **USA disc (GFZE01)**, built from the decomp at \`$(cat meta/decomp.txt)\` (port commit \`${GITHUB_SHA::7}\`)."
+            echo "Native Nintendo Switch port of F-Zero GX, built from the decomp at \`$(cat meta/decomp.txt)\` (port commit \`${GITHUB_SHA::7}\`). One archive for each disc region: take the one of your disc."
             echo
-            echo "**No file of the game is included.** You need your own F-Zero GX (USA) disc."
+            echo "**No file of the game is included.** You need your own F-Zero GX disc."
             echo
-            echo "\`$zip\` holds the SD card tree (\`switch/fzerogx/fzerogx.nro\`), \`tools/fzgx_disc.py\` and the instructions: \`README.txt\` in English, \`LISEZMOI.txt\` in French."
-            echo "In short: copy its \`switch\` folder to the root of the SD card, put an \`.iso\` or \`.gcm\` image of your disc in \`sdmc:/switch/fzerogx/\`, and start it in application mode (hold R while launching a game)."
+            echo "| Disc | Archive | NRO on the SD card | Build stamp |"
+            echo "|---|---|---|---|"
+            echo "| USA (GFZE01) | \`FZeroGX-nx_${TAG}_usa.zip\` | \`switch/fzerogx/fzerogx.nro\` | \`$(cat meta/build-usa.txt)\` |"
+            echo "| Europe (GFZP01), far less tested | \`FZeroGX-nx_${TAG}_pal.zip\` | \`switch/fzerogx_pal/fzerogx.nro\` | \`$(cat meta/build-pal.txt)\` |"
             echo
-            echo "Build stamp: \`$(cat meta/build.txt)\`"
+            echo "Each archive also holds \`tools/fzgx_disc.py\` and the instructions: \`README.txt\` in English, \`LISEZMOI.txt\` in French."
+            echo "In short: copy its \`switch\` folder to the root of the SD card, put an \`.iso\` or \`.gcm\` image of your disc in \`sdmc:/switch/fzerogx/\` (for both regions), and start it in application mode (hold R while launching a game)."
             echo
             echo "Toolchain (devkitPro's Docker image):"
             echo '```'
@@ -188,9 +204,11 @@ jobs:
         with:
           tag_name: ${{ inputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: FZeroGX-nx ${{ inputs.tag }} (USA)
+          name: FZeroGX-nx ${{ inputs.tag }} (USA and PAL)
           prerelease: ${{ inputs.prerelease }}
           body_path: notes.md
           files: |
             out/FZeroGX-nx_${{ inputs.tag }}_usa.zip
             out/FZeroGX-nx_${{ inputs.tag }}_usa.zip.sha256
+            out/FZeroGX-nx_${{ inputs.tag }}_pal.zip
+            out/FZeroGX-nx_${{ inputs.tag }}_pal.zip.sha256

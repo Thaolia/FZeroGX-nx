@@ -36,8 +36,8 @@ AArch64. Everything below was seen on a console run by the owner (Ryujinx 1.1.13
 - **Saves.** A Dolphin `.raw` memory card image on the SD card: the game reads and writes its saves (records, options,
   custom machines) and the same file moves between Dolphin and the console.
 - **Disc formats.** Extracted folders and `.iso` / `.gcm` images; RVZ, WIA and GCZ through the disc tool. Each NRO runs the disc of one
-  region, the one its game code is built from: the released NRO is the USA one (GFZE01); a PAL NRO (GFZP01) is an experiment built from
-  source, which has run races on a console and is far less tested; GFZJ01 was not tried. The launcher marks a disc the NRO cannot run
+  region, the one its game code is built from: there is a USA NRO (GFZE01) and a PAL one (GFZP01). The PAL version has run races and a
+  Grand Prix on a console and is far less tested; GFZJ01 was not tried. The launcher marks a disc the NRO cannot run
   ("not for this NRO"), greys Start for it and says which NRO it needs.
 
 ### Performance
@@ -53,11 +53,20 @@ Probe findings: [docs/FINDINGS.md](docs/FINDINGS.md). What the decomp has to cha
 
 ## Releases
 
-The [Releases](https://github.com/Thaolia/FZeroGX-nx/releases) page has a zip for the USA disc (GFZE01), built by GitHub Actions
-(`.github/workflows/release.yml`, started by hand) from the released commit and its pinned decomp. It holds the SD card tree
-(`switch/fzerogx/fzerogx.nro`), the disc tool `tools/fzgx_disc.py` and the instructions, `README.txt` in English and `LISEZMOI.txt` in
-French: copy its `switch` folder to the root of the SD card, add your own disc as described in [Preparing the disc](#preparing-the-disc)
-(an `.iso` or `.gcm` image in `sdmc:/switch/fzerogx/` is enough), and start it in application mode (hold R while launching a game).
+The [Releases](https://github.com/Thaolia/FZeroGX-nx/releases) page is filled by GitHub Actions (`.github/workflows/release.yml`,
+started by hand) from the released commit and its pinned decomp. A release has one zip per disc region:
+
+| Disc | Archive | NRO on the SD card |
+|---|---|---|
+| USA (GFZE01) | `FZeroGX-nx_<tag>_usa.zip` | `switch/fzerogx/fzerogx.nro` |
+| Europe (GFZP01) | `FZeroGX-nx_<tag>_pal.zip` | `switch/fzerogx_pal/fzerogx.nro` |
+
+Each zip holds the SD card tree, the disc tool `tools/fzgx_disc.py` and the instructions, `README.txt` in English and `LISEZMOI.txt`
+in French: copy its `switch` folder to the root of the SD card, add your own disc as described in
+[Preparing the disc](#preparing-the-disc) (an `.iso` or `.gcm` image in `sdmc:/switch/fzerogx/` is enough), and start it in
+application mode (hold R while launching a game). The two versions live side by side: both read their disc, settings and log in
+`sdmc:/switch/fzerogx/` (create that folder if you install the PAL one alone), and each keeps its own memory card
+(`MemoryCardA.USA.raw`, `MemoryCardA.EUR.raw`). The chosen disc is one setting for both, so pick it again when you switch.
 A release contains no game data. A prerelease has not been run on a console yet.
 
 ## Getting the sources
@@ -143,6 +152,26 @@ main stick, right stick to the C stick. L is unused, except by the CPU pilot bel
 
 Two to four players: the launcher's Controllers row shows what each player holds and opens the console's own Controller screen, where each player gets a Pro Controller or a
 pair of Joy-Cons (a Joy-Con on its own is not accepted). Run on the console with two players (a pair of Joy-Cons and a Pro Controller). In handheld mode, detach the Joy-Cons first: the console's screen assigns detached controllers.
+
+## Network
+
+Two players, one on each machine, over a local network. This is experimental. The launcher's **Online** row is Off, Host or Join.
+
+1. Both sides need the very same NRO file (take it from the same release zip: a rebuild is refused), the same disc (game ID and
+   revision) and, if one of them has an `auto_input` script, the same file on both.
+2. On the first console choose **Online: Host**, then **Start game**: the screen shows its address.
+3. On the second choose **Online: Join**, press A to type that address (for example `192.168.0.10`), then **Start game**.
+4. The host is player 1 and the guest player 2. Choose VS. BATTLE in the game's menu. Each screen shows both players (split screen).
+
+For the length of the session the guest plays with the host's memory card, refresh rate, Wide Screen option and audio setting; its own
+card is not touched. Nothing is saved on either side, and the CPU pilot is off. The pads cross the network with a delay of 2 ticks
+(`online_delay`, 1 to 10, in the host's `config.ini`), and the faster machine waits for the slower one. If the other side leaves, the
+game goes on alone. The host listens on UDP port 41990.
+
+Tried with the USA disc only, on 2026-12-24: a Switch hosting and Ryujinx 1.4.0 joining on the same network. A scripted race showed no
+difference between the two. A game played by hand ran at full speed, but 14 of its 11,590 memory checksums differed between the two
+machines: the racers' state was the same at every tick, and the cause has not been found. Not tried: two consoles, the PAL version,
+play over the Internet.
 
 ## License
 

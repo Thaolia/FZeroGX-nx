@@ -38,8 +38,8 @@ ne prouve que le démarrage, le rendu et les logs).
 - **Sauvegardes.** Une image de carte mémoire `.raw` de Dolphin sur la carte SD : le jeu lit et écrit ses sauvegardes
   (records, options, machines personnalisées) et le même fichier passe de Dolphin à la console.
 - **Formats de disque.** Dossiers extraits et images `.iso` / `.gcm` ; RVZ, WIA et GCZ par l'outil disque. Chaque NRO fait tourner le disque
-  d'une seule région, celle dont son code de jeu est issu : le NRO publié est l'USA (GFZE01) ; un NRO PAL (GFZP01) est une expérience à
-  compiler depuis les sources, qui a fait tourner des courses sur console et est bien moins testée ; GFZJ01 n'a pas été essayé. Le lanceur
+  d'une seule région, celle dont son code de jeu est issu : il y a un NRO USA (GFZE01) et un NRO PAL (GFZP01). La version PAL a fait tourner
+  des courses et un Grand Prix sur console et est bien moins testée ; GFZJ01 n'a pas été essayé. Le lanceur
   marque un disque que le NRO ne peut pas lancer (« not for this NRO »), grise Start pour lui et dit quel NRO il faut.
 
 ### Performances
@@ -56,13 +56,21 @@ Résultats du probe : [docs/FINDINGS.fr.md](docs/FINDINGS.fr.md). Ce que la déc
 
 ## Versions publiées
 
-La page [Releases](https://github.com/Thaolia/FZeroGX-nx/releases) propose un zip pour le disque USA (GFZE01), construit par GitHub
-Actions (`.github/workflows/release.yml`, lancé à la main) à partir du commit publié et de sa décomp épinglée. Il contient
-l'arborescence de carte SD (`switch/fzerogx/fzerogx.nro`), l'outil disque `tools/fzgx_disc.py` et les instructions, `README.txt` en
-anglais et `LISEZMOI.txt` en français : copiez son dossier `switch` à la racine de la carte SD, ajoutez votre propre disque comme
-décrit dans [Préparer le disque](#préparer-le-disque) (une image `.iso` ou `.gcm` dans `sdmc:/switch/fzerogx/` suffit), et lancez-le en
-mode application (maintenir R en lançant un jeu). Une release ne contient aucune donnée du jeu. Une prerelease n'a pas encore
-été lancée sur une console.
+La page [Releases](https://github.com/Thaolia/FZeroGX-nx/releases) est alimentée par GitHub Actions (`.github/workflows/release.yml`,
+lancé à la main) à partir du commit publié et de sa décomp épinglée. Une release contient un zip par région de disque :
+
+| Disque | Archive | NRO sur la carte SD |
+|---|---|---|
+| USA (GFZE01) | `FZeroGX-nx_<tag>_usa.zip` | `switch/fzerogx/fzerogx.nro` |
+| Europe (GFZP01) | `FZeroGX-nx_<tag>_pal.zip` | `switch/fzerogx_pal/fzerogx.nro` |
+
+Chaque zip contient l'arborescence de carte SD, l'outil disque `tools/fzgx_disc.py` et les instructions, `README.txt` en anglais et
+`LISEZMOI.txt` en français : copiez son dossier `switch` à la racine de la carte SD, ajoutez votre propre disque comme décrit dans
+[Préparer le disque](#préparer-le-disque) (une image `.iso` ou `.gcm` dans `sdmc:/switch/fzerogx/` suffit), et lancez-le en mode
+application (maintenir R en lançant un jeu). Les deux versions cohabitent : toutes deux lisent leur disque, leurs réglages et leur
+journal dans `sdmc:/switch/fzerogx/` (créez ce dossier si vous n'installez que la version PAL), et chacune garde sa propre carte
+mémoire (`MemoryCardA.USA.raw`, `MemoryCardA.EUR.raw`). Le disque choisi est un réglage commun aux deux : choisissez-le de nouveau
+quand vous changez de version. Une release ne contient aucune donnée du jeu. Une prerelease n'a pas encore été lancée sur une console.
 
 ## Récupérer les sources
 
@@ -149,6 +157,27 @@ stick principal, stick droit vers le stick C. L ne sert pas, sauf au pilote CPU 
 
 Deux à quatre joueurs : la ligne Controllers du launcher montre ce que tient chaque joueur et ouvre l'écran Manettes de la console, où chaque joueur reçoit une Pro Controller ou
 une paire de Joy-Con (un Joy-Con seul n'est pas accepté). Exécuté sur la console à deux joueurs (une paire de Joy-Con et une Pro Controller). En mode portable, détacher d'abord les Joy-Con : l'écran de la console attribue les manettes détachées.
+
+## Réseau
+
+Deux joueurs, un sur chaque machine, sur un réseau local. C'est expérimental. La ligne **Online** du launcher vaut Off, Host ou Join.
+
+1. Il faut des deux côtés exactement le même fichier NRO (prenez-le dans le même zip publié : une recompilation est refusée), le même
+   disque (identifiant et révision) et, si l'un des deux a un script `auto_input`, le même fichier des deux côtés.
+2. Sur la première console, choisissez **Online : Host**, puis **Start game** : l'écran affiche son adresse.
+3. Sur la seconde, choisissez **Online : Join**, appuyez sur A pour saisir cette adresse (par exemple `192.168.0.10`), puis **Start game**.
+4. L'hôte est le joueur 1 et l'invité le joueur 2. Choisissez VS. BATTLE dans le menu du jeu. Chaque écran montre les deux joueurs
+   (écran partagé).
+
+Le temps de la session, l'invité joue avec la carte mémoire, la fréquence, l'option Wide Screen et le réglage du son de l'hôte ; sa
+propre carte n'est pas touchée. Rien n'est sauvegardé d'un côté ni de l'autre, et le pilote CPU est coupé. Les manettes traversent le
+réseau avec un retard de 2 ticks (`online_delay`, de 1 à 10, dans le `config.ini` de l'hôte), et la machine la plus rapide attend la
+plus lente. Si l'autre côté s'en va, le jeu continue seul. L'hôte écoute sur le port UDP 41990.
+
+Essayé avec le disque USA seulement, le 2026-12-24 : une Switch qui héberge et Ryujinx 1.4.0 qui rejoint sur le même réseau. Une course
+scriptée n'a montré aucune différence entre les deux. Une partie jouée à la main a tourné à pleine vitesse, mais 14 de ses 11 590
+sommes de contrôle de la mémoire différaient entre les deux machines : l'état des pilotes était identique à chaque tick, et la cause n'a
+pas été trouvée. Pas essayé : deux consoles, la version PAL, le jeu par Internet.
 
 ## Licence
 

@@ -2,25 +2,26 @@ FZeroGX-nx @TAG@ : portage natif de F-Zero GX sur Nintendo Switch (homebrew, Atm
 =======================================================================================
 
 Cette archive ne contient aucun fichier du jeu : il vous faut votre propre disque de F-Zero GX,
-version USA (identifiant GFZE01). Le disque européen (GFZP01) ne démarre pas ; le japonais (GFZJ01)
-n'a pas été essayé.
+version @VERSION@ (identifiant @GAMEID@).
+@OTHER@
 
 CONTENU
-  switch/fzerogx/fzerogx.nro   le portage : lanceur et jeu
+  switch/@FOLDER@/fzerogx.nro   le portage : lanceur et jeu
   tools/fzgx_disc.py           facultatif, sur un PC : vérifie ou décompresse une image du disque (Python 3)
   LICENSE                      licence MIT du code du portage
 
 INSTALLATION
   1. Copiez le dossier « switch » de cette archive à la RACINE de la carte SD (il fusionne avec /switch) :
-     /switch/fzerogx/fzerogx.nro
+     /switch/@FOLDER@/fzerogx.nro
+@DATANOTE@
   2. Ajoutez votre disque, au choix :
      IMAGE    une image .iso ou .gcm, posée directement dans /switch/fzerogx/
               Une image .rvz, .wia ou .gcz doit d'abord être convertie en ISO avec Dolphin
               (clic droit sur le jeu, Convertir le fichier, format ISO).
-     DOSSIER  le disque décompressé dans /switch/fzerogx/disc/GFZE01/ (il contient sys/ et files/) :
-              python3 -I tools/fzgx_disc.py extract "F-Zero GX (USA).iso" GFZE01
-              puis copiez-y le dossier GFZE01.
-     Pour vérifier une image : python3 -I tools/fzgx_disc.py info "F-Zero GX (USA).iso"  (identifiant GFZE01)
+     DOSSIER  le disque décompressé dans /switch/fzerogx/disc/@GAMEID@/ (il contient sys/ et files/) :
+              python3 -I tools/fzgx_disc.py extract "F-Zero GX (@IMAGE@).iso" @GAMEID@
+              puis copiez-y le dossier @GAMEID@.
+     Pour vérifier une image : python3 -I tools/fzgx_disc.py info "F-Zero GX (@IMAGE@).iso"  (identifiant @GAMEID@)
 
 LANCEMENT (mode application obligatoire)
   Depuis le menu HOME, MAINTENEZ R en lançant un jeu installé : le Homebrew Menu s'ouvre avec toute
@@ -32,8 +33,14 @@ COMMANDES
   stick principal ; stick droit : stick C ; croix : croix. Maintenir moins 3 secondes pour quitter.
   De deux à quatre joueurs : ligne Controllers du lanceur (une manette Pro ou une paire de Joy-Con chacun).
 
+RÉSEAU (expérimental) : deux joueurs, un par console
+  Ligne Online du lanceur : Host sur une console, Join sur l'autre (A saisit l'adresse de l'hôte,
+  affichée sur son écran après Start game). Il faut exactement le même fichier NRO des deux côtés (la
+  même archive publiée) et le même disque. L'hôte est le joueur 1 ; choisissez VS. BATTLE. Port UDP 41990.
+  @NETNOTE@
+
 FICHIERS QUE LE PORTAGE ÉCRIT DANS /switch/fzerogx/
-  MemoryCardA.USA.raw   vos sauvegardes, une image de carte mémoire au format de Dolphin (elle peut
+  MemoryCardA.@CARD@.raw   vos sauvegardes, une image de carte mémoire au format de Dolphin (elle peut
                         aller dans le dossier GC de Dolphin, et en revenir)
   shaders/              états de dessin rencontrés en jouant ; la ligne Shaders du lanceur les compile
                         sur la console (A), le jeu s'en sert dès son lancement suivant
@@ -41,7 +48,7 @@ FICHIERS QUE LE PORTAGE ÉCRIT DANS /switch/fzerogx/
                         (https://github.com/Thaolia/FZeroGX-nx/issues)
 
 MISE À JOUR
-  Remplacez /switch/fzerogx/fzerogx.nro ; gardez la carte mémoire, shaders/ et votre disque.
+  Remplacez /switch/@FOLDER@/fzerogx.nro ; gardez la carte mémoire, shaders/ et votre disque.
 
 Build : @STAMP@ (première ligne de fzerogx.log). Une version marquée « Pre-release » sur GitHub n'a
 pas encore tourné sur une console.

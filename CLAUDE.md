@@ -20,7 +20,7 @@ Remote: `git@github.com:Thaolia/FZeroGX-nx.git`. License: MIT.
 - Never commit game code, game data, disc images, saves or anything copied from `orig/` or
   `build/` of the decomp. Assets are loaded at run time from the user's own disc. In
   `DECOMP_REQUESTS`, cite `path:line` and at most a one-line excerpt. GitHub releases (owner decision 2026-12-18) publish the
-  game NRO built by `.github/workflows/release.yml` (started by hand: Actions > Release) in a zip with `docs/release/{README,LISEZMOI}.txt` (`src/tools/package_release.sh`): compiled code as a release asset, never game data, never in a commit; change both texts together. One exception, owner decision 2026-12-12: the shader key
+  game NROs (USA, and PAL since 2026-12-24 at the owner's request) built by `.github/workflows/release.yml` (started by hand: Actions > Release), one zip per region with `docs/release/{README,LISEZMOI}.txt` (`src/tools/package_release.sh`): compiled code as a release asset, never game data, never in a commit; change both texts together. One exception, owner decision 2026-12-12: the shader key
   lists `assets/shader_keys/{tev,xf}_keys.txt` (render state words) are committed; merge new keys into them with `make spec-keys`.
 - Never copy Dolphin source (GPL) into this MIT repository; DolphinTool is only called as an
   external program. One exception, owner decision 2026-12-05: the Gekko `frsqrte` estimate table
