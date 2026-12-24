@@ -3064,7 +3064,11 @@ runs. One controller per console: the host is player 1, the guest player 2, and 
   (`_prolog.c:838`), so the size of its heap depends on where the C library put the arena. It was at `...a40` on the Switch
   and at `...9e0` on Ryujinx: the first big allocation (`sel.c:749`) had 0x16e41c0 and 0x16e4220 bytes, 0x60 apart as the
   two addresses are. The Switch had `...e40` in the five runs compared before it, with the
-  same size as Ryujinx in the last one. The arena now starts on a page (`arena.h`, `ARENA_ALIGN`; `test_arena` fails with 32). Not run on the console yet: whether all 550 come from this is open.
+  same size as Ryujinx in the last one. The arena now starts on a page (`arena.h`, `ARENA_ALIGN`; `test_arena` fails with 32).
+- Second session (2026-12-24, NRO `bed9393` with the arena on a page, same decomp, script, machines and roles): no checksum
+  differs. The Switch's log has 17,222 ticks compared and 0 differing, and the two `net_sum.bin` are equal at all their 17,056
+  common ticks, the whole race and the return to SELECT MODE included; all 550 came from the arena. Ryujinx was stopped after
+  the race: the Switch logged that the other side no longer answers at tick 17,226 and played on alone past tick 22,000.
 - Not done: the consoles' own screens (each shows both players), more than one player per console, a message in the game when
   the other console leaves (the log only), a session over the Internet (the host's UDP port 41990 must reach it), rollback.
 

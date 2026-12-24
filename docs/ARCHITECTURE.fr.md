@@ -3375,8 +3375,12 @@ jeu. Une manette par console : l'hôte est le joueur 1, l'invité le joueur 2, e
   (`_prolog.c:838`), donc la taille de son tas dépend de l'endroit où la bibliothèque C a mis l'arène. Elle était en `...a40`
   sur la Switch et en `...9e0` sur Ryujinx : la première grosse allocation (`sel.c:749`) faisait 0x16e41c0 et 0x16e4220
   octets, soit 0x60 d'écart, comme les deux adresses. La Switch avait `...e40` dans les cinq runs comparés avant, avec la même taille que
-  Ryujinx dans le dernier. L'arène commence maintenant sur une page (`arena.h`, `ARENA_ALIGN` ; `test_arena` échoue avec 32). Pas encore
-  exécuté sur la console : que les 550 viennent toutes de là reste ouvert.
+  Ryujinx dans le dernier. L'arène commence maintenant sur une page (`arena.h`, `ARENA_ALIGN` ; `test_arena` échoue avec 32).
+- Deuxième session (2026-12-24, NRO `bed9393` avec l'arène sur une page, mêmes décomp, script, machines et rôles) : aucune
+  somme ne diffère. Le log de la Switch a 17 222 ticks comparés et 0 différent, et les deux `net_sum.bin` sont égaux à leurs
+  17 056 ticks communs, course entière et retour à SELECT MODE compris ; les 550 venaient toutes de l'arène. Ryujinx a été
+  arrêté après la course : la Switch a journalisé que l'autre côté ne répond plus au tick 17 226 et a continué seule au-delà
+  du tick 22 000.
 - Pas fait : un écran propre à chaque console (chacune montre les deux joueurs), plus d'un joueur par console, un message dans
   le jeu quand l'autre console part (le log seulement), une session par Internet (le port UDP 41990 de l'hôte doit être
   joignable), le rollback.
