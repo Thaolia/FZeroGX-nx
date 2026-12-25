@@ -64,10 +64,12 @@ jobs:
       # personality.
       options: --security-opt seccomp=unconfined
     steps:
+      # python3-yaml is for the PAL build: the decomp's version_manifest.py, which lists its files, reads each config.yml.
       - name: Build tools
         run: |
           apt-get update -q
-          apt-get install -y -q --no-install-recommends git make python3 python3-mako meson ninja-build bison flex ccache
+          apt-get install -y -q --no-install-recommends git make python3 python3-mako python3-yaml meson ninja-build bison \
+            flex ccache
       - name: Checkout (with the decomp and uam submodules)
         uses: actions/checkout@v5
         with:

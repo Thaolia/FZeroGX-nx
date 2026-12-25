@@ -80,8 +80,10 @@ def version_sources(decomp: Path, version: str) -> list[dict]:
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "manifest.json"
-        subprocess.run([sys.executable, str(decomp / "tools/portable/version_manifest.py"), "--version", version,
-                        "--out", str(out)], check=True, capture_output=True)
+        run = subprocess.run([sys.executable, str(decomp / "tools/portable/version_manifest.py"), "--version", version,
+                              "--out", str(out)], capture_output=True, text=True, errors="replace")
+        if run.returncode:
+            sys.exit(f"version_manifest.py --version {version} failed (exit {run.returncode}):\n{run.stdout}{run.stderr}")
         entry = json.loads(out.read_text())["versions"][version]
     seen: dict[str, dict] = {}
     for arm, rows in ((False, entry["files"]), (True, entry.get("arm_files", []))):

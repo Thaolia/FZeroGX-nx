@@ -71,6 +71,18 @@ class FakeDecompTests(unittest.TestCase):
         self.assertNotIn("dol/os/OSLink.c", sources)
         self.assertNotIn("rel/missing.c", sources)
 
+    def test_failing_manifest_reports_what_the_script_said(self):
+        # The script prints its problems on stdout and exits 1: a captured, unprinted output left the CI log without them.
+        (self.decomp / "tools/portable/version_manifest.py").write_text(
+            "import sys\n"
+            "print('PROBLEM: GFZP01: config.yml unreadable')\n"
+            "print('trace on stderr', file=sys.stderr)\n"
+            "sys.exit(1)\n")
+        with self.assertRaises(SystemExit) as caught:
+            probe_build.version_sources(self.decomp, "GFZP01")
+        self.assertIn("config.yml unreadable", str(caught.exception))
+        self.assertIn("trace on stderr", str(caught.exception))
+
     def test_manifest_without_arm_files(self):
         manifest = json.loads(json.dumps(FAKE_MANIFEST))
         del manifest["versions"]["GFZP01"]["arm_files"]

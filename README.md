@@ -77,7 +77,7 @@ git clone --recurse-submodules git@github.com:Thaolia/FZeroGX-nx.git
 git submodule update --init
 ```
 
-Besides devkitPro (devkitA64, libnx, deko3d, uam), the Switch build needs `meson`, `ninja`, `bison`, `flex` and Python's `mako` module on the PC:
+Besides devkitPro (devkitA64, libnx, deko3d, uam), the Switch build needs `meson`, `ninja`, `bison`, `flex` and Python's `mako` module on the PC (and `PyYAML` for the PAL build):
 it compiles the shader compiler `uam` (`third_party/uam`) for the console as well, so that the launcher can compile shaders there.
 
 ## Usage
