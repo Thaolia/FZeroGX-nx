@@ -1,0 +1,136 @@
+name: Bug report
+description: A crash, a freeze, or something that looks, sounds or plays wrong
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. English or French, both are fine.
+
+        **Copy `sdmc:/switch/fzerogx/fzerogx.log` right after the problem, before you start the port again:** every start overwrites it,
+        and it is what says where the game stopped (the PAL NRO writes the same file).
+
+        Do not attach disc images, keys, firmware or anything else taken from the game.
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of problem?
+      options:
+        - The game closes (back to HOME, or an error screen)
+        - The game freezes
+        - Picture
+        - Sound
+        - Controls
+        - Saves
+        - Online play
+        - Launcher
+        - Something else
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: What were you doing just before?
+      description: Mode, cup and circuit, machine, number of players, and how far into the session.
+      placeholder: |
+        1. Grand Prix, Ruby Cup, Expert, one player
+        2. Finished the first race, chose Continue
+        3. The game closed on the loading screen of the second race
+    validations:
+      required: true
+
+  - type: dropdown
+    id: often
+    attributes:
+      label: Does it happen again?
+      options:
+        - Every time
+        - Sometimes
+        - It happened once
+        - I have not tried again
+    validations:
+      required: true
+
+  - type: dropdown
+    id: region
+    attributes:
+      label: Which NRO and disc?
+      options:
+        - USA (GFZE01)
+        - PAL (GFZP01)
+    validations:
+      required: true
+
+  - type: input
+    id: build
+    attributes:
+      label: Release or build
+      description: The release you downloaded, or the line of fzerogx.log that says "FZeroGX-nx launcher, v..."
+      placeholder: v0.1.0
+    validations:
+      required: true
+
+  - type: textarea
+    id: log
+    attributes:
+      label: fzerogx.log
+      description: >-
+        Drag the file here. If you no longer have the one of the run that failed, reproduce the problem and copy it before the
+        next start, or say why you cannot. The log of an online session holds network addresses; you may remove them.
+    validations:
+      required: true
+
+  - type: textarea
+    id: crash_report
+    attributes:
+      label: Atmosphère crash report
+      description: If the game closed, drag here the newest file of sdmc:/atmosphere/crash_reports/ (if there is one).
+
+  - type: textarea
+    id: config
+    attributes:
+      label: config.ini
+      description: The content of sdmc:/switch/fzerogx/config.ini (your launcher settings).
+      render: ini
+
+  - type: input
+    id: console
+    attributes:
+      label: Console and system
+      description: Model, system version and Atmosphère version.
+      placeholder: Switch OLED, 19.0.1, Atmosphère 1.8.0
+
+  - type: dropdown
+    id: screen
+    attributes:
+      label: Docked or handheld?
+      options:
+        - Docked
+        - Handheld
+        - Both
+
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, a video, controllers used, overclocking tools, other homebrew running.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I started the port in application mode (holding R while launching a game), not from the album.
+          required: true
+        - label: I attached no disc image, key, firmware or other game file.
+          required: true
