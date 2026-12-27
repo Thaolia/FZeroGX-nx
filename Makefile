@@ -394,6 +394,7 @@ test: $(BUILD_DIR)/tools/spec_build_host $(BUILD_DIR)/tests/test_net_session $(B
 	$(BUILD_DIR)/tests/test_launcher $(BUILD_DIR)/tests
 	python3 -I tests/test_fzgx_disc.py
 	python3 -I tests/test_gateway.py
+	python3 -I tests/test_gateway_ui.py
 	python3 -I tests/test_dksh_tools.py
 	python3 -I tests/test_tev_spec.py
 	python3 -I tests/test_spec_build.py $(BUILD_DIR)/tools/spec_build_host

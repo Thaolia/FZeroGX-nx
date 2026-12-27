@@ -188,11 +188,16 @@ python3 src/tools/gateway.py --card MemoryCardA.USA.raw
 ```
 
 Sur les deux consoles, choisissez **Online : Join** et saisissez son adresse ; la première arrivée est le joueur 1. Options : `--port`
-(41990), `--delay` (4 ticks, un par image du jeu, de 1 à 10), `--split` (écran partagé), `--hz`, `--no-wide`, `--no-audio`, `--out`. Elle
+(41990), `--delay` (4 ticks, un par image du jeu, de 1 à 10), `--split` (écran partagé), `--hz`, `--no-wide`, `--no-audio`, `--out`, `--plain`. Elle
 enregistre chaque session dans `gateway-sessions/` : les manettes des deux joueurs à chaque tick (`inputs.csv`), les deux fichiers de
 sommes de contrôle (`net_sum_p1.bin`, `net_sum_p2.bin`) et les ticks qui diffèrent (`differ.csv`). Elle n'a pas de mot de passe :
 quiconque atteint son port et parle son protocole tant qu'une place est libre reçoit la carte. La seconde console doit avoir le même
 NRO, le même disque et le même script que la première. Un NRO d'avant la gateway ne parle pas le même protocole et il est refusé.
+
+Dans un terminal, la gateway affiche quatre vues, choisies avec 1 à 4 ou Tab : **Status** (l'adresse à saisir, chaque console, la
+session), **Pads** (les deux manettes, en direct), **Sync** (les sommes comparées et différentes) et **Log**. q l'arrête (deux fois
+pendant une session). `--plain` n'affiche que le journal, comme une sortie redirigée. Sous Windows, les vues demandent
+`python -m pip install windows-curses`.
 
 Essai par la gateway le 2026-12-27 : une Switch (joueur 1) et Ryujinx 1.4.0 (joueur 2), sur le même réseau que le PC qui la faisait
 tourner, un joueur par écran. Aucune somme de contrôle n'a différé sur les 7 116 ticks que les deux ont, dans une course quittée avant

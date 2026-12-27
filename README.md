@@ -182,11 +182,16 @@ python3 src/tools/gateway.py --card MemoryCardA.USA.raw
 ```
 
 On both consoles choose **Online: Join** and type its address; the first to arrive is player 1. Options: `--port` (41990), `--delay`
-(4 ticks, one per frame of the game, 1 to 10), `--split` (split screen), `--hz`, `--no-wide`, `--no-audio`, `--out`. It records each session in
+(4 ticks, one per frame of the game, 1 to 10), `--split` (split screen), `--hz`, `--no-wide`, `--no-audio`, `--out`, `--plain`. It records each session in
 `gateway-sessions/`: the controllers of both players at every tick (`inputs.csv`), both checksum files (`net_sum_p1.bin`,
 `net_sum_p2.bin`) and the ticks that differ (`differ.csv`). It has no password: whoever reaches its port and speaks its protocol
 while a place is free receives the card. The second console must have the same NRO, disc and script as the first. An NRO from before
 the gateway does not speak the same protocol and is refused.
+
+In a terminal the gateway shows four views, chosen with 1 to 4 or Tab: **Status** (the address to type, each console, the
+session), **Pads** (both controllers, live), **Sync** (checksums compared and differing) and **Log**. q stops it (twice while a
+session runs). `--plain` prints the log only, as does a redirected output. On Windows the views need
+`python -m pip install windows-curses`.
 
 Run through the gateway on 2026-12-27: a Switch (player 1) and Ryujinx 1.4.0 (player 2) on the same network as the PC running it,
 one player per screen. No checksum differed over the 7,116 ticks both have, in a race quit before the finish, the second player

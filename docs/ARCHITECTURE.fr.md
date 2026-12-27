@@ -3342,6 +3342,7 @@ jeu. Une manette par console : l'hôte est le joueur 1, l'invité le joueur 2 (l
 | `src/launcher/net_lobby.c` | le réseau de la console, son identité, la carte partagée par l'hôte et la copie de l'invité |
 | `src/tools/net_peer.c` | un hôte ou un invité sans jeu, sur le PC, pour essayer une console ou la gateway seule (`make $BUILD_DIR/tools/net_peer`) |
 | `src/tools/gateway.py` | un hôte pour deux consoles qui le rejoignent toutes les deux ; enregistre leurs manettes et leurs sommes |
+| `src/tools/gateway_ui.py` | l'écran curses de la gateway : vues état, manettes, synchro et journal ; il ne fait que lire |
 | `src/launcher/one_view.c` | un joueur par écran : la disposition des caméras et l'affichage de la vue de la console |
 
 - Rencontre (`main.c`, `meet_online`) : la ligne « Online » du launcher vaut Off, Host ou Join (A tape l'adresse de l'hôte
@@ -3405,7 +3406,9 @@ jeu. Une manette par console : l'hôte est le joueur 1, l'invité le joueur 2 (l
   paquets `READY` et `INPUT` et écrit ce qu'ils portent : chaque manette de chaque tick et les sommes de contrôle des deux côtés, au
   format de `net_sum.bin`. `tests/test_gateway.py` le fait tourner avec deux consoles qui sont le vrai code du protocole
   (`net_peer join`), une fois à travers une ligne qui perd et mélange leurs paquets de manettes : les enregistrements n'ont pas de
-  trou (une console ne prend les ticks que dans l'ordre, et la gateway lit chaque paquet avant que l'autre console le reçoive).
+  trou (une console ne prend les ticks que dans l'ordre, et la gateway lit chaque paquet avant que l'autre console le reçoive). Son écran (`gateway_ui.py`) est dessiné toutes les 100 ms
+  (5,6 ms au pire, Python 3.13 Windows avec `windows-curses`) et lit le clavier toutes les 20 ms : lu à chaque paquet, il
+  ralentissait le relais.
 - Un joueur par écran, d'après `views.c` de FZGX-Native (CC0) : tant qu'il y a des pilotes en course, une disposition à deux vues,
   l'une au-dessus de l'autre ou côte à côte, devient les quatre quarts du jeu (`one_view.c`), qui ont la forme de l'écran, de la même
   façon sur les deux consoles. Le moteur de rendu montre le quart de la console sur tout l'écran et dessine l'autre sans rien écrire

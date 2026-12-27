@@ -8,11 +8,15 @@ both the same memory card and settings, passes their packets to each other, and 
 both players at every tick (inputs.csv), both checksum files as the consoles write them (net_sum_p1.bin,
 net_sum_p2.bin: 4 bytes a tick from tick 1) and the ticks whose checksums differ (differ.csv).
 
+In a terminal it shows an interface (gateway_ui.py: status, pads, sync, log); --plain prints the log only, as does a
+redirected output. On Windows the interface needs: python -m pip install windows-curses.
+
 It speaks the protocol of src/platform/net/net_session.c. Only the machine that runs it has to be reachable: open its
 UDP port. It has no password: whoever reaches that port and speaks the protocol while a place is free receives the
-card; the second console must have the first one's build, disc and script. Standard library only.
+card; the second console must have the first one's build, disc and script. Standard library only, but for the interface on Windows (below).
 """
 import argparse
+import collections
 import os
 import pathlib
 import signal
@@ -41,10 +45,18 @@ def packet(kind, session, body=b""):
     return HEADER.pack(MAGIC, kind, PROTOCOL, 0, session) + body
 
 
+def shown(raw):
+    """A string that came from the network, made fit for a terminal and a file."""
+    return "".join(c if " " <= c <= "~" else "?" for c in raw.rstrip(b"\0").decode("latin-1"))
+
+
 class Slot:
     def __init__(self, address, nonce, identity, now):
         self.address, self.nonce, self.identity, self.heard = address, nonce, identity, now
         self.done = self.left = False
+        self.build = shown(identity[0])
+        self.game = f"{shown(identity[1])} rev {identity[2]}"
+        self.packets = 0
 
 
 class Recorder:
@@ -65,13 +77,17 @@ class Recorder:
         self.sum_files = [open(self.dir / f"net_sum_p{p}.bin", "w+b", buffering=0) for p in (1, 2)]
         self.sums = ({}, {})
         self.top = [delay, delay]  # the last tick each player's controller is recorded for
-        self.differing = 0
+        self.differing = self.compared = 0
+        self.pads = [(0, (0,) * 7), (0, (0,) * 7)]  # each player's last recorded controller and its tick
+        self.recent = collections.deque(maxlen=8)    # the last differing ticks
+        self.started = time.monotonic()
         self.log = log
         for tick in range(1, delay + 1):  # at rest on both consoles, and never sent
             for player in (0, 1):
                 self._pad(tick, player, (0,) * 7)
 
     def _pad(self, tick, player, pad):
+        self.pads[player] = (tick, pad)
         self.inputs.write(f"{tick},{player + 1},0x{pad[0]:x},{','.join(str(v) for v in pad[1:])}\n")
 
     def input(self, player, body):
@@ -99,20 +115,26 @@ class Recorder:
         self.sum_files[player].seek(4 * (tick - 1))
         self.sum_files[player].write(struct.pack("<I", value))
         other = self.sums[1 - player].get(tick)
-        if other is not None and other != value:
+        if other is None:
+            return
+        self.compared += 1
+        if other != value:
             a, b = self.sums[0][tick], self.sums[1][tick]
             self.differ.write(f"{tick},0x{a:08x},0x{b:08x}\n")
             self.differing += 1
+            self.recent.append((tick, a, b))
             if self.differing <= 20:
                 self.log(f"tick {tick} differs: 0x{a:08x} for player 1, 0x{b:08x} for player 2")
 
     def close(self):
+        """The files closed; what the session was, in one line."""
         missing = [max(s, default=0) - len(s) for s in self.sums]
-        compared = len(self.sums[0].keys() & self.sums[1].keys())
-        self.log(f"session written to {self.dir}: {min(self.top)} ticks of controllers, {compared} checksums compared, "
-                 f"{self.differing} differing, {missing[0]} and {missing[1]} checksums not received")
+        summary = (f"{min(self.top)} ticks, {self.compared} checksums compared, {self.differing} differing, "
+                   f"{missing[0]} and {missing[1]} not received")
+        self.log(f"session written to {self.dir}: {summary}")
         for f in [self.inputs, self.differ, *self.sum_files]:
             f.close()
+        return summary
 
 
 class Gateway:
@@ -120,6 +142,7 @@ class Gateway:
 
     def __init__(self, card, settings, out, log):
         self.card, self.settings, self.out, self.log = card, settings, out, log
+        self.last = None  # the summary of the last session closed
         self.reset()
 
     def reset(self):
@@ -130,7 +153,7 @@ class Gateway:
 
     def close(self):
         if self.recorder:
-            self.recorder.close()
+            self.last = self.recorder.close()
         self.reset()
 
     def _refuse(self, nonce, why, address):
@@ -167,15 +190,12 @@ class Gateway:
             if why:
                 return self._refuse(nonce, why, address)
         self.slots[player] = Slot(address, nonce, identity, now)
-        self.log(f"player {player + 1} is {address[0]}:{address[1]} ({identity[1].rstrip(bytes(1)).decode('ascii', 'replace')}, "
-                 f"{identity[0].rstrip(bytes(1)).decode('ascii', 'replace')})")
+        self.log(f"player {player + 1} is {address[0]}:{address[1]} ({shown(identity[1])}, {shown(identity[0])})")
         return self._welcome(player, address)
 
     def _start(self):
         self.started = True
-        lines = [f"player {i + 1}: {s.address[0]}:{s.address[1]}, {s.identity[0].rstrip(bytes(1)).decode('ascii', 'replace')}, "
-                 f"{s.identity[1].rstrip(bytes(1)).decode('ascii', 'replace')} rev {s.identity[2]}"
-                 for i, s in enumerate(self.slots)]
+        lines = [f"player {i + 1}: {s.address[0]}:{s.address[1]}, {s.build}, {s.game}" for i, s in enumerate(self.slots)]
         lines.append(" ".join(f"{k}={v}" for k, v in self.settings.items()))
         self.recorder = Recorder(self.out, "\n".join(lines) + "\n", self.settings["delay"], self.log)
         self.log("both consoles have the card: the games start")
@@ -194,6 +214,7 @@ class Gateway:
             return []
         slot, other = self.slots[player], self.slots[1 - player]
         slot.heard = now
+        slot.packets += 1
         if kind == CARD_REQ and body and len(body) == 1 + 4 * body[0]:
             out = []
             for piece in struct.unpack_from(f"<{body[0]}I", body, 1):
@@ -238,6 +259,22 @@ class Gateway:
             self.close()
 
 
+def local_addresses():
+    """This machine's IPv4 addresses, the one of the default route first (nothing is sent to find it)."""
+    found = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("192.0.2.1", 9))
+            found.append(probe.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        found += socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        pass
+    return [a for i, a in enumerate(found) if not a.startswith("127.") and a not in found[:i]]
+
+
 def main():
     parser = argparse.ArgumentParser(description="Host an online session for two consoles that both Join this machine.")
     parser.add_argument("--card", required=True, help="memory card image (.raw) both consoles play with; it is not modified")
@@ -248,6 +285,7 @@ def main():
     parser.add_argument("--no-audio", action="store_true")
     parser.add_argument("--split", action="store_true", help="the game's split screen instead of one player per screen")
     parser.add_argument("--out", default="gateway-sessions", help="folder of the session records")
+    parser.add_argument("--plain", action="store_true", help="print the log only, without the terminal interface")
     args = parser.parse_args()
     if not 1 <= args.delay <= DELAY_MAX:
         parser.error(f"--delay: 1 to {DELAY_MAX}")
@@ -257,33 +295,65 @@ def main():
     settings = {"delay": args.delay, "hz": args.hz, "wide": int(not args.no_wide), "audio": int(not args.no_audio),
                 "one_view": int(not args.split)}
 
+    lines = collections.deque(maxlen=1000)
+    unprinted = collections.deque(maxlen=12)  # what only the screen showed
+    screen_on = False
+
     def log(text):
-        print(f"gateway: {text}", flush=True)
+        lines.append(text)
+        if screen_on:
+            unprinted.append(text)
+        else:
+            print(f"gateway: {text}", flush=True)
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind(("0.0.0.0", args.port))
     sock.settimeout(0.2)
-    log(f"listening on UDP port {sock.getsockname()[1]}")
+    port = sock.getsockname()[1]
+    log(f"listening on UDP port {port}")
     gateway = Gateway(card, settings, args.out, log)
     stop = []
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, lambda *_: stop.append(True))
-    while not stop:
+
+    def serve(tick):
+        while not stop:
+            try:
+                data, address = sock.recvfrom(2048)
+            except socket.timeout:
+                data = None
+            except ConnectionError:  # Windows reports a packet that found nobody
+                data = None
+            now = time.monotonic()
+            if data is not None:
+                for out, to in gateway.receive(data, address, now):
+                    try:
+                        sock.sendto(out, to)
+                    except OSError as error:
+                        log(f"cannot send to {to[0]}:{to[1]}: {error}")
+            gateway.expire(now)
+            if tick(now):
+                break
+
+    ui = None
+    if not args.plain and sys.stdin.isatty() and sys.stdout.isatty():
         try:
-            data, address = sock.recvfrom(2048)
-        except socket.timeout:
-            data = None
-        except ConnectionError:  # Windows reports a packet that found nobody
-            continue
-        now = time.monotonic()
-        if data is not None:
-            for out, to in gateway.receive(data, address, now):
-                try:
-                    sock.sendto(out, to)
-                except OSError as error:
-                    log(f"cannot send to {to[0]}:{to[1]}: {error}")
-        gateway.expire(now)
-    gateway.close()
+            import gateway_ui as ui
+        except ImportError:
+            log("no curses here (on Windows: python -m pip install windows-curses): plain output")
+    try:
+        if ui:
+            info = {"port": port, "addresses": local_addresses(), "card": pathlib.Path(args.card).name}
+            sock.settimeout(0.05)  # the keys and the picture are looked after between packets
+            screen_on = True
+            ui.run(serve, gateway, info, lines)
+        else:
+            serve(lambda now: False)
+    finally:
+        screen_on = False
+        gateway.close()
+        for text in unprinted:  # the screen is gone: leave the end of its log in the terminal
+            print(f"gateway: {text}")
     return 0
 
 

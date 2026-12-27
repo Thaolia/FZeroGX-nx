@@ -3034,6 +3034,7 @@ runs. One controller per console: the host is player 1, the guest player 2 (the 
 | `src/launcher/net_lobby.c` | the console's network, its identity, the card shared by the host and the guest's copy of it |
 | `src/tools/net_peer.c` | a host or a guest without a game, on the PC, to try one console or the gateway alone (`make $BUILD_DIR/tools/net_peer`) |
 | `src/tools/gateway.py` | a host for two consoles that both join it; records their controllers and checksums |
+| `src/tools/gateway_ui.py` | the gateway's curses screen: status, pads, sync and log views; it only reads |
 | `src/launcher/one_view.c` | one player per screen: the camera layout and the display of the console's own view |
 
 - Meeting (`main.c`, `meet_online`): the launcher's "Online" row is Off, Host or Join (A types the host's address on the
@@ -3091,7 +3092,8 @@ runs. One controller per console: the host is player 1, the guest player 2 (the 
   `INPUT` packets, and writes what they carry: every controller of every tick and both sides' checksums, in the format of
   `net_sum.bin`. `tests/test_gateway.py` runs it with two consoles that are the real protocol code (`net_peer join`), once over a
   line that loses and reorders their input packets: the records have no gap (a console takes ticks in order only, and the
-  gateway reads every packet before the other console gets it).
+  gateway reads every packet before the other console gets it). Its screen (`gateway_ui.py`) is drawn every 100 ms (5.6 ms at
+  worst, Windows Python 3.13 with `windows-curses`) and reads the keys every 20 ms: read at each packet, they slowed the relay.
 - One player per screen, after FZGX-Native's `views.c` (CC0): while there are racers, a stacked or side-by-side layout of two views
   becomes the game's four quarters (`one_view.c`), which have the screen's shape, the same on both consoles. The renderer shows the
   console's quarter on the whole screen and draws the other without writing anything (`fzgx_fr_one_view`, `gx_frame.c`); a
