@@ -112,6 +112,10 @@ Each rule cost at least one build/test round trip to learn.
   handle and every line the deko3d backend wrote with fopen/fclose was lost, on the console and on Ryujinx alike (1
   line in the SD log against 13 663 on `svcOutputDebugString`). Give a log file one process-wide writer (one `FILE *`,
   a mutex, `fflush` per write) and route every logger through it (BO-Zombies_switch, 2026-10-26).
+- One writer is not enough if it writes on the caller's thread: a `fputs`+`fflush` under one mutex makes every logging thread
+  queue behind the card. A console's SD took about 285 ms a write for a second or so, and F-Zero GX's decoder thread, held by
+  its own log line, missed the game's one-second GPU watchdog (FZeroGX-nx issue #3, 2026-12-27, not reproduced here). Give the
+  log a thread and a ring; log slow writes; flush from the abort and exception paths without freeing anything.
 - A `__DATE__`/`__TIME__` stamp only changes when its own file recompiles: a log said "built 06:57" for an NRO linked
   at 08:05. Write the link time into romfs from the packaging step and log that.
 - SDL2-switch has no dummy video driver (`libSDL2.a` holds only `SWITCH_bootstrap`): `SDL_VIDEODRIVER=dummy`, set

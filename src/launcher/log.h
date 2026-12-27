@@ -5,6 +5,8 @@
 
 void fzgx_log_open(const char *path);
 void fzgx_log_close(void);
+/* The same from an abort or an exception handler, just before the break. */
+void fzgx_log_close_faulted(void);
 void fzgx_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 /* Lines logged since start: lets a watchdog tell a silent process from a busy one. */
 unsigned fzgx_log_count(void);

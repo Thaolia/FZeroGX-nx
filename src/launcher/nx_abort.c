@@ -43,7 +43,7 @@ void NX_NORETURN diagAbortWithResult(Result res)
 {
     fzgx_log("ABORT result 0x%x (module %u, description %u)", res, R_MODULE(res), R_DESCRIPTION(res));
     fzgx_log_frame_chain();
-    fzgx_log_close();
+    fzgx_log_close_faulted();
     svcBreak(BreakReason_Panic, (uintptr_t)&res, sizeof res);
     for (;;) svcSleepThread(1000000000LL);
 }
@@ -73,7 +73,7 @@ void __libnx_exception_handler(ThreadExceptionDump *ctx)
                  (unsigned long)ctx->cpu_gprs[i + 2 < 29 ? i + 2 : i].x,
                  (unsigned long)ctx->cpu_gprs[i + 3 < 29 ? i + 3 : i].x);
     log_chain(ctx->fp.x, ctx->sp.x);
-    fzgx_log_close();
+    fzgx_log_close_faulted();
     svcBreak(BreakReason_Panic, 0, 0);
     for (;;) svcSleepThread(1000000000LL);
 }

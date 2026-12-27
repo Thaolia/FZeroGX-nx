@@ -1251,6 +1251,16 @@ vectors) lives in other decomp sources, which compile. `C_MTXLightPerspective` t
   pointer (CRI's stream joints, M-048) escapes the check: GCC compares only what a symbol's name
   links. GCC also stays silent when only a `void` return differs, so the tool scans the game's
   sources for values used from functions defined `void` (`void_return`).
+- `log.c`: a line goes to a 256 KiB ring and a thread of the log's own writes it to the SD; no other thread waits for the card.
+  Issue #3 (2026-12-27, USA v0.1.0 on another owner's console): after the last race of a Grand Prix the game reset itself
+  (`GP WAIT Timeout`, `OSResetSystem`), twice. Its log shows the render and decoder threads taking 160 to 474 ms to get from
+  one log line to the next just then (3 ms otherwise), and six lines in a row about 285 ms apart: each write, `fflush` under one
+  mutex, was holding the next logger, the decoder included, past the second the game gives the GPU. Why the card was that slow
+  then is not known (no card save in the window; the console runs its memory at 2,933 MHz). A write of 100 ms or more is now
+  logged; a line that finds the ring full is dropped and counted; a crash or abort waits for the ring to be written
+  (`tests/test_log.c`, on the real `log.c` with a pipe nobody reads). Ryujinx 1.4.0 (2026-12-27): boot, the title, a VS race
+  loaded, then a quit forced by a throwaway build: 3,485 well-formed lines through `Shutdown complete`, none dropped, no thread
+  left behind (heap check at exit). Not run on a console.
 - `nx_watchdog.c` (started by `game_run.c` around the game's `main`): when the log stays silent
   for 5 s it pauses the game thread, then the render thread (`svcSetThreadActivity`), logs each
   one's PC, LR, registers and frame chain as ELF offsets (`svcGetThreadContext3`) and resumes it,

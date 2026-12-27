@@ -1376,6 +1376,17 @@ les coins du frustum sur les coins de la texture.
   compare que ce que le nom d'un symbole relie. GCC ne dit rien non plus quand seul un retour `void`
   diffère : l'outil balaie donc les sources du jeu à la recherche de valeurs utilisées depuis des
   fonctions définies `void` (`void_return`).
+- `log.c` : une ligne va dans un tampon circulaire de 256 Kio et un thread propre au journal l'écrit sur la SD ; aucun autre
+  thread n'attend la carte. Issue #3 (2026-12-27, v0.1.0 USA sur la console d'une autre personne) : après la dernière course d'un
+  Grand Prix, le jeu s'est réinitialisé (`GP WAIT Timeout`, `OSResetSystem`), deux fois. Son journal montre les threads de rendu
+  et de décodage mettant 160 à 474 ms pour passer d'une ligne à la suivante à ce moment-là (3 ms sinon), et six lignes de suite
+  espacées d'environ 285 ms : chaque écriture, `fflush` sous un seul mutex, retenait le suivant, le décodeur compris, au-delà de
+  la seconde que le jeu laisse au GPU. On ne sait pas pourquoi la carte était si lente à ce moment (aucune sauvegarde dans la
+  fenêtre ; la console fait tourner sa mémoire à 2 933 MHz). Une écriture de 100 ms ou plus est désormais journalisée ; une ligne
+  qui trouve le tampon plein est abandonnée et comptée ; un crash ou un abort attend que le tampon soit écrit
+  (`tests/test_log.c`, sur le vrai `log.c` avec un tube que personne ne lit). Ryujinx 1.4.0 (2026-12-27) : démarrage, écran
+  titre, course VS chargée, puis une fermeture forcée par un build jetable : 3 485 lignes bien formées jusqu'à `Shutdown
+  complete`, aucune abandonnée, aucun thread resté (contrôle du tas à la sortie). Non exécuté sur console.
 - `nx_watchdog.c` (lancé par `game_run.c` autour du `main` du jeu) : quand le log reste muet 5 s,
   il met en pause le thread du jeu, puis le thread de rendu (`svcSetThreadActivity`), logue pour
   chacun son PC, son LR, ses registres et sa chaîne de frames en offsets ELF
