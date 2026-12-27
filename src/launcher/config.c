@@ -17,6 +17,7 @@ void fzgx_config_defaults(fzgx_config *c)
     c->overclock = 0;
     c->frame_skip = FZGX_SKIP_AUTO;
     c->online_delay = 2;
+    c->online_one_view = 1;
 }
 
 unsigned fzgx_config_debug_take(fzgx_config *c)
@@ -131,6 +132,11 @@ static int apply(fzgx_config *c, const char *key, const char *val)
         c->online_delay = n;
         return 1;
     }
+    if (!strcmp(key, "online_one_view")) {
+        if (!parse_int(val, &n) || (n != 0 && n != 1)) return 0;
+        c->online_one_view = n;
+        return 1;
+    }
     if (!strncmp(key, "debug_", 6)) {
         int id = fzgx_dbg_id_from(key + 6), mode = fzgx_dbg_mode_from(val);
         if (id < 0 || mode < 0) return 0;
@@ -195,10 +201,11 @@ int fzgx_config_format(const fzgx_config *c, char *buf, size_t size)
                      "frame_skip = %s\n"
                      "online = %s\n"
                      "online_address = %s\n"
-                     "online_delay = %d\n",
+                     "online_delay = %d\n"
+                     "online_one_view = %d\n",
                      c->disc, fzgx_aspect_name(c->aspect), c->refresh_hz,
                      c->memcard_blocks, c->efb_scale, c->show_fps, c->audio, c->overclock,
-                     fzgx_skip_name(c->frame_skip), fzgx_online_name(c->online), c->online_address, c->online_delay);
+                     fzgx_skip_name(c->frame_skip), fzgx_online_name(c->online), c->online_address, c->online_delay, c->online_one_view);
     for (int i = 0; n >= 0 && (size_t)n < size && i < FZGX_DBG_COUNT; i++) {
         int k = snprintf(buf + n, size - (size_t)n, "debug_%s = %s\n", fzgx_dbg_name(i), fzgx_dbg_mode_name(c->debug[i]));
         n = k < 0 ? -1 : n + k;

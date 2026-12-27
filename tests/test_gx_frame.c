@@ -119,6 +119,53 @@ static void test_raster(fzgx_gp *gp)
     CHECK(r.sc_x == 0 && r.sc_y == 0 && r.sc_w == FZGX_EFB_W && r.sc_h == FZGX_EFB_H);
 }
 
+/* One player per screen: of the four quarters, this console's fills the screen and the others draw nothing. */
+static void test_one_view(void)
+{
+    const fzgx_fr_raster quarter = { .vp_x = 320, .vp_y = 0, .vp_w = 320, .vp_h = 240, .sc_x = 320, .sc_y = 0, .sc_w = 320, .sc_h = 240 };
+    fzgx_fr_raster r = quarter;
+    fzgx_fr_one_view(&r, 1, 480);
+    CHECK(r.vp_x == 0 && r.vp_y == 0 && r.vp_w == 640 && r.vp_h == 480);
+    CHECK(r.sc_x == 0 && r.sc_y == 0 && r.sc_w == 640 && r.sc_h == 480);
+    /* another player's: it writes nothing, with a viewport and a scissor the GPU had anyway */
+    r = quarter;
+    r.color_write = r.alpha_write = r.z_write = 1;
+    fzgx_fr_one_view(&r, 0, 480);
+    CHECK(!r.color_write && !r.alpha_write && !r.z_write && r.cull == 3);
+    CHECK(r.sc_x == 320 && r.sc_w == 320 && r.sc_h == 240 && r.vp_x == 320 && r.vp_w == 320);
+    r = quarter;
+    r.sc_x = 0, r.sc_y = 240, r.vp_x = 0, r.vp_y = 240;
+    fzgx_fr_one_view(&r, 2, 480);
+    CHECK(r.vp_x == 0 && r.vp_y == 0 && r.vp_w == 640 && r.vp_h == 480);
+    /* a viewport that moves inside its quarter keeps its place in the whole screen */
+    r = quarter;
+    r.vp_x = 330, r.vp_y = 5;
+    fzgx_fr_one_view(&r, 1, 480);
+    CHECK(r.vp_x == 20 && r.vp_y == 10 && r.vp_w == 640);
+    /* a stretched viewport never starts outside the screen: one that would (the whole screen's, or one that begins
+     * left of its quarter) becomes the whole screen */
+    r = quarter;
+    r.vp_x = 0, r.vp_y = 0, r.vp_w = 640, r.vp_h = 480;
+    fzgx_fr_one_view(&r, 1, 480);
+    CHECK(r.vp_x == 0 && r.vp_y == 0 && r.vp_w == 640 && r.vp_h == 480 && r.sc_w == 640);
+    r = quarter;
+    r.vp_x = 318;
+    fzgx_fr_one_view(&r, 1, 480);
+    CHECK(r.vp_x == 0 && r.vp_y == 0 && r.vp_w == 640 && r.vp_h == 480);
+    /* anything that is not a quarter is left alone: the whole screen, a texture's corner, the faces' pictures */
+    const int32_t other[][4] = { { 0, 0, 640, 480 }, { 0, 0, 128, 128 }, { 512, 352, 128, 128 }, { 0, 0, 640, 240 }, { 0, 0, 320, 480 } };
+    for (unsigned i = 0; i < sizeof other / sizeof other[0]; i++) {
+        r = quarter;
+        r.sc_x = other[i][0], r.sc_y = other[i][1], r.sc_w = other[i][2], r.sc_h = other[i][3];
+        const fzgx_fr_raster was = r;
+        fzgx_fr_one_view(&r, 1, 480);
+        CHECK(memcmp(&r, &was, sizeof r) == 0);
+    }
+    r = quarter;
+    fzgx_fr_one_view(&r, -1, 480);
+    CHECK(memcmp(&r, &quarter, sizeof r) == 0);
+}
+
 static void test_draws(fzgx_gp *gp, fzgx_recorder *rec)
 {
     fzgx_frame *f = rec->frame;
@@ -681,6 +728,7 @@ int main(void)
     fzgx_recorder_init(&rec, &gp, &g_frames[0], frame_done, NULL);
     CHECK(gp.user == &rec);
     test_raster(&gp);
+    test_one_view();
     test_draws(&gp, &rec);
     test_indexed_equivalence(&gp, &rec);
     test_projective_flags(&gp, &rec);

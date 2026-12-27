@@ -166,8 +166,8 @@ Deux joueurs, un sur chaque machine, sur un réseau local. C'est expérimental. 
    disque (identifiant et révision) et, si l'un des deux a un script `auto_input`, le même fichier des deux côtés.
 2. Sur la première console, choisissez **Online : Host**, puis **Start game** : l'écran affiche son adresse.
 3. Sur la seconde, choisissez **Online : Join**, appuyez sur A pour saisir cette adresse (par exemple `192.168.0.10`), puis **Start game**.
-4. L'hôte est le joueur 1 et l'invité le joueur 2. Choisissez VS. BATTLE dans le menu du jeu. Chaque écran montre les deux joueurs
-   (écran partagé).
+4. L'hôte est le joueur 1 et l'invité le joueur 2. Choisissez VS. BATTLE dans le menu du jeu. Chaque écran montre son joueur en
+   plein écran ; `online_one_view = 0` dans le `config.ini` de l'hôte rend aux deux l'écran partagé du jeu.
 
 Le temps de la session, l'invité joue avec la carte mémoire, la fréquence, l'option Wide Screen et le réglage du son de l'hôte ; sa
 propre carte n'est pas touchée. Rien n'est sauvegardé d'un côté ni de l'autre, et le pilote CPU est coupé. Les manettes traversent le
@@ -178,6 +178,24 @@ Essayé avec le disque USA seulement, le 2026-12-24 : une Switch qui héberge et
 scriptée n'a montré aucune différence entre les deux. Une partie jouée à la main a tourné à pleine vitesse, mais 14 de ses 11 590
 sommes de contrôle de la mémoire différaient entre les deux machines : l'état des pilotes était identique à chaque tick, et la cause n'a
 pas été trouvée. Pas essayé : deux consoles, la version PAL, le jeu par Internet.
+
+Deux joueurs qui ne sont pas sur le même réseau peuvent tous les deux rejoindre une **gateway** : `src/tools/gateway.py` (Python 3,
+bibliothèque standard seulement) tient le rôle de l'hôte. Lancez-la sur une machine que les deux peuvent joindre, son port UDP ouvert,
+avec l'image de carte mémoire à utiliser :
+
+```sh
+python3 src/tools/gateway.py --card MemoryCardA.USA.raw
+```
+
+Sur les deux consoles, choisissez **Online : Join** et saisissez son adresse ; la première arrivée est le joueur 1. Options : `--port`
+(41990), `--delay` (4 ticks, un par image du jeu, de 1 à 10), `--split` (écran partagé), `--hz`, `--no-wide`, `--no-audio`, `--out`. Elle
+enregistre chaque session dans `gateway-sessions/` : les manettes des deux joueurs à chaque tick (`inputs.csv`), les deux fichiers de
+sommes de contrôle (`net_sum_p1.bin`, `net_sum_p2.bin`) et les ticks qui diffèrent (`differ.csv`). Elle n'a pas de mot de passe :
+quiconque atteint son port et parle son protocole tant qu'une place est libre reçoit la carte. La seconde console doit avoir le même
+NRO, le même disque et le même script que la première. Un NRO d'avant la gateway ne parle pas le même protocole et il est refusé.
+
+La gateway et le mode un joueur par écran n'ont tourné que sous Ryujinx (2026-12-27), la gateway avec un jeu contre un second joueur
+scripté : ni avec deux consoles, ni sur la console, ni par Internet.
 
 ## Licence
 

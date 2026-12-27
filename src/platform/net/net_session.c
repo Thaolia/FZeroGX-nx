@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { HELLO = 1, WELCOME, REFUSE, CARD_REQ, CARD, DONE, GO, READY, INPUT, BYE };
+enum { HELLO = 1, WELCOME, REFUSE, CARD_REQ, CARD, DONE, GO, READY, INPUT, BYE, WAIT /* gateway.py only */ };
 
 enum {
     MAGIC = 0x4E5A4646, /* "FFZN" */
@@ -32,6 +32,7 @@ typedef struct sum_slot {
 
 struct fzgx_net {
     bool host;
+    uint8_t player;
     fzgx_net_state state;
     fzgx_net_reason reason;
     fzgx_net_identity self;
@@ -174,7 +175,8 @@ static void enter(fzgx_net *n, fzgx_net_state state, uint64_t now)
 
 static bool settings_ok(const fzgx_net_settings *s)
 {
-    return s->delay >= 1 && s->delay <= FZGX_NET_DELAY_MAX && (s->refresh_hz == 50 || s->refresh_hz == 60) && s->wide <= 1 && s->audio <= 1;
+    return s->delay >= 1 && s->delay <= FZGX_NET_DELAY_MAX && (s->refresh_hz == 50 || s->refresh_hz == 60) && s->wide <= 1 && s->audio <= 1 &&
+           s->one_view <= 1;
 }
 
 static bool card_size_ok(uint64_t bytes) { return bytes > 0 && bytes <= FZGX_NET_CARD_MAX; }
@@ -233,7 +235,8 @@ void fzgx_net_free(fzgx_net *n)
 
 fzgx_net_state fzgx_net_status(const fzgx_net *n) { return n->state; }
 fzgx_net_reason fzgx_net_refusal(const fzgx_net *n) { return n->reason; }
-int fzgx_net_player(const fzgx_net *n) { return n->host ? 0 : 1; }
+bool fzgx_net_is_host(const fzgx_net *n) { return n->host; }
+int fzgx_net_player(const fzgx_net *n) { return n->player; }
 const fzgx_net_settings *fzgx_net_get_settings(const fzgx_net *n) { return &n->settings; }
 const fzgx_net_range *fzgx_net_peer_ranges(const fzgx_net *n) { return n->peer_ready ? n->peer_ranges : NULL; }
 
@@ -258,6 +261,7 @@ const char *fzgx_net_reason_text(fzgx_net_reason r)
     case FZGX_NET_BAD_DISC: return "the two consoles do not have the same disc";
     case FZGX_NET_BAD_SCRIPT: return "the two consoles do not have the same auto_input script";
     case FZGX_NET_BAD_CARD: return "the memory card could not be shared";
+    case FZGX_NET_BUSY: return "the gateway already has two consoles";
     }
     return "unknown";
 }
@@ -316,9 +320,11 @@ static void on_welcome(fzgx_net *n, reader *r, uint32_t session, uint64_t now)
     s.refresh_hz = (uint8_t)get(r, 1);
     s.wide = (uint8_t)get(r, 1);
     s.audio = (uint8_t)get(r, 1);
+    s.one_view = (uint8_t)get(r, 1);
+    const unsigned player = (unsigned)get(r, 1);
     const uint32_t bytes = (uint32_t)get(r, 4), crc = (uint32_t)get(r, 4);
     if (r->bad || r->left || n->state != FZGX_NET_CALLING || nonce != n->nonce || !session) return;
-    if (!settings_ok(&s) || !card_size_ok(bytes)) return;
+    if (!settings_ok(&s) || !card_size_ok(bytes) || player >= FZGX_NET_PLAYERS) return;
     n->pieces = (bytes + PIECE - 1) / PIECE;
     n->card = calloc(1, bytes);
     n->have_piece = calloc(1, n->pieces);
@@ -328,6 +334,7 @@ static void on_welcome(fzgx_net *n, reader *r, uint32_t session, uint64_t now)
     }
     n->session = session;
     n->settings = s;
+    n->player = (uint8_t)player;
     n->card_bytes = bytes;
     n->card_crc = crc;
     enter(n, FZGX_NET_CARD, now);
@@ -449,7 +456,7 @@ void fzgx_net_receive(fzgx_net *n, const void *packet, size_t bytes, uint64_t no
         const uint32_t nonce = (uint32_t)get(&r, 4);
         const unsigned why = (unsigned)get(&r, 1);
         if (!r.bad && !n->host && n->state == FZGX_NET_CALLING && nonce == n->nonce)
-            refuse(n, why > FZGX_NET_OK && why <= FZGX_NET_BAD_CARD ? (fzgx_net_reason)why : FZGX_NET_BAD_PROTOCOL);
+            refuse(n, why > FZGX_NET_OK && why <= FZGX_NET_BUSY ? (fzgx_net_reason)why : FZGX_NET_BAD_PROTOCOL);
         return;
     }
     if (protocol != FZGX_NET_PROTOCOL) return;
@@ -571,6 +578,8 @@ size_t fzgx_net_send(fzgx_net *n, uint8_t out[FZGX_NET_PACKET_MAX], uint64_t now
         put(&w, n->settings.refresh_hz, 1);
         put(&w, n->settings.wide, 1);
         put(&w, n->settings.audio, 1);
+        put(&w, n->settings.one_view, 1);
+        put(&w, 1, 1); /* the guest is player 2 of a console that hosts */
         put(&w, n->card_bytes, 4);
         put(&w, n->card_crc, 4);
         n->owe_welcome = false;

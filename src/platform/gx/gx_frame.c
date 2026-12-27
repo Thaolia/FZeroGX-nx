@@ -136,6 +136,60 @@ static void texture_from(const fzgx_recorder *r, unsigned n, fzgx_fr_texture *t)
     t->tlut_entries = r->tlut_entries[tmem];
 }
 
+static int g_view = -1, g_view_h = 480; /* atomic: fzgx_fr_set_view */
+/* States shown enlarged, hidden, and enlarged ones whose viewport would have started off screen (with the first
+ * such viewport): atomic, taken by fzgx_fr_take_view_stats. */
+static unsigned g_view_shown, g_view_hidden, g_view_outside;
+static int g_view_first[4];
+
+void fzgx_fr_take_view_stats(unsigned counts[3], int first[4])
+{
+    counts[0] = __atomic_exchange_n(&g_view_shown, 0, __ATOMIC_RELAXED);
+    counts[1] = __atomic_exchange_n(&g_view_hidden, 0, __ATOMIC_RELAXED);
+    counts[2] = __atomic_exchange_n(&g_view_outside, 0, __ATOMIC_ACQUIRE);
+    for (int i = 0; i < 4; i++) first[i] = __atomic_load_n(&g_view_first[i], __ATOMIC_RELAXED);
+}
+
+void fzgx_fr_set_view(int own, int screen_h)
+{
+    __atomic_store_n(&g_view_h, screen_h, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_view, own, __ATOMIC_RELEASE);
+}
+
+void fzgx_fr_one_view(fzgx_fr_raster *r, int own, int screen_h)
+{
+    const int w = FZGX_EFB_W / 2, h = screen_h / 2;
+    if (own < 0 || r->sc_w != w || r->sc_h != h || (r->sc_x != 0 && r->sc_x != w) || (r->sc_y != 0 && r->sc_y != h)) return;
+    if ((r->sc_x == w) + 2 * (r->sc_y == h) != own) {
+        /* drawn without writing anything: no scissor or viewport the game itself would not set */
+        r->color_write = r->alpha_write = r->z_write = 0;
+        r->cull = 3;
+        __atomic_fetch_add(&g_view_hidden, 1, __ATOMIC_RELAXED);
+        return;
+    }
+    __atomic_fetch_add(&g_view_shown, 1, __ATOMIC_RELAXED);
+    const float x = (r->vp_x - (float)r->sc_x) * 2.0f, y = (r->vp_y - (float)r->sc_y) * 2.0f;
+    r->vp_w *= 2.0f;
+    r->vp_h *= 2.0f;
+    r->vp_x = x;
+    r->vp_y = y;
+    if (x < 0.0f || y < 0.0f || r->vp_w > (float)FZGX_EFB_W || r->vp_h > (float)screen_h) {
+        /* a viewport larger than the quarter, or one that starts before it: the whole screen instead, so that no
+         * stretched viewport ever starts off screen */
+        if (__atomic_load_n(&g_view_outside, __ATOMIC_RELAXED) == 0) {
+            const int seen[4] = { (int)x, (int)y, (int)r->vp_w, (int)r->vp_h };
+            for (int i = 0; i < 4; i++) __atomic_store_n(&g_view_first[i], seen[i], __ATOMIC_RELAXED);
+        }
+        __atomic_fetch_add(&g_view_outside, 1, __ATOMIC_RELEASE);
+        r->vp_x = r->vp_y = 0.0f;
+        r->vp_w = (float)FZGX_EFB_W;
+        r->vp_h = (float)screen_h;
+    }
+    r->sc_x = r->sc_y = 0;
+    r->sc_w = FZGX_EFB_W;
+    r->sc_h = screen_h;
+}
+
 static void state_from(fzgx_recorder *r, fzgx_fr_state *s)
 {
     const fzgx_gp *gp = r->gp;
@@ -161,6 +215,7 @@ static void state_from(fzgx_recorder *r, fzgx_fr_state *s)
         if (q) s->tev.cfg[94] |= 1u << i;
     }
     fzgx_fr_raster_from(gp, &s->raster);
+    fzgx_fr_one_view(&s->raster, __atomic_load_n(&g_view, __ATOMIC_ACQUIRE), __atomic_load_n(&g_view_h, __ATOMIC_RELAXED));
     unsigned stages = bits(gp->bp[0x00], 10, 4) + 1;
     for (unsigned st = 0; st < stages; st++) {
         uint32_t order = bits(gp->bp[0x28 + st / 2], (st & 1) * 12, 12);

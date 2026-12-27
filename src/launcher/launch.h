@@ -19,6 +19,7 @@ typedef struct fzgx_launch {
     int frame_skip;                       /* config frame_skip: FZGX_SKIP_* */
     int wide;                             /* the save's Wide Screen option read as on (the 4:3 stretch mode, or the online host's) */
     int online;                           /* a session is open (net_play.h): the deterministic mode, and the pads of both consoles */
+    int one_view;                         /* online: this console shows its own player only, on the whole screen (the host's choice) */
     unsigned debug;                       /* debug options on for this run (bit n = option n of fzgx_debug.h) */
 } fzgx_launch;
 

@@ -1,12 +1,16 @@
 /* The online session between two consoles that run the same NRO: who is there, the settings and the memory card
  * the host shares, then the controllers of every tick (lockstep with an input delay). Written for this port.
  *
+ * The host is one of the two consoles, or a gateway (src/tools/gateway.py) that both consoles join: it shares a card
+ * it holds, gives each console its player number and passes their packets on.
+ *
  * Lockstep: at tick T each console queues its own controller for tick T + delay and plays T with what both queued
  * for it. Nothing else crosses the network while the game runs, which the deterministic mode makes enough: the same
  * inputs from the same start give the same game. Ticks 1 to `delay` are played with both controllers at rest.
  *
  * The order of a session (H host, G guest):
- *   G HELLO -> H WELCOME (settings, card size and checksum) or REFUSE (reason)
+ *   G HELLO -> H WELCOME (settings, player number, card size and checksum) or REFUSE (reason)
+ *   a gateway answers a G that holds the card with WAIT until the other one does too
  *   G CARD_REQ (up to 32 piece numbers) -> H one CARD per piece, until G holds them all and the checksum matches
  *   G DONE -> H GO: both launchers start the game (FZGX_NET_LAUNCH)
  *   both READY: where this console's memory lies (the checksum's pointer ranges, net_sum.h), known only now
@@ -24,9 +28,9 @@
 #include <stdint.h>
 
 enum {
-    FZGX_NET_PROTOCOL = 1,
+    FZGX_NET_PROTOCOL = 2,
     FZGX_NET_PACKET_MAX = 1200, /* under any usual path's limit: no packet is cut in two on the way */
-    FZGX_NET_PLAYERS = 2,       /* one controller per console: the host's is port 1, the guest's port 2 */
+    FZGX_NET_PLAYERS = 2,       /* one controller per console: port 1 or 2, as the host or the gateway says */
     FZGX_NET_DELAY_MAX = 10,
     FZGX_NET_DELAY_DEFAULT = 2,
     FZGX_NET_RANGES = 3,
@@ -53,7 +57,8 @@ typedef enum {
     FZGX_NET_BAD_BUILD,  /* another NRO: the same source built twice does not count as the same */
     FZGX_NET_BAD_DISC,
     FZGX_NET_BAD_SCRIPT, /* the auto_input scripts differ (test runs) */
-    FZGX_NET_BAD_CARD    /* the card cannot be shared or came through wrong */
+    FZGX_NET_BAD_CARD,   /* the card cannot be shared or came through wrong */
+    FZGX_NET_BUSY        /* a gateway whose two places are taken */
 } fzgx_net_reason;
 
 /* What must be equal on both consoles. */
@@ -70,6 +75,7 @@ typedef struct fzgx_net_settings {
     uint8_t refresh_hz; /* 50 or 60 */
     uint8_t wide;       /* the save's Wide Screen option read as on (4:3 stretch) */
     uint8_t audio;
+    uint8_t one_view; /* each console shows its own player only, on the whole screen; 0: the game's split screen */
 } fzgx_net_settings;
 
 /* One controller, a pad_port.h snapshot: the buttons' low 16 bits, raw sticks and triggers. */
@@ -94,7 +100,8 @@ void fzgx_net_free(fzgx_net *n);
 
 fzgx_net_state fzgx_net_status(const fzgx_net *n);
 fzgx_net_reason fzgx_net_refusal(const fzgx_net *n);
-int fzgx_net_player(const fzgx_net *n); /* this console's controller: 0 host, 1 guest */
+bool fzgx_net_is_host(const fzgx_net *n);
+int fzgx_net_player(const fzgx_net *n); /* this console's controller, 0 or 1; a guest learns it with the welcome */
 const fzgx_net_settings *fzgx_net_get_settings(const fzgx_net *n); /* the host's, once past CALLING */
 const void *fzgx_net_card(const fzgx_net *n, size_t *bytes);       /* the shared card, once at LAUNCH */
 void fzgx_net_progress(const fzgx_net *n, unsigned *done, unsigned *total); /* card pieces, guest only */

@@ -161,7 +161,8 @@ Two players, one on each machine, over a local network. This is experimental. Th
    revision) and, if one of them has an `auto_input` script, the same file on both.
 2. On the first console choose **Online: Host**, then **Start game**: the screen shows its address.
 3. On the second choose **Online: Join**, press A to type that address (for example `192.168.0.10`), then **Start game**.
-4. The host is player 1 and the guest player 2. Choose VS. BATTLE in the game's menu. Each screen shows both players (split screen).
+4. The host is player 1 and the guest player 2. Choose VS. BATTLE in the game's menu. Each screen shows its own player on the whole
+   screen; `online_one_view = 0` in the host's `config.ini` gives both the game's split screen instead.
 
 For the length of the session the guest plays with the host's memory card, refresh rate, Wide Screen option and audio setting; its own
 card is not touched. Nothing is saved on either side, and the CPU pilot is off. The pads cross the network with a delay of 2 ticks
@@ -172,6 +173,23 @@ Tried with the USA disc only, on 2026-12-24: a Switch hosting and Ryujinx 1.4.0 
 difference between the two. A game played by hand ran at full speed, but 14 of its 11,590 memory checksums differed between the two
 machines: the racers' state was the same at every tick, and the cause has not been found. Not tried: two consoles, the PAL version,
 play over the Internet.
+
+Two players who are not on the same network can both join a **gateway** instead: `src/tools/gateway.py` (Python 3, standard library
+only) plays the host for them. Run it on a machine both can reach, its UDP port open, with a memory card image to play with:
+
+```sh
+python3 src/tools/gateway.py --card MemoryCardA.USA.raw
+```
+
+On both consoles choose **Online: Join** and type its address; the first to arrive is player 1. Options: `--port` (41990), `--delay`
+(4 ticks, one per frame of the game, 1 to 10), `--split` (split screen), `--hz`, `--no-wide`, `--no-audio`, `--out`. It records each session in
+`gateway-sessions/`: the controllers of both players at every tick (`inputs.csv`), both checksum files (`net_sum_p1.bin`,
+`net_sum_p2.bin`) and the ticks that differ (`differ.csv`). It has no password: whoever reaches its port and speaks its protocol
+while a place is free receives the card. The second console must have the same NRO, disc and script as the first. An NRO from before
+the gateway does not speak the same protocol and is refused.
+
+The gateway and one player per screen were run on Ryujinx only (2026-12-27), the gateway with one game against a scripted second
+player: not with two consoles, not on the console, not over the Internet.
 
 ## License
 

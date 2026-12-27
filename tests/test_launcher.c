@@ -54,7 +54,12 @@ static void test_config(const char *dir)
 
     EQ(c.online, FZGX_ONLINE_OFF);
     EQ(c.online_delay, 2);
+    EQ(c.online_one_view, 1);
     CHECK(!c.online_address[0]);
+    EQ(fzgx_config_parse(&c, "online_one_view = 2\n"), 1);
+    EQ(c.online_one_view, 1);
+    EQ(fzgx_config_parse(&c, "online_one_view = 0\n"), 0);
+    EQ(c.online_one_view, 0);
     EQ(fzgx_config_parse(&c, "online = join\nonline_address = 192.168.100.200:41990\nonline_delay = 10\n"), 0);
     EQ(c.online, FZGX_ONLINE_JOIN);
     EQ(c.online_delay, 10);

@@ -18,6 +18,9 @@ __pycache__/
 *.rel
 .claude/settings.local.json
 
+# sessions recorded by src/tools/gateway.py
+gateway-sessions/
+
 # Console logs and crash dumps dropped here by the owner, never committed
 crash/
 

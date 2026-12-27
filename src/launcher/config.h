@@ -36,6 +36,7 @@ typedef struct fzgx_config {
     int online;                /* FZGX_ONLINE_*: off (default), host, join */
     char online_address[FZGX_ADDRESS_MAX]; /* join: "a.b.c.d" or "a.b.c.d:port"; empty: none yet */
     int online_delay;          /* host: ticks between a press and its effect, 1 to 10; 2 by default, both consoles use the host's */
+    int online_one_view;       /* host: 1 (default) each console shows its own player on the whole screen, 0: split screen */
     int debug[FZGX_DBG_COUNT]; /* fzgx_dbg_mode of each debug option (config keys debug_<name>): off, once or always */
 } fzgx_config;
 

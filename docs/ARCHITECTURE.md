@@ -3024,7 +3024,7 @@ nothing the game can see follows the host's timing any more:
 Lockstep with an input delay: at tick T each console queues its own controller for tick T + `delay` (2 by default, set by
 the host) and plays T with what both queued for it. Ticks 1 to `delay` are played with both controllers at rest. An
 online session turns the deterministic mode on; nothing else than the controllers crosses the network while the game
-runs. One controller per console: the host is player 1, the guest player 2, and each console shows the game's split screen.
+runs. One controller per console: the host is player 1, the guest player 2 (the gateway and one player per screen: step 3, below).
 
 | File | Role |
 |---|---|
@@ -3032,7 +3032,9 @@ runs. One controller per console: the host is player 1, the guest player 2, and 
 | `src/platform/net/net_udp.c` | one UDP socket and one peer (port 41990); the guest's socket is connected and uses `recv`, since Ryujinx 1.1.1375 stops at a `recvfrom` that returns an address |
 | `src/platform/net/net_play.c` | what the launcher and the game call; the wait for the other console's controller |
 | `src/launcher/net_lobby.c` | the console's network, its identity, the card shared by the host and the guest's copy of it |
-| `src/tools/net_peer.c` | a host without a game, on the PC, to try one console alone (`make $BUILD_DIR/tools/net_peer`) |
+| `src/tools/net_peer.c` | a host or a guest without a game, on the PC, to try one console or the gateway alone (`make $BUILD_DIR/tools/net_peer`) |
+| `src/tools/gateway.py` | a host for two consoles that both join it; records their controllers and checksums |
+| `src/launcher/one_view.c` | one player per screen: the camera layout and the display of the console's own view |
 
 - Meeting (`main.c`, `meet_online`): the launcher's "Online" row is Off, Host or Join (A types the host's address on the
   system keyboard); config keys `online` (`off`, `host`, `join`), `online_address` (`a.b.c.d` or `a.b.c.d:port`) and
@@ -3078,8 +3080,34 @@ runs. One controller per console: the host is player 1, the guest player 2, and 
   differs. The Switch's log has 17,222 ticks compared and 0 differing, and the two `net_sum.bin` are equal at all their 17,056
   common ticks, the whole race and the return to SELECT MODE included; all 550 came from the arena. Ryujinx was stopped after
   the race: the Switch logged that the other side no longer answers at tick 17,226 and played on alone past tick 22,000.
-- Not done: the consoles' own screens (each shows both players), more than one player per console, a message in the game when
+- Not done at this step: more than one player per console, a message in the game when
   the other console leaves (the log only), a session over the Internet (the host's UDP port 41990 must reach it), rollback.
+
+### The gateway and one player per screen (step 3)
+
+- Protocol 2 (`net_session.c`): the welcome carries the console's player number and `one_view`; a gateway holds a console that has
+  the card with `WAIT` packets until the other has it too, and refuses a third one. A console that hosts gives its guest number 2.
+- `src/tools/gateway.py` is the host for two consoles that both join it: it gives the card and the settings, relays the `READY` and
+  `INPUT` packets, and writes what they carry: every controller of every tick and both sides' checksums, in the format of
+  `net_sum.bin`. `tests/test_gateway.py` runs it with two consoles that are the real protocol code (`net_peer join`), once over a
+  line that loses and reorders their input packets: the records have no gap (a console takes ticks in order only, and the
+  gateway reads every packet before the other console gets it).
+- One player per screen, after FZGX-Native's `views.c` (CC0): while there are racers, a stacked or side-by-side layout of two views
+  becomes the game's four quarters (`one_view.c`), which have the screen's shape, the same on both consoles. The renderer shows the
+  console's quarter on the whole screen and draws the other without writing anything (`fzgx_fr_one_view`, `gx_frame.c`); a
+  stretched viewport that would start off screen becomes the whole screen. The display is changed for its drawing only and put
+  back (`--wrap` of `fn_1_5948`, `fn_1_627C`, `fn_1_4FD64`). Alone, in the deterministic mode, a file `one_view` (0 or 1) on the SD
+  picks a view, to compare two runs.
+- Measured on Ryujinx 1.4.0 with the VS script (2026-12-27): two runs of one build, one per view, have no differing checksum at the
+  9,856 ticks both hold (the second stopped at the time limit under the GDB stub; not a whole race). Ryujinx lost its GPU
+  (`ErrorDeviceLost`) in the run of view 2 of each of two earlier builds; a counter then showed viewports starting at x -640 (216 states).
+  With those replaced and the other view no longer drawn with an empty scissor, a whole race of view 2 ran without a fault; which
+  of the two was the cause is not established. Through the gateway a game joined as player 1 with `net_peer` as player 2: 17,661
+  ticks recorded, and the gateway's `net_sum_p1.bin` equals the game's `net_sum.bin` at the 17,356 common ticks (`net_peer`'s own
+  checksums are made up, so every tick is reported different).
+- Open: after the race, the whole of SELECT MODE, background included, is drawn in the top left quarter of the screen. The
+  game's camera layout is then its single view, so the layout change is not left behind; whether the split screen does the same
+  has not been looked at, nor a second race of the same session. Not run on the console; the PAL NRO builds and was not run.
 
 ## Display and timing
 

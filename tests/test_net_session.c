@@ -76,7 +76,7 @@ static void pump(fzgx_net *s[2])
 /* --- a pair of consoles --------------------------------------------------------------------------------- */
 
 static const fzgx_net_identity ID = {"v0.1.0-test, linked 2026-12-23T19:42Z", "GFZE01", 0, 0x1234};
-static const fzgx_net_settings SET = {3, 60, 1, 1};
+static const fzgx_net_settings SET = {3, 60, 1, 1, 1};
 static const fzgx_net_range RANGES[2][FZGX_NET_RANGES] = {
     {{0x20001be40, 0x20201be40, 1, 1}, {0x8500000, 0xa57d418, 1, 2}, {0x200000000, 0x2cb000000, 0, 3}},
     {{0x281aa2e40, 0x283aa2e40, 1, 1}, {0x766e9000, 0x78766418, 1, 2}, {0x281a87000, 0x346a00000, 0, 3}}};
@@ -175,7 +175,8 @@ static void test_clean_link(void)
     fzgx_net *s[2];
     make_pair(s, card, size);
     CHECK(fzgx_net_status(s[0]) == FZGX_NET_LISTEN && fzgx_net_status(s[1]) == FZGX_NET_CALLING);
-    CHECK(fzgx_net_player(s[0]) == 0 && fzgx_net_player(s[1]) == 1);
+    CHECK(fzgx_net_is_host(s[0]) && !fzgx_net_is_host(s[1]));
+    CHECK(fzgx_net_player(s[0]) == 0);
     const uint64_t t0 = g_now;
     CHECK(meet(s, 20000));
     CHECK(g_now - t0 < 5000);
@@ -183,6 +184,7 @@ static void test_clean_link(void)
     const void *got = fzgx_net_card(s[1], &n);
     CHECK(n == size && memcmp(got, card, size) == 0);
     CHECK(memcmp(fzgx_net_get_settings(s[1]), &SET, sizeof SET) == 0);
+    CHECK(fzgx_net_player(s[1]) == 1); /* what the host told it */
     CHECK(!fzgx_net_peer_ranges(s[0]));
     fzgx_net_enter_game(s[0], RANGES[0], g_now);
     for (int i = 0; i < 3000; i++, g_now++) pump(s); /* the guest is still loading */
@@ -305,7 +307,7 @@ static void test_refusals(void)
     fzgx_net_free(host);
     fzgx_net_free(guest);
 
-    const fzgx_net_settings bad[] = {{0, 60, 0, 0}, {FZGX_NET_DELAY_MAX + 1, 60, 0, 0}, {2, 59, 0, 0}, {2, 60, 2, 0}};
+    const fzgx_net_settings bad[] = {{0, 60, 0, 0, 0}, {FZGX_NET_DELAY_MAX + 1, 60, 0, 0, 0}, {2, 59, 0, 0, 0}, {2, 60, 2, 0, 0}, {2, 60, 0, 0, 2}};
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) CHECK(!fzgx_net_host(&ID, &bad[i], card, sizeof card, 5));
     CHECK(!fzgx_net_host(&ID, &SET, card, 0, 5) && !fzgx_net_host(&ID, &SET, NULL, 10, 5));
 }
@@ -582,6 +584,28 @@ static void test_hostile(void)
     free(card);
 }
 
+/* A gateway holds a guest that has the card until the second console is there: its WAIT packets must keep it. */
+static void test_wait_keeps_a_guest_that_holds_the_card(void)
+{
+    link_reset(0, 0, 1, 0);
+    uint8_t card[10] = {1};
+    fzgx_net *s[2];
+    make_pair(s, card, sizeof card);
+    for (unsigned i = 0; i < 5000 && fzgx_net_status(s[1]) != FZGX_NET_DONE; i++, g_now++) pump(s);
+    CHECK(fzgx_net_status(s[1]) == FZGX_NET_DONE);
+    link_reset(0, 0, 1, 0); /* nothing of the host reaches it any more */
+    const uint8_t wait[12] = {0x46, 0x46, 0x5A, 0x4E, 11, FZGX_NET_PROTOCOL, 0, 0, 0xCD, 0xAB, 0, 0};
+    uint8_t out[FZGX_NET_PACKET_MAX];
+    for (unsigned i = 0; i < 30000; i++, g_now++) {
+        if (i % 1000 == 0) fzgx_net_receive(s[1], wait, sizeof wait, g_now);
+        (void)fzgx_net_send(s[1], out, g_now);
+    }
+    CHECK(fzgx_net_status(s[1]) == FZGX_NET_DONE);
+    for (unsigned i = 0; i < 12000; i++, g_now++) (void)fzgx_net_send(s[1], out, g_now);
+    CHECK(fzgx_net_status(s[1]) == FZGX_NET_LOST);
+    free_pair(s);
+}
+
 int main(void)
 {
     CHECK(fzgx_net_crc32("123456789", 9) == 0xCBF43926u);
@@ -595,6 +619,7 @@ int main(void)
     test_forged_card();
     test_burst_loss();
     test_hostile();
+    test_wait_keeps_a_guest_that_holds_the_card();
     if (g_failed) {
         printf("test_net_session: %d failed\n", g_failed);
         return 1;

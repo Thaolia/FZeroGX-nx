@@ -40,6 +40,7 @@
 #include "game_state.h"
 #include "launch.h"
 #include "net_sum.h"
+#include "one_view.h"
 #include "log.h"
 #include "nx_abort.h"
 #include "nx_clock.h"
@@ -958,6 +959,117 @@ static unsigned g_video_hz = 60;
 
 static uint32_t det_card_clock(void) { return (uint32_t)(DET_START + fzgx_platform_get_time_base() / FZGX_TIME_BASE_HZ); }
 
+/* One player per screen (one_view.h): the view this console shows, -1 the game's own screen. Online it is the
+ * console's player; alone in the deterministic mode a file one_view holding 0 or 1 picks it, so that two runs of
+ * one script, one per view, can be compared. */
+#define ONE_VIEW_PATH "sdmc:/switch/fzerogx/one_view"
+static int g_one_view = -1;
+
+extern u8 *lbl_1_bss_F68, *game_camera_entries; /* the game's camera manager and camera records */
+u16 fn_1_A5DB0(void);                     /* its picture's height, in lines */
+
+static void start_one_view(const fzgx_launch *launch)
+{
+    g_one_view = -1;
+    if (launch->online) {
+        if (launch->one_view && fzgx_np_session()) g_one_view = fzgx_net_player(fzgx_np_session());
+    } else if (g_det) {
+        FILE *f = fopen(ONE_VIEW_PATH, "r");
+        if (f) {
+            if (fscanf(f, "%d", &g_one_view) != 1 || g_one_view < 0 || g_one_view > 1) g_one_view = -1;
+            fclose(f);
+        }
+    }
+    if (g_one_view >= 0) fzgx_log("game: one player per screen: this console shows view %d", g_one_view + 1);
+}
+
+/* The display, of which the renderer only sees draws: the game's calls are wrapped (Makefile, --wrap). Which
+ * sprites a view draws is known from where its setup (fn_1_5948) and its end (fn_1_627C) come; the buffer is
+ * changed for the drawing only and put back, so the game's memory is the same on both consoles. */
+enum { VIEW_RANGES = 64, SPRITES_MAX = 0x400 };
+extern fzgx_sprite *lbl_1_data_1C504; /* the sprite buffer */
+extern u16 lbl_1_bss_646D2;           /* how many sprites it holds */
+static fzgx_view_range g_ranges_of_views[VIEW_RANGES];
+static unsigned g_nranges_of_views;
+static int g_open_view = -1;
+
+static int quarters_shown(void)
+{
+    return g_one_view >= 0 && lbl_1_bss_F68 && lbl_1_bss_F68[FZGX_VIEW_MODE_AT] == FZGX_VIEWS_QUARTERS;
+}
+
+static void close_view(void)
+{
+    if (g_open_view < 0) return;
+    fzgx_view_range *r = &g_ranges_of_views[g_nranges_of_views];
+    if (g_nranges_of_views < VIEW_RANGES && lbl_1_bss_646D2 > r->first) {
+        r->end = lbl_1_bss_646D2;
+        r->view = (uint8_t)g_open_view;
+        g_nranges_of_views++;
+    }
+    g_open_view = -1;
+}
+
+void __real_fn_1_5948(u32 view);
+void __wrap_fn_1_5948(u32 view)
+{
+    close_view();
+    __real_fn_1_5948(view);
+    if (quarters_shown() && g_nranges_of_views < VIEW_RANGES) {
+        g_open_view = (int)view;
+        g_ranges_of_views[g_nranges_of_views].first = lbl_1_bss_646D2;
+    }
+}
+
+void __real_fn_1_627C(s32 view);
+void __wrap_fn_1_627C(s32 view)
+{
+    close_view();
+    __real_fn_1_627C(view);
+}
+
+void __real_fn_1_4FD64(void);
+void __wrap_fn_1_4FD64(void)
+{
+    static fzgx_sprite kept[SPRITES_MAX];
+    close_view();
+    const unsigned count = lbl_1_bss_646D2 < SPRITES_MAX ? lbl_1_bss_646D2 : SPRITES_MAX;
+    if (!quarters_shown() || !lbl_1_data_1C504 || !count) {
+        __real_fn_1_4FD64();
+    } else {
+        fzgx_sprite *sprites = lbl_1_data_1C504;
+        memcpy(kept, sprites, count * sizeof *kept);
+        fzgx_one_view_hud(sprites, count, g_ranges_of_views, g_nranges_of_views, g_one_view);
+        __real_fn_1_4FD64();
+        memcpy(sprites, kept, count * sizeof *kept);
+    }
+    g_nranges_of_views = 0;
+}
+
+/* Every retrace, before the game's next frame: in the deterministic mode this happens at the same point of the game
+ * on every console, and the layout it writes is the same on all of them; only what the renderer shows differs. */
+static void one_view_tick(void)
+{
+    if (g_one_view < 0) return;
+    fzgx_one_view_layout(lbl_1_bss_F68, game_camera_entries, fn_1_8C994() && fn_1_86624() > 0);
+    const int quarters = lbl_1_bss_F68 && lbl_1_bss_F68[FZGX_VIEW_MODE_AT] == FZGX_VIEWS_QUARTERS;
+    fzgx_fr_set_view(quarters ? g_one_view : -1, quarters ? fn_1_A5DB0() : 480);
+    static unsigned last = ~0u;
+    const unsigned seen = lbl_1_bss_F68 ? (unsigned)lbl_1_bss_F68[FZGX_VIEW_MODE_AT] << 16 | (unsigned)lbl_1_bss_F68[FZGX_VIEW_MODE_AT + 1] << 8 |
+                                              (fn_1_8C994() && fn_1_86624() > 0)
+                                        : ~0u;
+    if (seen != last && lbl_1_bss_F68) fzgx_log("one view: camera layout %u, %u view(s), %s", seen >> 16, seen >> 8 & 0xFF, seen & 1 ? "racing" : "no racer");
+    last = seen;
+    static unsigned ticks;
+    if (++ticks % 120) return;
+    unsigned n[3];
+    int first[4];
+    fzgx_fr_take_view_stats(n, first);
+    if (n[0] || n[1])
+        fzgx_log("one view: %u states enlarged, %u hidden, %u with a viewport off screen (first %d,%d %dx%d)", n[0], n[1], n[2], first[0],
+                 first[1], first[2], first[3]);
+}
+
 /* At each retrace, on the game thread, after the game's own callbacks. */
 static void retrace(void)
 {
@@ -999,6 +1111,7 @@ static void retrace(void)
         }
         net_sum_tick();
         state_hash_tick();
+        one_view_tick();
     }
     static long long stat_t0;
     static int stat_logs, cache_on = 1, ab_cache = -1;
@@ -1233,6 +1346,7 @@ int fzgx_game_run(const fzgx_launch *launch)
     start_auto_input();
     start_state_hash();
     const bool alone = launch->online && !join_other_console();
+    start_one_view(launch);
     if (g_det) start_net_sum();
 
     got_snapshot();

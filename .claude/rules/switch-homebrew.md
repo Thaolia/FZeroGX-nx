@@ -370,3 +370,8 @@ Each rule cost at least one build/test round trip to learn.
   address is ELF + 0x8500000 (check `NRO0` at +0x10). Add the keys to a copy of `Config.json` and put the
   baseline back by md5; a game that reaches its memory card init also rewrites the PAL card file on the SD (FZeroGX-nx,
   2026-12-21: `MemoryCardA.EUR.raw` changed in a 126 s run, so keep a copy before a run that may reach it).
+- Ryujinx 1.4.0 lost its GPU (`ErrorDeviceLost`) a minute or three into a split-screen race whose other view was hidden
+  with an empty scissor while viewports stretched to the whole screen started off it (x -640 on a 1280x896 target).
+  Hidden draws now write nothing (colour, alpha and depth off, both faces culled) and such a viewport becomes the whole
+  target; a whole race then ran. The two changes went in together, so which one was the cause is not established
+  (FZeroGX-nx, 2026-12-27).

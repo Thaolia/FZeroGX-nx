@@ -421,6 +421,7 @@ static int start(menu *m)
     l.overclock = m->cfg.overclock;
     l.frame_skip = m->cfg.frame_skip;
     l.wide = l.aspect == FZGX_ASPECT_4_3_STRETCH;
+    l.one_view = m->cfg.online != FZGX_ONLINE_OFF && m->cfg.online_one_view;
     fzgx_log("launch: %s (%s), %s, %d Hz, EFB scale %d, clocks %s, frame skip %s, debug mask 0x%x, card %s", d->game_id, d->path,
              fzgx_aspect_name(l.aspect), l.refresh_hz, l.efb_scale,
              l.overclock ? "boost" : "system default", fzgx_skip_name(l.frame_skip), l.debug, l.memcard_a);

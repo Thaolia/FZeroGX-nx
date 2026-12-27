@@ -101,6 +101,15 @@ void fzgx_frame_free(fzgx_frame *f);
  * 0x101A-0x101F: the vertex shader maps GX's NDC depth -1..0 to 0..1, so near and far here are
  * the GX z range (oz - sz and oz) over 2^24 - 1. */
 void fzgx_fr_raster_from(const fzgx_gp *gp, fzgx_fr_raster *out);
+/* One player per screen (one_view.h): with the game in four quarters, a raster state whose scissor is quarter `own`
+ * (0 top left, 1 top right, 2 and 3 below) is stretched over the whole screen of `screen_h` lines, one of another
+ * quarter draws nothing, any other is left alone. own -1: off. */
+void fzgx_fr_one_view(fzgx_fr_raster *r, int own, int screen_h);
+/* Since the last call: states shown enlarged, hidden, and shown ones whose viewport was replaced by the whole screen
+ * (counts[0..2]); `first` is x, y, w, h of one of the last kind. */
+void fzgx_fr_take_view_stats(unsigned counts[3], int first[4]);
+/* What the next recorded states get (game thread; the decode thread reads it). */
+void fzgx_fr_set_view(int own, int screen_h);
 
 /* Host memory held by the decoded draw cache (command bytes, gathered arrays, packed vertices) and the
  * number of cached draws; read from the game thread, which owns the cache. */

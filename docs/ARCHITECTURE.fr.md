@@ -3332,7 +3332,7 @@ Avec elle plus rien de ce que le jeu peut voir ne suit le rythme de l'hôte :
 Lockstep à délai : au tick T chaque console met sa propre manette en file pour le tick T + `delay` (2 par défaut, choisi
 par l'hôte) et joue T avec ce que les deux ont mis en file pour lui. Les ticks 1 à `delay` se jouent les deux manettes au
 repos. Une session en ligne allume le mode déterministe ; rien d'autre que les manettes ne passe par le réseau pendant le
-jeu. Une manette par console : l'hôte est le joueur 1, l'invité le joueur 2, et chaque console affiche l'écran partagé du jeu.
+jeu. Une manette par console : l'hôte est le joueur 1, l'invité le joueur 2 (la gateway et un joueur par écran : étape 3, plus bas).
 
 | Fichier | Rôle |
 |---|---|
@@ -3340,7 +3340,9 @@ jeu. Une manette par console : l'hôte est le joueur 1, l'invité le joueur 2, e
 | `src/platform/net/net_udp.c` | une socket UDP et un pair (port 41990) ; celle de l'invité est connectée et utilise `recv`, car Ryujinx 1.1.1375 s'arrête sur un `recvfrom` qui rend une adresse |
 | `src/platform/net/net_play.c` | ce que le launcher et le jeu appellent ; l'attente de la manette de l'autre console |
 | `src/launcher/net_lobby.c` | le réseau de la console, son identité, la carte partagée par l'hôte et la copie de l'invité |
-| `src/tools/net_peer.c` | un hôte sans jeu, sur le PC, pour essayer une console seule (`make $BUILD_DIR/tools/net_peer`) |
+| `src/tools/net_peer.c` | un hôte ou un invité sans jeu, sur le PC, pour essayer une console ou la gateway seule (`make $BUILD_DIR/tools/net_peer`) |
+| `src/tools/gateway.py` | un hôte pour deux consoles qui le rejoignent toutes les deux ; enregistre leurs manettes et leurs sommes |
+| `src/launcher/one_view.c` | un joueur par écran : la disposition des caméras et l'affichage de la vue de la console |
 
 - Rencontre (`main.c`, `meet_online`) : la ligne « Online » du launcher vaut Off, Host ou Join (A tape l'adresse de l'hôte
   sur le clavier du système) ; clés de config `online` (`off`, `host`, `join`), `online_address` (`a.b.c.d` ou
@@ -3390,9 +3392,38 @@ jeu. Une manette par console : l'hôte est le joueur 1, l'invité le joueur 2, e
   17 056 ticks communs, course entière et retour à SELECT MODE compris ; les 550 venaient toutes de l'arène. Ryujinx a été
   arrêté après la course : la Switch a journalisé que l'autre côté ne répond plus au tick 17 226 et a continué seule au-delà
   du tick 22 000.
-- Pas fait : un écran propre à chaque console (chacune montre les deux joueurs), plus d'un joueur par console, un message dans
+- Pas fait à cette étape : plus d'un joueur par console, un message dans
   le jeu quand l'autre console part (le log seulement), une session par Internet (le port UDP 41990 de l'hôte doit être
   joignable), le rollback.
+
+### La gateway et un joueur par écran (étape 3)
+
+- Protocole 2 (`net_session.c`) : le message d'accueil porte le numéro de joueur de la console et `one_view` ; une gateway retient une
+  console qui a la carte avec des paquets `WAIT` jusqu'à ce que l'autre l'ait aussi, et en refuse une troisième. Une console qui
+  héberge donne le numéro 2 à son invité.
+- `src/tools/gateway.py` est l'hôte de deux consoles qui le rejoignent toutes les deux : il donne la carte et les réglages, relaie les
+  paquets `READY` et `INPUT` et écrit ce qu'ils portent : chaque manette de chaque tick et les sommes de contrôle des deux côtés, au
+  format de `net_sum.bin`. `tests/test_gateway.py` le fait tourner avec deux consoles qui sont le vrai code du protocole
+  (`net_peer join`), une fois à travers une ligne qui perd et mélange leurs paquets de manettes : les enregistrements n'ont pas de
+  trou (une console ne prend les ticks que dans l'ordre, et la gateway lit chaque paquet avant que l'autre console le reçoive).
+- Un joueur par écran, d'après `views.c` de FZGX-Native (CC0) : tant qu'il y a des pilotes en course, une disposition à deux vues,
+  l'une au-dessus de l'autre ou côte à côte, devient les quatre quarts du jeu (`one_view.c`), qui ont la forme de l'écran, de la même
+  façon sur les deux consoles. Le moteur de rendu montre le quart de la console sur tout l'écran et dessine l'autre sans rien écrire
+  (`fzgx_fr_one_view`, `gx_frame.c`) ; un viewport agrandi qui commencerait hors de l'écran devient l'écran entier. L'affichage n'est
+  modifié que le temps de son dessin puis remis (`--wrap` de `fn_1_5948`, `fn_1_627C`, `fn_1_4FD64`). Seul, en mode déterministe, un
+  fichier `one_view` (0 ou 1) sur la SD choisit une vue, pour comparer deux runs.
+- Mesuré sous Ryujinx 1.4.0 avec le script VS (2026-12-27) : deux runs d'un même build, un par vue, n'ont aucune somme différente sur
+  les 9 856 ticks que les deux contiennent (le second s'est arrêté à la limite de temps sous le stub GDB ; pas une course entière).
+  Ryujinx a perdu sa carte graphique (`ErrorDeviceLost`) dans le run de la vue 2 de chacun de deux builds précédents ; un compteur a ensuite
+  montré des viewports commençant à x -640 (216 états). Ceux-ci remplacés, et l'autre vue n'étant plus dessinée avec une zone de
+  découpe vide, une course entière de la vue 2 a tourné sans faute ; lequel des deux était la cause n'est pas établi. Par la gateway,
+  un jeu l'a rejointe en joueur 1 avec `net_peer` en joueur 2 : 17 661 ticks enregistrés, et le `net_sum_p1.bin` de la gateway est
+  égal au `net_sum.bin` du jeu sur les 17 356 ticks communs (les sommes de `net_peer` sont inventées, chaque tick est donc signalé
+  différent).
+- Ouvert : après la course, tout SELECT MODE, fond compris, est dessiné dans le quart en haut à gauche de l'écran. La disposition
+  des caméras du jeu est alors sa vue unique, le changement de disposition n'est donc pas resté ; on n'a pas regardé si l'écran
+  partagé fait de même, ni une seconde course dans la même session. Non exécuté sur la console ; le NRO PAL compile et n'a pas été
+  exécuté.
 
 ## Affichage et cadence
 

@@ -44,7 +44,7 @@ static bool running(void) { return now_ms() < g_deadline; }
 
 static const fzgx_np_env ENV = {now_ms, running, log_line};
 static const fzgx_net_identity ID = {"test build", "GFZE01", 0, 0};
-static const fzgx_net_settings SET = {2, 60, 1, 1};
+static const fzgx_net_settings SET = {2, 60, 1, 1, 0};
 static const fzgx_net_range RANGES[2][3] = {{{1, 2, 1, 1}, {3, 4, 1, 2}, {5, 6, 0, 3}}, {{11, 12, 1, 1}, {13, 14, 1, 2}, {15, 16, 0, 3}}};
 enum { TICKS = 700, DELAY = 2, CARD = 65536 + 77 };
 

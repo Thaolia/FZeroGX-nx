@@ -75,7 +75,7 @@ bool fzgx_lobby_open(int role, const char *address, int delay, const char *build
         const uint32_t ip = (uint32_t)gethostid(); /* network order */
         const uint8_t *b = (const uint8_t *)&ip;
         snprintf(shown, FZGX_ADDRESS_MAX, "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
-        const fzgx_net_settings settings = {(uint8_t)delay, (uint8_t)l->refresh_hz, l->wide != 0, l->audio != 0};
+        const fzgx_net_settings settings = {(uint8_t)delay, (uint8_t)l->refresh_hz, l->wide != 0, l->audio != 0, l->one_view != 0};
         uint8_t *card = read_file(l->memcard_a, FZGX_NET_CARD_MAX, &bytes);
         if (!card) fzgx_log("online: cannot read %s", l->memcard_a);
         ok = card && fzgx_np_host(&env, &self, &settings, card, bytes, seed, FZGX_UDP_PORT);
@@ -111,7 +111,7 @@ bool fzgx_lobby_finish(fzgx_launch *l)
     if (!n || fzgx_np_status() != FZGX_NET_LAUNCH) return false;
     for (const uint64_t end = now_ms() + LINGER_MS; now_ms() < end;) fzgx_np_step(8);
     const fzgx_net_settings *s = fzgx_net_get_settings(n);
-    if (fzgx_net_player(n) == 1) {
+    if (!fzgx_net_is_host(n)) {
         size_t bytes;
         const void *card = fzgx_net_card(n, &bytes);
         if (!write_card(SHARED_CARD, card, bytes)) {
@@ -127,8 +127,9 @@ bool fzgx_lobby_finish(fzgx_launch *l)
         l->audio = s->audio;
     }
     l->online = 1;
-    fzgx_log("online: player %d, delay %u ticks, %u Hz, wide %u, audio %u, card %s", fzgx_net_player(n) + 1, (unsigned)s->delay,
-             (unsigned)s->refresh_hz, (unsigned)s->wide, (unsigned)s->audio, l->memcard_a);
+    l->one_view = s->one_view;
+    fzgx_log("online: player %d, delay %u ticks, %u Hz, wide %u, audio %u, one view %u, card %s", fzgx_net_player(n) + 1, (unsigned)s->delay,
+             (unsigned)s->refresh_hz, (unsigned)s->wide, (unsigned)s->audio, (unsigned)s->one_view, l->memcard_a);
     return true;
 }
 
