@@ -188,8 +188,9 @@ On both consoles choose **Online: Join** and type its address; the first to arri
 while a place is free receives the card. The second console must have the same NRO, disc and script as the first. An NRO from before
 the gateway does not speak the same protocol and is refused.
 
-The gateway and one player per screen were run on Ryujinx only (2026-12-27), the gateway with one game against a scripted second
-player: not with two consoles, not on the console, not over the Internet.
+Run through the gateway on 2026-12-27: a Switch (player 1) and Ryujinx 1.4.0 (player 2) on the same network as the PC running it,
+one player per screen. No checksum differed over the 7,116 ticks both have, in a race quit before the finish, the second player
+hardly playing. Not tried: two consoles, play over the Internet, the PAL version.
 
 ## License
 

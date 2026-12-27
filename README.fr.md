@@ -194,8 +194,9 @@ sommes de contrôle (`net_sum_p1.bin`, `net_sum_p2.bin`) et les ticks qui diffè
 quiconque atteint son port et parle son protocole tant qu'une place est libre reçoit la carte. La seconde console doit avoir le même
 NRO, le même disque et le même script que la première. Un NRO d'avant la gateway ne parle pas le même protocole et il est refusé.
 
-La gateway et le mode un joueur par écran n'ont tourné que sous Ryujinx (2026-12-27), la gateway avec un jeu contre un second joueur
-scripté : ni avec deux consoles, ni sur la console, ni par Internet.
+Essai par la gateway le 2026-12-27 : une Switch (joueur 1) et Ryujinx 1.4.0 (joueur 2), sur le même réseau que le PC qui la faisait
+tourner, un joueur par écran. Aucune somme de contrôle n'a différé sur les 7 116 ticks que les deux ont, dans une course quittée avant
+l'arrivée, le second joueur ne jouant presque pas. Pas essayé : deux consoles, le jeu par Internet, la version PAL.
 
 ## Licence
 

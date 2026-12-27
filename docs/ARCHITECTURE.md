@@ -3107,7 +3107,13 @@ runs. One controller per console: the host is player 1, the guest player 2 (the 
   checksums are made up, so every tick is reported different).
 - Open: after the race, the whole of SELECT MODE, background included, is drawn in the top left quarter of the screen. The
   game's camera layout is then its single view, so the layout change is not left behind; whether the split screen does the same
-  has not been looked at, nor a second race of the same session. Not run on the console; the PAL NRO builds and was not run.
+  has not been looked at, nor a second race of the same session. The PAL NRO builds and was not run.
+- On the console (2026-12-27, build `6f5ce6a`, USA): the gateway on a PC (Windows Python), a Switch as player 1 and Ryujinx 1.4.0
+  on that PC as player 2. The gateway's two checksum files, the Switch's and Ryujinx's `net_sum.bin` agree on all 7,116 ticks
+  they all hold. The game got about 58 of its 60 ticks a second over the session; the Switch, the faster of the two, did the
+  waiting (up to 4.9 s in all over 600 ticks), and drew 34 to 60 frames a second in the race (median 55; Ryujinx 26 to 57,
+  median 41). The session was quit from the Switch some
+  70 s into the race, so the finish and the menu after it were not reached; player 2 pressed little. No fault on either side.
 
 ## Display and timing
 

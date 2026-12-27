@@ -3422,8 +3422,14 @@ jeu. Une manette par console : l'hôte est le joueur 1, l'invité le joueur 2 (l
   différent).
 - Ouvert : après la course, tout SELECT MODE, fond compris, est dessiné dans le quart en haut à gauche de l'écran. La disposition
   des caméras du jeu est alors sa vue unique, le changement de disposition n'est donc pas resté ; on n'a pas regardé si l'écran
-  partagé fait de même, ni une seconde course dans la même session. Non exécuté sur la console ; le NRO PAL compile et n'a pas été
-  exécuté.
+  partagé fait de même, ni une seconde course dans la même session. Le NRO PAL compile et n'a pas été exécuté.
+- Sur la console (2026-12-27, build `6f5ce6a`, USA) : la gateway sur un PC (Python Windows), une Switch en joueur 1 et Ryujinx 1.4.0
+  sur ce PC en joueur 2. Les deux fichiers de sommes de la gateway et les `net_sum.bin` de la Switch et de Ryujinx concordent sur
+  les 7 116 ticks qu'ils contiennent tous. Le jeu a eu environ 58 de ses 60 ticks par seconde sur la session ; la Switch, la plus
+  rapide des deux, a fait l'attente (jusqu'à 4,9 s en tout sur 600 ticks) et a dessiné de 34 à 60 images par seconde en course
+  (médiane 55 ; Ryujinx de 26 à 57, médiane 41). La session
+  a été quittée depuis la Switch après environ 70 s de course : l'arrivée et le menu qui suit n'ont pas été atteints ; le joueur 2
+  a peu appuyé. Aucune faute d'un côté ni de l'autre.
 
 ## Affichage et cadence
 
