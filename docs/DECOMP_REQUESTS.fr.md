@@ -10,7 +10,7 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 
 ## Résumé
 
-- HEAD de la décomp : `d7054f7dd`
+- HEAD de la décomp : `572c1dec7`
 - fichiers concernés : 0, sites : 0
 - Erreurs communes à PPC32 et AArch64 (dialecte CodeWarrior, TU collapse ; suivies par le travail R1 de la décomp, non listées ici) : 15
 
@@ -3684,13 +3684,13 @@ Généré par `python3 src/probe_build.py --requests` à partir du dernier probe
 - Vérification : la tranche 319 de la somme réseau ne diffère plus (ticks 3579 + 652k) entre la console et Ryujinx avec le même script, la config et la carte de la Switch ; `ninja` -> `16 files OK`.
 ### M-179 · scène de victoire à deux : un flottant atterrit dans la moitié haute du pointeur de modèle du placement `WINNER01` et `fn_1_9AF80` le suit, à `d6e47122c`
 
-- HEAD décomp : `d6e47122c` · Statut : ouvert, l'écriture fautive n'est pas trouvée
-- Catégorie : disposition hôte soupçonnée (une écriture à un décalage PowerPC dans un `ColiSub54` élargi) ; non prouvée.
+- HEAD décomp : `d6e47122c` · Statut : corrigé dans la décomp à `572c1dec7`, tiré le 2026-12-27 ; à vérifier sur la console avec une course VS à deux
+- Trouvé côté décomp : `fn_15_27D4` (`src/rel/winning/winning.c`, et `winning_pal64w_regional.c` parmi les fragments PAL) écrivait `info->unk_4C[k]->pos` à travers `StageDst { u8 pad_0[0xC]; Vec3 pos; }` ; `rob->unk_A8.x` vaut 1,0 + le x du vainqueur, `0xC3AD0007` pour `WINNER01`, la valeur du plantage. Les écritures n'ont lieu qu'en VS.
+- Catégorie : disposition hôte (une écriture à un décalage PowerPC dans un `ColiSub54` élargi).
 - Symptôme (2026-12-27, NRO `7e5a0a2`, course VS en ligne par la gateway, la Switch du propriétaire en joueur 1 et Ryujinx 1.4.0 en joueur 2, délai 3, un joueur par écran) : 10 800 ticks comparés, aucun différent ; environ 1,5 s après le chargement de la scène de victoire (`st50`, mode 14, `livecam_stage_50_2p`) la Switch subit un data abort dans `fn_1_9AF80` (depuis `fn_1_407C`) et Ryujinx meurt au même moment sur une violation d'accès dans son JIT, sans adresse. Des scènes de victoire en solo sur `st50` étaient passées sur la console.
 - Établi (registres du plantage, désassemblage du build, disque) : l'enregistrement fautif est le 383 des 388 objets placés de `COLI_COURSE50` (`src/rel/main_rel/background.c:4409` les parcourt), `WINNER01`, à x = -347,0 sur le disque. Son `unk_8` porte `0xC3AD0007` dans sa moitié haute, un flottant proche de -346,0. Dans le `ColiSub54` hôte ces quatre octets sont au décalage 0x0C, le `pos.x` d'origine. `fn_1_15B70C` (`bg_win.c`) lit les placements par `LAYOUT_OFFSETOF`, et les lecteurs trouvés de `StageObject.table_a`, `table_b` et `table_c` n'écrivent que des mots de drapeaux. Aucun des douze défauts hôte de `d7054f7dd` ne touche ces fichiers.
 - Demande : chercher le code de la scène de victoire qui range une position dans un placement (`WINNER01` à `WINNER04`, `StageObject.held`) à des décalages PowerPC ; la décompilation amont a peut-être un correctif hôte pour cela.
 - Vérification : une course VS à deux passe la scène de victoire et revient aux menus sur la console.
-
 <!-- manual:end -->
 
 ## Entrées automatiques
